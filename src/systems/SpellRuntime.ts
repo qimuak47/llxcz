@@ -19,14 +19,14 @@
  */
 import { Element } from './ElementSystem';
 import {
-  SpellDef, PlayerStats,
+  SpellDef, PlayerStats, SpellTrigger,
   getSpellDamage, getSpellHeal, getSpellInterval,
 } from './UpgradeSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import { ICE_NEEDLE_HIT_RADIUS } from './SpellConstants';
 
-/** 触发源：auto 由施法计时器驱动；其余由战斗事件唤起 */
-export type SpellTrigger = 'auto' | 'onHit' | 'onDamaged' | 'onKill';
+/** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
+export type { SpellTrigger };
 
 export interface SpellPoint {
   x: number;

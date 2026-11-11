@@ -41,13 +41,25 @@ export interface UpgradeEffect {
   unlockSpell?: SpellDef;
 }
 
+/**
+ * 触发源：`auto` 由施法计时器驱动，其余由战斗事件唤起。
+ * 定义放在这里（而非 SpellRuntime）是为了让 `SpellDef.trigger` 能直接引用，
+ * 避免 SpellRuntime ↔ UpgradeSystem 的运行时循环依赖。
+ */
+export type SpellTrigger = 'auto' | 'onHit' | 'onDamaged' | 'onKill';
+
 /** 五行法术定义 */
 export interface SpellDef {
   id: string;
   element: Element;
   name: string;
-  /** 触发方式：'auto' 周期触发 / 'onHit' 攻击命中触发 */
-  trigger: 'auto' | 'onHit';
+  /**
+   * 触发方式。
+   * - `auto`：按 `interval` 周期触发（当前全部法术）。
+   * - `onHit` / `onDamaged` / `onKill`：由 `Player.notifySpellTrigger` 唤起，
+   *   并受 `getTriggerCooldown()` 的内置冷却与 `triggerDepth` 连锁守卫约束。
+   */
+  trigger: SpellTrigger;
   /** 自动触发间隔（秒） */
   interval?: number;
   /** 法术类型 */
