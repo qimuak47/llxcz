@@ -8,12 +8,16 @@
  *   - 法宝常驻属性走 TreasureSystem.sumTreasurePassiveBonus（幂等重算，非累加）
  */
 import Phaser from 'phaser';
-import { PlayerStats, SpellDef, getSpellDamage, getSpellInterval } from '../systems/UpgradeSystem';
+import { PlayerStats, SpellDef, getSpellInterval } from '../systems/UpgradeSystem';
+import {
+  planSpell, ARENA_SPELL_TUNING, getTriggerCooldown,
+  SelfSpellEffect, SpellPoint, SpellTrigger,
+} from '../systems/SpellRuntime';
 import { ArenaCharAppearance } from '../systems/ArenaCharacters';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import { DebuffSystem, IDebuffable } from '../systems/DebuffSystem';
 import { Element } from '../systems/ElementSystem';
-import { getTreasureSpellBonus, sumTreasurePassiveBonus, TreasurePassiveBonus } from '../systems/TreasureSystem';
+import { sumTreasurePassiveBonus, TreasurePassiveBonus } from '../systems/TreasureSystem';
 import { ARENA_SPIRIT_REGEN_RATIO } from '../systems/ArenaConfig';
 
 import { COLORS } from '../utils/colors';
@@ -58,6 +62,12 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
   private attackType: 'punch' | 'water_bubble';
   private phase = 0;
   private spellTimers: Record<string, number> = {};
+  /** 最近目标缓存：事件型法术取靶用 */
+  private lastNearest: Phaser.Math.Vector2 | null = null;
+  /** 事件型法术内置冷却（按 spell.id） */
+  private triggerCooldowns: Record<string, number> = {};
+  /** 触发深度：防止事件型法术自我连锁 */
+  private triggerDepth = 0;
   private moveDirX = 1;  // 默认朝右
   private moveDirY = 0;
   /** 攻击前冲速度与剩余时间（强化近战"挥拳推进"的体感） */
@@ -169,7 +179,11 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
 
   update(dt: number, moveX: number, moveY: number, nearestEnemy: Phaser.Math.Vector2 | null): void {
     if (this.isDead) return;
+    this.lastNearest = nearestEnemy;
     this.phase += dt;
+    for (const id in this.triggerCooldowns) {
+      if (this.triggerCooldowns[id] > 0) this.triggerCooldowns[id] -= dt;
+    }
 
     // 记录移动方向（用于拳击朝向）
     if (moveX !== 0 || moveY !== 0) {
@@ -274,11 +288,49 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
    * 施放五行法术。
    * 伤害 = 基础伤害 × 法术倍率 × 法宝五行加成，灵力型法术再吃灵力系数。
    */
-  private castSpell(spell: SpellDef, nearest: Phaser.Math.Vector2 | null): void {
-    const bonus = getTreasureSpellBonus(this.stats.equippedTreasures, spell.element);
-    // 与主线共用同一伤害公式：定身寒针 ×1.5、巨门化暗固定 70×层数等特例都在里面
-    const dmg = getSpellDamage(spell, this.stats) ?? 0;
-    this.scene.events.emit('arena-player-spell', spell, this.x, this.y, nearest, dmg, bonus.rangeMul);
+  private castSpell(
+    spell: SpellDef,
+    nearest: Phaser.Math.Vector2 | null,
+    source: SpellTrigger = 'auto',
+    origin?: SpellPoint,
+  ): void {
+    const plan = planSpell(spell, this.stats, {
+      x: this.x, y: this.y, nearest, source, origin,
+    }, ARENA_SPELL_TUNING);
+
+    for (const effect of plan.self) this.applySelfSpellEffect(effect);
+    if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
+  }
+
+  /** 自身类法术效果：与主线同一套语义，只是落地到 ArenaPlayer 的 API */
+  private applySelfSpellEffect(effect: SelfSpellEffect): void {
+    switch (effect.kind) {
+      case 'buff':
+        this.heal(effect.heal);
+        this.applySpeedBuff(effect.speedMul, effect.duration);
+        break;
+      case 'shield':
+        this.setShield(this.effectiveMaxHp * effect.ratio, effect.duration);
+        break;
+    }
+  }
+
+  /** 事件型法术统一入口（onHit / onDamaged / onKill），与主线同构 */
+  public notifySpellTrigger(source: SpellTrigger, origin?: SpellPoint): void {
+    if (this.triggerDepth > 0) return;
+    if (!this.stats.spells.some(s => s.trigger === source)) return;
+
+    this.triggerDepth++;
+    try {
+      for (const spell of this.stats.spells) {
+        if (spell.trigger !== source) continue;
+        if ((this.triggerCooldowns[spell.id] ?? 0) > 0) continue;
+        this.triggerCooldowns[spell.id] = getTriggerCooldown(spell);
+        this.castSpell(spell, this.lastNearest, source, origin);
+      }
+    } finally {
+      this.triggerDepth--;
+    }
   }
 
   /** 造成伤害经过护盾与防御减免 */

@@ -27,6 +27,7 @@ import {
 } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
+import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { playElementCast } from '../systems/SpellFx';
@@ -228,6 +229,7 @@ const CUSTOM_SCENE_EVENTS = [
   'envoy-fire', 'envoy-pillar', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
   'godhand-fire', 'godhand-earth', 'godhand-rock-launch',
+  'spell-effects',
   'spell-metal', 'spell-wood', 'spell-water', 'spell-fire', 'spell-earth',
   'spell-thunder', 'spell-vine',
   'spell-shop-metal2',
@@ -1502,6 +1504,12 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.shake(100, 0.008);
     });
 
+    // ===== 法术世界效果（SpellRuntime → 场景落地）=====
+    // 审计后：法术分发统一在 SpellRuntime.planSpell（按 type），场景只按 effect.kind 落地。
+    this.events.on('spell-effects', (effects: WorldSpellEffect[]) => {
+      this.applySpellEffects(effects);
+    });
+
     // ===== 商店五行法术事件 =====
     // 金：杀伐之斧 - 近战范围挥砍
     // 金：杀伐之斧 - 40度扇形朝最近敌人方向
@@ -1921,6 +1929,7 @@ export class GameScene extends Phaser.Scene {
 
     // 玩家受击
     this.events.on('player-hit', (x: number, y: number, amount?: number) => {
+      this.player?.notifySpellTrigger('onDamaged', { x, y });
       this.cameras.main.shake(80, 0.005);
       this.drawHitFx(x, y, COLORS.DANGER);
       // 护盾恢复等场景也会 emit 本事件但不带伤害值，只有真实掉血才飘红字
@@ -2633,6 +2642,298 @@ export class GameScene extends Phaser.Scene {
    *
    * @returns 实际结算到的目标数
    */
+  /**
+   * 世界效果落地（唯一入口）。
+   *
+   * 审计后：法术分发只发生在 `SpellRuntime.planSpell`（按 type）；
+   * 这里不再读取 `spell.id`，只按 effect.kind 调用实体 API。
+   * 竞技场用同一套 effect 语义，落地到它自己的实体。
+   */
+  private applySpellEffects(effects: WorldSpellEffect[]): void {
+    for (const effect of effects) this.applySpellEffect(effect);
+  }
+
+  private applySpellEffect(effect: WorldSpellEffect): void {
+    switch (effect.kind) {
+      case 'projectile': {
+        const proj = new SpellProjectile(
+          this, effect.x, effect.y, effect.vx, effect.vy,
+          effect.damage, effect.element, effect.poisonRatio ?? 0, effect.poisonDuration ?? 0,
+        );
+        this.spellProjectiles.add(proj);
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
+        break;
+      }
+      case 'aoe': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius);
+        // 双层元素环：保留寒流 / 烈焰「扩散」的读感，半径与判定一致
+        for (let i = 0; i < 2; i++) {
+          const ring = this.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], i === 0 ? 0.28 : 0)
+            .setStrokeStyle(6 - i * 2, ELEMENT_COLORS[effect.element], 0.9 - i * 0.35)
+            .setDepth(WORLD_DEPTH.FX);
+          this.tweens.add({
+            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 400 + i * 160,
+            onComplete: () => ring.destroy(),
+          });
+        }
+        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
+        });
+        // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
+        if (effect.element === 'water') {
+          this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+            slow: effect.slow,
+          });
+        }
+        this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: effect.slow, knockback: effect.knockback,
+        });
+        break;
+      }
+      case 'cone': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        spawnAxeSwing(this, this.emitParticle, {
+          x: effect.x, y: effect.y, angle: effect.angle,
+          halfAngle: effect.halfAngle, range: effect.radius,
+        });
+        this.damageCone(
+          effect.x, effect.y, effect.angle, effect.halfAngle, effect.radius,
+          effect.damage, effect.element,
+        );
+        this.shakeSpell(100, 0.008);
+        break;
+      }
+      case 'freeze': {
+        for (let i = 0; i < effect.directions; i++) {
+          const a = (i / effect.directions) * Math.PI * 2;
+          const proj = new SpellProjectile(
+            this, effect.x, effect.y,
+            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
+            effect.damage, effect.element, 0, 0,
+          );
+          proj.freezeOnHit = true;
+          proj.freezeDuration = effect.freezeDuration;
+          proj.isIceNeedle = true;
+          proj.setHitRadius(effect.hitRadius);
+          proj.maxPierceOverride = 999;
+          this.spellProjectiles.add(proj);
+        }
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 60, 'muzzle');
+        break;
+      }
+      case 'volley': {
+        const targets = this.nearestTargets(effect.x, effect.y, effect.count, VOLLEY_SEARCH_RADIUS);
+        if (targets.length === 0) break;
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
+        for (const t of targets) {
+          const a = Phaser.Math.Angle.Between(effect.x, effect.y, t.x, t.y);
+          const proj = new SpellProjectile(
+            this, effect.x, effect.y,
+            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
+            effect.damage, effect.element, 0, 0,
+          );
+          // 默认穿透 3；不要写 1（见 SpellProjectile.onHit 的 hitSet 判定）
+          proj.setHitRadius(14);
+          this.spellProjectiles.add(proj);
+        }
+        break;
+      }
+      case 'wall': {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const wx = effect.x + Math.cos(a) * effect.radius;
+          const wy = effect.y + Math.sin(a) * effect.radius;
+          const wall = new EarthWall(
+            this, wx, wy, effect.duration, effect.charges, effect.damage, this.emitParticle,
+          );
+          this.earthWalls.add(wall);
+          for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
+            const dist = Phaser.Math.Distance.Between(wx, wy, e.x, e.y);
+            if (dist < 40) {
+              const mul = elementMultiplier(effect.element, e.element);
+              const dead = e.takeDamage(effect.damage * mul);
+              this.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul);
+              if (dead) this.onEnemyDeath(e);
+            }
+          }
+        }
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius);
+        break;
+      }
+      case 'vortex': {
+        const proj = new SpellProjectile(
+          this, effect.x, effect.y, effect.vx, effect.vy,
+          effect.damage, effect.element, 0, 0,
+        );
+        proj.isFireball = true;
+        proj.isFireballVisual = true;
+        proj.vortexRange = effect.radius;
+        proj.vortexDuration = effect.duration;
+        proj.vortexDps = effect.damage * effect.dpsRatio;
+        proj.setHitRadius(effect.hitRadius);
+        this.spellProjectiles.add(proj);
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 80, 'muzzle');
+        break;
+      }
+      case 'drain': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.9);
+        spawnWoodDrainField(
+          this, this.emitParticle, effect.x, effect.y, effect.radius, effect.duration,
+          () => (this.player?.active ? this.player : null),
+        );
+        // 持续伤害 + 吸血：沿用既有每秒 tick 实现（TODO：后续改为 update(dt) 驱动的场域实体）
+        const tickCount = Math.floor(effect.duration);
+        for (let i = 0; i < tickCount; i++) {
+          this.time.delayedCall(i * 1000, () => {
+            const allEnemies = [
+              ...this.enemies.getChildren() as Enemy[],
+              ...this.disciples.getChildren() as Disciple[],
+              ...this.envoys.getChildren() as Envoy[],
+            ];
+            let totalDmg = 0;
+            for (const e of allEnemies) {
+              const dist = Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y);
+              if (dist >= effect.radius) continue;
+              const mul = elementMultiplier(effect.element, e.element);
+              const hpBefore = e.hp;
+              const dead = e.takeDamage(effect.damage * mul);
+              totalDmg += Math.max(0, hpBefore - e.hp);
+              if (dead) {
+                if (e instanceof Enemy) this.onEnemyDeath(e);
+                else if (e instanceof Disciple) this.onDiscipleDeath(e);
+                else if (e instanceof Envoy) this.onEnvoyDeath();
+              }
+            }
+            if (totalDmg > 0) {
+              const hpBefore = this.player.hp;
+              this.player.heal(totalDmg * effect.ratio);
+              this.showHealFloat(this.player.x, this.player.y, this.player.hp - hpBefore);
+            }
+          });
+        }
+        break;
+      }
+      case 'strike': {
+        for (let i = 0; i < 3; i++) {
+          this.drawLightningArc(
+            effect.tx + (Math.random() - 0.5) * 18, effect.ty - 420, effect.tx, effect.ty,
+            i === 0 ? COLORS.WHITE : COLORS.ELEMENT_METAL,
+            i === 0 ? 1 : 0.65,
+            160 + i * 60,
+          );
+        }
+        const flash = this.add.circle(effect.tx, effect.ty, 14, COLORS.WHITE, 0.9)
+          .setDepth(WORLD_DEPTH.FX_TOP);
+        this.tweens.add({
+          targets: flash, scale: 2.6, alpha: 0, duration: 220,
+          onComplete: () => flash.destroy(),
+        });
+        const ring = this.add.circle(effect.tx, effect.ty, 10, COLORS.ELEMENT_METAL, 0)
+          .setStrokeStyle(4, COLORS.ELEMENT_METAL, 0.95).setDepth(WORLD_DEPTH.FX);
+        this.tweens.add({
+          targets: ring, scale: effect.splash / 10, alpha: 0, duration: 320,
+          onComplete: () => ring.destroy(),
+        });
+        // 主目标：落点 70px 内最近的一只吃满伤并麻痹；其余只吃 50% 溅射
+        const main = this.nearestTargets(effect.tx, effect.ty, 1, 70)[0] ?? null;
+        if (main) {
+          const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
+          const dead = main.takeDamage(effect.damage * mul);
+          this.onEnemyHit(main as unknown as Enemy, ELEMENT_COLORS[effect.element], mul);
+          (main as unknown as { applySlow?: (m: number, d: number) => void })
+            .applySlow?.(0.15, effect.stunDuration);
+          if (dead) {
+            if (main instanceof Enemy) this.onEnemyDeath(main);
+            else if (main instanceof Disciple) this.onDiscipleDeath(main);
+            else if (main instanceof Ancestor) this.onAncestorDeath(main);
+            else if (main instanceof Envoy) this.onEnvoyDeath();
+          }
+        }
+        this.damageInRadius(
+          effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element,
+          { exclude: main ? [main] : [] },
+        );
+        this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
+        this.shakeSpell(90, 0.004);
+        break;
+      }
+      case 'root': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        const burst = spawnThornBurst(
+          this, this.emitParticle, effect.x, effect.y, effect.radius, effect.rootDuration,
+        );
+        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: { mul: 0, duration: effect.rootDuration },
+          onHit: (e) => {
+            const r = (e as unknown as { radius?: number }).radius ?? 14;
+            burst.bind(e.x, e.y, Math.max(15, r * 1.5));
+          },
+        });
+        this.damageGodHandIfInRange(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+          { slow: { mul: 0, duration: effect.rootDuration } },
+        );
+        this.damageWoodDragons(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+          { slow: { mul: 0, duration: effect.rootDuration } },
+        );
+        break;
+      }
+      case 'mark': {
+        const doorGfx = this.add.graphics();
+        doorGfx.setDepth(WORLD_DEPTH.FX);
+        doorGfx.fillStyle(COLORS.BLACK, 0.8);
+        doorGfx.fillRect(effect.x - 20, effect.y - 40, 40, 80);
+        doorGfx.lineStyle(3, COLORS.PLAYER, 0.6);
+        doorGfx.strokeRect(effect.x - 20, effect.y - 40, 40, 80);
+        doorGfx.fillStyle(COLORS.PLAYER, 0.4);
+        doorGfx.fillCircle(effect.x, effect.y - 15, 4);
+        doorGfx.fillCircle(effect.x, effect.y + 15, 4);
+        doorGfx.fillRect(effect.x - 2, effect.y - 10, 4, 20);
+
+        this.time.delayedCall(1000, () => {
+          doorGfx.destroy();
+          for (let i = 0; i < 20; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const d = Math.random() * effect.radius * 0.8;
+            const fx = this.add.circle(effect.x, effect.y, Math.random() * 6 + 3, COLORS.BLACK, 0.8);
+            fx.setDepth(WORLD_DEPTH.FX_TOP);
+            this.tweens.add({
+              targets: fx,
+              x: effect.x + Math.cos(a) * d,
+              y: effect.y + Math.sin(a) * d,
+              alpha: 0,
+              scale: 0.2,
+              duration: 600,
+              onComplete: () => fx.destroy(),
+            });
+          }
+          const ring = this.add.circle(effect.x, effect.y, 10, COLORS.BLACK, 0.5)
+            .setStrokeStyle(5, COLORS.PLAYER, 0.8);
+          ring.setDepth(WORLD_DEPTH.FX);
+          this.tweens.add({
+            targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
+            onComplete: () => ring.destroy(),
+          });
+          this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          this.shakeSpell(100, 0.008);
+        });
+        break;
+      }
+      case 'buffFx': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 96);
+        this.showHealFloat(effect.x, effect.y, effect.heal);
+        break;
+      }
+      case 'shieldFx': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 72);
+        break;
+      }
+    }
+  }
+
   private damageInRadius(
     x: number, y: number, radius: number,
     damage: number, element: Element,
@@ -2641,6 +2942,8 @@ export class GameScene extends Phaser.Scene {
       knockback?: number;
       /** 施加减速（mul=0 即完全定身） */
       slow?: { mul: number; duration: number };
+      /** 施加锈蚀削防（水行），层数与数值见 applyRust */
+      rust?: boolean;
       /** 已单独结算过的目标，避免二次入伤 */
       exclude?: SpiritTarget[];
       onHit?: (e: SpiritTarget) => void;
@@ -2664,6 +2967,7 @@ export class GameScene extends Phaser.Scene {
       if (e instanceof Envoy) e.setAttackElement(element);
       const dead = e.takeDamage(damage * mul);
       this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul);
+      if (opts.rust) this.applyRust(e);
       if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
       if (opts.knockback) {
         const a = Phaser.Math.Angle.Between(x, y, e.x, e.y);
@@ -2696,6 +3000,89 @@ export class GameScene extends Phaser.Scene {
     this.onEnemyHit(gh as unknown as Enemy, ELEMENT_COLORS[element]);
   }
 
+  /**
+   * 水行削防（锈蚀）：命中叠 1 层、上限 10 层，每层 -4 防御，持续 10 秒。
+   * 数值取自原 spell-water 内联实现，未改动；抽成方法是为了让所有水行落点共用一条规则。
+   */
+  private applyRust(e: SpiritTarget): void {
+    const def = (e as unknown as { defense?: { defense: number } }).defense;
+    if (!def) return;
+    const carrier = e as unknown as {
+      rustStacks?: number;
+      rustBaseDefense?: number;
+      rustTimer?: number;
+    };
+    if (carrier.rustStacks === undefined) {
+      carrier.rustStacks = 0;
+      carrier.rustBaseDefense = def.defense;
+    }
+    if (carrier.rustStacks < 10) {
+      carrier.rustStacks++;
+      def.defense = Math.max(0, (carrier.rustBaseDefense ?? 0) - carrier.rustStacks * 4);
+    }
+    carrier.rustTimer = 10;
+  }
+
+  /** 扇形范围伤害（杀伐之斧）：含神之手，命中判定与视觉共用同一半角 */
+  private damageCone(
+    x: number, y: number, angle: number, halfAngle: number, radius: number,
+    damage: number, element: Element,
+  ): void {
+    const all = [
+      ...this.enemies.getChildren() as Enemy[],
+      ...this.disciples.getChildren() as Disciple[],
+      ...this.envoys.getChildren() as Envoy[],
+      ...this.ancestors.getChildren() as Ancestor[],
+    ];
+    for (const e of all) {
+      if (!e.active) continue;
+      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) continue;
+      const ang = Phaser.Math.Angle.Between(x, y, e.x, e.y);
+      if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) > halfAngle) continue;
+      const mul = elementMultiplier(element, (e as unknown as { element?: Element }).element ?? 'none');
+      const dead = e.takeDamage(damage * mul);
+      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul);
+      if (dead) {
+        if (e instanceof Enemy) this.onEnemyDeath(e);
+        else if (e instanceof Disciple) this.onDiscipleDeath(e);
+        else if (e instanceof Ancestor) this.onAncestorDeath(e);
+        else if (e instanceof Envoy) this.onEnvoyDeath();
+      }
+    }
+    if (this.godHand && this.godHand.active && !this.godHand.isDead) {
+      const d = Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y);
+      if (d < radius) {
+        const ang = Phaser.Math.Angle.Between(x, y, this.godHand.x, this.godHand.y);
+        if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) <= halfAngle) {
+          this.godHand.takeDamage(damage);
+        }
+      }
+    }
+  }
+
+  /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次 */
+  private damageWoodDragons(
+    x: number, y: number, radius: number, damage: number, element: Element,
+    opts: { slow?: { mul: number; duration: number }; knockback?: number } = {},
+  ): void {
+    const dragons = (this as unknown as { woodDragons?: WoodDragon[] }).woodDragons;
+    if (!dragons) return;
+    for (const d of [...dragons]) {
+      if (!d.active) continue;
+      if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
+      d.takeDamage(damage, element);
+      if (opts.slow) {
+        (d as unknown as { applySlow?: (m: number, dur: number) => void })
+          .applySlow?.(opts.slow.mul, opts.slow.duration);
+      }
+      if (opts.knockback) {
+        const a = Phaser.Math.Angle.Between(x, y, d.x, d.y);
+        (d as unknown as { applyKnockback?: (vx: number, vy: number) => void })
+          .applyKnockback?.(Math.cos(a) * opts.knockback, Math.sin(a) * opts.knockback);
+      }
+    }
+  }
+
   private onEnemyHit(e: Enemy, color: number = COLORS.LIGHTNING, mul = 1.0): void {
     this.drawHitFx(e.x, e.y, color);
 
@@ -2725,6 +3112,9 @@ export class GameScene extends Phaser.Scene {
         });
       }
     }
+
+    // 命中触发：目前没有法术声明 onHit，接线后新法术可直接复用（内置冷却见 SpellRuntime）
+    this.player?.notifySpellTrigger('onHit', { x: e.x, y: e.y });
   }
 
   /**
@@ -2893,6 +3283,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 敌人死亡 */
   private onEnemyDeath(e: Enemy): void {
+    this.player?.notifySpellTrigger('onKill', { x: e.x, y: e.y });
     this.addKill();
     // 妖兽统领死亡：500范围黑色爆发，对玩家施加3秒80%减速+3秒禁疗
     if (e.kind === 'boss') {

@@ -11,14 +11,12 @@ import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { boltAuraTexture } from '../systems/SpellFx';
 
+import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS } from '../systems/SpellConstants';
+
 /** 投射物默认的圆形判定半径（纹理 1×1，半径即判定半径） */
-const BASE_HIT_RADIUS = 8;
-/**
- * 定身寒针的伤害判定半径：基础 8 → 14.4（+80%）。
- * 冰针本体只有几像素宽、飞行速度 1500，判定过小会直接从怪身上"穿过去"，
- * 因此单独放大判定圈而不改外形。
- */
-export const ICE_NEEDLE_HIT_RADIUS = BASE_HIT_RADIUS * 1.8;
+const BASE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS;
+/** 定身寒针判定半径：由 SpellConstants 统一提供，避免运行时与实体各存一份 */
+export { ICE_NEEDLE_HIT_RADIUS };
 
 export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public damage: number;

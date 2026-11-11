@@ -6,12 +6,14 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { PlayerStats, SpellDef, getSpellDamage, getSpellHeal, getSpellInterval } from '../systems/UpgradeSystem';
+import { PlayerStats, SpellDef, getSpellInterval } from '../systems/UpgradeSystem';
 import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
-import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import { DebuffSystem, IDebuffable } from '../systems/DebuffSystem';
-import { getTreasureSpellBonus } from '../systems/TreasureSystem';
+import {
+  planSpell, MAIN_SPELL_TUNING, getTriggerCooldown,
+  SelfSpellEffect, SpellPoint, SpellTrigger,
+} from '../systems/SpellRuntime';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
@@ -61,6 +63,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private shieldTimer = 0;
   /** 五行法术计时器（按 spell.id 索引） */
   private spellTimers: Record<string, number> = {};
+  /** 最近目标缓存：事件型法术（onHit/onDamaged/onKill）没有 update 入参，用它取靶 */
+  private lastNearest: Phaser.Math.Vector2 | null = null;
+  /** 事件型法术的内置冷却（按 spell.id），见 SpellRuntime.getTriggerCooldown */
+  private triggerCooldowns: Record<string, number> = {};
+  /** 触发深度：防止事件型法术造成伤害后再次触发自己，形成无限连锁 */
+  private triggerDepth = 0;
   /** 木行加速 buff 计时 */
   private woodBuffTimer = 0;
   /** 木行加速倍率 */
@@ -155,6 +163,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   /** 每帧更新 */
   update(dt: number, moveX: number, moveY: number, nearestEnemy: Phaser.Math.Vector2 | null): void {
+    this.lastNearest = nearestEnemy;
     // 行走动画相位：移动时按步频推进，静止时缓慢呼吸
     this.animMoving = moveX * moveX + moveY * moveY > 0.02;
     this.animPhase = (this.animPhase + dt * (this.animMoving ? 8.4 : 2.2)) % (Math.PI * 2);
@@ -261,6 +270,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 计时器
+    for (const id in this.triggerCooldowns) {
+      if (this.triggerCooldowns[id] > 0) this.triggerCooldowns[id] -= dt;
+    }
     if (this.invuln > 0) this.invuln -= dt;
     if (this.shieldCooldown > 0) this.shieldCooldown -= dt;
     if (this.shieldTimer > 0) {
@@ -364,114 +376,59 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return this.stats.hpRegen + this.treasureHpRegenBonus;
   }
 
-  /** 施放五行法术 */
-  private castSpell(spell: SpellDef, nearest: Phaser.Math.Vector2 | null): void {
-    // 计算法宝加成
-    const treasureBonus = getTreasureSpellBonus(this.stats.equippedTreasures, spell.element);
-    const rangeMul = (spell.range ?? 1) * treasureBonus.rangeMul;
-    // 伤害统一由 getSpellDamage 计算：属性面板显示的是同一函数的返回值，
-    // 避免"两处各写一份公式"导致显示值与实际伤害脱节
-    const dmg = getSpellDamage(spell, this.stats) ?? 0;
+  /** 施放五行法术：分发统一走 SpellRuntime（按 type），场景只负责落地表现 */
+  private castSpell(
+    spell: SpellDef,
+    nearest: Phaser.Math.Vector2 | null,
+    source: SpellTrigger = 'auto',
+    origin?: SpellPoint,
+  ): void {
+    const plan = planSpell(spell, this.stats, {
+      x: this.x, y: this.y, nearest, source, origin,
+    }, MAIN_SPELL_TUNING);
 
-    switch (spell.id) {
-      case 'metal': {
-        // 庚金剑气：damageMul 倍金行伤害 + 中毒。
-        // 中毒比例与时长全部取自 SpellDef，施法侧不再硬编码数值；
-        // 时长跟 duration 走，进化时 duration ×1.5 会一并延长中毒。
-        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
-        const angle = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
-        const vx = Math.cos(angle) * 2000;  // 飞行速度2000
-        const vy = Math.sin(angle) * 2000;
-        this.scene.events.emit(
-          'spell-metal', this.x, this.y, vx, vy, dmg,
-          spell.poisonRatio ?? 0, spell.duration ?? 3,
-        );
+    for (const effect of plan.self) this.applySelfSpellEffect(effect);
+    if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
+  }
+
+  /** 自身类法术效果（治疗 / 加速 / 护盾）由施法者结算，场景只负责表现 */
+  private applySelfSpellEffect(effect: SelfSpellEffect): void {
+    switch (effect.kind) {
+      case 'buff': {
+        const before = this.hp;
+        this.heal(effect.heal);
+        this.woodSpeedMul = effect.speedMul;
+        this.woodBuffTimer = effect.duration;
+        // 治疗数字由场景的 buffFx 分支统一显示（effect.heal 为实际治疗量口径）
+        void before;
         break;
       }
-      case 'wood': {
-        // 治疗量吃木行 / 全局法术伤害加成（与面板显示同源）
-        const healAmount = getSpellHeal(spell, this.stats);
-        this.heal(healAmount);
-        this.woodSpeedMul = 1.3;
-        this.woodBuffTimer = spell.duration ?? 4;
-        this.scene.events.emit('spell-wood', this.x, this.y, healAmount);
+      case 'shield':
+        this.setEarthShield(effect.ratio, effect.duration);
         break;
+    }
+  }
+
+  /**
+   * 事件型法术的统一入口（onHit / onDamaged / onKill）。
+   *
+   * 目前没有法术声明这些触发源，接线后新法术可直接复用；
+   * `triggerDepth` + 每法术内置冷却防止「触发 → 造成伤害 → 再次触发」的无限连锁。
+   */
+  public notifySpellTrigger(source: SpellTrigger, origin?: SpellPoint): void {
+    if (this.triggerDepth > 0) return;
+    if (!this.stats.spells.some(s => s.trigger === source)) return;
+
+    this.triggerDepth++;
+    try {
+      for (const spell of this.stats.spells) {
+        if (spell.trigger !== source) continue;
+        if ((this.triggerCooldowns[spell.id] ?? 0) > 0) continue;
+        this.triggerCooldowns[spell.id] = getTriggerCooldown(spell);
+        this.castSpell(spell, this.lastNearest, source, origin);
       }
-      case 'water': {
-        this.scene.events.emit('spell-water', this.x, this.y, rangeMul, spell.value ?? 0.4, spell.duration ?? 3, dmg);
-        break;
-      }
-      case 'fire': {
-        this.scene.events.emit('spell-fire', this.x, this.y, rangeMul, dmg, spell.value ?? 200);
-        break;
-      }
-      case 'earth': {
-        // 厚土壁垒：抵挡投射物次数=叠加次数
-        const stacks = this.stats.spellStacks['earth'] ?? 1;
-        this.scene.events.emit('spell-earth', this.x, this.y, rangeMul, spell.duration ?? 4, dmg, stacks);
-        break;
-      }
-      // ===== 商店五行法术 =====
-      case 'shop_metal': {
-        this.scene.events.emit('spell-shop-metal', this.x, this.y, rangeMul, dmg);
-        break;
-      }
-      case 'shop_wood': {
-        this.scene.events.emit('spell-shop-wood', this.x, this.y, rangeMul, dmg, spell.value ?? 0.5, spell.duration ?? 4);
-        break;
-      }
-      case 'shop_water': {
-        // 定身寒针：向上下左右四个方向各发一枚，不再单发瞄准最近敌人
-        const speed = 1500;
-        for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-          this.scene.events.emit(
-            'spell-shop-water', this.x, this.y,
-            Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, spell.value ?? 2.5,
-          );
-        }
-        break;
-      }
-      case 'shop_fire': {
-        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
-        const angle = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
-        const vx = Math.cos(angle) * 630;  // 速度+20%（原525）
-        const vy = Math.sin(angle) * 630;
-        this.scene.events.emit('spell-shop-fire', this.x, this.y, vx, vy, dmg, rangeMul, spell.duration ?? 4);
-        break;
-      }
-      case 'shop_earth': {
-        // 坚震甲胄：护盾值 = 最大生命 × 比例 × 土行法术伤害加成
-        // （法宝的土行 damageMul 与全局法术伤害都算在 treasureBonus.damageMul 里）
-        const shieldRatio = (spell.value ?? 0.2) * treasureBonus.damageMul;
-        this.scene.events.emit('spell-shop-earth', this.x, this.y, shieldRatio, spell.duration ?? 5);
-        break;
-      }
-      case 'shop_earth2': {
-        // 巨门化暗：标记最近敌人位置，1秒后造成（70×层数 + 1.3倍伤害）土行伤害
-        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
-        this.scene.events.emit('spell-shop-earth2', target.x, target.y, dmg, rangeMul);
-        break;
-      }
-      // ===== 本批新增法术 =====
-      case 'thunder': {
-        // 九霄雷引：瞬发落雷，没有飞行时间，落点取最近敌人当前位置
-        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
-        this.scene.events.emit(
-          'spell-thunder', this.x, this.y, target.x, target.y,
-          dmg, rangeMul, spell.value ?? 0.5,
-        );
-        break;
-      }
-      case 'vine': {
-        // 荆棘缠藤：以自身为心的环形定身
-        this.scene.events.emit('spell-vine', this.x, this.y, dmg, rangeMul, spell.value ?? 1.2);
-        break;
-      }
-      case 'shop_metal2': {
-        // 千机飞刃：目标数与搜索半径都在场景侧统一处理
-        this.scene.events.emit('spell-shop-metal2', this.x, this.y, dmg, spell.value ?? 3);
-        break;
-      }
+    } finally {
+      this.triggerDepth--;
     }
   }
 

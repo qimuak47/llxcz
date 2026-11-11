@@ -15,9 +15,9 @@ import { viewW, viewH, applyRenderScale, snapFollowCamera, setFollowBounds } fro
 import Phaser from 'phaser';
 import { ArenaPlayer } from '../entities/ArenaPlayer';
 import { ArenaEnemy } from '../entities/ArenaEnemy';
-import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
+import { SpellProjectile } from '../entities/SpellProjectile';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
-import { PlayerStats, SpellDef, getSpellHeal } from '../systems/UpgradeSystem';
+import { PlayerStats } from '../systems/UpgradeSystem';
 import {
   ARENA_WAVES, ARENA_W, ARENA_H, ARENA_SPIRIT_PER_KILL, ARENA_KARMA_PER_KILL,
 } from '../systems/ArenaConfig';
@@ -25,6 +25,7 @@ import { getArenaCharacter, ArenaCharacterDef } from '../systems/ArenaCharacters
 import { rollBrawlEnemies, rollDuelEnemy, ArenaEnemyDef } from '../systems/ArenaEnemies';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import { Element, ELEMENT_COLORS, elementMultiplier } from '../systems/ElementSystem';
+import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { TalismanInventory, getTalisman } from '../systems/ArenaTalismans';
 import { Treasure } from '../systems/TreasureSystem';
@@ -268,12 +269,9 @@ export class ArenaScene extends Phaser.Scene {
       else if (attackType === 'water_bubble') this.doWaterBubble(x, y, dirX, dirY, dmg);
     });
 
-    // 玩家五行法术（ArenaPlayer 已算好伤害与法宝加成）
-    this.events.on('arena-player-spell', (
-      spell: SpellDef, x: number, y: number,
-      nearest: Phaser.Math.Vector2 | null, dmg: number, rangeMul: number,
-    ) => {
-      this.castSpell(spell, x, y, nearest, dmg, rangeMul);
+    // 玩家五行法术：ArenaPlayer 已通过 SpellRuntime 算好效果，场景只负责落地
+    this.events.on('spell-effects', (effects: WorldSpellEffect[]) => {
+      this.applySpellEffects(effects);
     });
 
     // 火焰漩涡：火球命中后在爆点生成持续漩涡（range 已含法宝范围加成）
@@ -332,186 +330,170 @@ export class ArenaScene extends Phaser.Scene {
   // ==================== 法术派发 ====================
 
   /**
-   * 按 SpellDef.type 落地为具体效果。
-   * 主线的 SpellDef 覆盖 10 种类型，此处实现竞技场单屏场景下有意义的全部类型。
+   * 世界效果落地：不再按 spell.id / type 分发，只按 effect.kind 执行。
+   * 法术的"打什么、打多远、打几次"全部由 SpellRuntime.planSpell 决定，
+   * 本场景只保留竞技场这一侧的表现差异（单屏尺度、墙降级为 AOE、标记发黑刀等）。
    */
-  private castSpell(
-    spell: SpellDef, x: number, y: number,
-    nearest: Phaser.Math.Vector2 | null, dmg: number, rangeMul: number,
-  ): void {
-    const range = (spell.range ?? 150) * rangeMul;
-    const element = spell.element;
+  private applySpellEffects(effects: WorldSpellEffect[]): void {
+    for (const effect of effects) this.applySpellEffect(effect);
+  }
 
-    switch (spell.type) {
+  private applySpellEffect(effect: WorldSpellEffect): void {
+    const element = effect.element;
+    switch (effect.kind) {
+      case 'projectile': {
+        const proj = new SpellProjectile(
+          this, effect.x, effect.y, effect.vx, effect.vy, effect.damage, element,
+        );
+        if (element === 'metal') proj.maxPierceOverride = 3;
+        this.addProjectile(proj, effect.vx, effect.vy);
+        break;
+      }
       case 'aoe': {
-        const dealt = this.aoeDamage(x, y, range, dmg, element);
-        // 主线的元素附加效果：水行减速、火行击退
-        if (dealt > 0) {
-          if (element === 'water') {
-            const slowMul = spell.value ?? 0.4;
-            const dur = spell.duration ?? 3;
-            for (const e of this.livingEnemies()) {
-              if (Phaser.Math.Distance.Between(x, y, e.x, e.y) < range) {
-                e.applySlow(slowMul, dur);
-              }
-            }
-          } else if (element === 'fire') {
-            const force = spell.value ?? 200;
-            for (const e of this.livingEnemies()) {
-              if (Phaser.Math.Distance.Between(x, y, e.x, e.y) < range) {
-                const a = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-                e.applyKnockback(Math.cos(a) * force, Math.sin(a) * force);
-              }
-            }
+        this.aoeDamage(effect.x, effect.y, effect.radius, effect.damage, element);
+        for (const e of this.livingEnemies()) {
+          if (Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y) >= effect.radius) continue;
+          if (effect.slow) e.applySlow(effect.slow.mul, effect.slow.duration);
+          if (effect.knockback) {
+            const a = Phaser.Math.Angle.Between(effect.x, effect.y, e.x, e.y);
+            e.applyKnockback(Math.cos(a) * effect.knockback, Math.sin(a) * effect.knockback);
           }
         }
-        const ring = this.add.circle(x, y, 10, ELEMENT_COLORS[element], 0.35)
-          .setStrokeStyle(3, ELEMENT_COLORS[element], 0.9).setDepth(WORLD_DEPTH.FX_LOW);
-        this.tweens.add({ targets: ring, scale: range / 10, alpha: 0, duration: 400, onComplete: () => ring.destroy() });
+        this.drawRingFx(effect.x, effect.y, effect.radius, ELEMENT_COLORS[element]);
+        break;
+      }
+      case 'cone': {
+        this.coneDamage(
+          effect.x, effect.y, effect.angle, effect.radius, effect.halfAngle,
+          effect.damage, element,
+        );
+        const fx = this.add.graphics().setDepth(WORLD_DEPTH.FX);
+        fx.fillStyle(ELEMENT_COLORS[element], 0.35);
+        fx.slice(
+          effect.x, effect.y, effect.radius,
+          effect.angle - effect.halfAngle, effect.angle + effect.halfAngle, false,
+        );
+        fx.fillPath();
+        this.tweens.add({ targets: fx, alpha: 0, duration: 250, onComplete: () => fx.destroy() });
+        this.cameras.main.shake(80, 0.004);
+        break;
+      }
+      case 'freeze': {
+        for (let i = 0; i < effect.directions; i++) {
+          const a = (i / effect.directions) * Math.PI * 2;
+          const proj = new SpellProjectile(
+            this, effect.x, effect.y,
+            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
+            effect.damage, element,
+          );
+          proj.freezeOnHit = true;
+          proj.freezeDuration = effect.freezeDuration;
+          proj.isIceNeedle = true;
+          proj.setHitRadius(effect.hitRadius);
+          proj.maxPierceOverride = 99;
+          this.addProjectile(proj, Math.cos(a) * effect.speed, Math.sin(a) * effect.speed);
+        }
+        break;
+      }
+      case 'volley': {
+        const targets = this.livingEnemies()
+          .map(e => ({ e, d: Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y) }))
+          .sort((a, b) => a.d - b.d)
+          .slice(0, effect.count);
+        for (const { e } of targets) {
+          const angle = Phaser.Math.Angle.Between(effect.x, effect.y, e.x, e.y);
+          const proj = new SpellProjectile(
+            this, effect.x, effect.y,
+            Math.cos(angle) * effect.speed, Math.sin(angle) * effect.speed,
+            effect.damage, element,
+          );
+          this.addProjectile(proj, Math.cos(angle) * effect.speed, Math.sin(angle) * effect.speed);
+        }
+        break;
+      }
+      case 'wall': {
+        // 竞技场单屏：土墙降级为一次土行范围伤害（既有差异）
+        this.aoeDamage(effect.x, effect.y, effect.radius, effect.damage, element);
+        this.drawRingFx(effect.x, effect.y, effect.radius, ELEMENT_COLORS[element]);
+        break;
+      }
+      case 'vortex': {
+        const proj = new SpellProjectile(
+          this, effect.x, effect.y, effect.vx, effect.vy, effect.damage, element,
+        );
+        proj.isFireball = true;
+        proj.isFireballVisual = true;
+        proj.vortexRange = effect.radius;
+        proj.vortexDuration = effect.duration;
+        proj.vortexDps = effect.damage * effect.dpsRatio;
+        this.addProjectile(proj, effect.vx, effect.vy);
         break;
       }
       case 'drain': {
-        // 草根汲取：范围内伤害 + 按比例吸血
-        const dealt = this.aoeDamage(x, y, range, dmg, element);
-        const lifesteal = spell.value ?? 0.3;
-        // 草藤领域：复用主线的地面领域表现（竞技场没有粒子池，只播贴图层）
-        spawnWoodDrainField(this, null, x, y, range, spell.duration ?? 1.6, () => this.player);
+        const dealt = this.aoeDamage(effect.x, effect.y, effect.radius, effect.damage, element);
+        spawnWoodDrainField(
+          this, null, effect.x, effect.y, effect.radius, effect.duration, () => this.player,
+        );
         if (dealt > 0) {
-          const hpBefore = this.player.hp;
-          this.player.heal(dealt * lifesteal);
-          const healed = this.player.hp - hpBefore;
+          const before = this.player.hp;
+          this.player.heal(dealt * effect.ratio);
+          const healed = this.player.hp - before;
           if (healed >= 1) {
             this.showFloatText(this.player.x, this.player.y - 36, `+${Math.round(healed)}`, '#81c784');
           }
         }
         break;
       }
-      case 'melee': {
-        // 杀伐之斧：朝最近敌人方向挥砍一个扇形
-        const angle = nearest
-          ? Phaser.Math.Angle.Between(x, y, nearest.x, nearest.y)
-          : 0;
-        // 判定与视觉共用同一个半张角：±30°（60° 扇形）
-        const halfAngle = Math.PI / 6;
-        const hitCount = this.coneDamage(x, y, angle, range, halfAngle, dmg, element);
-        const fx = this.add.graphics().setDepth(WORLD_DEPTH.FX);
-        fx.fillStyle(ELEMENT_COLORS[element], 0.35);
-        fx.slice(x, y, range, angle - halfAngle, angle + halfAngle, false);
-        fx.fillPath();
-        this.tweens.add({ targets: fx, alpha: 0, duration: 250, onComplete: () => fx.destroy() });
-        if (hitCount > 0) this.cameras.main.shake(80, 0.004);
-        break;
-      }
-      case 'freeze': {
-        // 定身寒针：向上下左右四个方向各发一枚冰针
-        const speed = 600;
-        for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-          const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, element);
-          proj.freezeOnHit = true;
-          proj.freezeDuration = spell.value ?? 2.5;
-          proj.isIceNeedle = true;  // 与主线定身寒针同一造型（细长冰针）
-          proj.setHitRadius(ICE_NEEDLE_HIT_RADIUS);  // 判定 +80%，与主线一致
-          proj.maxPierceOverride = 99;
-          this.addProjectile(proj, Math.cos(a) * speed, Math.sin(a) * speed);
-        }
-        break;
-      }
-      case 'mark': {
-        // 巨门化暗：对最近敌人方向打出高伤暗器
-        const angle = nearest ? Phaser.Math.Angle.Between(x, y, nearest.x, nearest.y) : 0;
-        const speed = 900;
-        const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, element);
-        proj.maxPierceOverride = 1;
-        proj.isEarthBlade = true;  // 巨门化暗：黑色刀锋，而不是默认宝剑
-        this.addProjectile(proj, Math.cos(angle) * speed, Math.sin(angle) * speed);
-        break;
-      }
-      case 'vortex': {
-        // 火焰漩涡：火球飞行命中后生成持续漩涡
-        const angle = nearest ? Phaser.Math.Angle.Between(x, y, nearest.x, nearest.y) : 0;
-        const speed = 420;
-        const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, element);
-        proj.isFireball = true;
-        proj.isFireballVisual = true;  // 翻滚火球造型（原先被画成宝剑）
-        proj.vortexRange = range;
-        proj.vortexDuration = spell.duration ?? 4;
-        proj.vortexDps = dmg * 0.25;
-        this.addProjectile(proj, Math.cos(angle) * speed, Math.sin(angle) * speed);
-        break;
-      }
-      case 'shield': {
-        // 坚震甲胄：按最大生命比例生成护盾
-        const ratio = spell.value ?? 0.1;
-        const amount = this.player.effectiveMaxHp * ratio;
-        this.player.setShield(amount, spell.duration ?? 5);
-        this.showFloatText(this.player.x, this.player.y - 34, `护盾 ${Math.round(amount)}`, '#a1887f');
-        break;
-      }
-      case 'buff': {
-        // 青木长生诀：回血 + 短暂加速（治疗量与主线同源，吃木行法宝加成）
-        const healAmount = getSpellHeal(spell, this.stats);
-        this.player.heal(healAmount);
-        this.player.applySpeedBuff(1.3, spell.duration ?? 4);
-        this.showFloatText(this.player.x, this.player.y - 34, `+${Math.round(healAmount)}`, '#66bb6a');
-        break;
-      }
-      case 'wall': {
-        // 土墙对单屏竞技场意义有限，降级为一次土行范围伤害
-        this.aoeDamage(x, y, range, dmg, element);
-        break;
-      }
-      // ===== 本批新增的类型：与主线同一套语义，只是舞台更小 =====
       case 'strike': {
-        // 九霄雷引：瞬发落雷（单点满伤 + 小范围溅射 + 短暂麻痹）
-        const tx = nearest ? nearest.x : x;
-        const ty = nearest ? nearest.y : y;
-        this.drawLightning(tx, ty - 220, tx, ty, COLORS.ELEMENT_METAL);
-        this.aoeDamage(tx, ty, range, dmg, element);
+        this.drawLightning(effect.tx, effect.ty - 220, effect.tx, effect.ty, COLORS.ELEMENT_METAL);
+        this.aoeDamage(effect.tx, effect.ty, effect.splash, effect.damage, element);
         for (const e of this.livingEnemies()) {
-          if (Phaser.Math.Distance.Between(tx, ty, e.x, e.y) < range) e.applySlow(0.15, spell.value ?? 0.5);
+          if (Phaser.Math.Distance.Between(effect.tx, effect.ty, e.x, e.y) < effect.splash) {
+            e.applySlow(0.15, effect.stunDuration);
+          }
         }
-        this.drawRingFx(tx, ty, range, ELEMENT_COLORS[element]);
+        this.drawRingFx(effect.tx, effect.ty, effect.splash, ELEMENT_COLORS[element]);
         break;
       }
       case 'root': {
-        // 荆棘缠藤：范围伤害 + 完全定身
-        this.aoeDamage(x, y, range, dmg, element);
+        this.aoeDamage(effect.x, effect.y, effect.radius, effect.damage, element);
         for (const e of this.livingEnemies()) {
-          if (Phaser.Math.Distance.Between(x, y, e.x, e.y) < range) e.applySlow(0, spell.value ?? 1.2);
+          if (Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y) < effect.radius) {
+            e.applySlow(0, effect.rootDuration);
+          }
         }
-        this.drawRingFx(x, y, range, ELEMENT_COLORS[element]);
+        this.drawRingFx(effect.x, effect.y, effect.radius, ELEMENT_COLORS[element]);
         break;
       }
-      case 'volley': {
-        // 千机飞刃：向最近 N 名敌人各射一枚
-        const count = Math.round(spell.value ?? 3);
-        const targets = this.livingEnemies()
-          .map(e => ({ e, d: Phaser.Math.Distance.Between(x, y, e.x, e.y) }))
-          .sort((a, b) => a.d - b.d)
-          .slice(0, count);
-        for (const { e } of targets) {
-          const angle = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-          const speed = 900;
-          const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, element);
-          this.addProjectile(proj, Math.cos(angle) * speed, Math.sin(angle) * speed);
-        }
-        break;
-      }
-      default: {
-        // 'projectile' 及其他：朝最近敌人发射元素投射物
-        const angle = nearest ? Phaser.Math.Angle.Between(x, y, nearest.x, nearest.y) : 0;
-        const speed = 700;
-        const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, element);
-        // 按元素选造型：默认分支是宝剑，水和土直接复用会变成"水剑/土剑"
-        if (element === 'water') { proj.applySlowOnHit = true; proj.isWaterFan = true; }
-        else if (element === 'fire') { proj.isFireballVisual = true; }
-        else if (element === 'earth') { proj.isEarthBlade = true; }
-        if (element === 'metal') proj.maxPierceOverride = 3;
+      case 'mark': {
+        // 竞技场既有差异：发射一枚黑色刀锋（主线是延迟落点 AOE）
+        const angle = Math.atan2(effect.y - this.player.y, effect.x - this.player.x);
+        const speed = 900;
+        const proj = new SpellProjectile(
+          this, this.player.x, this.player.y,
+          Math.cos(angle) * speed, Math.sin(angle) * speed,
+          effect.damage, element,
+        );
+        proj.maxPierceOverride = 1;
+        proj.isEarthBlade = true;
         this.addProjectile(proj, Math.cos(angle) * speed, Math.sin(angle) * speed);
         break;
       }
+      case 'buffFx': {
+        this.showFloatText(this.player.x, this.player.y - 34, `+${Math.round(effect.heal)}`, '#66bb6a');
+        break;
+      }
+      case 'shieldFx': {
+        const amount = this.player.effectiveMaxHp * effect.ratio;
+        this.showFloatText(this.player.x, this.player.y - 34, `护盾 ${Math.round(amount)}`, '#a1887f');
+        break;
+      }
     }
-    this.drawCastFx(x, y, element);
+    this.drawCastFx(
+      effect.kind === 'mark' ? this.player.x : effect.x,
+      effect.kind === 'mark' ? this.player.y : effect.y,
+      element,
+    );
   }
 
   /** 圆形范围伤害，返回实际造成的总伤害 */
