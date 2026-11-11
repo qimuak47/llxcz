@@ -42,11 +42,13 @@ export interface UpgradeEffect {
 }
 
 /**
- * 触发源：`auto` 由施法计时器驱动，其余由战斗事件唤起。
+ * 触发源：`auto` 由施法计时器驱动，`onHit / onDamaged / onKill` 由战斗事件唤起，
+ * `passive` 既不走计时器也不走事件 —— 它是一条常驻规则，由引擎在对应时机查询
+ * （见 `SpellRuntime.findDeflectSpell`）。
  * 定义放在这里（而非 SpellRuntime）是为了让 `SpellDef.trigger` 能直接引用，
  * 避免 SpellRuntime ↔ UpgradeSystem 的运行时循环依赖。
  */
-export type SpellTrigger = 'auto' | 'onHit' | 'onDamaged' | 'onKill';
+export type SpellTrigger = 'auto' | 'onHit' | 'onDamaged' | 'onKill' | 'passive';
 
 /** 五行法术定义 */
 export interface SpellDef {
@@ -55,12 +57,13 @@ export interface SpellDef {
   name: string;
   /**
    * 触发方式。
-   * - `auto`：按 `interval` 周期触发（当前全部法术）。
+   * - `auto`：按 `interval` 周期触发（当前多数法术）。
    * - `onHit` / `onDamaged` / `onKill`：由 `Player.notifySpellTrigger` 唤起，
    *   并受 `getTriggerCooldown()` 的内置冷却与 `triggerDepth` 连锁守卫约束。
+   * - `passive`：常驻规则，不施法（如「化刃为盾」改写弹体命中结果）。
    */
   trigger: SpellTrigger;
-  /** 自动触发间隔（秒） */
+  /** 自动触发间隔（秒）；`onDamaged` 等事件触发时用于推算内置冷却 */
   interval?: number;
   /** 法术类型 */
   type:
@@ -71,7 +74,13 @@ export interface SpellDef {
     /** 地面定身：范围伤害 + 完全定身（荆棘缠藤） */
     | 'root'
     /** 多目标点射：向最近的多个目标各射一发（千机飞刃） */
-    | 'volley';
+    | 'volley'
+    /** 受击反击：落点取攻击者位置而非自身（罡气反震） */
+    | 'counter'
+    /** 常驻偏转：敌方弹体命中时改为反向飞回，不结算伤害（化刃为盾） */
+    | 'deflect'
+    /** 自损爆发：先扣自身生命，再对全场结算（焚血符） */
+    | 'sacrifice';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
   /** 范围（像素） */
@@ -89,6 +98,14 @@ export interface SpellDef {
   valueScale?: 'up' | 'down';
   /** 命中中毒：每秒按目标最大生命的比例扣血（0.03 = 3%/秒），时长复用 duration */
   poisonRatio?: number;
+  /**
+   * 施法消耗自身**当前**生命的比例（0.08 = 8%）。
+   * 该扣血绕过无敌帧与土行护盾 —— 护盾不为法术付代价，且不会把玩家扣死（保底 1 点）。
+   * 仅 `type: 'sacrifice'` 使用。
+   */
+  hpCostRatio?: number;
+  /** 本次施法每击杀 1 名敌人回复的最大生命比例（0.02 = 2%）。仅 `type: 'sacrifice'` 使用 */
+  healOnKillRatio?: number;
   /** 描述 */
   desc: string;
   /** 是否已进化（5次叠加后） */
@@ -344,6 +361,48 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 4, type: 'mark',
       range: 300, damageMul: 1.3,
       desc: '化气为暗，对最近敌人造成 70×层数 + 1.3倍基础伤害',
+    } },
+  },
+  // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
+  // 金：罡气反震 —— 打破「全部法术都是 auto 计时器」这个最大公约数：
+  // 它不是周期施法，而是玩家**受伤**才触发，且落点取攻击者位置而不是自身。
+  // interval 只用于推算内置冷却（getTriggerCooldown → 1.5 s），不驱动施法。
+  {
+    id: 'shop_metal3', name: '罡气反震', desc: '金行：受击时向攻击者反震，定身并造成伤害',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_metal3', element: 'metal', name: '罡气反震',
+      trigger: 'onDamaged', interval: 3, type: 'counter',
+      range: 95, damageMul: 1.0, value: 0.8,
+      // 冷却不写死秒数：叠加会缩短 interval，冷却随之变短（这是它的成长方向）
+      desc: '每次受击，向攻击者方向反震，造成1倍伤害并定身0.8秒（有内置冷却）',
+    } },
+  },
+  // 土：化刃为盾 —— 打破「结算动词只有伤害 / 控制」这个公约数：
+  // 它不产生伤害，也不加减速，而是把敌方弹体**变成己方弹体**反向飞回。
+  // passive：不进 auto 计时器，也不被战斗事件唤起，由场景在弹体命中玩家时查询。
+  {
+    id: 'shop_earth3', name: '化刃为盾', desc: '土行：弹体命中时化为己方飞剑反打',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_earth3', element: 'earth', name: '化刃为盾',
+      trigger: 'passive', interval: 2.4, type: 'deflect',
+      damageMul: 1.6,
+      desc: '敌方弹体命中时不再受伤，改为化为己方飞剑反向飞回（每2.4秒一次）',
+    } },
+  },
+  // 火：焚血符 —— 打破「法术不花资源」这个公约数：
+  // 施法先扣自己的血，击杀再把血赚回来。hpCostRatio 是「当前生命」的比例，
+  // 所以越残血代价越小、收益占比越高，天然形成「搏命」的决策曲线。
+  {
+    id: 'shop_fire3', name: '焚血符', desc: '火行：燃血成符，全场高伤，击杀回血',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_fire3', element: 'fire', name: '焚血符',
+      trigger: 'auto', interval: 8, type: 'sacrifice',
+      range: 9999,  // 全屏：战场 2880×1620，取一个远大于对角线的半径
+      damageMul: 2.4, hpCostRatio: 0.08, healOnKillRatio: 0.02,
+      desc: '每8秒燃血成符，消耗当前生命8%，对全场敌人造成2.4倍火行伤害；每击杀1名敌人回复2%最大生命',
     } },
   },
 ];

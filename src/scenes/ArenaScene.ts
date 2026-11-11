@@ -205,7 +205,13 @@ export class ArenaScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!p.fromEnemy) return;
       if (this.player.isDead) return;
-      this.player.takeDamage(p.damage * elementMultiplier(p.element, this.player.element));
+      // 化刃为盾：偏转在扣血之前判定 —— 偏转成功这一下完全免伤，
+      // 否则「偏转」就退化成了「减伤」。
+      if (this.tryDeflectProjectile(p)) return;
+      this.player.takeDamage(
+        p.damage * elementMultiplier(p.element, this.player.element),
+        { x: p.x, y: p.y },
+      );
       this.drawHitFx(this.player.x, this.player.y, ELEMENT_COLORS[p.element]);
       p.destroy();
     });
@@ -224,6 +230,21 @@ export class ArenaScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 化刃为盾的落地（竞技场）：把敌方弹体偏转回敌方，本次不结算伤害。
+   * 与主线同名方法保持同一手感；竞技场没有土墙，只有「命中玩家」这一个入口。
+   */
+  private tryDeflectProjectile(p: SpellProjectile): boolean {
+    // 先判断能否偏转，再消费冷却
+    if (!p.canDeflect()) return false;
+    const damage = this.player.consumeDeflectCharge();
+    if (damage === null) return false;
+    if (!p.deflect(damage)) return false;
+    this.drawRingFx(p.x, p.y, 40, COLORS.ELEMENT_EARTH);
+    this.showFloatText(this.player.x, this.player.y - 34, '化刃为盾', '#a1887f');
+    return true;
+  }
+
   // ==================== 事件 ====================
 
   private createEvents(): void {
@@ -233,8 +254,9 @@ export class ArenaScene extends Phaser.Scene {
     // （第 N 波时一次敌方施法会发射 N 发投射物）。
     // 注意不能 removeAllListeners() 全清，会连带清掉 Phaser 内部事件。
     const customEvents = [
-      'arena-enemy-spell', 'arena-player-attack', 'arena-player-spell',
+      'arena-enemy-spell', 'arena-player-attack',
       'arena-enemy-aura', 'arena-enemy-summon', 'spawn-fire-vortex',
+      'arena-hp-cost',
     ];
     for (const evt of customEvents) {
       this.events.removeAllListeners(evt);
@@ -274,6 +296,12 @@ export class ArenaScene extends Phaser.Scene {
       this.applySpellEffects(effects);
     });
 
+    // 法术自损（焚血符）：单独一条事件，不与「受伤」混用
+    this.events.on('arena-hp-cost', (x: number, y: number, cost: number) => {
+      if (cost < 1) return;
+      this.showFloatText(x, y - 14, `-${Math.round(cost)}`, '#ff7043');
+    });
+
     // 火焰漩涡：火球命中后在爆点生成持续漩涡（range 已含法宝范围加成）
     this.events.on('spawn-fire-vortex', (
       x: number, y: number, range: number, duration: number, dps: number,
@@ -287,7 +315,10 @@ export class ArenaScene extends Phaser.Scene {
     this.events.on('arena-enemy-aura', (x: number, y: number, range: number, dmg: number, element: string) => {
       const d = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (d < range && !this.player.isDead) {
-        this.player.takeDamage(dmg * elementMultiplier(element as Element, this.player.element));
+        this.player.takeDamage(
+          dmg * elementMultiplier(element as Element, this.player.element),
+          { x, y },
+        );
         this.drawHitFx(this.player.x, this.player.y, COLORS.DANGER);
       }
       const ring = this.add.circle(x, y, 10, 0xff5722, 0.3).setStrokeStyle(3, COLORS.LIGHTNING, 0.6).setDepth(12);
@@ -486,6 +517,27 @@ export class ArenaScene extends Phaser.Scene {
       case 'shieldFx': {
         const amount = this.player.effectiveMaxHp * effect.ratio;
         this.showFloatText(this.player.x, this.player.y - 34, `护盾 ${Math.round(amount)}`, '#a1887f');
+        break;
+      }
+      case 'sacrifice': {
+        // 自损爆发：屏幕级表现（竞技场单屏，全屏 = 整个战场）
+        this.cameras.main.flash(160, 255, 96, 32, false);
+        this.cameras.main.shake(180, 0.012);
+        let kills = 0;
+        for (const e of this.livingEnemies()) {
+          if (Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y) >= effect.radius) continue;
+          e.takeDamage(effect.damage * elementMultiplier(effect.element, e.element as Element));
+          if (e.isDead) kills++;
+          this.drawHitFx(e.x, e.y, ELEMENT_COLORS[element]);
+        }
+        if (kills > 0) {
+          const before = this.player.hp;
+          this.player.heal(this.player.effectiveMaxHp * effect.healOnKillRatio * kills);
+          const healed = this.player.hp - before;
+          if (healed >= 1) {
+            this.showFloatText(this.player.x, this.player.y - 36, `+${Math.round(healed)}`, '#81c784');
+          }
+        }
         break;
       }
     }
@@ -908,7 +960,7 @@ export class ArenaScene extends Phaser.Scene {
       // 贴身接触伤害
       const d = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
       if (d < CONTACT_RANGE) {
-        this.player.takeDamage(e.damage * dt * CONTACT_DAMAGE_RATE);
+        this.player.takeDamage(e.damage * dt * CONTACT_DAMAGE_RATE, { x: e.x, y: e.y });
       }
     }
   }

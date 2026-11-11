@@ -236,6 +236,8 @@ const CUSTOM_SCENE_EVENTS = [
   'spell-shop-metal', 'spell-shop-wood', 'spell-shop-water', 'spell-shop-fire', 'spell-shop-earth', 'spell-shop-earth2',
   'earth-shield-reflect',
   'player-hit', 'player-dead',
+  /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
+  'player-hp-cost',
   'envoy-spawn', 'envoy-update', 'envoy-dead', 'envoy-shared-fate',
   'boss-spawn', 'boss-dead',
   'ui-update', 'magnetic-burst',
@@ -1080,7 +1082,7 @@ export class GameScene extends Phaser.Scene {
       const lastHit = (e as any)._lastDebuffTime ?? 0;
       if (now - lastHit < 500) return;  // 0.5秒冷却
       (e as any)._lastDebuffTime = now;
-      p.takeDamage(e.damage);
+      p.takeDamage(e.damage, { x: e.x, y: e.y });
       // 根据小怪种类施加debuff
       if (e.kind === 'rabbit') {
         // 缠绕：减速99%，0.6秒
@@ -1110,21 +1112,21 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.disciples, this.player, (disc, player) => {
       const d = disc as Disciple;
       const p = player as Player;
-      p.takeDamage(d.damage);
+      p.takeDamage(d.damage, { x: d.x, y: d.y });
     });
 
     // 神使 vs 玩家（接触伤害，更高）
     this.physics.add.overlap(this.envoys, this.player, (env, player) => {
       const e = env as Envoy;
       const p = player as Player;
-      p.takeDamage(e.damage);
+      p.takeDamage(e.damage, { x: e.x, y: e.y });
     });
 
     // 老祖 vs 玩家（接触伤害）
     this.physics.add.overlap(this.ancestors, this.player, (anc, player) => {
       const a = anc as Ancestor;
       const p = player as Player;
-      p.takeDamage(a.damage);
+      p.takeDamage(a.damage, { x: a.x, y: a.y });
     });
 
     // 神之手 vs 玩家（接触伤害）
@@ -1163,7 +1165,11 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!(p as any).fromEnemy) return;
       const pl = player as Player;
-      pl.takeDamage(p.damage);
+      // 化刃为盾：结算动词是「偏转」，不是「抵消」也不是「减免」——
+      // 弹体本身变成己方的飞回去，玩家这一下完全免伤。
+      // 判定放在扣血之前：偏转成功就不该再走任何受伤分支（否则等于减伤而不是偏转）。
+      if (this.tryDeflectProjectile(p, pl)) return;
+      pl.takeDamage(p.damage, { x: p.x, y: p.y });
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
         pl.applyBurn?.((p as any).burnDps, (p as any).burnDuration);
@@ -1497,7 +1503,7 @@ export class GameScene extends Phaser.Scene {
       });
       const dist = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (dist < 200) {  // 碎裂范围200
-        this.player.takeDamage(dmg);
+        this.player.takeDamage(dmg, { x, y });
         // 碎裂飞溅眩晕1秒
         DebuffSystem.applyDebuff(this.player.debuffContainer, 'stun', 0.7);  // 碎裂眩晕0.7秒
       }
@@ -1907,7 +1913,7 @@ export class GameScene extends Phaser.Scene {
       // 范围伤害+燃烧
       const dist = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (dist < fireRange) {
-        this.player.takeDamage(dmg);
+        this.player.takeDamage(dmg, { x, y });
         this.player.applyBurn?.(dmg * 0.3, 5);
       }
       this.cameras.main.shake(300, 0.015);
@@ -1928,8 +1934,14 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 玩家受击
-    this.events.on('player-hit', (x: number, y: number, amount?: number) => {
-      this.player?.notifySpellTrigger('onDamaged', { x, y });
+    // 注意：护盾恢复也复用本事件（只是为了走一次闪烁），因此受击响应必须按 amount 判定，
+    // 否则「回盾」会凭空触发一次反击。
+    this.events.on('player-hit', (x: number, y: number, amount?: number, ox?: number, oy?: number) => {
+      if (amount !== undefined && amount > 0) {
+        // 攻击来源坐标用于决定反击方向；拿不到就交给 planSpell 退化为「最近敌人」
+        const origin = ox !== undefined && oy !== undefined ? { x: ox, y: oy } : undefined;
+        this.player?.notifySpellTrigger('onDamaged', origin);
+      }
       this.cameras.main.shake(80, 0.005);
       this.drawHitFx(x, y, COLORS.DANGER);
       // 护盾恢复等场景也会 emit 本事件但不带伤害值，只有真实掉血才飘红字
@@ -1940,6 +1952,14 @@ export class GameScene extends Phaser.Scene {
           { size: 15, life: 0.7, vy: -58 },
         );
       }
+    });
+
+    // 法术自损（焚血符）：单独一条事件，不复用 player-hit
+    // —— 自损既不是「受伤」也不该触发受击反击，混用会让罡气反震靠烧血自我循环。
+    this.events.on('player-hp-cost', (x: number, y: number, cost: number) => {
+      if (cost < 1) return;
+      this.emitFloatText(x, y - 14, `-${Math.round(cost)}`, COLORS.ELEMENT_FIRE,
+        { size: 14, life: 0.7, vy: -58 });
     });
 
     // 玩家死亡
@@ -2931,6 +2951,27 @@ export class GameScene extends Phaser.Scene {
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 72);
         break;
       }
+      case 'sacrifice': {
+        // 自损爆发：屏幕级表现，不做「从落点扩散的元素环」（半径是全屏，扩散动画会失真）
+        this.cameras.main.flash(160, 255, 96, 32, false);
+        this.shakeSpell(180, 0.012);
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 260);
+        // 回血按「本次结算的击杀数」算，不走全局击杀计数：
+        // 它必须是这一发焚血符的战果，否则余烬里的补刀也会给回血。
+        let kills = 0;
+        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          onKill: () => { kills++; },
+        });
+        this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+        this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+        if (kills > 0 && this.player?.active) {
+          const before = this.player.hp;
+          this.player.heal(this.player.stats.maxHp * effect.healOnKillRatio * kills);
+          const healed = this.player.hp - before;
+          if (healed >= 1) this.showHealFloat(this.player.x, this.player.y, healed);
+        }
+        break;
+      }
     }
   }
 
@@ -2947,6 +2988,8 @@ export class GameScene extends Phaser.Scene {
       /** 已单独结算过的目标，避免二次入伤 */
       exclude?: SpiritTarget[];
       onHit?: (e: SpiritTarget) => void;
+      /** 本次结算造成的击杀（供「按击杀回血」这类效果使用） */
+      onKill?: () => void;
     } = {},
   ): number {
     const all: SpiritTarget[] = [
@@ -2976,6 +3019,7 @@ export class GameScene extends Phaser.Scene {
       }
       opts.onHit?.(e);
       if (dead) {
+        opts.onKill?.();
         if (e instanceof Enemy) this.onEnemyDeath(e);
         else if (e instanceof Disciple) this.onDiscipleDeath(e);
         else if (e instanceof Ancestor) this.onAncestorDeath(e);
@@ -3173,6 +3217,33 @@ export class GameScene extends Phaser.Scene {
     else if (target instanceof Ancestor) this.onAncestorDeath(target);
     else if (target instanceof Envoy) this.onEnvoyDeath();
     else this.onEnemyDeath(target as Enemy);
+  }
+
+  /**
+   * 化刃为盾的落地：尝试把一发敌方弹体偏转回敌方。
+   *
+   * 两个入口共用这一处（玩家被打中 / 土墙拦下弹体），保证「偏转」只有一种手感：
+   *   - 玩家被弹体命中 → 完全免伤，弹体反向飞回
+   *   - 土墙拦截弹体 → 墙照常消耗一次抵挡次数，但弹体不是消失而是被弹回去
+   *
+   * 弹体类型不支持偏转时（石柱 / 火球 / 冰晶）返回 false，调用方继续走原有逻辑。
+   */
+  private tryDeflectProjectile(p: SpellProjectile, pl: Player): boolean {
+    // 先判断能否偏转，再消费冷却 —— 否则一发石柱会把这次机会白白吃掉
+    if (!p.canDeflect()) return false;
+    const damage = pl.consumeDeflectCharge();
+    if (damage === null) return false;
+    if (!p.deflect(damage)) return false;
+    // 偏转反馈：土黄色冲击环 + 弹体被「推」回去的方向感
+    const fx = this.add.circle(p.x, p.y, 8, COLORS.ELEMENT_EARTH, 0)
+      .setStrokeStyle(3, COLORS.ELEMENT_EARTH, 0.95)
+      .setDepth(WORLD_DEPTH.FX_TOP);
+    this.tweens.add({
+      targets: fx, scale: 3.2, alpha: 0, duration: 260,
+      onComplete: () => fx.destroy(),
+    });
+    playElementCast(this, this.emitParticle, 'earth', p.x, p.y, 60, 'muzzle');
+    return true;
   }
 
   /**
@@ -5881,7 +5952,7 @@ export class GameScene extends Phaser.Scene {
         const inRange = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y) < FIRE_BLAST_RANGE;
         // takeDamage 返回 true 表示"这一下被吃掉了"（掉血 or 护盾吸收），可以移除；
         // 返回 false 说明玩家还在无敌帧里，留到下帧再判。
-        if (inRange && this.player.takeDamage(t.dmg)) {
+        if (inRange && this.player.takeDamage(t.dmg, { x: t.x, y: t.y })) {
           this.removeFireTalisman(i);
           continue;
         }
@@ -6128,7 +6199,7 @@ export class GameScene extends Phaser.Scene {
         for (const rp of rockPositions) {
           const d = Phaser.Math.Distance.Between(rp.x, rp.y, this.player.x, this.player.y);
           if (d < 20) {
-            this.player.takeDamage(this.godHand.damage * 0.5);
+            this.player.takeDamage(this.godHand.damage * 0.5, { x: rp.x, y: rp.y });
           }
         }
         // 手动检测投射物命中神之手
@@ -6190,7 +6261,7 @@ export class GameScene extends Phaser.Scene {
         // 冲撞碰撞（施加2秒撕裂+基础伤害+5）
         const dist = Phaser.Math.Distance.Between(d.x, d.y, this.player.x, this.player.y);
         if (dist < 20 && !d.hitPlayer) {
-          this.player.takeDamage(d.damage + 5);
+          this.player.takeDamage(d.damage + 5, { x: d.x, y: d.y });
           DebuffSystem.applyDebuff(this.player.debuffContainer, 'tear', 2);
           d.hitPlayer = true;
         }
@@ -6274,7 +6345,9 @@ export class GameScene extends Phaser.Scene {
             const fx = this.add.circle(p.x, p.y, 6, COLORS.ELEMENT_EARTH, 0.8);
             fx.setDepth(WORLD_DEPTH.FX_TOP);
             this.tweens.add({ targets: fx, scale: 2, alpha: 0, duration: 300, onComplete: () => fx.destroy() });
-            p.cancel();
+            // 有化刃为盾时，这一发不是消失而是被弹回去（墙照样消耗一次抵挡次数）
+            const deflected = this.player ? this.tryDeflectProjectile(p, this.player) : false;
+            if (!deflected) p.cancel();
             w.blockCharges--;
             break;
           }

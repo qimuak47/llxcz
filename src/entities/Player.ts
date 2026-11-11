@@ -6,13 +6,14 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { PlayerStats, SpellDef, getSpellInterval } from '../systems/UpgradeSystem';
+import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../systems/UpgradeSystem';
 import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import { DebuffSystem, IDebuffable } from '../systems/DebuffSystem';
 import {
-  planSpell, MAIN_SPELL_TUNING, getTriggerCooldown,
-  SelfSpellEffect, SpellPoint, SpellTrigger,
+  planSpell, MAIN_SPELL_TUNING, getTriggerCooldown, getDeflectCooldown,
+  findDeflectSpell,
+  SelfSpellEffect, SpellPoint, SpellTrigger, WorldSpellEffect,
 } from '../systems/SpellRuntime';
 
 import { WORLD_DEPTH } from '../utils/depth';
@@ -305,6 +306,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 五行法术触发（眩晕时无法释放）
+    // `trigger !== 'auto'` 同时排除了事件触发型与 `passive`（化刃为盾等常驻规则）法术
     if (!isStunned) {
       for (const spell of this.stats.spells) {
         if (spell.trigger !== 'auto') continue;
@@ -391,7 +393,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
   }
 
-  /** 自身类法术效果（治疗 / 加速 / 护盾）由施法者结算，场景只负责表现 */
+  /** 自身类法术效果（治疗 / 加速 / 护盾 / 自损）由施法者结算，场景只负责表现 */
   private applySelfSpellEffect(effect: SelfSpellEffect): void {
     switch (effect.kind) {
       case 'buff': {
@@ -406,17 +408,41 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       case 'shield':
         this.setEarthShield(effect.ratio, effect.duration);
         break;
+      case 'hpCost': {
+        // 直接改 hp：不经 takeDamage，因此不吃无敌帧、不吃土行护盾、不触发受击事件。
+        // 「护盾替法术付代价」会让消耗类法术彻底失去意义，也会让 onDamaged 反击自我循环。
+        // 保底 1 点：法术可以把自己逼到残血，但不该直接替玩家按下死亡。
+        const cost = Math.min(this.hp * effect.ratio, Math.max(0, this.hp - 1));
+        if (cost <= 0) break;
+        this.hp -= cost;
+        this.scene.events.emit('player-hp-cost', this.x, this.y, cost);
+        break;
+      }
     }
+  }
+
+  /**
+   * 化刃为盾：尝试消费一次偏转。
+   * 成功时返回本次偏转应有的伤害（0 表示没有该法术或还在冷却）。
+   * 冷却写在 `triggerCooldowns` 里，与事件型法术共用同一份 update(dt) 递减。
+   */
+  public consumeDeflectCharge(): number | null {
+    const spell = findDeflectSpell(this.stats, this.triggerCooldowns);
+    if (!spell) return null;
+    this.triggerCooldowns[spell.id] = getDeflectCooldown(spell);
+    return getSpellDamage(spell, this.stats) ?? 0;
   }
 
   /**
    * 事件型法术的统一入口（onHit / onDamaged / onKill）。
    *
-   * 目前没有法术声明这些触发源，接线后新法术可直接复用；
    * `triggerDepth` + 每法术内置冷却防止「触发 → 造成伤害 → 再次触发」的无限连锁。
    */
   public notifySpellTrigger(source: SpellTrigger, origin?: SpellPoint): void {
     if (this.triggerDepth > 0) return;
+    // 已经死了就别再触发：`player-hit` 是在判定死亡之前 emit 的，
+    // 不加这一条会让「致命一击」顺带放一次反击，在死亡动画里留下孤儿特效。
+    if (this.hp <= 0) return;
     if (!this.stats.spells.some(s => s.trigger === source)) return;
 
     this.triggerDepth++;
@@ -648,8 +674,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     else this.bodyArt.setTint(this.debuffTint);
   }
 
-  /** 受伤 */
-  takeDamage(amount: number): boolean {
+  /**
+   * 受伤。
+   * `origin` 为攻击者 / 攻击来源的位置，仅供受击响应类法术（罡气反震）取朝向。
+   * 拿不到时留空，由 `lastNearest` 兜底。
+   */
+  takeDamage(amount: number, origin?: SpellPoint): boolean {
     if (this.invuln > 0) return false;
     // 磁场护体：触发护盾抵挡一次
     if (this.stats.hasShield && this.shieldCooldown <= 0 && !this.shieldActive) {
@@ -691,8 +721,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (amount >= this.stats.maxHp * 0.03) {
       this.scene.cameras.main.flash(100, 255, 59, 59, false);
     }
-    // 第三个参数为实际掉血量，仅供飘字系统；护盾恢复等其他 emit 不传，不会显示数字
-    this.scene.events.emit('player-hit', this.x, this.y, amount);
+    // 第三个参数为实际掉血量，仅供飘字系统；护盾恢复等其他 emit 不传，不会显示数字。
+    // 第 4/5 个参数是攻击来源坐标，受击反击类法术据此决定反击方向。
+    this.scene.events.emit('player-hit', this.x, this.y, amount, origin?.x, origin?.y);
     if (this.hp <= 0) {
       this.hp = 0;
       this.scene.events.emit('player-dead');

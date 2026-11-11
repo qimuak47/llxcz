@@ -8,9 +8,10 @@
  *   - 法宝常驻属性走 TreasureSystem.sumTreasurePassiveBonus（幂等重算，非累加）
  */
 import Phaser from 'phaser';
-import { PlayerStats, SpellDef, getSpellInterval } from '../systems/UpgradeSystem';
+import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../systems/UpgradeSystem';
 import {
-  planSpell, ARENA_SPELL_TUNING, getTriggerCooldown,
+  planSpell, ARENA_SPELL_TUNING, getTriggerCooldown, getDeflectCooldown,
+  findDeflectSpell,
   SelfSpellEffect, SpellPoint, SpellTrigger,
 } from '../systems/SpellRuntime';
 import { ArenaCharAppearance } from '../systems/ArenaCharacters';
@@ -312,12 +313,32 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
       case 'shield':
         this.setShield(this.effectiveMaxHp * effect.ratio, effect.duration);
         break;
+      case 'hpCost': {
+        // 与主线同一口径：绕过护盾、绕过无敌帧、保底 1 点
+        const cost = Math.min(this.hp * effect.ratio, Math.max(0, this.hp - 1));
+        if (cost <= 0) break;
+        this.hp -= cost;
+        this.scene.events.emit('arena-hp-cost', this.x, this.y, cost);
+        break;
+      }
     }
+  }
+
+  /**
+   * 化刃为盾：尝试消费一次偏转。返回本次偏转的伤害（null = 没有该法术或正在冷却）。
+   */
+  public consumeDeflectCharge(): number | null {
+    const spell = findDeflectSpell(this.stats, this.triggerCooldowns);
+    if (!spell) return null;
+    this.triggerCooldowns[spell.id] = getDeflectCooldown(spell);
+    return getSpellDamage(spell, this.stats) ?? 0;
   }
 
   /** 事件型法术统一入口（onHit / onDamaged / onKill），与主线同构 */
   public notifySpellTrigger(source: SpellTrigger, origin?: SpellPoint): void {
     if (this.triggerDepth > 0) return;
+    // 已阵亡不再触发（与主线同口径）
+    if (this.isDead || this.hp <= 0) return;
     if (!this.stats.spells.some(s => s.trigger === source)) return;
 
     this.triggerDepth++;
@@ -333,8 +354,11 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  /** 造成伤害经过护盾与防御减免 */
-  takeDamage(amount: number): void {
+  /**
+   * 造成伤害经过护盾与防御减免。
+   * `origin` 为攻击来源坐标，供受击响应类法术（罡气反震）取朝向。
+   */
+  takeDamage(amount: number, origin?: SpellPoint): void {
     if (this.isDead) return;
     let remain = amount;
     // 护盾优先吸收
@@ -350,6 +374,9 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
       if (this.hp <= 0) {
         this.hp = 0;
         this.isDead = true;
+      } else {
+        // 只有真的掉血才触发受击响应；护盾全吸收不算「受伤」
+        this.notifySpellTrigger('onDamaged', origin);
       }
     }
   }

@@ -86,10 +86,15 @@ export const ARENA_SPELL_TUNING: SpellTuning = {
   shieldScalesWithBonus: false,
 };
 
-/** 由施法者自身结算的效果（治疗 / 加速 / 护盾） */
+/** 由施法者自身结算的效果（治疗 / 加速 / 护盾 / 自损） */
 export type SelfSpellEffect =
   | { kind: 'buff'; heal: number; speedMul: number; duration: number }
-  | { kind: 'shield'; ratio: number; duration: number };
+  | { kind: 'shield'; ratio: number; duration: number }
+  /**
+   * 自损：按**当前生命**比例扣血。
+   * 必须绕过 invuln 与土行护盾 —— 否则护盾会替法术付代价，而「付代价」正是这个法术的机制本身。
+   */
+  | { kind: 'hpCost'; ratio: number };
 
 /** 交给场景落地的效果。场景只读这些字段，不再回查 SpellDef。 */
 export type WorldSpellEffect =
@@ -144,7 +149,18 @@ export type WorldSpellEffect =
       damage: number; element: Element;
     }
   | { kind: 'buffFx'; x: number; y: number; element: Element; heal: number }
-  | { kind: 'shieldFx'; x: number; y: number; element: Element; ratio: number };
+  | { kind: 'shieldFx'; x: number; y: number; element: Element; ratio: number }
+  /**
+   * 自损爆发：全屏范围伤害，并按「本次击杀数」回血。
+   * 与 `aoe` 分开是因为它的表现是屏幕级（闪红 + 震屏），
+   * 而不是从落点扩散的元素环 —— 半径写 9999 去套 aoe 会让扩散动画失真。
+   */
+  | {
+      kind: 'sacrifice'; x: number; y: number; radius: number;
+      damage: number; element: Element;
+      /** 每击杀 1 名敌人回复的最大生命比例 */
+      healOnKillRatio: number;
+    };
 
 export interface SpellPlan {
   spell: SpellDef;
@@ -160,6 +176,32 @@ export interface SpellPlan {
  */
 export function getTriggerCooldown(spell: SpellDef): number {
   return Math.max(0.2, Math.min(1.5, (spell.interval ?? 3) * 0.5));
+}
+
+/**
+ * 偏转的冷却。与 `getTriggerCooldown` 同源思路，但这里直接把 `interval` 当作用户可读的
+ * 「每 N 秒可偏转一次」，不再做 0.5 倍压缩 —— 面板文案与实际节奏必须一致。
+ */
+export function getDeflectCooldown(spell: SpellDef): number {
+  return Math.max(0.3, spell.interval ?? 2.4);
+}
+
+/**
+ * 取一个「可用的」偏转法术（化刃为盾）。
+ *
+ * 冷却与事件触发类法术共用 `triggerCooldowns`，但仍由施法者自己递减，
+ * 保证「游戏逻辑时间只走 update(dt)」这条约定不被打破。
+ */
+export function findDeflectSpell(
+  stats: PlayerStats,
+  cooldowns: Record<string, number>,
+): SpellDef | null {
+  for (const spell of stats.spells) {
+    if (spell.type !== 'deflect') continue;
+    if ((cooldowns[spell.id] ?? 0) > 0) continue;
+    return spell;
+  }
+  return null;
 }
 
 /** 按法术类型产出施法计划；伤害 / 治疗 / 间隔全部走 UpgradeSystem 的单一公式 */
@@ -307,6 +349,34 @@ export function planSpell(
         kind: 'mark',
         x: target.x, y: target.y, radius: range,
         damage, element,
+      });
+      break;
+    }
+    case 'counter': {
+      // 落点取**攻击者**位置（ctx.origin），这是与所有「以自身为心」法术的根本差异。
+      // 拿不到攻击者（例如脚本伤害 / 环境伤害）时退化为最近敌人，再退化为自身。
+      const at = ctx.origin ?? { x: target.x, y: target.y };
+      world.push({
+        kind: 'aoe',
+        x: at.x, y: at.y, radius: range,
+        damage, element,
+        // 定身用 slow.mul = 0（完全停住），与荆棘缠藤同一套判定
+        slow: { mul: 0, duration: spell.value ?? 0.8 },
+      });
+      break;
+    }
+    case 'deflect': {
+      // 常驻规则，没有「施法」这一动作：不产出任何 self / world 指令。
+      // 场景在敌方弹体命中玩家时调用 findDeflectSpell() 查询并消费冷却。
+      break;
+    }
+    case 'sacrifice': {
+      self.push({ kind: 'hpCost', ratio: spell.hpCostRatio ?? 0.08 });
+      world.push({
+        kind: 'sacrifice',
+        x: ctx.x, y: ctx.y, radius: range,
+        damage, element,
+        healOnKillRatio: spell.healOnKillRatio ?? 0.02,
       });
       break;
     }

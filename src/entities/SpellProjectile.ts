@@ -215,6 +215,64 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.destroy();
   }
 
+  /**
+   * 这发弹体能否被偏转（化刃为盾）。
+   * 单独抽出来，是为了让调用方在**消费偏转冷却之前**就能判断 ——
+   * 否则一发石柱会把这次偏转机会白白吃掉，而它根本不会被弹回去。
+   */
+  canDeflect(): boolean {
+    if (!this.active || this.canceled) return false;
+    if (!this.fromEnemy) return false;
+    // 命中即触发落地效果（原地碎裂 / 生成漩涡）的弹体不参与偏转：语义会自相矛盾
+    if (this.isPillar || this.isFireball || this.spawnVortexOnHit) return false;
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    if (!body) return false;
+    return body.velocity.x !== 0 || body.velocity.y !== 0;
+  }
+
+  /**
+   * 偏转（化刃为盾）：把这发敌方弹体转成己方弹体，沿原速度反向飞回。
+   *
+   * 与 `cancel()` 的区别是**不销毁对象** —— 结算动词从「抵消」变成「反打」。
+   * 三件事必须一起做，否则会出现「命中自己 / 重复命中 / 二次抵消」：
+   *   1. `fromEnemy = false` + `ownerEnemy = null`（否则下一帧还会判定命中玩家）
+   *   2. `hitSet.clear()`（否则飞回后敌人全在「已命中」集合里，一个都不掉血）
+   *   3. `canceled` 复位 + 寿命重算（否则可能刚好到时间瞬间消失）
+   *
+   * @param damage 偏转后造成的伤害（取自偏转法术自身的面板，而不是敌方弹体的伤害）
+   * @returns 是否成功偏转
+   */
+  deflect(damage: number): boolean {
+    if (!this.canDeflect()) return false;
+
+    const body = this.body as Phaser.Physics.Arcade.Body;
+    const backVx = -body.velocity.x;
+    const backVy = -body.velocity.y;
+
+    this.fromEnemy = false;
+    this.ownerEnemy = null;
+    this.hitSet.clear();
+    this.canceled = false;
+    this.life = 2.0;
+    this.damage = damage;
+
+    // 敌方弹体自带的减益不再有意义（这些字段是「命中玩家时挂什么」，飞回去打敌人时会打到同类身上）
+    this.applyPoisonOnHit = false;
+    this.applySlowOnHit = false;
+    this.freezeOnHit = false;
+    this.poisonDps = 0;
+    this.isWaterBubble = false;
+    this.isEnemyWater = false;
+    this.isEnemyMetal = false;
+    this.isFeather = false;
+    this.isWoodTalisman = false;
+
+    // 判定圈重建会重置速度，所以先设半径再写速度
+    this.setHitRadius(14);
+    body.setVelocity(backVx, backVy);
+    return true;
+  }
+
   /** 命中敌人处理，返回 true 表示已命中过或已销毁（不应再造成伤害） */
   onHit(enemy: Phaser.GameObjects.GameObject): boolean {
     if (this.hitSet.has(enemy)) return true;  // 已命中过，返回true阻止重复伤害
