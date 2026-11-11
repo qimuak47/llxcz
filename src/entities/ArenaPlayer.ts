@@ -334,6 +334,11 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
     return getSpellDamage(spell, this.stats) ?? 0;
   }
 
+  /** 引雷印：持有该常驻法术时返回其定义（每层引爆倍率在 damageMul 里） */
+  public getThunderMarkSpell(): SpellDef | undefined {
+    return this.stats.spells.find(s => s.type === 'thunderMark');
+  }
+
   /** 事件型法术统一入口（onHit / onDamaged / onKill），与主线同构 */
   public notifySpellTrigger(source: SpellTrigger, origin?: SpellPoint): void {
     if (this.triggerDepth > 0) return;

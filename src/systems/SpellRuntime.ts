@@ -370,6 +370,11 @@ export function planSpell(
       // 场景在敌方弹体命中玩家时调用 findDeflectSpell() 查询并消费冷却。
       break;
     }
+    case 'thunderMark': {
+      // 常驻规则：任意命中叠「引雷」层，由 MarkSystem 计时、场景在命中点施加。
+      // 本方法不产出任何指令 —— 它没有「放出去」的东西。
+      break;
+    }
     case 'sacrifice': {
       self.push({ kind: 'hpCost', ratio: spell.hpCostRatio ?? 0.08 });
       world.push({

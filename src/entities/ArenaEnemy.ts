@@ -6,6 +6,7 @@ import Phaser from 'phaser';
 import { ArenaEnemyDef } from '../systems/ArenaEnemies';
 import { ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
@@ -57,6 +58,10 @@ export class ArenaEnemy extends Phaser.Physics.Arcade.Sprite {
   public slowMul = 1.0;
   /** 减速剩余时间 */
   public slowTimer = 0;
+  /** 命中印记（五行反应 / 引雷印），与主线共用 MarkSystem 的规则 */
+  public marks: MarkState = createMarkState();
+  /** 引雷印已到期、等待 ArenaScene 引爆的层数 */
+  public thunderPopPending = 0;
 
   private gfx: Phaser.GameObjects.Graphics;
   private attackTimer = 0;
@@ -105,6 +110,27 @@ export class ArenaEnemy extends Phaser.Physics.Arcade.Sprite {
       if (this.slowTimer <= 0) {
         this.slowTimer = 0;
         this.slowMul = 1.0;
+      }
+    }
+
+    // 命中印记倒计时（五行印记消退 / 反应冷却 / 引雷印引爆）。
+    // 引爆只记层数，由 ArenaScene 消费 —— 实体不该知道场上还有谁。
+    const markTick = tickMarks(this.marks, dt);
+    if (markTick.thunderPop > 0) this.thunderPopPending += markTick.thunderPop;
+
+    // 灼烧 / 中毒
+    if (this.poisonTimer > 0) {
+      this.poisonTimer -= dt;
+      this.tickDot(this.poisonDps * dt);
+      if (this.poisonTimer <= 0) this.poisonDps = 0;
+    }
+
+    // 削防复原
+    if (this.rustTimer > 0) {
+      this.rustTimer -= dt;
+      if (this.rustTimer <= 0 && this.rustStacks > 0) {
+        this.rustStacks = 0;
+        this.defense.defense = this.rustBaseDefense;
       }
     }
     const sp = this.def.speed * this.slowMul;
@@ -194,6 +220,48 @@ export class ArenaEnemy extends Phaser.Physics.Arcade.Sprite {
   applySlow(mul: number, duration: number): void {
     if (mul < this.slowMul) this.slowMul = mul;
     this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  /** 灼烧 / 中毒：每秒掉血，持续 N 秒（五行反应「燎原」等 DoT 使用） */
+  public poisonDps = 0;
+  private poisonTimer = 0;
+
+  applyPoison(dps: number, duration: number): void {
+    this.poisonDps = Math.max(this.poisonDps, dps);
+    this.poisonTimer = Math.max(this.poisonTimer, duration);
+  }
+
+  /** 削防（锈蚀 / 五行反应「熔金」）：每层 -4 防御，上限 10 层，10 秒后复原 */
+  public rustStacks = 0;
+  private rustBaseDefense = 0;
+  private rustTimer = 0;
+
+  applyRust(): void {
+    if (this.rustStacks === 0) this.rustBaseDefense = this.defense.defense;
+    if (this.rustStacks < 10) {
+      this.rustStacks++;
+      this.defense.defense = Math.max(0, this.rustBaseDefense - this.rustStacks * 4);
+    }
+    this.rustTimer = 10;
+  }
+
+  /**
+   * 持续伤害结算。
+   *
+   * 不能复用 `takeDamage`：后者有「每次至少 1 点」的保底（防高防目标免疫普攻），
+   * 按帧调用就变成每秒 60 点起步，DoT 会比直伤还猛。DoT 也不吃防御 ——
+   * 它按目标最大生命比例定标，再过一次减防会让高防目标几乎免疫。
+   */
+  private tickDot(amount: number): void {
+    if (this.isDead || amount <= 0) return;
+    this.hp -= amount;
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.isDead = true;
+      this.setActive(false);
+      this.setVisible(false);
+      this.gfx.clear();
+    }
   }
 
   /**

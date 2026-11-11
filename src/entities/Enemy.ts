@@ -16,6 +16,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { drawEnemyArt, enemyArtSize } from './EnemyArt';
 
@@ -150,6 +151,20 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   /** 减速倍率（0.5=半速），随时间衰减 */
   public slowMul = 1.0;
   private slowTimer = 0;
+  /**
+   * 命中印记（五行反应 / 引雷印）。
+   *
+   * 只有妖兽（含精英）携带印记：人形单位（弟子 / 神使 / 老祖 / 神之手）是
+   * 「有备而来的修士」，不参与妖气层面的五行反应 —— 这是有意的设计边界。
+   */
+  public marks: MarkState = createMarkState();
+  /**
+   * 引雷印已到期、等待场景引爆的层数。
+   *
+   * 引爆要作用于**其他敌人**，实体不该知道场景里还有谁，所以这里只记录层数，
+   * 由 GameScene 每帧消费后清零。
+   */
+  public thunderPopPending = 0;
   /** 中毒：每秒掉血，持续 N 秒 */
   public poisonDps = 0;
   private poisonTimer = 0;
@@ -223,6 +238,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       this.takeDamage(this.poisonDps * dt, true);  // 中毒伤害不触发五行
       if (this.poisonTimer <= 0) { this.poisonDps = 0; }
     }
+
+    // 命中印记倒计时（五行印记自然消退 / 反应冷却 / 引雷印引爆）
+    const markTick = tickMarks(this.marks, dt);
+    if (markTick.thunderPop > 0) this.thunderPopPending += markTick.thunderPop;
 
     // 击退衰减
     if (Math.abs(this.knockbackVx) > 1 || Math.abs(this.knockbackVy) > 1) {

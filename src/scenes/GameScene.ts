@@ -28,6 +28,10 @@ import {
 import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
+import {
+  MARK_TUNING, MarkState, ReactionDef,
+  addThunderMark, applyElementMark,
+} from '../systems/MarkSystem';
 import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { playElementCast } from '../systems/SpellFx';
@@ -1040,7 +1044,7 @@ export class GameScene extends Phaser.Scene {
       e.setAttackElement(p.element);
       const dead = e.takeDamage(p.damage * mul);
       if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul);
+      this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onEnvoyDeath();
     });
 
@@ -1055,7 +1059,7 @@ export class GameScene extends Phaser.Scene {
       const finalDmg = p.damage * mul;
       const dead = e.takeDamage(finalDmg);
       if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul);
+      this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onEnemyDeath(e);
     });
 
@@ -1069,7 +1073,7 @@ export class GameScene extends Phaser.Scene {
       const mul = elementMultiplier(p.element, d.element);
       const dead = d.takeDamage(p.damage * mul);
       if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul);
+      this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onDiscipleDeath(d);
     });
 
@@ -1153,7 +1157,7 @@ export class GameScene extends Phaser.Scene {
       const mul = elementMultiplier(p.element, a.element);
       const dead = a.takeDamage(p.damage * mul);
       if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul);
+      this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onAncestorDeath(a);
     });
 
@@ -1564,7 +1568,7 @@ export class GameScene extends Phaser.Scene {
           if (angDiff <= halfAngle) {
             const mul = elementMultiplier('metal', e.element);
             const dead = e.takeDamage(dmg * mul);
-            this.onEnemyHit(e as any, ELEMENT_COLORS.metal, mul);
+            this.onEnemyHit(e as any, ELEMENT_COLORS.metal, mul, 'metal');
             if (dead) {
               if (e instanceof Enemy) this.onEnemyDeath(e);
               else if (e instanceof Disciple) this.onDiscipleDeath(e);
@@ -1737,7 +1741,7 @@ export class GameScene extends Phaser.Scene {
             const mul = elementMultiplier('earth', e.element);
             if (e instanceof Envoy) e.setAttackElement('earth');
             const dead = e.takeDamage(dmg * mul);
-            this.onEnemyHit(e as any, ELEMENT_COLORS.earth, mul);
+            this.onEnemyHit(e as any, ELEMENT_COLORS.earth, mul, 'earth');
             if (dead) {
               if (e instanceof Enemy) this.onEnemyDeath(e);
               else if (e instanceof Disciple) this.onDiscipleDeath(e);
@@ -1779,7 +1783,7 @@ export class GameScene extends Phaser.Scene {
         const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
         if (dist < 80) {
           const dead = e.takeDamage(dmg);
-          this.onEnemyHit(e as any, ELEMENT_COLORS.earth);
+          this.onEnemyHit(e as any, ELEMENT_COLORS.earth, 1.0, 'earth');
           if (dead) {
             if (e instanceof Enemy) this.onEnemyDeath(e);
             else if (e instanceof Disciple) this.onDiscipleDeath(e);
@@ -2021,7 +2025,7 @@ export class GameScene extends Phaser.Scene {
       if (main) {
         const mul = elementMultiplier('metal', (main as any).element ?? 'none');
         const dead = main.takeDamage(dmg * mul);
-        this.onEnemyHit(main as any, ELEMENT_COLORS.metal, mul);
+        this.onEnemyHit(main as any, ELEMENT_COLORS.metal, mul, 'metal');
         (main as any).applySlow?.(0.15, stunDur);
         if (dead) {
           if (main instanceof Enemy) this.onEnemyDeath(main);
@@ -2127,7 +2131,7 @@ export class GameScene extends Phaser.Scene {
           const mul = elementMultiplier('water', e.element);
           if (e instanceof Envoy) e.setAttackElement('water');
           const dead = e.takeDamage(dmg * mul);
-          this.onEnemyHit(e as any, ELEMENT_COLORS.water, mul);
+          this.onEnemyHit(e as any, ELEMENT_COLORS.water, mul, 'water');
           // 生锈debuff：降低5点防御，持续10秒，可叠加10次
           const def = (e as any).defense;
           if (def) {
@@ -2176,7 +2180,7 @@ export class GameScene extends Phaser.Scene {
           if (typeof (e as any).applyKnockback === 'function') {
             (e as any).applyKnockback(Math.cos(angle) * knockbackForce, Math.sin(angle) * knockbackForce);
           }
-          this.onEnemyHit(e as any, ELEMENT_COLORS.fire, mul);
+          this.onEnemyHit(e as any, ELEMENT_COLORS.fire, mul, 'fire');
           if (dead) {
             if (e instanceof Enemy) this.onEnemyDeath(e);
             else if (e instanceof Disciple) this.onDiscipleDeath(e);
@@ -2204,7 +2208,7 @@ export class GameScene extends Phaser.Scene {
           if (dist < 40) {
             const mul = elementMultiplier('earth', e.element);
             const dead = e.takeDamage(dmg * mul);
-            this.onEnemyHit(e, ELEMENT_COLORS.earth, mul);
+            this.onEnemyHit(e, ELEMENT_COLORS.earth, mul, 'earth');
             if (dead) this.onEnemyDeath(e);
           }
         }
@@ -2772,7 +2776,7 @@ export class GameScene extends Phaser.Scene {
             if (dist < 40) {
               const mul = elementMultiplier(effect.element, e.element);
               const dead = e.takeDamage(effect.damage * mul);
-              this.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul);
+              this.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
               if (dead) this.onEnemyDeath(e);
             }
           }
@@ -2859,7 +2863,7 @@ export class GameScene extends Phaser.Scene {
         if (main) {
           const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
           const dead = main.takeDamage(effect.damage * mul);
-          this.onEnemyHit(main as unknown as Enemy, ELEMENT_COLORS[effect.element], mul);
+          this.onEnemyHit(main as unknown as Enemy, ELEMENT_COLORS[effect.element], mul, effect.element);
           (main as unknown as { applySlow?: (m: number, d: number) => void })
             .applySlow?.(0.15, effect.stunDuration);
           if (dead) {
@@ -3009,7 +3013,7 @@ export class GameScene extends Phaser.Scene {
       // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
       if (e instanceof Envoy) e.setAttackElement(element);
       const dead = e.takeDamage(damage * mul);
-      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul);
+      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
       if (opts.rust) this.applyRust(e);
       if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
       if (opts.knockback) {
@@ -3041,7 +3045,7 @@ export class GameScene extends Phaser.Scene {
     // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
     // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
     if (opts.slow) gh.applySlow(opts.slow.mul, opts.slow.duration);
-    this.onEnemyHit(gh as unknown as Enemy, ELEMENT_COLORS[element]);
+    this.onEnemyHit(gh as unknown as Enemy, ELEMENT_COLORS[element], 1.0, element);
   }
 
   /**
@@ -3085,7 +3089,7 @@ export class GameScene extends Phaser.Scene {
       if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) > halfAngle) continue;
       const mul = elementMultiplier(element, (e as unknown as { element?: Element }).element ?? 'none');
       const dead = e.takeDamage(damage * mul);
-      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul);
+      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
       if (dead) {
         if (e instanceof Enemy) this.onEnemyDeath(e);
         else if (e instanceof Disciple) this.onDiscipleDeath(e);
@@ -3127,7 +3131,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private onEnemyHit(e: Enemy, color: number = COLORS.LIGHTNING, mul = 1.0): void {
+  private onEnemyHit(e: Enemy, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element): void {
     this.drawHitFx(e.x, e.y, color);
 
     /**
@@ -3157,8 +3161,131 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 命中触发：目前没有法术声明 onHit，接线后新法术可直接复用（内置冷却见 SpellRuntime）
+    // 命中触发：法术声明 onHit 时在此唤起（内置冷却见 SpellRuntime）
     this.player?.notifySpellTrigger('onHit', { x: e.x, y: e.y });
+
+    // 命中印记（五行反应 / 引雷印）。
+    // 只有显式标注了攻击五行的命中才挂印记 —— 雷劫、法宝特效这类「无属性」伤害
+    // 不该参与五行反应，否则它们会免费帮玩家凑组合，构筑决策就没了。
+    if (element) this.applyHitMarks(e, element);
+  }
+
+  /**
+   * 命中印记：挂本次元素 → 判定五行反应 → 叠引雷印。
+   *
+   * 这是**唯一的施加点**。所有玩家对妖兽的伤害最终都会经过 `onEnemyHit`，
+   * 所以不需要在 17 个法术事件里各写一遍 —— 那正是第 0 步审计要消灭的病根。
+   */
+  private applyHitMarks(e: Enemy, element: Element): void {
+    if (element === 'none') return;
+    const host = e as unknown as { marks?: MarkState };
+    if (!host.marks) return;
+
+    const reaction = applyElementMark(host.marks, element);
+    if (reaction) this.resolveReaction(e, reaction);
+
+    // 引雷印：玩家持有该常驻法术时，任意命中都会叠一层
+    if (this.player?.getThunderMarkSpell()) addThunderMark(host.marks);
+  }
+
+  /**
+   * 五行反应落地。
+   *
+   * 两条硬规则：
+   *   1. **不吃五行相克**：`damage` 直接用倍率乘玩家基础伤害，不再乘
+   *      `elementMultiplier`。反应是独立乘区，否则「水打火 ×2.0」再叠反应倍率会失控。
+   *   2. **不二次挂印记**：结算走 `takeDamage` + 不带 element 的 `onEnemyHit`，
+   *      否则反应会连锁出新的反应，一次命中能炸满屏。
+   */
+  private resolveReaction(target: Enemy, def: ReactionDef): void {
+    const base = this.player?.stats.damage ?? 20;
+    const damage = base * def.damageMul;
+    const color = ELEMENT_COLORS[def.element] ?? COLORS.LIGHTNING;
+    const cx = target.x;
+    const cy = target.y;
+
+    // 受影响的目标：radius=0 只打本体；chainTargets 有值时按距离取最近的若干个「其他」目标，
+    // 否则半径内全部命中。
+    const others: Enemy[] = [];
+    if (def.radius > 0) {
+      for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
+        if (!e.active || e.isDead || e === target) continue;
+        if (Phaser.Math.Distance.Between(cx, cy, e.x, e.y) > def.radius) continue;
+        others.push(e);
+      }
+    }
+    let picked: Enemy[];
+    if (def.chainTargets !== undefined) {
+      picked = others
+        .sort((a, b) =>
+          Phaser.Math.Distance.Between(cx, cy, a.x, a.y) -
+          Phaser.Math.Distance.Between(cx, cy, b.x, b.y))
+        .slice(0, def.chainTargets);
+    } else {
+      picked = others;
+    }
+
+    for (const v of [target, ...picked]) {
+      if (!v.active || v.isDead) continue;
+      let dead = false;
+      if (damage > 0) {
+        dead = v.takeDamage(damage);
+        this.onEnemyHit(v, color, 1.0);
+      }
+      if (def.rootDuration !== undefined) v.applySlow(0, def.rootDuration);
+      else if (def.slow) v.applySlow(def.slow.mul, def.slow.duration);
+      if (def.knockback) {
+        const a = Phaser.Math.Angle.Between(cx, cy, v.x, v.y);
+        v.applyKnockback(Math.cos(a) * def.knockback, Math.sin(a) * def.knockback);
+      }
+      if (def.burnRatio) v.applyPoison(v.maxHp * def.burnRatio, def.burnDuration ?? 3);
+      if (def.rust) this.applyRust(v);
+      if (dead) this.onEnemyDeath(v);
+    }
+
+    this.emitFloatText(cx, cy - 40, def.name, color, { size: 14, life: 0.9, vy: -38 });
+    playElementCast(this, this.emitParticle, def.element, cx, cy, Math.max(56, def.radius));
+  }
+
+  /**
+   * 消费引雷印引爆（每帧由敌人更新循环调用）。
+   *
+   * 引爆作用于「本体 + 一个邻近目标」：本体按层数吃伤害，邻近目标只被**传导 1 层**
+   * 引雷印（1.5 s 后再炸）。传导而不是直接结算，是为了让连锁有节奏地铺开，
+   * 而不是一次命中同时炸掉一整片。
+   */
+  private consumeThunderMark(e: Enemy): void {
+    const stacks = e.thunderPopPending;
+    if (stacks <= 0) return;
+    e.thunderPopPending = 0;
+
+    const spell = this.player?.getThunderMarkSpell();
+    if (!spell) return;
+
+    const base = this.player?.stats.damage ?? 20;
+    const damage = base * (spell.damageMul ?? 0.4) * stacks;
+    const dead = e.takeDamage(damage);
+    this.onEnemyHit(e, COLORS.LIGHTNING);
+    this.emitFloatText(e.x, e.y - 44, `引雷 ×${stacks}`, COLORS.LIGHTNING, {
+      size: 14, life: 0.8, vy: -40,
+    });
+    if (dead) this.onEnemyDeath(e);
+
+    // 传导：向 160 px 内最近的若干个「尚未挂引雷印」的妖兽各传 1 层。
+    // 跳过「已挂印」的目标是为了保证链条一定收敛（否则 A→B→A 会无限来回）。
+    const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
+    const candidates: { e: Enemy; d2: number }[] = [];
+    for (const other of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
+      if (!other.active || other.isDead || other === e) continue;
+      if (other.marks.thunder) continue;
+      const d2 = Phaser.Math.Distance.Between(e.x, e.y, other.x, other.y) ** 2;
+      if (d2 > channelR2) continue;
+      candidates.push({ e: other, d2 });
+    }
+    candidates.sort((a, b) => a.d2 - b.d2);
+    for (const c of candidates.slice(0, MARK_TUNING.thunderChainTargets)) {
+      addThunderMark(c.e.marks, 1);
+    }
   }
 
   /**
@@ -6135,6 +6262,8 @@ export class GameScene extends Phaser.Scene {
       e.update(dt, this.player.x, this.player.y);
       // 生锈debuff倒计时
       this.tickRustDebuff(e, dt);
+      // 引雷印到期引爆（必须在 update 之后：倒计时是在 update 里推进的）
+      this.consumeThunderMark(e);
     }
     // 更新弟子
     for (const d of disciples) {
@@ -6213,7 +6342,7 @@ export class GameScene extends Phaser.Scene {
               p.onHit(gh as any);
               gh.setAttackElement(p.element);
               gh.takeDamage(p.damage);
-              this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element]);
+              this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
             } else {
               (p as Projectile).onHit(gh as any, []);
               gh.setAttackElement('none');

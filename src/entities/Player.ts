@@ -434,6 +434,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 引雷印：持有该常驻法术时返回其定义（每层引爆倍率写在 `damageMul` 里）。
+   *
+   * 与化刃为盾同属「常驻规则、不施法」一类：场景在命中时查询它，
+   * 而不是让法术自己进计时器跑空计划。
+   */
+  public getThunderMarkSpell(): SpellDef | undefined {
+    return this.stats.spells.find(s => s.type === 'thunderMark');
+  }
+
+  /**
    * 事件型法术的统一入口（onHit / onDamaged / onKill）。
    *
    * `triggerDepth` + 每法术内置冷却防止「触发 → 造成伤害 → 再次触发」的无限连锁。

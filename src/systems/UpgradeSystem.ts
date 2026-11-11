@@ -80,7 +80,12 @@ export interface SpellDef {
     /** 常驻偏转：敌方弹体命中时改为反向飞回，不结算伤害（化刃为盾） */
     | 'deflect'
     /** 自损爆发：先扣自身生命，再对全场结算（焚血符） */
-    | 'sacrifice';
+    | 'sacrifice'
+    /**
+     * 常驻印记：任意命中给敌人叠「引雷」层，延迟按层数引爆并传导（引雷印）。
+     * 自身不施法、不产出效果，只在命中点被查询。
+     */
+    | 'thunderMark';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
   /** 范围（像素） */
@@ -403,6 +408,24 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       range: 9999,  // 全屏：战场 2880×1620，取一个远大于对角线的半径
       damageMul: 2.4, hpCostRatio: 0.08, healOnKillRatio: 0.02,
       desc: '每8秒燃血成符，消耗当前生命8%，对全场敌人造成2.4倍火行伤害；每击杀1名敌人回复2%最大生命',
+    } },
+  },
+  // 金：引雷印 —— 不是新的伤害圈，而是给**现有伤害装引信**：
+  // 任意法术命中叠 1 层，1.5 秒后按层数引爆，并向 160 px 内 1 名敌人传导 1 层。
+  // 它重新排序了「高频小伤害」与「大范围」两类法术的价值：前者能快速叠满 5 层，
+  // 后者能一次给一群敌人各挂 1 层。passive：不进计时器，只在命中点被查询。
+  //
+  // 不设 interval：引爆倒计时由 MarkSystem 的 MARK_TUNING.thunderDuration 统一管，
+  // 若写在这里会被叠加逻辑的 ×0.85 改小，面板与实际就会脱钩。
+  {
+    id: 'shop_metal4', name: '引雷印', desc: '金行：命中叠层，延迟引爆并传导',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_metal4', element: 'metal', name: '引雷印',
+      trigger: 'passive', type: 'thunderMark',
+      // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 2.0×，叠加还会继续抬高这个系数
+      damageMul: 0.4,
+      desc: '任意法术命中叠1层引雷（上限5层），1.5秒后按层数引爆并传导给附近1名敌人',
     } },
   },
 ];

@@ -26,6 +26,10 @@ import { rollBrawlEnemies, rollDuelEnemy, ArenaEnemyDef } from '../systems/Arena
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import { Element, ELEMENT_COLORS, elementMultiplier } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
+import {
+  MARK_TUNING, ReactionDef,
+  addThunderMark, applyElementMark,
+} from '../systems/MarkSystem';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { TalismanInventory, getTalisman } from '../systems/ArenaTalismans';
 import { Treasure } from '../systems/TreasureSystem';
@@ -197,6 +201,7 @@ export class ArenaScene extends Phaser.Scene {
       if (p.onHit(e)) return;
       e.takeDamage(p.damage * elementMultiplier(p.element, e.element as Element));
       this.drawHitFx(e.x, e.y, ELEMENT_COLORS[p.element]);
+      this.applyHitMarks(e, p.element);
       p.destroy();  // 竞技场维持原行为：命中即消失（不穿透）
     });
 
@@ -529,6 +534,7 @@ export class ArenaScene extends Phaser.Scene {
           e.takeDamage(effect.damage * elementMultiplier(effect.element, e.element as Element));
           if (e.isDead) kills++;
           this.drawHitFx(e.x, e.y, ELEMENT_COLORS[element]);
+          this.applyHitMarks(e, effect.element);
         }
         if (kills > 0) {
           const before = this.player.hp;
@@ -548,6 +554,89 @@ export class ArenaScene extends Phaser.Scene {
     );
   }
 
+  /**
+   * 命中印记：挂本次元素 → 判定五行反应 → 叠引雷印。
+   *
+   * 与主线 `GameScene.applyHitMarks` 同源（都走 MarkSystem）。竞技场没有全局
+   * `onEnemyHit`，所以在各个伤害入口显式调用 —— 但规则只有一份，不在这里另写。
+   */
+  private applyHitMarks(e: ArenaEnemy, element: Element): void {
+    if (element === 'none') return;
+    const reaction = applyElementMark(e.marks, element);
+    if (reaction) this.resolveReaction(e, reaction);
+    if (this.player.getThunderMarkSpell()) addThunderMark(e.marks);
+  }
+
+  /** 五行反应落地：不吃五行相克、不二次挂印记（与主线同一套规则） */
+  private resolveReaction(target: ArenaEnemy, def: ReactionDef): void {
+    const damage = this.player.stats.damage * def.damageMul;
+    const color = ELEMENT_COLORS[def.element] ?? COLORS.LIGHTNING;
+    const cx = target.x;
+    const cy = target.y;
+
+    const others: ArenaEnemy[] = [];
+    if (def.radius > 0) {
+      for (const e of this.livingEnemies()) {
+        if (e === target) continue;
+        if (Phaser.Math.Distance.Between(cx, cy, e.x, e.y) > def.radius) continue;
+        others.push(e);
+      }
+    }
+    const picked = def.chainTargets !== undefined
+      ? others
+        .sort((a, b) =>
+          Phaser.Math.Distance.Between(cx, cy, a.x, a.y) -
+          Phaser.Math.Distance.Between(cx, cy, b.x, b.y))
+        .slice(0, def.chainTargets)
+      : others;
+
+    for (const v of [target, ...picked]) {
+      if (v.isDead) continue;
+      if (damage > 0) {
+        v.takeDamage(damage);
+        this.drawHitFx(v.x, v.y, color);
+      }
+      if (def.rootDuration !== undefined) v.applySlow(0, def.rootDuration);
+      else if (def.slow) v.applySlow(def.slow.mul, def.slow.duration);
+      if (def.knockback) {
+        const a = Phaser.Math.Angle.Between(cx, cy, v.x, v.y);
+        v.applyKnockback(Math.cos(a) * def.knockback, Math.sin(a) * def.knockback);
+      }
+      if (def.burnRatio) v.applyPoison(v.maxHp * def.burnRatio, def.burnDuration ?? 3);
+      if (def.rust) v.applyRust();
+    }
+
+    this.showFloatText(cx, cy - 34, def.name, '#ffd54f');
+    this.drawRingFx(cx, cy, Math.max(40, def.radius), color);
+  }
+
+  /** 消费引雷印引爆（每帧由 updateEnemies 调用）：本体按层数吃伤害，邻近目标传导 1 层 */
+  private consumeThunderMark(e: ArenaEnemy): void {
+    const stacks = e.thunderPopPending;
+    if (stacks <= 0) return;
+    e.thunderPopPending = 0;
+
+    const spell = this.player.getThunderMarkSpell();
+    if (!spell) return;
+
+    e.takeDamage(this.player.stats.damage * (spell.damageMul ?? 0.4) * stacks);
+    this.drawHitFx(e.x, e.y, COLORS.LIGHTNING);
+    this.showFloatText(e.x, e.y - 40, `引雷 ×${stacks}`, '#ffd54f');
+
+    const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
+    const candidates: { e: ArenaEnemy; d2: number }[] = [];
+    for (const other of this.livingEnemies()) {
+      if (other === e || other.marks.thunder) continue;
+      const d2 = Phaser.Math.Distance.Between(e.x, e.y, other.x, other.y) ** 2;
+      if (d2 > channelR2) continue;
+      candidates.push({ e: other, d2 });
+    }
+    candidates.sort((a, b) => a.d2 - b.d2);
+    for (const c of candidates.slice(0, MARK_TUNING.thunderChainTargets)) {
+      addThunderMark(c.e.marks, 1);
+    }
+  }
+
   /** 圆形范围伤害，返回实际造成的总伤害 */
   private aoeDamage(x: number, y: number, range: number, dmg: number, element: Element): number {
     let dealt = 0;
@@ -557,6 +646,7 @@ export class ArenaScene extends Phaser.Scene {
         e.takeDamage(dmg * mul);
         dealt += dmg * mul;
         this.drawHitFx(e.x, e.y, ELEMENT_COLORS[element]);
+        this.applyHitMarks(e, element);
       }
     }
     return dealt;
@@ -575,6 +665,7 @@ export class ArenaScene extends Phaser.Scene {
       if (Math.abs(Phaser.Math.Angle.Wrap(a - angle)) > halfAngle) continue;
       e.takeDamage(dmg * elementMultiplier(element, e.element as Element));
       this.drawHitFx(e.x, e.y, ELEMENT_COLORS[element]);
+      this.applyHitMarks(e, element);
       hits++;
     }
     return hits;
@@ -957,6 +1048,8 @@ export class ArenaScene extends Phaser.Scene {
       const target = this.enemyTargets.get(e) ?? { x: this.player.x, y: this.player.y };
       // 目标可能已死亡，指向玩家兜底
       e.update(dt, target.x, target.y, this.player.x, this.player.y);
+      // 引雷印到期引爆（倒计时在 update 里推进，所以必须在其之后消费）
+      this.consumeThunderMark(e);
       // 贴身接触伤害
       const d = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
       if (d < CONTACT_RANGE) {

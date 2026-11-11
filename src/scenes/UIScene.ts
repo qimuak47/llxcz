@@ -919,7 +919,7 @@ export class UIScene extends Phaser.Scene {
     // （五行 5 + 新增 3 + 坊市 6 + 巨门化暗 1），半宽栏 22px 一行只放得下 6 行，
     // 剩下全靠「…还有 N 项」——等于看不到。
     // 改成整宽网格后行数 = ceil(条目数 / 列数)：PC 三列、手机两列，
-    // 17 个法术在竖屏也只占 9 行，一屏放得下。
+    // 18 个法术在竖屏也只占 9 行，一屏放得下。
     const cols = gridCols0;
     const rowH = rowH0;
     const colX = -hw + 22;
@@ -1009,7 +1009,7 @@ export class UIScene extends Phaser.Scene {
       }));
       cursor += rowH;
     } else {
-      // 正常情况全部放得下；只有「横屏小面板 + 17 个法术」这种极端组合才会截断
+      // 正常情况全部放得下；只有「横屏小面板 + 18 个法术」这种极端组合才会截断
       const maxRows = Math.max(1, Math.floor((bottomLimit - cursor - 22 - 8) / rowH) - eqRows0);
       const visible = Math.min(spellsAll.length, maxRows * cols);
       for (let i = 0; i < visible; i++) {
