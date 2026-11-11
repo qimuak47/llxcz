@@ -51,3 +51,11 @@
 - **触发源是 `SpellTrigger = auto | onHit | onDamaged | onKill`**（定义在 `UpgradeSystem.ts`，`SpellRuntime` 转出，`SpellDef.trigger` 直接引用）。非 auto 的触发走 `notifySpellTrigger(source, origin)`，自带 `triggerDepth` 深度守卫（防 onKill→击杀→onKill 递归）与 `getTriggerCooldown() = clamp(interval*0.5, 0.2, 1.5)` 内置冷却。加新触发类法术只需给 `SpellDef.trigger` 标对值，不用动场景。
 - **`aoe` 类法术的附加状态由元素决定**（水=减速+锈蚀、火=击退），不按 id 特判；要新的附加语义就加 `WorldSpellEffect` 的 kind 或扩元素表，别在 case 里插 `if (spell.id === ...)`。
 - **`SpellRuntime` 必须能在纯 Node 下被 import**（不引 Phaser）：需要的常量放 `src/systems/SpellConstants.ts`，不要从 `entities/` 反向 import —— 否则验证脚本会被 Phaser 拖进依赖图跑不起来。
+
+## 法术的触发源与「复用事件」陷阱
+
+- **`SpellTrigger` 有五值**：`auto / onHit / onDamaged / onKill / passive`。`passive` 表示「不施法、只在引擎的某个时机被查询」（如化刃为盾改写弹体命中结果），`planSpell` 对它返回空的 `self`/`world`，计时器也不碰它。
+- **`player-hit` 是复用事件**：土行护盾恢复也会 emit 它（只为走一次闪烁），**不带 `amount`**。任何「受击响应」都必须判 `amount > 0`，否则「回盾」会凭空触发反击。
+- **自损类效果不能走 `takeDamage`**：会被土行护盾吸收（护盾替法术付代价 → 消耗类法术彻底失去意义），还会 emit `player-hit` 从而触发受击反击，形成「烧血换反击」的自我循环。走 `applySelfSpellEffect('hpCost')` + 单独的 `player-hp-cost` 事件，并保底留 1 点血。
+- **改弹体归属时要一次做全**：翻 `fromEnemy` 必须同时清 `hitSet`（否则飞回去一个都打不中）、`ownerEnemy`（否则还判定命中玩家）、敌方减益标记（`applyPoisonOnHit` 等是「命中玩家时挂什么」），并重算 `life`。判定圈重建（`setHitRadius`）会重置速度，所以先设半径再写速度。
+- **先判定「能不能做」再消费冷却**：例如偏转前先 `canDeflect()`，否则石柱/火球这种不可偏转的弹体会白白吃掉一次机会。
