@@ -1,0 +1,341 @@
+/**
+ * 法宝系统 - 天地人三品级
+ * 人品：门派弟子掉落
+ * 地品：宗门老祖掉落
+ * 天品：神之手掉落
+ * 大部分增加五行法术效果，少数稀有特效
+ */
+import { Element } from './ElementSystem';
+
+import { COLORS } from '../utils/colors';
+export type TreasureGrade = 'human' | 'earth' | 'heaven';
+
+export interface TreasureEffect {
+  /** 法术伤害加成（乘数） */
+  spellDamageMul?: number;
+  /** 法术范围加成（乘数） */
+  spellRangeMul?: number;
+  /** 法术频率加成（乘数，越大越快） */
+  spellSpeedMul?: number;
+  /** 特定五行法术加成 */
+  elementBonus?: Partial<Record<Element, { damageMul?: number; rangeMul?: number; speedMul?: number }>>;
+  /** 移速加成（固定数值） */
+  moveSpeedAdd?: number;
+  /** 防御加成（固定数值） */
+  defenseAdd?: number;
+  /** 生命恢复加成（每秒） */
+  hpRegenAdd?: number;
+  /** 生命上限加成（固定数值） */
+  maxHpAdd?: number;
+  /** 伤害加成（固定数值） */
+  damageAdd?: number;
+  /** 灵力加成（固定数值） */
+  spiritAdd?: number;
+  /**
+   * 击杀回复：每击杀 1 个敌人恢复的**固定**生命（噬魂幡）。
+   * 与 `hpRegenAdd`（每秒回复）分开：一个跟时间走，一个跟击杀走。
+   */
+  healPerKill?: number;
+  /**
+   * 击杀回复：每击杀 1 个敌人恢复的**生命上限百分比**（移花接木龛，0.01 = 1%）。
+   * 后期生命上限涨到上千时，按百分比结算才不会随强度失效。
+   */
+  healPerKillPct?: number;
+  /** 稀有特效 ID */
+  special?: string;
+  /** 稀有特效参数 */
+  specialValue?: number;
+  /** 稀有特效冷却（秒） */
+  specialCooldown?: number;
+}
+
+export interface Treasure {
+  id: string;
+  name: string;
+  grade: TreasureGrade;
+  element: Element | 'none';
+  desc: string;
+  effect: TreasureEffect;
+}
+
+/** 法宝池 */
+export const TREASURE_POOL: Treasure[] = [
+  // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
+  {
+    id: 'h1', name: '青木符', grade: 'human', element: 'wood',
+    desc: '木行法术伤害 +10%，移速 +10，每秒生命恢复 +2',
+    effect: { elementBonus: { wood: { damageMul: 1.1 } }, moveSpeedAdd: 10, hpRegenAdd: 2 },
+  },
+  {
+    id: 'h2', name: '寒冰玉', grade: 'human', element: 'water',
+    desc: '水行法术范围 +25%，生命上限 +75',
+    effect: { elementBonus: { water: { rangeMul: 1.25 } }, maxHpAdd: 75 },
+  },
+  {
+    id: 'h3', name: '烈火珠', grade: 'human', element: 'fire',
+    desc: '火行法术伤害 +10%',
+    effect: { elementBonus: { fire: { damageMul: 1.1 } } },
+  },
+  {
+    id: 'h4', name: '庚金钉', grade: 'human', element: 'metal',
+    desc: '金行法术频率 +10%',
+    effect: { elementBonus: { metal: { speedMul: 1.1 } } },
+  },
+  {
+    id: 'h5', name: '厚土印', grade: 'human', element: 'earth',
+    desc: '土行法术范围 +25%，防御 +3',
+    effect: { elementBonus: { earth: { rangeMul: 1.25 } }, defenseAdd: 3 },
+  },
+  {
+    id: 'h6', name: '聚灵佩', grade: 'human', element: 'none',
+    desc: '所有法术伤害 +6%',
+    effect: { spellDamageMul: 1.06 },
+  },
+  {
+    id: 'h7', name: '疾风环', grade: 'human', element: 'none',
+    desc: '所有法术频率 +7.5%',
+    effect: { spellSpeedMul: 1.075 },
+  },
+  // 人品稀有特效
+  {
+    id: 'h8', name: '斩妖符', grade: 'human', element: 'none',
+    desc: '稀有：每10秒秒杀600范围内的小怪',
+    effect: { special: 'kill_minions', specialValue: 600, specialCooldown: 10 },
+  },
+  // 人品·击杀回复：清怪流派的核心续航，越到后期小怪越密、收益越高
+  {
+    id: 'h9', name: '噬魂幡', grade: 'human', element: 'none',
+    desc: '每击杀 1 个敌人恢复 1 点生命；3 面可合成「移花接木龛」',
+    effect: { healPerKill: 1 },
+  },
+
+  // ===== 地品法宝（老祖掉落，法术伤害/频率加成减30%）=====
+  {
+    id: 'e1', name: '灵山竹杖', grade: 'earth', element: 'wood',
+    desc: '木行法术伤害 +28%，范围 +20%，移速 +25，每秒生命恢复 +5',
+    effect: { elementBonus: { wood: { damageMul: 1.28, rangeMul: 1.2 } }, moveSpeedAdd: 25, hpRegenAdd: 5 },
+  },
+  {
+    id: 'e2', name: '玄冰寒玉', grade: 'earth', element: 'water',
+    desc: '水行法术伤害 +24.5%，范围 +30%，生命上限 +150',
+    effect: { elementBonus: { water: { damageMul: 1.245, rangeMul: 1.3 } }, maxHpAdd: 150 },
+  },
+  {
+    id: 'e3', name: '九转火丹', grade: 'earth', element: 'fire',
+    desc: '火行法术伤害 +35%，频率 +14%',
+    effect: { elementBonus: { fire: { damageMul: 1.35, speedMul: 1.14 } } },
+  },
+  {
+    id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
+    desc: '金行法术伤害 +33%，频率 +17.5%',
+    effect: { elementBonus: { metal: { damageMul: 1.33, speedMul: 1.175 } } },
+  },
+  {
+    id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
+    desc: '土行法术伤害 +24.5%，范围 +35%，防御 +9',
+    effect: { elementBonus: { earth: { damageMul: 1.245, rangeMul: 1.35 } }, defenseAdd: 9 },
+  },
+  {
+    id: 'e6', name: '万灵宝匣', grade: 'earth', element: 'none',
+    desc: '所有法术伤害 +17.5%，频率 +14%',
+    effect: { spellDamageMul: 1.175, spellSpeedMul: 1.14 },
+  },
+  // 地品稀有特效
+  {
+    id: 'e7', name: '停云风波锁', grade: 'earth', element: 'water',
+    desc: '稀有：每8秒冻住中等范围敌人3秒',
+    effect: { special: 'freeze_area', specialValue: 3, specialCooldown: 8 },
+  },
+  {
+    id: 'e8', name: '雷劫符', grade: 'earth', element: 'none',
+    desc: '稀有：每10秒秒杀1000范围内小怪，对弟子老祖造成40%最大生命伤害',
+    effect: { special: 'thunder_tribulation', specialValue: 1000, specialCooldown: 10 },
+  },
+  // 地品·击杀回复：3 面噬魂幡合成而来，也作为老祖掉落的地品之一
+  {
+    id: 'e9', name: '移花接木龛', grade: 'earth', element: 'none',
+    desc: '每击杀 1 个敌人恢复 1 点生命 + 0.5% 生命上限；由 3 面噬魂幡合成',
+    effect: { healPerKill: 1, healPerKillPct: 0.005 },
+  },
+
+  // ===== 天品法宝（神之手掉落）=====
+  {
+    id: 't1', name: '月彩花芍氅', grade: 'heaven', element: 'wood',
+    desc: '木行法术伤害 +90%，范围 +40%，频率 +30%，移速 +60，每秒生命恢复 +12',
+    effect: { elementBonus: { wood: { damageMul: 1.9, rangeMul: 1.4, speedMul: 1.3 } }, moveSpeedAdd: 60, hpRegenAdd: 12 },
+  },
+  {
+    id: 't2', name: '混沌玄冰', grade: 'heaven', element: 'water',
+    desc: '水行法术伤害 +85%，范围 +50%，频率 +25%，生命上限 +300',
+    effect: { elementBonus: { water: { damageMul: 1.85, rangeMul: 1.5, speedMul: 1.25 } }, maxHpAdd: 300 },
+  },
+  {
+    id: 't3', name: '焚天火莲', grade: 'heaven', element: 'fire',
+    desc: '火行法术伤害 +100%，范围 +35%，频率 +35%',
+    effect: { elementBonus: { fire: { damageMul: 2.0, rangeMul: 1.35, speedMul: 1.35 } } },
+  },
+  {
+    id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
+    desc: '金行法术伤害 +95%，频率 +40%',
+    effect: { elementBonus: { metal: { damageMul: 1.95, speedMul: 1.4 } } },
+  },
+  {
+    id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
+    desc: '土行法术伤害 +85%，范围 +60%，防御 +30',
+    effect: { elementBonus: { earth: { damageMul: 1.85, rangeMul: 1.6 } }, defenseAdd: 30 },
+  },
+  {
+    id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
+    desc: '所有法术伤害 +60%，范围 +30%，频率 +30%',
+    effect: { spellDamageMul: 1.6, spellRangeMul: 1.3, spellSpeedMul: 1.3 },
+  },
+  // 天品稀有特效
+  {
+    id: 't7', name: '灭世雷劫', grade: 'heaven', element: 'none',
+    desc: '稀有：每8秒秒杀小怪，对精英造成80%HP伤害，对BOSS造成20%HP伤害',
+    effect: { special: 'armageddon', specialValue: 1500, specialCooldown: 8 },
+  },
+  {
+    id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
+    desc: '稀有：每5秒对全屏敌人发射彩色飞剑，造成50倍伤害。所有法术伤害+65%，生命上限+200，每秒生命恢复+9，防御+12，移速+40',
+    effect: { special: 'sword_circle', specialValue: 50, specialCooldown: 5, spellDamageMul: 1.65, maxHpAdd: 200, hpRegenAdd: 9, defenseAdd: 12, moveSpeedAdd: 40 },
+  },
+  {
+    id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
+    desc: '每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 300 移速（不受加减速影响）',
+    effect: { special: 'stun_all', specialValue: 2, specialCooldown: 6 },
+  },
+];
+
+/**
+ * 随机抽取指定品级法宝
+ * @param grade 品级
+ * @param element 可选的五行过滤：传入后只从该五行的法宝中抽取；
+ *                若该品级下无对应五行法宝，回退为按品级随机
+ */
+export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): Treasure {
+  const pool = TREASURE_POOL.filter(t => t.grade === grade);
+  if (element && element !== 'none') {
+    const matched = pool.filter(t => t.element === element);
+    if (matched.length > 0) return matched[Math.floor(Math.random() * matched.length)];
+  }
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+/** 法宝品级名称 */
+export const GRADE_NAMES: Record<TreasureGrade, string> = {
+  human: '人品',
+  earth: '地品',
+  heaven: '天品',
+};
+
+/** 法宝品级颜色 */
+export const GRADE_COLORS: Record<TreasureGrade, number> = {
+  human: COLORS.ENEMY_WOLF,    // 灰
+  earth: COLORS.PLAYER,    // 青
+  heaven: COLORS.TEXT_GOLD,   // 金
+};
+
+/** 法宝品级升级路径：人→地→天 */
+export const GRADE_UPGRADE: Record<TreasureGrade, TreasureGrade | null> = {
+  human: 'earth',
+  earth: 'heaven',
+  heaven: null,
+};
+
+/** 合成表：3个相同id法宝合成更高品级 */
+export function canSynthesize(treasures: Treasure[]): { index: number; treasure: Treasure } | null {
+  // 统计每个id+品级的数量
+  const counts: Record<string, { indices: number[]; treasure: Treasure }> = {};
+  for (let i = 0; i < treasures.length; i++) {
+    const t = treasures[i];
+    const key = t.id + '_' + t.grade;
+    if (!counts[key]) counts[key] = { indices: [], treasure: t };
+    counts[key].indices.push(i);
+  }
+  // 找到3个相同的，且有更高品级版本
+  for (const key in counts) {
+    if (counts[key].indices.length >= 3) {
+      const t = counts[key].treasure;
+      const higherGrade = GRADE_UPGRADE[t.grade];
+      if (higherGrade) {
+        // 检查是否存在更高品级的同类型法宝
+        const higherExists = TREASURE_POOL.some(
+          tp => tp.id === t.id && tp.grade === higherGrade
+        );
+        if (higherExists) {
+          return { index: counts[key].indices[0], treasure: t };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** 获取合成后的高品级法宝 */
+export function getUpgradedTreasure(t: Treasure): Treasure | null {
+  const higherGrade = GRADE_UPGRADE[t.grade];
+  if (!higherGrade) return null;
+  const upgraded = TREASURE_POOL.find(tp => tp.id === t.id && tp.grade === higherGrade);
+  return upgraded ?? null;
+}
+
+/**
+ * 计算已装备法宝对指定五行法术的加成倍率（乘算叠加）。
+ * 主线 Player 与竞技场 ArenaPlayer 共用，避免两套实现漂移。
+ */
+export function getTreasureSpellBonus(
+  equipped: (Treasure | null)[],
+  element: Element,
+): { damageMul: number; rangeMul: number; speedMul: number } {
+  let damageMul = 1;
+  let rangeMul = 1;
+  let speedMul = 1;
+  for (const t of equipped) {
+    if (!t) continue;
+    const e = t.effect;
+    // 全局法术加成
+    if (e.spellDamageMul) damageMul *= e.spellDamageMul;
+    if (e.spellRangeMul) rangeMul *= e.spellRangeMul;
+    if (e.spellSpeedMul) speedMul *= e.spellSpeedMul;
+    // 特定五行加成
+    const eb = e.elementBonus?.[element];
+    if (eb) {
+      if (eb.damageMul) damageMul *= eb.damageMul;
+      if (eb.rangeMul) rangeMul *= eb.rangeMul;
+      if (eb.speedMul) speedMul *= eb.speedMul;
+    }
+  }
+  return { damageMul, rangeMul, speedMul };
+}
+
+/** 法宝提供的常驻属性加成汇总 */
+export interface TreasurePassiveBonus {
+  moveSpeed: number;
+  defense: number;
+  maxHp: number;
+  hpRegen: number;
+  damage: number;
+  spirit: number;
+}
+
+/**
+ * 汇总已装备法宝提供的常驻属性加成。
+ * 纯函数、可重复调用，调用方据此做幂等重算（避免累加式叠加）。
+ */
+export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): TreasurePassiveBonus {
+  const total: TreasurePassiveBonus = {
+    moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0,
+  };
+  for (const t of equipped) {
+    if (!t) continue;
+    const e = t.effect;
+    if (e.moveSpeedAdd) total.moveSpeed += e.moveSpeedAdd;
+    if (e.defenseAdd) total.defense += e.defenseAdd;
+    if (e.maxHpAdd) total.maxHp += e.maxHpAdd;
+    if (e.hpRegenAdd) total.hpRegen += e.hpRegenAdd;
+    if (e.damageAdd) total.damage += e.damageAdd;
+    if (e.spiritAdd) total.spirit += e.spiritAdd;
+  }
+  return total;
+}

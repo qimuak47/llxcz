@@ -1,0 +1,146 @@
+/**
+ * 雷电投射物 - 老雷的普攻「雷弹」
+ * 直线飞行，命中敌人造成伤害，可穿透
+ * 解锁雷链后命中可跳跃到附近敌人（跳跃伤害由等级决定，见 systems/PlayerGrowth.ts）
+ */
+import Phaser from 'phaser';
+import { COLORS } from '../utils/colors';
+import { bakeArt } from '../utils/artCache';
+import { CHAIN_DAMAGE_RATIO } from '../systems/PlayerGrowth';
+
+/** 光弹画布边长（弹体半径 10 + 拖尾 14） */
+const BOLT_ART_SIZE = 48;
+/** 拖尾形态数量：烘焙几种随机锯齿，创建时随机取一种（避免每帧抖动） */
+const BOLT_VARIANTS = 3;
+
+/** 固定伪随机，保证同一 variant 每次烘焙结果一致 */
+function boltJitter(variant: number, i: number): number {
+  const v = Math.sin((variant * 17 + i) * 12.9898) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/** 绘制雷电光弹本体（局部坐标，拖尾朝 -x，运行时按飞行角度旋转） */
+function drawBolt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, variant: number): void {
+  const tailLen = 14;
+  g.lineStyle(2, COLORS.LIGHTNING, 0.7);
+  g.beginPath();
+  g.moveTo(cx, cy);
+  const segs = 4;
+  for (let i = 1; i <= segs; i++) {
+    const t = i / segs;
+    const px = cx - tailLen * t;
+    const py = cy + (boltJitter(variant, i) - 0.5) * 4;
+    g.lineTo(px, py);
+  }
+  g.strokePath();
+
+  // 弹体三层（外发光 → 亮芯）
+  g.fillStyle(COLORS.LIGHTNING_GLOW, 0.4);
+  g.fillCircle(cx, cy, 10);
+  g.fillStyle(COLORS.LIGHTNING, 0.9);
+  g.fillCircle(cx, cy, 6);
+  g.fillStyle(COLORS.LIGHTNING_CORE, 1);
+  g.fillCircle(cx, cy, 3);
+}
+
+/** 取（并首次烘焙）光弹纹理 */
+function boltTexture(scene: Phaser.Scene, variant: number): string {
+  return bakeArt(scene, `proj/bolt/${variant}`, BOLT_ART_SIZE, (g, cx, cy) => {
+    drawBolt(g, cx, cy, variant);
+  });
+}
+
+export class Projectile extends Phaser.Physics.Arcade.Sprite {
+  public damage: number;
+  public pierce: number;
+  public hasChain: boolean;
+  /**
+   * 雷链跳跃那一发的伤害。
+   * 由 Player 按「主弹 × 60% + 等级固定加成」算好后传入；
+   * 不传时退回旧行为（主弹 60%），避免其它调用点漏改。
+   */
+  public chainDamage: number;
+  /** 已命中敌人集合（防止穿透时重复命中） */
+  private hitSet: Set<Enemy> = new Set();
+  /** 生命周期（秒） */
+  private life = 2.0;
+  /** 视觉：共享烘焙纹理的 Image（同纹理可合批，替代每个投射物一个 Graphics） */
+  private art: Phaser.GameObjects.Image;
+  /** 飞行角度 */
+  private angle2 = 0;
+
+  constructor(
+    scene: Phaser.Scene, x: number, y: number, vx: number, vy: number,
+    damage: number, pierce: number, hasChain: boolean, chainDamage?: number,
+  ) {
+    super(scene, x, y, 'proj_body');
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+
+    this.damage = damage;
+    this.pierce = pierce;
+    this.hasChain = hasChain;
+    this.chainDamage = chainDamage ?? damage * CHAIN_DAMAGE_RATIO;
+    this.angle2 = Math.atan2(vy, vx);
+
+    this.setVelocity(vx, vy);
+    this.setCircle(6, 0, 0);
+    this.setDepth(WORLD_DEPTH.PROJECTILE);
+
+    const variant = Math.floor(Math.random() * BOLT_VARIANTS);
+    this.art = scene.add.image(x, y, boltTexture(scene, variant))
+      .setDepth(WORLD_DEPTH.PROJECTILE)
+      .setRotation(this.angle2);
+  }
+
+  update(dt: number, enemies: any[]): void {
+    this.life -= dt;
+    if (this.life <= 0) {
+      this.destroy();
+      return;
+    }
+    this.art.setPosition(this.x, this.y);
+
+    // 检测命中（由场景的 physics collider 处理，这里只做穿透逻辑）
+    // 实际命中回调通过 setHitCallback 或场景 collider 处理
+  }
+
+  /** 命中敌人处理，返回 true 表示已命中过或已销毁（不应再造成伤害） */
+  onHit(enemy: any, allEnemies: any[]): boolean {
+    if (this.hitSet.has(enemy)) return true;  // 已命中过，返回true阻止重复伤害
+    this.hitSet.add(enemy);
+
+    // 雷链：跳跃到附近未命中的敌人
+    if (this.hasChain && this.hitSet.size === 1) {
+      const candidates = allEnemies.filter(e => e !== enemy && e.active && !this.hitSet.has(e));
+      candidates.sort((a, b) => {
+        const da = Phaser.Math.Distance.Between(enemy.x, enemy.y, a.x, a.y);
+        const db = Phaser.Math.Distance.Between(enemy.x, enemy.y, b.x, b.y);
+        return da - db;
+      });
+      if (candidates.length > 0) {
+        const target = candidates[0];
+        const dist = Phaser.Math.Distance.Between(enemy.x, enemy.y, target.x, target.y);
+        if (dist < 200) {
+          this.scene.events.emit('chain-fx', enemy.x, enemy.y, target.x, target.y);
+          this.scene.events.emit('chain-damage', target, this.chainDamage);
+        }
+      }
+    }
+
+    if (this.hitSet.size > this.pierce + 1) {
+      this.destroy();
+      return true;
+    }
+    return false;  // 首次命中，应造成伤害
+  }
+
+  destroy(fromScene?: boolean): void {
+    this.art.destroy();
+    super.destroy(fromScene);
+  }
+}
+
+import { Enemy } from './Enemy';
+
+import { WORLD_DEPTH } from '../utils/depth';

@@ -1,0 +1,38 @@
+import { applyRenderScale } from '../utils/render';
+/**
+ * BootScene - 启动场景
+ * 生成 1x1 像素纹理（用作 Physics Sprite 基底），然后跳转菜单
+ * 所有视觉用 Graphics 实时绘制，无需外部图片
+ */
+import Phaser from 'phaser';
+
+import { COLORS } from '../utils/colors';
+import { prewarmPlayerArt } from '../entities/PlayerArt';
+export class BootScene extends Phaser.Scene {
+  constructor() {
+    super('Boot');
+  }
+
+  create(): void {
+    applyRenderScale(this);
+    // 生成 1x1 白色像素纹理，作为所有 sprite 的基底
+    const gfx = this.add.graphics();
+    gfx.fillStyle(COLORS.WHITE, 0);  // 完全透明
+    gfx.fillRect(0, 0, 1, 1);
+    gfx.generateTexture('player_body', 1, 1);
+    gfx.generateTexture('enemy_body', 1, 1);
+    gfx.generateTexture('proj_body', 1, 1);
+    gfx.generateTexture('gem_body', 1, 1);
+    gfx.destroy();
+
+    // 主角的 8 帧纹理（6 行走 + 2 待机）+ 影子，提前烘掉。
+    // 放到进场第一帧烘会触发 8 次建画布 + GPU 上传，开局必掉一帧。
+    prewarmPlayerArt(this);
+
+    // 适配缩放
+    this.scale.refresh();
+
+    // 跳转菜单
+    this.scene.start('Menu');
+  }
+}

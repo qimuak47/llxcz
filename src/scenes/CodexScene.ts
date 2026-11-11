@@ -1,0 +1,1028 @@
+import { viewW, viewH, applyRenderScale } from '../utils/render';
+/**
+ * 图鉴场景 - 独立模块，查看所有敌人和物品
+ *
+ * 本轮改造（U6）：
+ *   - 顶部三枚分类页签（妖兽 / 法宝 / 先天灵宝），不再靠 `[敌]` 前缀区分混排；
+ *   - 详情区加形象预览窗：妖兽直接复用局内的烘焙纹理（enemyPreviewTexture），
+ *     法宝 / 灵宝用五行纹样 + 品级色；
+ *   - 列表右侧加细滚动条，替换原来只在移动端显示的「↑↓滑动 (1/3)」文字；
+ *   - 修掉键盘导航的 `once` 误用：原来第一次按 ↑ 之后监听器就被注销，再也按不动。
+ */
+import Phaser from 'phaser';
+import { COLORS } from '../utils/colors';
+import { ELEMENT_NAMES, ELEMENT_COLORS, OVERCOMES, Element } from '../systems/ElementSystem';
+import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade } from '../systems/TreasureSystem';
+import { ENEMY_DEFS, ENEMY_DEFENSE, EnemyKind, enemyPreviewTexture } from '../entities/Enemy';
+import { disciplePreviewTexture, DISCIPLE_STATS, INNER_DISCIPLE_STATS } from '../entities/Disciple';
+import { ancestorPreviewTexture, ANCESTOR_STATS } from '../entities/Ancestor';
+import { envoyCodexTexture } from '../entities/Envoy';
+import {
+  ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
+  ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
+  ENVOY_FIRE_BONUS_RATIO, ENVOY_WATER_RUST,
+} from '../entities/Envoy';
+import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
+import { WOOD_DRAGON_STATS, woodDragonStats } from '../entities/WoodDragon';
+import {
+  ENEMY_HP_DOUBLE_SECONDS, ENEMY_ATK_STEP_SECONDS, ENEMY_ATK_STEP_MULT,
+  SPEED_STEP_SECONDS, SPEED_STEP_ADD, DEFENSE_STEP_SECONDS, DEFENSE_STEP_ADD,
+  BOSS_HP_DOUBLE_SECONDS, ELITE_HP_DOUBLE_SECONDS,
+  TRIBULATION_SCALE_STEP_SECONDS, TRIBULATION_SCALE_STEP, TRIBULATION_EXTRA_HP_STEP, ENVOY_ATK_SCALE_STEP,
+  ENVOY_BONUS_HP_STEP_SECONDS, ENVOY_BONUS_HP_PER_STEP, ENVOY_KILL_DEFENSE_BONUS,
+  BEAST_DROP_GEMS, BOSS_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS, ANCESTOR_DROP_GEMS,
+  ENVOY_DROP_GEMS, ENVOY_DROP_GEM_XP, GOD_HAND_DROP_GEMS, GOD_HAND_DROP_XP_PER_SECOND,
+  ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_OWL_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS,
+  ENEMY_TOAD_UNLOCK_SECONDS, INNER_DISCIPLE_KILLS_PER_SPAWN, INNER_DISCIPLE_UNLOCK_SECONDS,
+  DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS,
+  BOSS_SPAWN_INTERVAL_SECONDS, ANCESTOR_KILLS_PER_SPAWN, ENVOYS_PER_ROUND, pct,
+} from '../systems/EnemyStats';
+import { SPIRIT_TREASURE_POOL, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
+import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
+import { RECIPES } from '../systems/SynthesisSystem';
+import { wrapByChars, fmtNum } from '../utils/format';
+import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+
+import { UI_DEPTH } from '../utils/depth';
+
+type CodexCategory = 'enemy' | 'item' | 'spirit';
+
+interface CodexEntry {
+  id: string;
+  name: string;
+  category: CodexCategory;
+  details: string[];
+  /** 五行（妖兽 / 法宝有，灵宝没有） */
+  element?: Element;
+  /** 品级（法宝有） */
+  grade?: TreasureGrade;
+  /** 出没阶段（敌人有）：取自 GameScene 的刷新规则，不写死在前端文案里 */
+  spawn?: string;
+  /** 掉落（敌人有）：数量与经验取自 EnemyStats / 各实体基础属性 */
+  drop?: string;
+  /** 成长曲线说明：由 EnemyStats 的常量拼出，随玩法数值同步 */
+  growth?: string;
+}
+
+/** 分类页签定义 */
+const TABS: { key: CodexCategory; label: string; color: number; glyph: GlyphKind }[] = [
+  { key: 'enemy', label: '妖兽', color: COLORS.DANGER, glyph: 'beast' },
+  { key: 'item', label: '法宝', color: COLORS.TEXT_GOLD, glyph: 'orb' },
+  { key: 'spirit', label: '先天灵宝', color: 0xb388ff, glyph: 'none' },
+];
+
+const ROW_H = 26;
+
+/**
+ * 进「2 列 × 3 行」属性网格的短字段。
+ * 其余字段（特性 / 描述 / 合成配方 / 可用于合成…）是长文案，仍走正文段落。
+ */
+const GRID_KEYS = new Set([
+  '种类', '五行', '品级', '类型', '售价',
+  '生命', '伤害', '速度', '经验', '防御',
+  '五行减伤', '同属性吸收',
+]);
+
+export class CodexScene extends Phaser.Scene {
+  private entries: CodexEntry[] = [];
+  private filtered: CodexEntry[] = [];
+  private category: CodexCategory = 'enemy';
+  private selectedIndex = 0;
+  private elements: Phaser.GameObjects.GameObject[] = [];
+  private scrollOffset = 0;
+  private dragStartY = 0;
+  private dragStartScroll = 0;
+  private isDragging = false;
+  /** 列表区域（屏幕坐标），滚动判定用；每次 drawList 更新 */
+  private listRect = { x: 0, y: 0, w: 0, h: 0, cols: 1, visibleRows: 1 };
+  /** 防止重复注册全局 input 监听 */
+  private inputRegistered = false;
+
+  constructor() {
+    super('Codex');
+  }
+
+  create(): void {
+    applyRenderScale(this);
+    this.buildEntries();
+    this.applyFilter('enemy');
+    this.registerInput();
+    this.drawList();
+  }
+
+  private buildEntries(): void {
+    this.entries = [];
+
+    // 出没阶段：与 GameScene.spawnEnemy 的时间闸门一一对应
+    // （<25s 只出妖兔/妖蝠；≥25s 才轮到灵狼/石蟒；统领 90 秒刷新且需先击败上一只）
+    const ENEMY_SPAWN: Record<EnemyKind, string> = {
+      rabbit: '全程 · 0 秒起',
+      bat: '全程 · 0 秒起',
+      wolf: `${ENEMY_WOLF_SNAKE_UNLOCK_SECONDS} 秒后`,
+      snake: `${ENEMY_WOLF_SNAKE_UNLOCK_SECONDS} 秒后`,
+      owl: `${ENEMY_OWL_UNLOCK_SECONDS} 秒后 · 远程`,
+      crab: `${ENEMY_CRAB_UNLOCK_SECONDS} 秒后 · 甲壳型`,
+      toad: `${ENEMY_TOAD_UNLOCK_SECONDS} 秒后 · 死亡留毒瘴`,
+      boss: `${BOSS_SPAWN_INTERVAL_SECONDS} 秒刷新 · 需先击败上一只`,
+    };
+    // 顺序即图鉴列表顺序：按出场时间排，玩家查的时候和实际遭遇顺序一致
+    const enemyKinds: EnemyKind[] = ['rabbit', 'bat', 'wolf', 'snake', 'owl', 'crab', 'toad', 'boss'];
+    for (const kind of enemyKinds) {
+      const def = ENEMY_DEFS[kind];
+      const isBoss = kind === 'boss';
+      this.entries.push({
+        id: 'enemy_' + kind,
+        name: this.getEnemyName(kind),
+        category: 'enemy',
+        element: def.element,
+        spawn: ENEMY_SPAWN[kind],
+        drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（每个 ${def.xp} 经验）`,
+        growth: isBoss
+          ? `生命每 ${BOSS_HP_DOUBLE_SECONDS} 秒翻倍；移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}（攻击 / 防御不成长）`
+          : `生命每 ${ENEMY_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+            + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
+        details: [
+          `种类：${this.getEnemyName(kind)}`,
+          `五行：${ELEMENT_NAMES[def.element]}`,
+          `生命：${def.hp}`,
+          `伤害：${def.damage}`,
+          `速度：${def.speed}`,
+          `经验：${def.xp}`,
+          `防御：${ENEMY_DEFENSE[kind]}`,
+        ],
+      });
+    }
+    this.entries.push({
+      id: 'disciple', name: '门派弟子', category: 'enemy',
+      spawn: `每 ${DISCIPLE_SPAWN_MIN_SECONDS}~${DISCIPLE_SPAWN_MAX_SECONDS} 秒`,
+      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（每个 ${DISCIPLE_STATS.xp} 经验）· 人品法宝`,
+      growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+        + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
+      details: [
+        '种类：门派弟子（精英怪）',
+        '五行：随机',
+        `生命：${DISCIPLE_STATS.hp}`,
+        `伤害：${DISCIPLE_STATS.damage}`,
+        `速度：${DISCIPLE_STATS.moveSpeed}`,
+        `防御：${DISCIPLE_STATS.defense}`,
+        `经验：${DISCIPLE_STATS.xp}`,
+        '特性：每 2~3 秒发射御剑，每 5 秒随机五行符箓',
+      ],
+    });
+    this.entries.push({
+      id: 'inner_disciple', name: '内门执事', category: 'enemy',
+      spawn: `${INNER_DISCIPLE_UNLOCK_SECONDS} 秒后 · 每击杀 ${INNER_DISCIPLE_KILLS_PER_SPAWN} 名外门弟子`,
+      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（每个 ${INNER_DISCIPLE_STATS.xp} 经验）· 人品法宝`,
+      growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+        + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
+      details: [
+        '种类：内门执事（精英怪 · 弟子强化版）',
+        '五行：随机',
+        `生命：${INNER_DISCIPLE_STATS.hp}`,
+        `伤害：${INNER_DISCIPLE_STATS.damage}`,
+        `速度：${INNER_DISCIPLE_STATS.moveSpeed}`,
+        `防御：${INNER_DISCIPLE_STATS.defense}`,
+        `经验：${INNER_DISCIPLE_STATS.xp}`,
+        '特性：御剑三连扇形；每 8 秒铺一层 15% 最大生命的罡气护盾；符箓 4 秒一张',
+      ],
+    });
+    this.entries.push({
+      id: 'ancestor', name: '宗门老祖', category: 'enemy',
+      spawn: `每击杀 ${ANCESTOR_KILLS_PER_SPAWN} 名弟子`,
+      drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（每个 ${ANCESTOR_STATS.xp} 经验）· 地品法宝`,
+      growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+        + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
+      details: [
+        '种类：宗门老祖（复仇 BOSS）',
+        '五行：随机',
+        `生命：${ANCESTOR_STATS.hp}`,
+        `伤害：${ANCESTOR_STATS.damage}`,
+        `速度：${ANCESTOR_STATS.moveSpeed}`,
+        `防御：${ANCESTOR_STATS.defense}`,
+        `经验：${ANCESTOR_STATS.xp}`,
+        '特性：每 1.5~2 秒扇形三连符箓，每 3.5 秒随机五行符箓',
+      ],
+    });
+    const envoyElems = ['metal', 'wood', 'water', 'fire', 'earth'] as const;
+    for (const el of envoyElems) {
+      const cfg = ENVOY_CONFIGS[el];
+      const def = ENVOY_DEFENSE[el];
+      const traits: string[] = [];
+      if (el === 'metal') {
+        traits.push(
+          `残血狂暴：半血伤害 ×${ENVOY_METAL_BERSERK.halfHpMul}、攻击间隔 ×${ENVOY_METAL_BERSERK.halfHpIntervalMul}；`
+          + `${pct(ENVOY_METAL_BERSERK.lowHpRatio)} 血伤害 ×${ENVOY_METAL_BERSERK.lowHpMul}、`
+          + `攻击间隔 ×${ENVOY_METAL_BERSERK.lowHpIntervalMul}`,
+        );
+      }
+      if (el === 'wood') {
+        traits.push(
+          `被动回春：每秒恢复 ${pct(ENVOY_WOOD_REGEN_RATIO)} 最大生命`
+          + `（重伤时回血效率降至 ${pct(ENVOY_WOOD_GRIEVOUS_REGEN_MUL)}）`,
+        );
+      }
+      if (el === 'water') {
+        traits.push(
+          `锈蚀攻击：最多 ${ENVOY_WATER_RUST.maxStacks} 层，每层减速 ${pct(ENVOY_WATER_RUST.slowPerStack)}、`
+          + `降防 ${pct(ENVOY_WATER_RUST.defensePerStack)}，持续 ${ENVOY_WATER_RUST.duration} 秒`,
+        );
+      }
+      if (el === 'fire') {
+        traits.push(`灼烧附加：攻击附加当前生命 ${pct(ENVOY_FIRE_BONUS_RATIO)} 的伤害`);
+      }
+      if (el === 'earth') traits.push('每 3 秒驱散自身全部负面状态');
+      this.entries.push({
+        id: 'envoy_' + el, name: cfg.name, category: 'enemy',
+        element: el,
+        spawn: '天劫降临 · 按金木水火土轮流',
+        drop: `经验灵石 ×${ENVOY_DROP_GEMS}（每个 ${ENVOY_DROP_GEM_XP} 经验）· 对应五行地品法宝 · 天劫法术三选一`,
+        growth: `生命每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒 +${pct(TRIBULATION_SCALE_STEP)}；`
+          + `攻击每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒 +${pct(ENVOY_ATK_SCALE_STEP)}；`
+          + `每 ${ENVOY_BONUS_HP_STEP_SECONDS} 秒额外 +${ENVOY_BONUS_HP_PER_STEP} 生命；`
+          + `每击败 1 名神使防御 +${ENVOY_KILL_DEFENSE_BONUS}；`
+          + `每 ${DEFENSE_STEP_SECONDS} 秒防御 +${DEFENSE_STEP_ADD}`,
+        details: [
+          `种类：${cfg.name}（天劫神使）`,
+          `五行：${ELEMENT_NAMES[el]}`,
+          `生命：${cfg.hp}`,
+          `伤害：${cfg.damage}`,
+          `速度：${cfg.speed}`,
+          `防御：${def}`,
+          `五行减伤：${pct(ENVOY_ELEMENT_REDUCTION)}`,
+          `同属性吸收：是（回血 ${pct(ENVOY_ABSORB_HEAL_RATIO)}）`,
+          `攻击方式：${this.getAttackTypeName(cfg.attackType)} · 每 ${Math.round(cfg.attackInterval * 100) / 100} 秒`,
+          ...traits,
+        ],
+      });
+    }
+    this.entries.push({
+      id: 'godhand', name: '神之手', category: 'enemy',
+      spawn: `${ENVOYS_PER_ROUND} 名神使陨落后 · 天劫终章`,
+      drop: `经验灵石 ×${GOD_HAND_DROP_GEMS}（总经验 ≈ 当前秒数 × ${GOD_HAND_DROP_XP_PER_SECOND}）· 天品法宝`,
+      growth: `每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒生命与伤害 +${pct(TRIBULATION_SCALE_STEP)}；`
+        + `每经历一次天劫生命倍率 +${pct(TRIBULATION_EXTRA_HP_STEP)}；上限 ${GOD_HAND_STATS.hpCap} 生命`,
+      details: [
+        '种类：神之手（最终 BOSS）',
+        '五行：全',
+        `生命：${GOD_HAND_STATS.baseHp}`,
+        `伤害：${GOD_HAND_STATS.damage}`,
+        `速度：${GOD_HAND_STATS.moveSpeed}`,
+        `防御：${GOD_HAND_STATS.defense}`,
+        `五行减伤：${pct(GOD_HAND_STATS.elementReduction)}`,
+        `不屈：单次最多 ${GOD_HAND_STATS.maxHpLossPerHit} 伤害，每秒最多失去 ${pct(GOD_HAND_STATS.maxHpLossPerSecond)} 最大生命`,
+        `回血：每秒 ${pct(GOD_HAND_STATS.regenRatio)} 最大生命`,
+        `狂暴：存活 ${GOD_HAND_STATS.enrageSeconds} 秒后伤害 ×${GOD_HAND_STATS.enrageDamageMul}、攻击间隔减半`,
+        '特性：金木水火土五行能力每 3 秒轮流',
+        `最终决战：五行减伤提升至 ${pct(FINAL_GOD_HAND_ELEMENT_REDUCTION)}`,
+      ],
+    });
+    const dragonBase = woodDragonStats(0);
+    this.entries.push({
+      id: 'wooddragon', name: '木行游龙', category: 'enemy',
+      element: 'wood',
+      spawn: '神之手木行法术召唤 · 每次 4 条',
+      drop: '无',
+      growth: `生命 = ${WOOD_DRAGON_STATS.baseHp} + 时间 × ${WOOD_DRAGON_STATS.hpPerSecond}；`
+        + `伤害 = ${WOOD_DRAGON_STATS.baseDamage} + 时间 × ${WOOD_DRAGON_STATS.damagePerSecond}`,
+      details: [
+        '种类：木行游龙（神之手召唤）',
+        '五行：木',
+        `生命：${fmtNum(dragonBase.hp)}`,
+        `伤害：${fmtNum(dragonBase.damage)}`,
+        `防御：${WOOD_DRAGON_STATS.defense}`,
+        '特性：免疫木行 / 土行伤害；冲撞后返回神之手',
+      ],
+    });
+
+    for (const t of TREASURE_POOL) {
+      const details = [
+        `名称：${t.name}`,
+        `品级：${GRADE_NAMES[t.grade]}`,
+        `五行：${ELEMENT_NAMES[t.element as Element] ?? '无'}`,
+        `描述：${t.desc}`,
+      ];
+      const recipe = RECIPES.find(r => r.resultId === t.id);
+      if (recipe) {
+        const materials = recipe.materials.map(m => {
+          const mat = TREASURE_POOL.find(tp => tp.id === m.id);
+          return `${m.count}×${mat?.name ?? m.id}`;
+        }).join(' + ');
+        details.push(`合成配方：${materials}`);
+      }
+      const usedIn = RECIPES.filter(r => r.materials.some(m => m.id === t.id));
+      if (usedIn.length > 0) {
+        const targets = usedIn.map(r => {
+          const result = TREASURE_POOL.find(tp => tp.id === r.resultId);
+          return result?.name ?? r.resultId;
+        }).join('、');
+        details.push(`可用于合成：${targets}`);
+      }
+      this.entries.push({
+        id: 'treasure_' + t.id, name: t.name, category: 'item',
+        element: t.element as Element,
+        grade: t.grade,
+        details,
+      });
+    }
+
+    for (const st of SPIRIT_TREASURE_POOL) {
+      this.entries.push({
+        id: 'spirit_' + st.id, name: st.name, category: 'spirit',
+        details: [
+          `名称：${st.name}`,
+          '类型：先天灵宝',
+          `售价：${st.price}业`,
+          `简介：${st.desc}`,
+        ],
+      });
+    }
+  }
+
+  private getEnemyName(kind: EnemyKind): string {
+    const names: Record<EnemyKind, string> = {
+      rabbit: '妖兔', snake: '石蟒', wolf: '灵狼', bat: '妖蝠',
+      crab: '玄水蟹', owl: '雷羽枭', toad: '泥沼蟾',
+      boss: '妖兽统领',
+    };
+    return names[kind];
+  }
+
+  private getAttackTypeName(type: string): string {
+    const names: Record<string, string> = {
+      sword: '金行飞剑', talisman: '木行符箓连发', shotgun: '水行散弹', flame: '火行锥形火焰', pillar: '土行石柱',
+    };
+    return names[type] || type;
+  }
+
+  private applyFilter(cat: CodexCategory): void {
+    this.category = cat;
+    this.filtered = this.entries.filter(e => e.category === cat);
+    this.selectedIndex = 0;
+    this.scrollOffset = 0;
+  }
+
+  // ================= 绘制 =================
+
+  private drawList(): void {
+    for (const e of this.elements) e.destroy();
+    this.elements = [];
+
+    const W = viewW(this);
+    const H = viewH(this);
+    const isMobile = W < 700;
+
+    // ---- 背景：深底 + 顶部一层冷光，避免整屏死黑 ----
+    const bg = this.add.rectangle(W / 2, H / 2, W, H, COLORS.BG_DARK, 1);
+    bg.setDepth(UI_DEPTH.OVERLAY);
+    this.elements.push(bg);
+    const glow = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
+    glow.fillGradientStyle(0x1b2b45, 0x1b2b45, COLORS.BG_DARK, COLORS.BG_DARK, 0.9, 0.9, 0, 0);
+    glow.fillRect(0, 0, W, H * 0.45);
+    this.elements.push(glow);
+
+    // ---- 标题 + 两侧饰线 ----
+    const title = this.add.text(W / 2, 26, '图  鉴', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '22px',
+      color: '#ffd54f',
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT);
+    this.elements.push(title);
+    const deco = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+    const halfGap = title.width / 2 + 16;
+    for (const sx of [-1, 1]) {
+      const x0 = W / 2 + sx * halfGap;
+      const x1 = W / 2 + sx * (halfGap + 60);
+      deco.lineStyle(1, COLORS.TEXT_GOLD, 0.35);
+      deco.beginPath();
+      deco.moveTo(x0, 26);
+      deco.lineTo(x1, 26);
+      deco.strokePath();
+      deco.fillStyle(COLORS.TEXT_GOLD, 0.75);
+      deco.fillPoints([
+        new Phaser.Geom.Point(x1 + sx * 3, 26),
+        new Phaser.Geom.Point(x1 + sx * 8, 22.5),
+        new Phaser.Geom.Point(x1 + sx * 13, 26),
+        new Phaser.Geom.Point(x1 + sx * 8, 29.5),
+      ], true);
+    }
+    this.elements.push(deco);
+
+    // ---- 分类页签 ----
+    const tabY = 62;
+    const tabW = isMobile ? Math.min(96, (W - 40) / 3) : 104;
+    const tabGap = 10;
+    const tabTotal = TABS.length * tabW + (TABS.length - 1) * tabGap;
+    TABS.forEach((tab, i) => {
+      const tx = W / 2 - tabTotal / 2 + tabW / 2 + i * (tabW + tabGap);
+      this.drawTab(tx, tabY, tabW, 30, tab, this.category === tab.key);
+    });
+
+    // ---- 主体 ----
+    const panelTop = isMobile ? 88 : 92;
+    const panelBottom = H - 48;
+    if (isMobile) {
+      const listH = Math.min(H * 0.4, 250);
+      this.drawListPanel(10, panelTop, W - 20, listH, 2);
+      this.drawDetailPanel(10, panelTop + listH + 10, W - 20, panelBottom - (panelTop + listH + 10));
+    } else {
+      const listW = Math.min(320, Math.max(230, W * 0.28));
+      this.drawListPanel(24, panelTop, listW, panelBottom - panelTop, 1);
+      this.drawDetailPanel(24 + listW + 16, panelTop, W - 24 - (24 + listW + 16), panelBottom - panelTop);
+    }
+
+    // ---- 返回按钮 ----
+    this.drawButton(W / 2, H - 24, 108, 32, '返回', COLORS.DANGER, () => this.scene.start('Menu'));
+  }
+
+  /** 分类页签（选中态：底色提亮 + 主题色描边 + 顶部指示条） */
+  private drawTab(x: number, y: number, w: number, h: number, tab: typeof TABS[number], active: boolean): void {
+    const g = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+    const hw = w / 2;
+    const hh = h / 2;
+    g.fillStyle(COLORS.BLACK, 0.4);
+    g.fillRoundedRect(x - hw, y - hh + 2, w, h, 8);
+    g.fillStyle(active ? COLORS.BG_LIGHT : COLORS.BG_MID, active ? 0.95 : 0.7);
+    g.fillRoundedRect(x - hw, y - hh, w, h, 8);
+    if (active) {
+      g.fillStyle(tab.color, 0.22);
+      g.fillRoundedRect(x - hw, y - hh, w, h, 8);
+      // 顶部指示条
+      g.fillStyle(tab.color, 1);
+      g.fillRoundedRect(x - hw + 8, y - hh - 2, w - 16, 2.6, 1.3);
+    }
+    g.lineStyle(active ? 1.8 : 1, active ? tab.color : COLORS.HP_BG, active ? 0.95 : 0.6);
+    g.strokeRoundedRect(x - hw, y - hh, w, h, 8);
+    this.elements.push(g);
+
+    const icon = this.add.image(x - hw + 18, y, glyphTexture(this, tab.glyph))
+      .setDisplaySize(14, 14)
+      .setTint(active ? tab.color : 0x90a4ae)
+      .setDepth(UI_DEPTH.CONTENT_2);
+    this.elements.push(icon);
+
+    const t = this.add.text(x - hw + 30, y, tab.label, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: active ? '#ffffff' : '#90a4ae',
+      fontStyle: active ? 'bold' : 'normal',
+    }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2);
+    this.elements.push(t);
+
+    const hit = this.add.rectangle(x, y, w, h, COLORS.BLACK, 0)
+      .setDepth(UI_DEPTH.CONTENT_3).setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', () => {
+      if (this.category !== tab.key) {
+        this.applyFilter(tab.key);
+        this.drawList();
+      }
+    });
+    this.elements.push(hit);
+  }
+
+  /** 通用按钮（圆角 + 角饰 + hover） */
+  private drawButton(x: number, y: number, w: number, h: number, label: string, color: number, onClick: () => void): void {
+    const g = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+    const paint = (hover: boolean): void => {
+      g.clear();
+      const hw = w / 2;
+      const hh = h / 2;
+      g.fillStyle(COLORS.BLACK, 0.45);
+      g.fillRoundedRect(x - hw, y - hh + 2, w, h, 8);
+      g.fillStyle(COLORS.BG_MID, hover ? 1 : 0.9);
+      g.fillRoundedRect(x - hw, y - hh, w, h, 8);
+      g.fillStyle(color, hover ? 0.3 : 0.16);
+      g.fillRoundedRect(x - hw, y - hh, w, h, 8);
+      g.lineStyle(hover ? 2 : 1.4, color, hover ? 1 : 0.8);
+      g.strokeRoundedRect(x - hw, y - hh, w, h, 8);
+    };
+    paint(false);
+    this.elements.push(g);
+
+    const t = this.add.text(x, y, label, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '14px',
+      color: '#e8eef5',
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT_2);
+    this.elements.push(t);
+
+    const hit = this.add.rectangle(x, y, w, h, COLORS.BLACK, 0)
+      .setDepth(UI_DEPTH.CONTENT_3).setInteractive({ useHandCursor: true });
+    hit.on('pointerover', () => { paint(true); t.setColor('#ffffff'); });
+    hit.on('pointerout', () => { paint(false); t.setColor('#e8eef5'); });
+    hit.on('pointerdown', onClick);
+    this.elements.push(hit);
+  }
+
+  /** 列表区（含滚动条与分类色点） */
+  private drawListPanel(x: number, y: number, w: number, h: number, cols: number): void {
+    const g = this.add.graphics().setDepth(UI_DEPTH.OVERLAY_2);
+    g.fillStyle(COLORS.BLACK, 0.35);
+    g.fillRoundedRect(x, y, w, h, 10);
+    g.fillStyle(COLORS.BG_MID, 0.85);
+    g.fillRoundedRect(x, y, w, h, 10);
+    g.lineStyle(1, COLORS.PLAYER, 0.22);
+    g.strokeRoundedRect(x, y, w, h, 10);
+    this.elements.push(g);
+
+    const pad = 8;
+    const innerW = w - pad * 2;
+    const innerH = h - pad * 2;
+    const visibleRows = Math.max(1, Math.floor(innerH / ROW_H));
+    const maxScroll = Math.max(0, Math.ceil(this.filtered.length / cols) - visibleRows);
+    this.scrollOffset = Phaser.Math.Clamp(this.scrollOffset, 0, maxScroll);
+    this.listRect = { x, y, w, h, cols, visibleRows };
+
+    const colW = innerW / cols;
+    const start = this.scrollOffset * cols;
+    const total = Math.min(this.filtered.length, start + visibleRows * cols);
+
+    for (let i = start; i < total; i++) {
+      const entry = this.filtered[i];
+      const rel = i - start;
+      const col = rel % cols;
+      const row = Math.floor(rel / cols);
+      const ix = x + pad + col * colW;
+      const iy = y + pad + row * ROW_H;
+      const selected = i === this.selectedIndex;
+
+      const rowG = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+      rowG.fillStyle(selected ? COLORS.BG_LIGHT : COLORS.BG_DARK, selected ? 0.95 : 0.55);
+      rowG.fillRoundedRect(ix + 2, iy + 2, colW - 6, ROW_H - 4, 6);
+      if (selected) {
+        rowG.lineStyle(1.6, COLORS.TEXT_GOLD, 0.95);
+        rowG.strokeRoundedRect(ix + 2, iy + 2, colW - 6, ROW_H - 4, 6);
+      }
+      this.elements.push(rowG);
+
+      // 分类色点
+      const dot = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+      dot.fillStyle(this.entryColor(entry), selected ? 1 : 0.75);
+      dot.fillCircle(ix + 14, iy + ROW_H / 2, 3);
+      this.elements.push(dot);
+
+      const t = this.add.text(ix + 24, iy + ROW_H / 2, entry.name, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: cols > 1 ? '12px' : '13px',
+        color: selected ? '#ffd54f' : '#cfd8dc',
+        fontStyle: selected ? 'bold' : 'normal',
+      }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2);
+      this.elements.push(t);
+
+      const hit = this.add.rectangle(ix + colW / 2, iy + ROW_H / 2, colW - 6, ROW_H - 4, COLORS.BLACK, 0)
+        .setDepth(UI_DEPTH.CONTENT_3).setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', () => {
+        this.selectedIndex = i;
+        this.drawList();
+      });
+      this.elements.push(hit);
+    }
+
+    // 滚动条
+    if (maxScroll > 0) {
+      const trackH = innerH - 8;
+      const trackX = x + w - 6;
+      const thumbH = Math.max(24, trackH * (visibleRows / Math.ceil(this.filtered.length / cols)));
+      const thumbY = y + pad + 4 + (trackH - thumbH) * (this.scrollOffset / maxScroll);
+      const sb = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+      sb.fillStyle(COLORS.BLACK, 0.35);
+      sb.fillRoundedRect(trackX - 1.5, y + pad + 4, 3, trackH, 1.5);
+      sb.fillStyle(COLORS.PLAYER, 0.65);
+      sb.fillRoundedRect(trackX - 2, thumbY, 4, thumbH, 2);
+      this.elements.push(sb);
+    }
+  }
+
+  /**
+   * 详情区：预览窗 + 名称 + 属性网格 + 正文 + 出没/掉落。
+   *
+   * 改造前是一列「种类 / 五行 / 生命 / 伤害 / …」的纯文本，七行字占掉左半边，
+   * 右半边和下半屏全空（桌面端下方约 200px 空白），预览框 96×96 里主体只占 40%。
+   * 现在：
+   *   1. 预览 140×140（纹理是烘焙位图，放大只是 setScale，不会糊）；
+   *   2. 数值属性进 2×3 网格（短字段），长文案（特性 / 配方 / 描述）仍走正文；
+   *   3. 右下角补「出没 / 掉落」两行 —— 数据来自 GameScene 的刷新与掉落逻辑。
+   */
+  private drawDetailPanel(x: number, y: number, w: number, h: number): void {
+    const g = this.add.graphics().setDepth(UI_DEPTH.OVERLAY_2);
+    g.fillStyle(COLORS.BLACK, 0.35);
+    g.fillRoundedRect(x, y, w, h, 10);
+    g.fillStyle(COLORS.BG_MID, 0.8);
+    g.fillRoundedRect(x, y, w, h, 10);
+    g.lineStyle(1, COLORS.PLAYER, 0.22);
+    g.strokeRoundedRect(x, y, w, h, 10);
+    this.elements.push(g);
+
+    const entry = this.filtered[this.selectedIndex];
+    if (!entry) return;
+
+    const accent = this.entryColor(entry);
+    const isWide = w > 420;
+    const padX = 20;
+    const padY = 20;
+    const previewSize = Math.min(isWide ? 160 : 132, h - 40);
+
+    // 右下「出没 / 掉落」预留高度（水印要避开它，所以先算）
+    const footRows: string[] = [];
+    if (entry.spawn) footRows.push(`出没：${entry.spawn}`);
+    if (entry.drop) footRows.push(`掉落：${entry.drop}`);
+    const footH = footRows.length > 0 ? footRows.length * 17 + 12 : 0;
+    // 成长说明单独占一条，压在「出没 / 掉落」上方：正文再长也不会把它挤掉
+    const growthCols = Math.max(12, Math.floor((w - padX * 2) / (10 * 1.08)));
+    let growthLines: string[] = [];
+    if (isWide && entry.growth) {
+      const raw = wrapByChars(`※ 成长：${entry.growth}`, growthCols).split('\n');
+      growthLines = raw.slice(0, 2);
+      if (raw.length > growthLines.length) growthLines[growthLines.length - 1] += '…';
+    }
+    const growthH = growthLines.length > 0 ? growthLines.length * 13 + 6 : 0;
+    const footTop = y + h - 12 - footH - growthH;
+
+    // 背景水印：只在桌面端画 —— 竖屏详情卡被网格填满了，再叠一层就是脏斑。
+    if (isWide) {
+      this.elements.push(this.add.image(x + w - 130, y + h - 170, this.previewArt(entry).texture)
+        .setDisplaySize(240, 240).setTint(accent).setAlpha(0.06).setDepth(UI_DEPTH.CONTENT));
+    }
+
+    // ---- 预览窗 ----
+    const pvX = x + padX;
+    const pvY = y + padY;
+    const pv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+    pv.fillStyle(COLORS.BG_DARK, 0.9);
+    pv.fillRoundedRect(pvX, pvY, previewSize, previewSize, 10);
+    pv.lineStyle(1.6, accent, 0.55);
+    pv.strokeRoundedRect(pvX, pvY, previewSize, previewSize, 10);
+    // 底部元素色地台
+    pv.fillStyle(accent, 0.16);
+    pv.fillEllipse(pvX + previewSize / 2, pvY + previewSize - 16, previewSize * 0.62, 12);
+    this.elements.push(pv);
+
+    const pvCenterX = pvX + previewSize / 2;
+    const art = this.previewArt(entry);
+    const img = this.add.image(pvCenterX, pvY, art.texture)
+      .setDepth(UI_DEPTH.CONTENT_2)
+      .setTint(art.tint);
+    // 按**可见内容**的包围盒缩放，而不是按纹理尺寸：
+    // 妖兽纹理为了容纳耳朵/翅膀留了 40% 透明边，按纹理缩放时主体只占框内 4 成，
+    // 看起来像「框很大、兽很小」。地台之上对齐内容底边。
+    const box = this.artBox(art.texture);
+    const fit = previewSize * 0.8;
+    const s = Math.min(fit / box.w, fit / box.h);
+    img.setScale(s);
+    img.setPosition(
+      pvCenterX - box.cx * s,
+      pvY + previewSize - 18 - (box.cy + box.h / 2) * s,
+    );
+    this.elements.push(img);
+
+    // ---- 名称与分类 ----
+    const textX = pvX + previewSize + 18;
+    const name = this.add.text(textX, pvY + 2, entry.name, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: isWide ? '24px' : '22px',
+      color: '#ffd54f',
+      fontStyle: 'bold',
+    }).setDepth(UI_DEPTH.CONTENT_2);
+    this.elements.push(name);
+
+    const tags: { text: string; color: number }[] = [];
+    if (entry.element) tags.push({ text: ELEMENT_NAMES[entry.element] ?? '', color: ELEMENT_COLORS[entry.element] });
+    if (entry.grade) tags.push({ text: GRADE_NAMES[entry.grade], color: GRADE_COLORS[entry.grade] });
+    if (entry.category === 'spirit') tags.push({ text: '先天灵宝', color: 0xb388ff });
+    if (tags.length === 0) {
+      // 没有五行 / 品级的条目：按身份给标签（原来自动挂「天劫神使」，
+      // 结果门派弟子、宗门老祖、神之手全被标成天劫神使）
+      const label =
+        entry.id === 'disciple' ? '门派精英'
+          : entry.id === 'ancestor' ? '复仇 BOSS'
+            : entry.id === 'godhand' ? '最终 BOSS'
+              : entry.id === 'wooddragon' ? '召唤物'
+                : '天劫神使';
+      tags.push({ text: label, color: COLORS.DANGER });
+    }
+
+    let tagX = textX;
+    const tagY = pvY + 40;
+    for (const tag of tags) {
+      if (!tag.text) continue;
+      const tw = tag.text.length * 13 + 16;
+      const tg = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+      tg.fillStyle(tag.color, 0.16);
+      tg.fillRoundedRect(tagX, tagY, tw, 20, 10);
+      tg.lineStyle(1, tag.color, 0.6);
+      tg.strokeRoundedRect(tagX, tagY, tw, 20, 10);
+      this.elements.push(tg);
+      this.elements.push(this.add.text(tagX + tw / 2, tagY + 10, tag.text, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '11px',
+        color: '#' + tag.color.toString(16).padStart(6, '0'),
+      }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT_2));
+      tagX += tw + 8;
+    }
+
+    // ---- 拆分 details：短字段进网格，长文案进正文 ----
+    // 全部条目都是「键：值」格式；没有冒号的行整行当正文。
+    const pairs: { key: string; value: string }[] = [];
+    for (const d of entry.details) {
+      const i = d.indexOf('：');
+      if (i > 0) pairs.push({ key: d.slice(0, i), value: d.slice(i + 1) });
+      else pairs.push({ key: '', value: d });
+    }
+    // 「种类：妖兔」「种类：神之手（最终 BOSS）」这类与标题重复的，直接丢
+    const kept = pairs.filter(p => !(
+      (p.key === '种类' || p.key === '名称')
+      && (p.value === entry.name || p.value.startsWith(entry.name))
+    ));
+    // 长值（如「门派弟子（精英怪）」）留在正文，塞进网格会顶到隔壁列
+    const gridItems = kept.filter(p => GRID_KEYS.has(p.key) && p.value.length <= 6).slice(0, 6);
+    // 被克属性：反查 OVERCOMES（谁的克对象是它）。纯派生值，不另写文案。
+    if (entry.category === 'enemy' && entry.element && entry.element !== 'none' && gridItems.length < 6) {
+      const eater = (Object.keys(OVERCOMES) as (keyof typeof OVERCOMES)[]).find(k => OVERCOMES[k] === entry.element);
+      if (eater) gridItems.push({ key: '被克', value: ELEMENT_NAMES[eater] });
+    }
+    const bodyLines = kept
+      .filter(p => !gridItems.includes(p))
+      .map(p => (p.key ? `${p.key}：${p.value}` : p.value));
+
+    const fontSize = isWide ? 14 : 12;
+    const lineSpacing = isWide ? 8 : 6;
+    const lineH = fontSize * 1.35 + lineSpacing;
+    // 1.08 而不是 1.02：中文标点与字母数字混排时，按字号正好乘出来的列宽会把行尾顶到边框上
+    const wrapCols = Math.max(8, Math.floor((w - padX * 2) / (fontSize * 1.08)));
+    const wrapped: string[] = [];
+    for (const t of bodyLines) wrapped.push(...wrapByChars(t, wrapCols).split('\n'));
+
+    const divY = pvY + previewSize + 14;
+    const dv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+    dv.lineStyle(1, accent, 0.28);
+    dv.beginPath();
+    dv.moveTo(x + padX, divY);
+    dv.lineTo(x + w - padX, divY);
+    dv.strokePath();
+    this.elements.push(dv);
+
+    // 右下「出没 / 掉落」预留高度（上面已算好 footRows / footH / footTop）
+    const contentTop = divY + 14;
+    // 网格：
+    //   - 默认 3 列（2 行），窄到 380 以下才退 2 列 —— 屏宽 400 时 3 列每格 120px，
+    //     「标签 54 + 值」刚好放得下，比 2 列 3 行省一整行（30px），窄屏上多留一行正文；
+    //   - 行内「标签 + 值」同一行，比「标签一行、值一行」省一半高度，也不会两行字贴在一起；
+    //   - 行间加一条极淡的横线，读成表格而不是一堆散字。
+    const cols = w >= 380 ? 3 : 2;
+    const cellW = (w - padX * 2) / cols;
+    const rowH = isWide ? 32 : 28;
+    const gridRows = Math.ceil(gridItems.length / cols);
+    const gridH = gridRows > 0 ? gridRows * rowH : 0;
+    const availH = footTop - contentTop;
+    // 正文放不进「网格 + 至少 1 行」时退回纯文本列表（长条目在窄屏上会挤爆）
+    const useGrid = gridItems.length >= 2 && (gridH + 10 + lineH <= availH || wrapped.length <= 2);
+
+    // 退回纯文本时必须把网格字段并回正文 —— 否则生命 / 伤害等数值会整块消失
+    if (!useGrid) {
+      wrapped.length = 0;
+      for (const t of kept.map(p => (p.key ? `${p.key}：${p.value}` : p.value))) {
+        wrapped.push(...wrapByChars(t, wrapCols).split('\n'));
+      }
+    }
+
+    let bodyTop = contentTop;
+    if (useGrid) {
+      const gridGfx = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+      for (let r = 1; r < gridRows; r++) {
+        const ly = contentTop + r * rowH - 3;
+        gridGfx.lineStyle(1, COLORS.PLAYER, 0.12);
+        gridGfx.beginPath();
+        gridGfx.moveTo(x + padX, ly);
+        gridGfx.lineTo(x + w - padX, ly);
+        gridGfx.strokePath();
+      }
+      this.elements.push(gridGfx);
+
+      gridItems.forEach((item, i) => {
+        const col = i % cols;
+        const row = Math.floor(i / cols);
+        const cxx = x + padX + col * cellW;
+        const cyy = contentTop + row * rowH;
+        const labelDy = rowH >= 32 ? 8 : 6;
+        const valueDy = rowH >= 32 ? 4 : 2;
+        this.elements.push(this.add.text(cxx, cyy + labelDy, item.key, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '10px',
+          color: '#8095ad',
+        }).setDepth(UI_DEPTH.CONTENT));
+        this.elements.push(this.add.text(cxx + 54, cyy + valueDy, item.value, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: isWide ? '16px' : '14px',
+          color: '#e8eef5',
+          fontStyle: 'bold',
+        }).setDepth(UI_DEPTH.CONTENT_2));
+      });
+      bodyTop = contentTop + gridH + 10;
+    }
+
+    // ---- 正文（特性 / 描述 / 配方…）----
+    if (wrapped.length > 0) {
+      const maxLines = Math.max(1, Math.floor((footTop - 6 - bodyTop) / lineH));
+      const shown = wrapped.slice(0, Math.max(1, maxLines));
+      if (wrapped.length > shown.length) {
+        shown[shown.length - 1] = shown[shown.length - 1].replace(/。?$/, '') + '…';
+      }
+      this.elements.push(this.add.text(x + padX, bodyTop, shown.join('\n'), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: `${fontSize}px`,
+        color: '#dbe4ee',
+        lineSpacing,
+      }).setDepth(UI_DEPTH.CONTENT));
+    }
+
+    // ---- 左下：成长曲线（独立一条，正文被截断也不影响）----
+    if (growthLines.length > 0) {
+      this.elements.push(this.add.text(x + padX, footTop + 6, growthLines.join('\n'), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '10px',
+        color: '#6d8298',
+        lineSpacing: 3,
+      }).setDepth(UI_DEPTH.CONTENT));
+    }
+
+    // ---- 右下：出没 / 掉落（两行右对齐）----
+    if (footRows.length > 0) {
+      const fl = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+      fl.lineStyle(1, accent, 0.16);
+      fl.beginPath();
+      fl.moveTo(x + padX, footTop + 2);
+      fl.lineTo(x + w - padX, footTop + 2);
+      fl.strokePath();
+      this.elements.push(fl);
+      this.elements.push(this.add.text(x + w - padX, y + h - 12, footRows.join('\n'), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '11px',
+        color: '#9fb3c8',
+        align: 'right',
+        lineSpacing: 6,
+      }).setOrigin(1, 1).setDepth(UI_DEPTH.CONTENT));
+    }
+
+  }
+
+  /**
+   * 纹理的**可见内容**包围盒（跳过全透明外圈）。
+   *
+   * 妖兽纹理按 `(radius*1.5+22)*2` 开画布，四周留了很宽的透明边（耳/翼/尖刺要放得下），
+   * 直接按纹理尺寸缩放，主体只占框内 40%，预览框看着像空的。
+   * 量一次缓存起来：只在切换条目时读一次 alpha 通道，不参与每帧。
+   */
+  private artBoxCache = new Map<string, { w: number; h: number; cx: number; cy: number }>();
+
+  private artBox(key: string): { w: number; h: number; cx: number; cy: number } {
+    const hit = this.artBoxCache.get(key);
+    if (hit) return hit;
+    let box: { w: number; h: number; cx: number; cy: number } | null = null;
+    const src = this.textures.get(key)?.getSourceImage() as HTMLCanvasElement | undefined;
+    if (src && src.width) {
+      const cv = document.createElement('canvas');
+      cv.width = src.width;
+      cv.height = src.height;
+      const ctx = cv.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(src, 0, 0);
+        const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
+        let minX = cv.width, minY = cv.height, maxX = -1, maxY = -1;
+        for (let yy = 0; yy < cv.height; yy++) {
+          for (let xx = 0; xx < cv.width; xx++) {
+            if (d[(yy * cv.width + xx) * 4 + 3] > 8) {
+              if (xx < minX) minX = xx;
+              if (xx > maxX) maxX = xx;
+              if (yy < minY) minY = yy;
+              if (yy > maxY) maxY = yy;
+            }
+          }
+        }
+        if (maxX >= minX && maxY >= minY) {
+          box = {
+            w: maxX - minX + 1,
+            h: maxY - minY + 1,
+            cx: (minX + maxX) / 2 - cv.width / 2,
+            cy: (minY + maxY) / 2 - cv.height / 2,
+          };
+        }
+      }
+    }
+    if (!box) box = { w: 1, h: 1, cx: 0, cy: 0 };
+    this.artBoxCache.set(key, box);
+    return box;
+  }
+
+  /** 条目配色：妖兽按五行、法宝按品级、灵宝紫 */
+  private entryColor(entry: CodexEntry): number {
+    if (entry.category === 'spirit') return 0xb388ff;
+    if (entry.grade) return GRADE_COLORS[entry.grade];
+    if (entry.element) return ELEMENT_COLORS[entry.element] ?? COLORS.DANGER;
+    return COLORS.DANGER;
+  }
+
+  /** 预览纹理：妖兽 / 精英人形用局内烘焙形象，其余用五行纹样 */
+  private previewArt(entry: CodexEntry): { texture: string; tint: number; isArt: boolean } {
+    if (entry.id.startsWith('enemy_')) {
+      const kind = entry.id.slice('enemy_'.length) as EnemyKind;
+      if (ENEMY_DEFS[kind]) {
+        return { texture: enemyPreviewTexture(this, kind), tint: 0xffffff, isArt: true };
+      }
+    }
+    // 弟子 / 老祖：元素是随机刷的，图鉴里固定用金行（金腰带、金幡）当代表
+    if (entry.id === 'disciple') {
+      return { texture: disciplePreviewTexture(this, 'metal'), tint: 0xffffff, isArt: true };
+    }
+    if (entry.id === 'inner_disciple') {
+      return { texture: disciplePreviewTexture(this, 'metal', 'inner'), tint: 0xffffff, isArt: true };
+    }
+    if (entry.id === 'ancestor') {
+      return { texture: ancestorPreviewTexture(this, 'metal'), tint: 0xffffff, isArt: true };
+    }
+    // 五行使者：各自一套形象（甲色 + 兵器 + 法相轮都不同）
+    if (entry.id.startsWith('envoy_') && entry.element) {
+      return { texture: envoyCodexTexture(this, entry.element), tint: 0xffffff, isArt: true };
+    }
+    if (entry.category === 'item') {
+      return { texture: glyphTexture(this, toGlyphKind(entry.element)), tint: this.entryColor(entry), isArt: false };
+    }
+    if (entry.category === 'spirit') {
+      // 先天灵宝：用与局内一致的真实形象，而不是统一的紫色符文占位
+      const id = entry.id.replace('spirit_', '') as SpiritTreasureId;
+      return { texture: spiritTreasureIconTexture(this, id), tint: 0xffffff, isArt: true };
+    }
+    // 弟子 / 老祖 / 神之手 / 游龙：元素纹样 + 主题色
+    const tint = entry.element ? (ELEMENT_COLORS[entry.element] ?? 0xff8a80) : 0xff8a80;
+    return { texture: glyphTexture(this, toGlyphKind(entry.element)), tint, isArt: false };
+  }
+
+  /** 全局 input 只注册一次：滚轮 / 拖拽 / 键盘 */
+  private registerInput(): void {
+    if (this.inputRegistered) return;
+    this.inputRegistered = true;
+
+    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      this.scrollBy(dy > 0 ? 1 : -1);
+    });
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      const r = this.listRect;
+      if (pointer.worldX < r.x || pointer.worldX > r.x + r.w || pointer.worldY < r.y || pointer.worldY > r.y + r.h) return;
+      this.dragStartY = pointer.worldY;
+      this.dragStartScroll = this.scrollOffset;
+      this.isDragging = true;
+    });
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (!this.isDragging) return;
+      const deltaRows = Math.round(-(pointer.worldY - this.dragStartY) / ROW_H);
+      const next = this.dragStartScroll + deltaRows;
+      if (next !== this.scrollOffset) {
+        this.scrollOffset = Math.max(0, next);
+        this.drawList();
+      }
+    });
+    this.input.on('pointerup', () => { this.isDragging = false; });
+
+    // 键盘：用 on 而不是 once，否则第一次按键后导航就永久失效
+    this.input.keyboard?.on('keydown-UP', () => this.moveSelection(-1));
+    this.input.keyboard?.on('keydown-DOWN', () => this.moveSelection(1));
+    this.input.keyboard?.on('keydown-LEFT', () => this.moveSelection(-1));
+    this.input.keyboard?.on('keydown-RIGHT', () => this.moveSelection(1));
+    this.input.keyboard?.on('keydown-TAB', () => this.cycleTab(1));
+    this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Menu'));
+  }
+
+  /** 顶部/底部页签切换 */
+  private cycleTab(dir: number): void {
+    const idx = TABS.findIndex(t => t.key === this.category);
+    const next = TABS[(idx + dir + TABS.length) % TABS.length];
+    this.applyFilter(next.key);
+    this.drawList();
+  }
+
+  private moveSelection(delta: number): void {
+    const max = this.filtered.length - 1;
+    if (max < 0) return;
+    const next = Phaser.Math.Clamp(this.selectedIndex + delta, 0, max);
+    if (next === this.selectedIndex) return;
+    this.selectedIndex = next;
+    // 选中项滚出可视区时跟随
+    const rows = Math.ceil(this.filtered.length / this.listRect.cols);
+    const row = Math.floor(next / this.listRect.cols);
+    if (row < this.scrollOffset) this.scrollOffset = row;
+    if (row >= this.scrollOffset + this.listRect.visibleRows) {
+      this.scrollOffset = row - this.listRect.visibleRows + 1;
+    }
+    this.drawList();
+  }
+
+  private scrollBy(delta: number): void {
+    const max = Math.max(0, Math.ceil(this.filtered.length / this.listRect.cols) - this.listRect.visibleRows);
+    const next = Phaser.Math.Clamp(this.scrollOffset + delta, 0, max);
+    if (next !== this.scrollOffset) {
+      this.scrollOffset = next;
+      this.drawList();
+    }
+  }
+}

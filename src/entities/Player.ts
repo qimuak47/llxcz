@@ -1,0 +1,851 @@
+/**
+ * 玩家 - 穿越者老雷
+ * 能力：磁场转动（放电 + 磁场领域 + 肉身强化）
+ * 自动攻击最近敌人，移动靠键盘/摇杆
+ * 五行法术：解锁后周期自动触发
+ */
+import Phaser from 'phaser';
+import { COLORS } from '../utils/colors';
+import { PlayerStats, SpellDef, getSpellDamage, getSpellHeal, getSpellInterval } from '../systems/UpgradeSystem';
+import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
+import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
+import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { DebuffSystem, IDebuffable } from '../systems/DebuffSystem';
+import { getTreasureSpellBonus } from '../systems/TreasureSystem';
+
+import { WORLD_DEPTH } from '../utils/depth';
+import {
+  PLAYER_FOOT_OFFSET,
+  PLAYER_WALK_FRAMES,
+  playerFrameTexture,
+  playerShadowTexture,
+} from './PlayerArt';
+
+const TAU = Math.PI * 2;
+
+export class Player extends Phaser.Physics.Arcade.Sprite {
+  public stats: PlayerStats;
+  /**
+   * 当前境界等级（由 GameScene 在创建与升级时写入）。
+   * 只影响「放电」的基础伤害成长，见 systems/PlayerGrowth.ts。
+   */
+  public level = 1;
+  public hp: number;
+  /** 法宝提供的移速加成（由 GameScene 在装备变化时写入） */
+  public treasureMoveSpeedBonus = 0;
+  /** 法宝提供的每秒生命恢复加成 */
+  public treasureHpRegenBonus = 0;
+
+  // ===== 锈蚀（水行神使散弹附加）=====
+  // 这些字段原先全部通过 (this as any) 动态挂载，外部无法类型检查，
+  // 也正是因为分散在多处，才出现了「只清了一部分」的漏项（见 clearRust 注释）。
+
+  /** 锈蚀层数（≤10）；undefined 表示当前未中锈蚀 */
+  public rustStacks?: number;
+  /** 中锈蚀前的固定防御总量（基础 + 法宝/升级加成）；恢复时需扣除 extraDefense */
+  public rustBaseDefense = 0;
+  /** 锈蚀剩余时间（秒）；undefined 表示未中锈蚀 */
+  public rustTimer?: number;
+  /** 锈蚀造成的移速乘子（每层 -8%）。必须与 rustTimer 同步复位 */
+  public rustSlowMul = 1.0;
+  /** 攻击计时器（秒） */
+  private attackTimer = 0;
+  /** 磁暴计时器（秒） */
+  private stormTimer = 0;
+  /** 受伤无敌时间 */
+  private invuln = 0;
+  /** 磁场护盾冷却 */
+  private shieldCooldown = 0;
+  /** 是否处于护盾状态 */
+  public shieldActive = false;
+  private shieldTimer = 0;
+  /** 五行法术计时器（按 spell.id 索引） */
+  private spellTimers: Record<string, number> = {};
+  /** 木行加速 buff 计时 */
+  private woodBuffTimer = 0;
+  /** 木行加速倍率 */
+  private woodSpeedMul = 1.0;
+  /**
+   * 固定移速状态（绿日光阴）：
+   * 生效期间移动速度**直接等于** `fixedSpeedValue`，不吃木行加速 / 减速 / 锈蚀。
+   * 与 `woodSpeedMul` 分开是必须的 —— 后者是乘算倍率，会被减速乘掉，
+   * 而「固定 300」的语义是覆盖，不是叠加。
+   */
+  private fixedSpeedTimer = 0;
+  private fixedSpeedValue = 0;
+  /** 绿日光阴加速期间移动留影：累计距离 */
+  private shadowDistAccum = 0;
+  private shadowLastX = 0;
+  private shadowLastY = 0;
+  /** 火行燃烧状态（每秒掉血） */
+  public burnDps = 0;
+  public burnTimer = 0;
+  /** 土行护盾（商店法术）：抵消伤害+反弹 */
+  public earthShield = 0;       // 当前护盾值
+  public earthShieldMax = 0;    // 护盾上限
+  private earthShieldCooldown = 0;  // 护盾破碎后冷却
+  /** 护盾破碎后恢复所需秒数：取自 spell.duration，不再写死 5 秒 */
+  private earthShieldRecoverTime = 5;
+  /** 禁疗状态（神之手金行攻击） */
+  public healBlockTimer = 0;
+  /** 中毒状态（弟子金行符箓，每秒最大生命3%） */
+  public poisonTimer = 0;
+  public poisonDpsRatio = 0;
+
+  /** 行走/待机动画相位 */
+  private animPhase = 0;
+  /** 本帧是否在移动（驱动动画幅度） */
+  private animMoving = false;
+
+  /** 本体（烘焙纹理，替代原先每帧约 40 次 fillRect） */
+  private bodyArt: Phaser.GameObjects.Image;
+  /** 脚下软投影（不随身体呼吸上下浮动） */
+  private shadow: Phaser.GameObjects.Image;
+  /** 当前纹理 key / 闪白状态，避免每帧重复设置 */
+  private lastBodyTex = '';
+  private bodyFlashing = false;
+  /** 上次设置过的影子缩放，避免每帧写 scale */
+  private shadowScale = 1;
+  /** 当前减益色调（由 DebuffAura 写入，null = 无） */
+  private debuffTint: number | null = null;
+
+  /** 视觉元素 */
+  private auraGfx: Phaser.GameObjects.Graphics;
+  /** 磁场环自转角（秒） */
+  private auraSpin = 0;
+  private glowGfx: Phaser.GameObjects.Graphics;
+  private shieldGfx: Phaser.GameObjects.Arc;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, stats: PlayerStats) {
+    // 使用一个隐藏的 1x1 纹理作为 sprite 基底，实际用 Graphics 绘制
+    super(scene, x, y, 'player_body');
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+    this.setCircle(14, 0, 0);
+    this.setCollideWorldBounds(true);
+
+    this.stats = stats;
+    this.hp = stats.maxHp;
+    this.defense.defense = 2;  // 初始防御2
+
+    // 脚下软投影：先于光环创建，压在光环之下，让角色"踩"在纸面上
+    this.shadow = scene.add.image(x, y + PLAYER_FOOT_OFFSET, playerShadowTexture(scene))
+      .setDepth(WORLD_DEPTH.GROUND_AURA - 0.2);
+
+    // 磁场领域：贴地椭圆双环（只画线不填充，见 drawAura）
+    this.auraGfx = scene.add.graphics();
+    this.auraGfx.setDepth(WORLD_DEPTH.GROUND_AURA);
+
+    // 本体：6 帧行走 + 2 帧待机（64×64 画布，显示 1:1，本体约 34×46）
+    this.bodyArt = scene.add.image(x, y, playerFrameTexture(scene, -1));
+    this.bodyArt.setDepth(WORLD_DEPTH.PLAYER);
+    this.lastBodyTex = this.bodyArt.texture.key;
+
+    // 发光层
+    this.glowGfx = scene.add.graphics();
+    this.glowGfx.setDepth(WORLD_DEPTH.PLAYER_GLOW);
+
+    // 护盾
+    this.shieldGfx = scene.add.circle(x, y, 22, COLORS.WHITE, 0)
+      .setStrokeStyle(2, COLORS.MAGNETIC_GLOW, 0);
+    this.shieldGfx.setDepth(WORLD_DEPTH.STRUCTURE);
+
+    this.setDepth(WORLD_DEPTH.PLAYER);
+  }
+
+  /** 每帧更新 */
+  update(dt: number, moveX: number, moveY: number, nearestEnemy: Phaser.Math.Vector2 | null): void {
+    // 行走动画相位：移动时按步频推进，静止时缓慢呼吸
+    this.animMoving = moveX * moveX + moveY * moveY > 0.02;
+    this.animPhase = (this.animPhase + dt * (this.animMoving ? 8.4 : 2.2)) % (Math.PI * 2);
+
+    // 木行加速 buff 衰减
+    if (this.woodBuffTimer > 0) {
+      this.woodBuffTimer -= dt;
+      if (this.woodBuffTimer <= 0) this.woodSpeedMul = 1.0;
+    }
+    // 固定移速状态衰减（绿日光阴）
+    if (this.fixedSpeedTimer > 0) this.fixedSpeedTimer -= dt;
+
+    // 加速期间移动留影：木行加速 / 绿日光阴任一在生效即可。
+    // 上一次坐标**每帧都更新**：否则刚开 buff 的那一帧会把"上次 buff 结束以来"的
+    // 全部位移一次性算进来，凭空冒出一串残影。
+    const moveDx = this.x - this.shadowLastX;
+    const moveDy = this.y - this.shadowLastY;
+    this.shadowLastX = this.x;
+    this.shadowLastY = this.y;
+    if (this.woodBuffTimer > 0 || this.fixedSpeedTimer > 0) {
+      this.shadowDistAccum += Math.sqrt(moveDx * moveDx + moveDy * moveDy);
+      if (this.shadowDistAccum >= 50) {
+        this.shadowDistAccum = 0;
+        this.spawnGreenShadow();
+      }
+    } else {
+      this.shadowDistAccum = 0;
+    }
+
+    // 锈蚀debuff倒计时（水行神使施加）；到期走统一清理，避免只复位一半字段
+    if (this.rustTimer !== undefined) {
+      this.rustTimer -= dt;
+      if (this.rustTimer <= 0) this.clearRust();
+    }
+
+    // 火行燃烧伤害（无视无敌帧，持续掉血）
+    if (this.burnTimer > 0) {
+      this.burnTimer -= dt;
+      this.hp -= this.burnDps * dt;
+      if (this.hp <= 0) {
+        this.hp = 0;
+        this.scene.events.emit('player-dead');
+      }
+      if (this.burnTimer <= 0) this.burnDps = 0;
+    }
+
+    // 土行护盾冷却恢复
+    if (this.earthShieldCooldown > 0) {
+      this.earthShieldCooldown -= dt;
+      if (this.earthShieldCooldown <= 0 && this.earthShieldMax > 0) {
+        this.earthShield = this.earthShieldMax;
+        this.scene.events.emit('player-hit', this.x, this.y);
+      }
+    }
+    // 禁疗倒计时
+    if (this.healBlockTimer > 0) {
+      this.healBlockTimer -= dt;
+    }
+    // 中毒（每秒最大生命3%）
+    if (this.poisonTimer > 0) {
+      this.poisonTimer -= dt;
+      this.hp -= this.stats.maxHp * this.poisonDpsRatio * dt;
+      if (this.hp <= 0) {
+        this.hp = 0;
+        this.scene.events.emit('player-dead');
+      }
+      if (this.poisonTimer <= 0) this.poisonDpsRatio = 0;
+    }
+    // 减速衰减
+    if (this.slowTimer > 0) {
+      this.slowTimer -= dt;
+      if (this.slowTimer <= 0) this.slowMul = 1.0;
+    }
+    // 防御更新
+    DefenseSystem.updateDefense(this.defense, dt);
+    // Debuff 更新
+    const debuffResult = DebuffSystem.updateDebuffs(this.debuffContainer, dt, this.x, this.y);
+    if (debuffResult.tearDamage > 0) {
+      this.hp -= debuffResult.tearDamage;  // 无视防御
+      if (this.hp <= 0) {
+        this.hp = 0;
+        this.scene.events.emit('player-dead');
+      }
+    }
+
+    // 眩晕：无法移动/攻击/法术
+    const isStunned = DebuffSystem.hasDebuff(this.debuffContainer, 'stun');
+
+    // 移动（受木行加速、减速、法宝移速加成、眩晕影响）
+    const len = Math.sqrt(moveX * moveX + moveY * moveY);
+    if (isStunned) {
+      this.setVelocity(0, 0);
+    } else if (len > 0.1) {
+      const nx = moveX / (len > 1 ? len : 1);
+      const ny = moveY / (len > 1 ? len : 1);
+      const rustSlow = this.rustSlowMul;  // 锈蚀减速
+      // 固定移速优先：绿日光阴期间直接钉在 300，减速 / 加速一概不参与
+      const spd = this.fixedSpeedTimer > 0
+        ? this.fixedSpeedValue
+        : this.baseMoveSpeed * this.woodSpeedMul * this.slowMul * rustSlow;
+      this.setVelocity(nx * spd, ny * spd);
+    } else {
+      this.setVelocity(0, 0);
+    }
+
+    // 计时器
+    if (this.invuln > 0) this.invuln -= dt;
+    if (this.shieldCooldown > 0) this.shieldCooldown -= dt;
+    if (this.shieldTimer > 0) {
+      this.shieldTimer -= dt;
+      if (this.shieldTimer <= 0) this.shieldActive = false;
+    }
+
+    // 生命再生（禁疗时无效）；基础回复与法宝加成合并为一次结算
+    const hpRegen = this.effectiveHpRegen;
+    if (hpRegen > 0 && this.hp < this.stats.maxHp && this.healBlockTimer <= 0) {
+      this.hp = Math.min(this.stats.maxHp, this.hp + hpRegen * dt);
+    }
+
+    // 自动攻击（眩晕时无法攻击）
+    if (!isStunned) {
+      this.attackTimer -= dt;
+      if (this.attackTimer <= 0 && nearestEnemy) {
+        this.attackTimer = 1 / this.stats.attackSpeed;
+        this.fireLightning(nearestEnemy);
+      }
+    }
+
+    // 磁暴领域（解锁后周期性释放，眩晕时无法释放）
+    if (!isStunned && this.stats.hasStorm) {
+      this.stormTimer -= dt;
+      if (this.stormTimer <= 0) {
+        this.stormTimer = 4;  // 每 4 秒一次
+        this.emitStorm();
+      }
+    }
+
+    // 五行法术触发（眩晕时无法释放）
+    if (!isStunned) {
+      for (const spell of this.stats.spells) {
+        if (spell.trigger !== 'auto') continue;
+        const id = spell.id;
+        if (this.spellTimers[id] === undefined) this.spellTimers[id] = getSpellInterval(spell, this.stats);
+        this.spellTimers[id] -= dt;
+        if (this.spellTimers[id] <= 0) {
+          this.spellTimers[id] = getSpellInterval(spell, this.stats);
+          this.castSpell(spell, nearestEnemy);
+        }
+      }
+    }
+
+    // 更新视觉
+    this.updateVisual(dt);
+  }
+
+  /**
+   * 清除锈蚀：层数 / 计时 / 移速乘子 / 防御一次性全部复位。
+   *
+   * 必须作为唯一入口 —— 之前的「不顾破法之责」驱散逻辑只清了层数、计时与防御，
+   * 漏掉 rustSlowMul，导致移速被永久乘 0.08*层数（10 层即 0.2 倍）。
+   * 而且 debuff 栏与角色身上状态都只看 rustTimer，计时被清后就不再显示，
+   * 玩家看到的是「没有任何 debuff，但走路极慢」，很难自行定位。
+   *
+   * 幂等：无论当前是否处于锈蚀态都可安全调用。
+   */
+  public clearRust(): void {
+    const wasRusted = this.rustTimer !== undefined || this.rustStacks !== undefined;
+    // 置回 undefined，使下一次中锈蚀时重新记录基准防御
+    this.rustStacks = undefined;
+    this.rustTimer = undefined;
+    this.rustSlowMul = 1.0;
+    // 只有确实中过锈蚀才恢复防御：未中过时 rustBaseDefense 为 0，
+    // 无条件写回会把正常防御清成 0。
+    if (wasRusted && this.rustBaseDefense > 0) {
+      // rustBaseDefense 记的是「基础 + extraDefense」的总量，而 extraDefense 会被
+      // DefenseSystem 再加一次，必须扣掉，否则每中一次锈蚀防御就永久虚高一份法宝加成。
+      this.defense.defense = Math.max(0, this.rustBaseDefense - (this.defense.extraDefense ?? 0));
+    }
+  }
+
+  /**
+   * 基础实际移速 = 升级/初始移速 + 法宝加成。
+   * 不含木行加速、减速等临时状态，属性面板展示的即为此值。
+   */
+  get baseMoveSpeed(): number {
+    return this.stats.moveSpeed + this.treasureMoveSpeedBonus;
+  }
+
+  /**
+   * 施加固定移速（绿日光阴）。
+   *
+   * 与 `applySpeedBuff` 语义不同：这里是**覆盖**而不是乘算，
+   * 期间玩家不受减速 / 锈蚀影响（眩晕仍然生效 —— 那是控制，不是速度修正）。
+   */
+  applyFixedSpeed(value: number, duration: number): void {
+    this.fixedSpeedValue = value;
+    this.fixedSpeedTimer = Math.max(this.fixedSpeedTimer, duration);
+  }
+
+  /** 是否处于固定移速状态 */
+  get fixedSpeedActive(): boolean {
+    return this.fixedSpeedTimer > 0;
+  }
+
+  /** 实际每秒生命恢复 = 基础回复 + 法宝加成 */
+  get effectiveHpRegen(): number {
+    return this.stats.hpRegen + this.treasureHpRegenBonus;
+  }
+
+  /** 施放五行法术 */
+  private castSpell(spell: SpellDef, nearest: Phaser.Math.Vector2 | null): void {
+    // 计算法宝加成
+    const treasureBonus = getTreasureSpellBonus(this.stats.equippedTreasures, spell.element);
+    const rangeMul = (spell.range ?? 1) * treasureBonus.rangeMul;
+    // 伤害统一由 getSpellDamage 计算：属性面板显示的是同一函数的返回值，
+    // 避免"两处各写一份公式"导致显示值与实际伤害脱节
+    const dmg = getSpellDamage(spell, this.stats) ?? 0;
+
+    switch (spell.id) {
+      case 'metal': {
+        // 庚金剑气：damageMul 倍金行伤害 + 中毒。
+        // 中毒比例与时长全部取自 SpellDef，施法侧不再硬编码数值；
+        // 时长跟 duration 走，进化时 duration ×1.5 会一并延长中毒。
+        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
+        const angle = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
+        const vx = Math.cos(angle) * 2000;  // 飞行速度2000
+        const vy = Math.sin(angle) * 2000;
+        this.scene.events.emit(
+          'spell-metal', this.x, this.y, vx, vy, dmg,
+          spell.poisonRatio ?? 0, spell.duration ?? 3,
+        );
+        break;
+      }
+      case 'wood': {
+        // 治疗量吃木行 / 全局法术伤害加成（与面板显示同源）
+        const healAmount = getSpellHeal(spell, this.stats);
+        this.heal(healAmount);
+        this.woodSpeedMul = 1.3;
+        this.woodBuffTimer = spell.duration ?? 4;
+        this.scene.events.emit('spell-wood', this.x, this.y, healAmount);
+        break;
+      }
+      case 'water': {
+        this.scene.events.emit('spell-water', this.x, this.y, rangeMul, spell.value ?? 0.4, spell.duration ?? 3, dmg);
+        break;
+      }
+      case 'fire': {
+        this.scene.events.emit('spell-fire', this.x, this.y, rangeMul, dmg, spell.value ?? 200);
+        break;
+      }
+      case 'earth': {
+        // 厚土壁垒：抵挡投射物次数=叠加次数
+        const stacks = this.stats.spellStacks['earth'] ?? 1;
+        this.scene.events.emit('spell-earth', this.x, this.y, rangeMul, spell.duration ?? 4, dmg, stacks);
+        break;
+      }
+      // ===== 商店五行法术 =====
+      case 'shop_metal': {
+        this.scene.events.emit('spell-shop-metal', this.x, this.y, rangeMul, dmg);
+        break;
+      }
+      case 'shop_wood': {
+        this.scene.events.emit('spell-shop-wood', this.x, this.y, rangeMul, dmg, spell.value ?? 0.5, spell.duration ?? 4);
+        break;
+      }
+      case 'shop_water': {
+        // 定身寒针：向上下左右四个方向各发一枚，不再单发瞄准最近敌人
+        const speed = 1500;
+        for (const angle of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+          this.scene.events.emit(
+            'spell-shop-water', this.x, this.y,
+            Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, spell.value ?? 2.5,
+          );
+        }
+        break;
+      }
+      case 'shop_fire': {
+        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
+        const angle = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
+        const vx = Math.cos(angle) * 630;  // 速度+20%（原525）
+        const vy = Math.sin(angle) * 630;
+        this.scene.events.emit('spell-shop-fire', this.x, this.y, vx, vy, dmg, rangeMul, spell.duration ?? 4);
+        break;
+      }
+      case 'shop_earth': {
+        // 坚震甲胄：护盾值 = 最大生命 × 比例 × 土行法术伤害加成
+        // （法宝的土行 damageMul 与全局法术伤害都算在 treasureBonus.damageMul 里）
+        const shieldRatio = (spell.value ?? 0.2) * treasureBonus.damageMul;
+        this.scene.events.emit('spell-shop-earth', this.x, this.y, shieldRatio, spell.duration ?? 5);
+        break;
+      }
+      case 'shop_earth2': {
+        // 巨门化暗：标记最近敌人位置，1秒后造成（70×层数 + 1.3倍伤害）土行伤害
+        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
+        this.scene.events.emit('spell-shop-earth2', target.x, target.y, dmg, rangeMul);
+        break;
+      }
+      // ===== 本批新增法术 =====
+      case 'thunder': {
+        // 九霄雷引：瞬发落雷，没有飞行时间，落点取最近敌人当前位置
+        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
+        this.scene.events.emit(
+          'spell-thunder', this.x, this.y, target.x, target.y,
+          dmg, rangeMul, spell.value ?? 0.5,
+        );
+        break;
+      }
+      case 'vine': {
+        // 荆棘缠藤：以自身为心的环形定身
+        this.scene.events.emit('spell-vine', this.x, this.y, dmg, rangeMul, spell.value ?? 1.2);
+        break;
+      }
+      case 'meteor': {
+        // 飞岩落石：落点取最近敌人，砸落 0.38 秒后结算
+        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
+        this.scene.events.emit(
+          'spell-meteor', this.x, this.y, target.x, target.y,
+          dmg, rangeMul, spell.value ?? 240,
+        );
+        break;
+      }
+      case 'shop_metal2': {
+        // 千机飞刃：目标数与搜索半径都在场景侧统一处理
+        this.scene.events.emit('spell-shop-metal2', this.x, this.y, dmg, spell.value ?? 3);
+        break;
+      }
+      case 'shop_water2': {
+        this.scene.events.emit(
+          'spell-shop-water2', this.x, this.y, dmg, rangeMul,
+          spell.value ?? 0.5, spell.duration ?? 3,
+        );
+        break;
+      }
+      case 'shop_fire2': {
+        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
+        this.scene.events.emit(
+          'spell-shop-fire2', this.x, this.y, target.x, target.y,
+          dmg, rangeMul, spell.value ?? 1,
+        );
+        break;
+      }
+    }
+  }
+
+  /** 发射雷电 */
+  /** 绿日光阴加速期间生成绿色影子（持续0.5秒） */
+  private spawnGreenShadow(): void {
+    // 画主角剪影形状（绿色半透明像素小人）
+    const shadow = this.scene.add.graphics();
+    shadow.setDepth(WORLD_DEPTH.STRUCTURE);
+    const px = this.x;
+    const py = this.y;
+    shadow.fillStyle(COLORS.GREEN, 0.6);
+    // 头部
+    shadow.fillRect(px - 4, py - 14, 8, 7);
+    shadow.fillRect(px - 5, py - 15, 10, 3);
+    shadow.fillRect(px - 5, py - 14, 2, 4);
+    shadow.fillRect(px + 3, py - 14, 2, 4);
+    // 躯干
+    shadow.fillRect(px - 7, py - 7, 14, 10);
+    // 手臂
+    shadow.fillRect(px - 10, py - 6, 3, 11);
+    shadow.fillRect(px + 7, py - 6, 3, 11);
+    // 腿部
+    shadow.fillRect(px - 5, py + 5, 4, 8);
+    shadow.fillRect(px + 1, py + 5, 4, 8);
+    // 靴子
+    shadow.fillRect(px - 5, py + 11, 4, 2);
+    shadow.fillRect(px + 1, py + 11, 4, 2);
+    // 淡出消失
+    this.scene.tweens.add({
+      targets: shadow,
+      alpha: 0,
+      duration: 500,
+      onComplete: () => shadow.destroy(),
+    });
+  }
+
+  private fireLightning(target: Phaser.Math.Vector2): void {
+    const angle = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
+    const count = this.stats.projectileCount;
+    const spread = count > 1 ? 0.25 : 0;
+    // 磁场转动：无属性雷电伤害+200%
+    const magneticBoost = this.magneticBoost ? 4.0 : 1.0;  // 300%加成
+    // 普攻雷弹伤害随境界等级成长（见 systems/PlayerGrowth.ts）
+    const dmg = this.stats.damage * magneticBoost * levelDamageScale(this.level);
+    // 电弧：开火瞬间打到目标那一下，是真的伤害（旧版只是装饰）
+    const arcDmg = arcDamageOf(dmg, this.level);
+    // 雷链：主弹的 60% + 每级固定值（雷链没有任何升级卡能强化，只能靠等级补）
+    const chainDmg = chainDamageOf(dmg, this.level);
+    for (let i = 0; i < count; i++) {
+      const a = angle + (i - (count - 1) / 2) * spread;
+      const vx = Math.cos(a) * 420;
+      const vy = Math.sin(a) * 420;
+      this.scene.events.emit(
+        'player-fire', this.x, this.y, vx, vy, dmg, this.stats.pierce, this.stats.hasChain, chainDmg,
+      );
+    }
+    this.scene.events.emit('player-attack-fx', this.x, this.y, target.x, target.y, arcDmg);
+  }
+
+  /** 磁暴冲击波 */
+  private emitStorm(): void {
+    this.scene.events.emit('player-storm', this.x, this.y, this.stats.auraRange * 1.5, this.stats.damage * 2);
+  }
+
+  /**
+   * 更新视觉：影子 / 磁场环 / 本体帧 / 护盾。
+   *
+   * 本体的静态形态早已烘焙（见 PlayerArt），这里每帧只做三件事：
+   * 换纹理、写位置、按状态改色调。
+   */
+  private updateVisual(dt: number): void {
+    this.auraSpin += dt;
+
+    const footY = this.y + PLAYER_FOOT_OFFSET;
+    this.shadow.setPosition(this.x, footY);
+    // 行走时影子略收（重心前压），幅度 4%，肉眼几乎不可见但能去掉"滑步"感
+    const targetShadowScale = this.animMoving ? 0.96 : 1;
+    if (targetShadowScale !== this.shadowScale) {
+      this.shadowScale = targetShadowScale;
+      this.shadow.setScale(targetShadowScale);
+    }
+
+    this.drawAura();
+
+    // 帧选择：行走 6 帧循环；待机 2 帧交替（呼吸 ±1px，约 0.7s 一换）
+    const frame = this.animMoving
+      ? Math.floor(((this.animPhase / TAU) % 1) * PLAYER_WALK_FRAMES) % PLAYER_WALK_FRAMES
+      : (Math.floor(this.animPhase * 1.4) % 2 === 0 ? -1 : -2);
+    const tex = playerFrameTexture(this.scene, frame);
+    if (tex !== this.lastBodyTex) {
+      this.bodyArt.setTexture(tex);
+      this.lastBodyTex = tex;
+    }
+    this.bodyArt.setPosition(this.x, this.y);
+
+    const flashing = this.invuln > 0 && Math.floor(this.invuln * 20) % 2 === 0;
+    if (flashing !== this.bodyFlashing) {
+      this.bodyFlashing = flashing;
+      if (flashing) this.bodyArt.setTintFill(COLORS.WHITE);
+      else this.applyBodyTint();
+    }
+
+    // 护盾
+    this.shieldGfx.setPosition(this.x, this.y);
+    if (this.shieldActive) {
+      this.shieldGfx.setStrokeStyle(3, COLORS.MAGNETIC_GLOW, 0.8);
+    } else {
+      this.shieldGfx.setStrokeStyle(2, COLORS.MAGNETIC_GLOW, 0);
+    }
+
+    // 土行护盾（商店法术）：棕色光环
+    this.glowGfx.clear();
+    if (this.earthShield > 0) {
+      const ratio = this.earthShield / this.earthShieldMax;
+      this.glowGfx.lineStyle(3, COLORS.ELEMENT_EARTH, 0.7 * ratio);
+      this.glowGfx.strokeCircle(this.x, this.y, 24 + Math.sin(Date.now() / 200) * 2);
+      this.glowGfx.lineStyle(1, COLORS.LIGHTNING, 0.4 * ratio);
+      this.glowGfx.strokeCircle(this.x, this.y, 20);
+    }
+
+    // 撕裂 / 眩晕 / 衰弱的附着表现统一由 DebuffAura 接管
+    // （原先在这里每帧重绘 Graphics，既与 DebuffAura 重复，也违反烘焙/池化约定）
+  }
+
+  /**
+   * 磁场领域：贴地椭圆双环。
+   *
+   * 原实现是半径 80 的**实心**紫圆（alpha .08）+ 1px 描边 + 两层内圈：
+   * 在 420 宽屏上占 38% 屏宽，把主角和脚下的妖兽一起盖住，边界又像 UI 控件。
+   * 现在只画线不填色 —— 内环 3 段顺时针、外环 3 段逆时针，各留 20° 缺口，
+   * 外加 8 条径向刻线：范围读得出来，但没有任何东西被遮住。
+   */
+  private drawAura(): void {
+    const g = this.auraGfx;
+    g.clear();
+
+    const r = this.stats.auraRange;
+    const cy = this.y + PLAYER_FOOT_OFFSET;
+    const ry = r * 0.42;
+    const color = this.auraColor();
+
+    this.drawAuraRing(g, r * 0.8, ry * 0.8, this.auraSpin * 0.6, color, 0.30, 1.8);
+    this.drawAuraRing(g, r, ry, -this.auraSpin * 0.9, color, 0.22, 1.6);
+
+    // 径向刻线：长度随光环半径缩放，不会在小屏上糊成一点
+    const tick = Math.max(3, r * 0.075);
+    g.lineStyle(1.6, color, 0.30);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + this.auraSpin * 0.18;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      g.beginPath();
+      g.moveTo(this.x + ca * r * 0.995, cy + sa * ry * 0.995);
+      g.lineTo(this.x + ca * (r + tick), cy + sa * (ry + tick * 0.45));
+      g.strokePath();
+    }
+  }
+
+  /** 一条带状椭圆弧（Phaser 没有椭圆弧，按参数方程采样成折线） */
+  private drawAuraRing(
+    g: Phaser.GameObjects.Graphics,
+    rx: number, ry: number, phase: number,
+    color: number, alpha: number, width: number,
+  ): void {
+    const cx = this.x;
+    const cy = this.y + PLAYER_FOOT_OFFSET;
+    const gap = 0.35;  // 20°
+    const spans: ReadonlyArray<readonly [number, number]> = [
+      [0, TAU * 0.4 - gap * 0.5],
+      [TAU * 0.4 + gap * 0.5, TAU * 0.75 - gap * 0.5],
+      [TAU * 0.75 + gap * 0.5, TAU],
+    ];
+    g.lineStyle(width, color, alpha);
+    for (const [a0, a1] of spans) {
+      const s0 = a0 + phase;
+      const s1 = a1 + phase;
+      const steps = 10;
+      g.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const a = s0 + (s1 - s0) * (i / steps);
+        const px = cx + Math.cos(a) * rx;
+        const py = cy + Math.sin(a) * ry;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.strokePath();
+    }
+  }
+
+  /** 磁场环颜色只随状态变，不改形状、不改填充 */
+  private auraColor(): number {
+    if (this.woodBuffTimer > 0) return COLORS.ELEMENT_WOOD;
+    if (this.earthShield > 0) return COLORS.ELEMENT_EARTH;
+    if (this.shieldActive) return COLORS.MAGNETIC_GLOW;
+    if (this.hp / this.stats.maxHp < 0.3) return COLORS.DANGER;
+    return COLORS.MAGNETIC;
+  }
+
+  /**
+   * 设置本体状态色调（由 DebuffAura 每帧写入，null = 无减益）。
+   *
+   * 用色调而非叠一层半透明色块，是因为玩家精灵只有 24px 高：
+   * 任何覆盖物都会盖住五官与动作帧，而乘算色调只在原色上偏移，
+   * 既保留轮廓又能让人一眼看出「我在中毒 / 我在着火」。
+   * 受击闪白期间色调让位（闪白是更紧急的反馈），闪白结束后恢复。
+   */
+  public setDebuffTint(color: number | null): void {
+    if (color === this.debuffTint) return;
+    this.debuffTint = color;
+    if (!this.bodyFlashing) this.applyBodyTint();
+  }
+
+  /** 按当前状态落地 tint（受击闪白由另一条分支独占 tint） */
+  private applyBodyTint(): void {
+    if (this.debuffTint === null) this.bodyArt.clearTint();
+    else this.bodyArt.setTint(this.debuffTint);
+  }
+
+  /** 受伤 */
+  takeDamage(amount: number): boolean {
+    if (this.invuln > 0) return false;
+    // 磁场护体：触发护盾抵挡一次
+    if (this.stats.hasShield && this.shieldCooldown <= 0 && !this.shieldActive) {
+      this.shieldActive = true;
+      this.shieldTimer = 1.5;
+      this.shieldCooldown = 8;
+      this.invuln = 0.3;
+      return false;
+    }
+    if (this.shieldActive) return false;
+
+    // 土行护盾（商店法术）：抵消伤害+反弹
+    if (this.earthShield > 0) {
+      if (amount >= this.earthShield) {
+        const reflect = this.earthShield;
+        this.earthShield = 0;
+        this.earthShieldCooldown = this.earthShieldRecoverTime;
+        this.invuln = 0.3;
+        this.scene.events.emit('earth-shield-reflect', this.x, this.y, reflect * 2);
+        amount -= reflect;
+      } else {
+        this.earthShield -= amount;
+        this.scene.events.emit('earth-shield-reflect', this.x, this.y, amount);
+        return true;
+      }
+    }
+
+    // 衰弱增伤50%
+    if (DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
+    // 五行减伤（升级提供，乘算叠加）
+    if (this.stats.elementReduction > 0) amount *= (1 - this.stats.elementReduction);
+    // 防御减免（基础+临时+法宝加成+升级加成，统一交由 DefenseSystem 计算）
+    amount = DefenseSystem.applyDefense(this.defense, amount);
+
+    this.hp -= amount;
+    this.invuln = 0.6;  // 0.6秒无敌帧，防止被围攻瞬秒
+    // 全屏闪红：给受伤一个屏幕级反馈（原先只有自身闪烁）。
+    // 只在「较重的一击」（≥3% 最大生命）时触发，避免被杂兵持续擦血时满屏频闪。
+    if (amount >= this.stats.maxHp * 0.03) {
+      this.scene.cameras.main.flash(100, 255, 59, 59, false);
+    }
+    // 第三个参数为实际掉血量，仅供飘字系统；护盾恢复等其他 emit 不传，不会显示数字
+    this.scene.events.emit('player-hit', this.x, this.y, amount);
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.scene.events.emit('player-dead');
+    }
+    return true;
+  }
+
+  /** 设置土行护盾（商店法术）；recoverTime 为破碎后的恢复秒数，取自 spell.duration */
+  setEarthShield(ratio: number, recoverTime = 5): void {
+    this.earthShieldMax = Math.round(this.stats.maxHp * ratio);
+    this.earthShield = this.earthShieldMax;
+    this.earthShieldCooldown = 0;
+    this.earthShieldRecoverTime = recoverTime;
+  }
+
+  /** 治疗（禁疗状态下无效） */
+  heal(amount: number): void {
+    if (this.healBlockTimer > 0) return;  // 禁疗
+    this.hp = Math.min(this.stats.maxHp, this.hp + amount);
+  }
+
+  /** 施加禁疗 */
+  applyHealBlock(duration: number): void {
+    this.healBlockTimer = Math.max(this.healBlockTimer, duration);
+  }
+
+  /** 施加中毒（每秒扣除 ratio × maxHp） */
+  applyPoison(ratio: number, duration: number): void {
+    this.poisonDpsRatio = Math.max(this.poisonDpsRatio, ratio);
+    this.poisonTimer = Math.max(this.poisonTimer, duration);
+  }
+
+  /** 施加减速（水行符箓） */
+  public slowMul = 1.0;
+  public slowTimer = 0;
+  /** 磁场转动（氪命爆种）是否生效：普通攻击获得 300% 伤害加成 */
+  public magneticBoost = false;
+  /** 磁场转动剩余时间 */
+  public magneticBoostTimer = 0;
+  /** 防御属性（每升一级+0.5；extraDefense 汇总法宝带来的常驻加成） */
+  public defense: IDefensible = DefenseSystem.createDefense();
+  /**
+   * 法宝与升级提供的常驻防御加成。
+   * 底层存放在 defense.extraDefense，由 DefenseSystem 统一参与减伤计算，
+   * 避免额外维护一份与 defense 脱节的数值。
+   */
+  public get treasureDefenseBonus(): number {
+    return this.defense.extraDefense ?? 0;
+  }
+  public set treasureDefenseBonus(v: number) {
+    this.defense.extraDefense = v + this.stats.defenseAdd;
+  }
+  /** Debuff 容器 */
+  public debuffContainer: IDebuffable = DebuffSystem.createDebuffs();
+  applySlow(mul: number, duration: number): void {
+    if (mul < this.slowMul) this.slowMul = mul;
+    this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  /** 施加燃烧（火行神使攻击） */
+  applyBurn(dps: number, duration: number): void {
+    this.burnDps = Math.max(this.burnDps, dps);
+    this.burnTimer = Math.max(this.burnTimer, duration);
+  }
+
+  /** 应用升级后刷新最大生命 */
+  onUpgrade(): void {
+    const hpRatio = this.hp / this.stats.maxHp;
+    // 每升一级增加15最大生命
+    this.stats.maxHp += 15;
+    this.hp = this.stats.maxHp * Math.min(1, hpRatio + 0.1);
+    // 每升一级增加0.5防御
+    this.defense.defense += 0.5;
+    // 每升一级+1基础伤害
+    this.stats.damage += 1;
+    // 每升一级+10拾取范围
+    this.stats.pickupRange += 10;
+  }
+
+  /** 销毁 */
+  destroy(fromScene?: boolean): void {
+    this.auraGfx.destroy();
+    this.shadow.destroy();
+    this.bodyArt.destroy();
+    this.glowGfx.destroy();
+    this.shieldGfx.destroy();
+    super.destroy(fromScene);
+  }
+}

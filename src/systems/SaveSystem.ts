@@ -1,0 +1,128 @@
+/**
+ * 存档系统 - 基于 localStorage
+ * 肉鸽元进度：累计击杀、最高等级、解锁内容、最佳存活时间
+ * 单次 run 数据不持久化（死亡即清空，符合肉鸽特性）
+ */
+
+const SAVE_KEY = 'lao_lei_save_v1';
+
+export interface SaveData {
+  /** 累计击杀妖兽数 */
+  totalKills: number;
+  /** 累计游玩次数 */
+  totalRuns: number;
+  /** 历史最高等级 */
+  bestLevel: number;
+  /** 历史最长存活时间（秒） */
+  bestTime: number;
+  /** 累计获得灵石 */
+  totalGems: number;
+  /** 论星武会：最远通过的波次（0 表示未参与） */
+  arenaBestWave: number;
+  /** 论星武会：累计参赛次数 */
+  arenaRuns: number;
+  /** 论星武会：通关次数 */
+  arenaWins: number;
+  /** 论星武会：累计击杀 */
+  arenaKills: number;
+  /** 上次存档时间戳 */
+  lastSaved: number;
+}
+
+const DEFAULT_SAVE: SaveData = {
+  totalKills: 0,
+  totalRuns: 0,
+  bestLevel: 0,
+  bestTime: 0,
+  totalGems: 0,
+  arenaBestWave: 0,
+  arenaRuns: 0,
+  arenaWins: 0,
+  arenaKills: 0,
+  lastSaved: 0,
+};
+
+export class SaveSystem {
+  private static cache: SaveData | null = null;
+
+  /** 读取存档（带缓存） */
+  static load(): SaveData {
+    if (this.cache) return this.cache;
+    let data: SaveData = { ...DEFAULT_SAVE };
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        // 合并默认值，防止旧存档字段缺失
+        data = { ...DEFAULT_SAVE, ...parsed };
+      }
+    } catch (e) {
+      console.warn('[SaveSystem] 读取存档失败，使用默认值', e);
+    }
+    this.cache = data;
+    return this.cache;
+  }
+
+  /** 写入存档 */
+  static save(data: Partial<SaveData>): void {
+    const current = this.load();
+    this.cache = { ...current, ...data, lastSaved: Date.now() };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.cache));
+    } catch (e) {
+      console.warn('[SaveSystem] 写入存档失败', e);
+    }
+  }
+
+  /** 累加统计字段 */
+  static addStats(stats: Partial<Pick<SaveData, 'totalKills' | 'totalRuns' | 'totalGems'>>): void {
+    const cur = this.load();
+    this.save({
+      totalKills: cur.totalKills + (stats.totalKills ?? 0),
+      totalRuns: cur.totalRuns + (stats.totalRuns ?? 0),
+      totalGems: cur.totalGems + (stats.totalGems ?? 0),
+    });
+  }
+
+  /** 更新最佳记录（取较大值） */
+  static updateBest(level: number, time: number): void {
+    const cur = this.load();
+    this.save({
+      bestLevel: Math.max(cur.bestLevel, level),
+      bestTime: Math.max(cur.bestTime, time),
+    });
+  }
+
+  /**
+   * 记录一局论星武会的战绩。
+   * @param waveCleared 已通过的波次数
+   * @param kills 本局击杀数
+   * @param won 是否通关（通过全部波次）
+   */
+  static recordArenaRun(waveCleared: number, kills: number, won: boolean): void {
+    const cur = this.load();
+    this.save({
+      arenaBestWave: Math.max(cur.arenaBestWave, waveCleared),
+      arenaRuns: cur.arenaRuns + 1,
+      arenaWins: cur.arenaWins + (won ? 1 : 0),
+      arenaKills: cur.arenaKills + kills,
+    });
+  }
+
+  /** 读取论星武会战绩（供选角页展示） */
+  static getArenaRecord(): Pick<SaveData, 'arenaBestWave' | 'arenaRuns' | 'arenaWins' | 'arenaKills'> {
+    const cur = this.load();
+    return {
+      arenaBestWave: cur.arenaBestWave,
+      arenaRuns: cur.arenaRuns,
+      arenaWins: cur.arenaWins,
+      arenaKills: cur.arenaKills,
+    };
+  }
+
+  /** 清空存档（调试用） */
+  static reset(): void {
+    this.cache = { ...DEFAULT_SAVE };
+    localStorage.removeItem(SAVE_KEY);
+  }
+}

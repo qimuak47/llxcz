@@ -1,0 +1,278 @@
+/**
+ * 宗门老祖 - 每击杀10个弟子刷新一个来复仇
+ * 全属性是当前时间门派弟子的5倍
+ * 掉落地品法宝
+ */
+import Phaser from 'phaser';
+import { COLORS } from '../utils/colors';
+import { Element } from '../systems/ElementSystem';
+import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
+import { drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
+
+import { WORLD_DEPTH } from '../utils/depth';
+
+/** 碰撞半径（也是美术比例的唯一基准） */
+const ANCESTOR_RADIUS = 22;
+
+/** 宗门老祖基础属性（图鉴与局内共用；成长在 GameScene.spawnAncestor 按 EnemyStats 结算） */
+export const ANCESTOR_STATS = {
+  hp: 1000,
+  damage: 90,
+  defense: 12,
+  xp: 600,
+  moveSpeed: 90,
+} as const;
+
+/**
+ * 图鉴 / 菜单用：取某元素的老祖形象纹理。
+ * 与局内共用同一份烘焙缓存（key 只含 element），不会重复占显存。
+ */
+export function ancestorPreviewTexture(scene: Phaser.Scene, element: Element): string {
+  const size = eliteArtSize(ANCESTOR_RADIUS);
+  return addInkOutline(
+    scene,
+    bakeCanvasTexture(scene, `elite/ancestor/${element}`, size, size,
+      (ctx, w, h) => drawAncestorArt(ctx, w / 2, h / 2, ANCESTOR_RADIUS, element)),
+    1.25,
+  );
+}
+
+export class Ancestor extends Phaser.Physics.Arcade.Sprite {
+  public hp: number;
+  public maxHp: number;
+  public damage: number;
+  public xp: number;
+  public element: Element;
+  /** 当前移速（基础值 + 随时间成长的加成，生成时快照） */
+  public moveSpeed = ANCESTOR_STATS.moveSpeed;
+  private radius = ANCESTOR_RADIUS;
+
+  private hitFlash = 0;
+  private attackTimer = 1.5;
+  private talismanTimer = 3.5;  // 老祖符箓间隔3.5秒
+  public earthShield = 0;
+  /** 美术层：烘焙贴图（本体 / 背后符环 / 血条），不再每帧重画 */
+  private art: Phaser.GameObjects.Image;
+  private ring: Phaser.GameObjects.Image;
+  private hpBar: Phaser.GameObjects.Graphics;
+  private phase = 0;
+  /** 受击闪白状态，避免每帧重复 setTintFill */
+  private tinted = false;
+  /** 上一次绘制的血量，血条只在掉血时重画 */
+  private lastDrawnHp = -1;
+
+  public slowMul = 1.0;
+  private slowTimer = 0;
+  public poisonDps = 0;
+  private poisonTimer = 0;
+  public knockbackVx = 0;
+  public knockbackVy = 0;
+  public isDead = false;
+  public grievousTimer = 0;
+  /** 末法魔化 */
+  public magicDesolation = false;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, hpScale = 1) {
+    super(scene, x, y, 'enemy_body');
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+
+    // 老祖属性 = 弟子的高倍率版本，再乘时间系数
+    this.maxHp = Math.round(ANCESTOR_STATS.hp * hpScale);
+    this.hp = this.maxHp;
+    this.damage = ANCESTOR_STATS.damage;
+    this.xp = ANCESTOR_STATS.xp;
+    const elems: Element[] = ['metal', 'wood', 'earth', 'water', 'fire'];
+    this.element = elems[Math.floor(Math.random() * elems.length)];
+    this.defense.defense = ANCESTOR_STATS.defense;
+
+    this.setCircle(this.radius, 0, 0);
+    this.setCollideWorldBounds(true);
+    this.setDepth(WORLD_DEPTH.ENEMY_UI);
+
+    // 符环在下、本体在上：符环跟着 phase 转，本体只做极轻微的呼吸位移。
+    // 两枚都是烘焙纹理，运行时只有 setPosition / setRotation / setTintFill 三种操作。
+    const artKey = ancestorPreviewTexture(scene, this.element);
+    const ringSize = eliteRingSize(this.radius);
+    const ringKey = bakeCanvasTexture(scene, `elite/ancestor-ring/${this.element}`, ringSize, ringSize,
+      (ctx, w, h) => drawAncestorRing(ctx, w / 2, h / 2, this.radius, this.element));
+
+    this.ring = scene.add.image(x, y, ringKey).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.art = scene.add.image(x, y, artKey).setDepth(WORLD_DEPTH.ENEMY_UI);
+    this.hpBar = scene.add.graphics();
+    this.hpBar.setDepth(WORLD_DEPTH.WORLD_TOP);
+    this.hpBar.setPosition(x, y);
+    this.drawHpBar();
+  }
+
+  update(dt: number, targetX: number, targetY: number): void {
+    if (this.isDead) return;
+    this.phase += dt * 2;
+    DefenseSystem.updateDefense(this.defense, dt);
+
+    if (this.slowTimer > 0) {
+      this.slowTimer -= dt;
+      if (this.slowTimer <= 0) this.slowMul = 1.0;
+    }
+    if (this.poisonTimer > 0) {
+      this.poisonTimer -= dt;
+      this.takeDamage(this.poisonDps * dt, true);
+      if (this.poisonTimer <= 0) this.poisonDps = 0;
+    }
+    if (Math.abs(this.knockbackVx) > 1 || Math.abs(this.knockbackVy) > 1) {
+      this.knockbackVx *= 0.85;
+      this.knockbackVy *= 0.85;
+    } else {
+      this.knockbackVx = 0;
+      this.knockbackVy = 0;
+    }
+
+    // 移动：保持中距离
+    const dist = Phaser.Math.Distance.Between(this.x, this.y, targetX, targetY);
+    const idealDist = 180;
+    const angle = Phaser.Math.Angle.Between(this.x, this.y, targetX, targetY);
+    let vx = 0, vy = 0;
+    const baseSpeed = this.moveSpeed * this.slowMul;
+    if (dist > idealDist + 30) {
+      vx = Math.cos(angle) * baseSpeed;
+      vy = Math.sin(angle) * baseSpeed;
+    } else if (dist < idealDist - 30) {
+      vx = -Math.cos(angle) * baseSpeed * 0.7;
+      vy = -Math.sin(angle) * baseSpeed * 0.7;
+    } else {
+      vx = -Math.sin(angle) * baseSpeed * 0.6;
+      vy = Math.cos(angle) * baseSpeed * 0.6;
+    }
+    this.setVelocity(vx + this.knockbackVx, vy + this.knockbackVy);
+
+    // 攻击：每1.5秒发射多发符箓
+    this.attackTimer -= dt;
+    if (this.attackTimer <= 0) {
+      this.attackTimer = 1.5 + Math.random() * 0.5;
+      this.fireAttack(targetX, targetY);
+    }
+
+    // 五行符箓：每5秒随机使用
+    this.talismanTimer -= dt;
+    if (this.talismanTimer <= 0) {
+      this.talismanTimer = 3.5;
+      const talismans: Element[] = ['metal', 'wood', 'water', 'fire', 'earth'];
+      const t = talismans[Math.floor(Math.random() * talismans.length)];
+      this.scene.events.emit('disciple-talisman', this.x, this.y, targetX, targetY, t, this.maxHp, this);
+    }
+
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+    this.syncArt();
+  }
+
+  private fireAttack(tx: number, ty: number): void {
+    // 发射3发扇形符箓
+    const baseAngle = Phaser.Math.Angle.Between(this.x, this.y, tx, ty);
+    for (let i = -1; i <= 1; i++) {
+      const a = baseAngle + i * 0.2;
+      this.scene.events.emit('disciple-fire', this.x, this.y,
+        this.x + Math.cos(a) * 100, this.y + Math.sin(a) * 100,
+        this.element, this.damage * 0.5);
+    }
+  }
+
+  /**
+   * 同步渲染层（替代原来每帧 `gfx.clear()` + 十几次绘制）。
+   *
+   * 本体与符环都是烘焙纹理：本体只做 ±5% 半径的呼吸位移，符环整体绕本体旋转
+   * （`setRotation` 只改四顶点变换，不重建几何）。
+   */
+  private syncArt(): void {
+    const bob = Math.sin(this.phase * 0.9) * this.radius * 0.05;
+    this.art.setPosition(this.x, this.y + bob);
+    this.ring.setPosition(this.x, this.y);
+    this.ring.setRotation(this.phase * 0.55);
+
+    // 受击闪白：只在状态切换时改一次，别每帧 setTintFill
+    const flashing = this.hitFlash > 0;
+    if (flashing !== this.tinted) {
+      this.tinted = flashing;
+      for (const img of [this.art, this.ring]) {
+        if (flashing) img.setTintFill(COLORS.WHITE);
+        else img.clearTint();
+      }
+    }
+
+    // 血条只在掉血时重画，位置每帧跟随
+    if (this.hp !== this.lastDrawnHp) this.drawHpBar();
+    this.hpBar.setPosition(this.x, this.y);
+  }
+
+  /** 绘制血条（局部坐标，位于道冠之上） */
+  private drawHpBar(): void {
+    const g = this.hpBar;
+    const r = this.radius;
+    const bw = 50;
+    const bh = 5;
+    const bx = -bw / 2;
+    const by = -r - 24;
+    g.clear();
+    g.fillStyle(COLORS.BLACK, 0.6);
+    g.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+    g.fillStyle(COLORS.HP_BG, 1);
+    g.fillRect(bx, by, bw, bh);
+    const ratio = Math.max(0, this.hp / this.maxHp);
+    g.fillStyle(ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xff9800 : 0xf44336, 1);
+    g.fillRect(bx, by, bw * ratio, bh);
+    this.lastDrawnHp = this.hp;
+  }
+
+  applySlow(mul: number, duration: number): void {
+    if (mul < this.slowMul) this.slowMul = mul;
+    this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+  applyPoison(dps: number, duration: number): void {
+    this.poisonDps = Math.max(this.poisonDps, dps);
+    this.poisonTimer = Math.max(this.poisonTimer, duration);
+  }
+  applyKnockback(vx: number, vy: number): void {
+    this.knockbackVx = vx;
+    this.knockbackVy = vy;
+  }
+
+  /** 防御属性 */
+  public defense: IDefensible = DefenseSystem.createDefense();
+
+  /** 最近一次实际承受的伤害（含减伤），供飘字系统读取 */
+  public lastHitDamage = 0;
+
+  takeDamage(amount: number, skipFlash = false, pierceDesolation = false): boolean {
+    if (this.isDead) return true;
+    // 末法魔化减伤95%（按最大生命百分比结算的法宝特效除外）
+    if (this.magicDesolation && !pierceDesolation) amount *= 0.05;
+    if (this.earthShield > 0) {
+      if (amount >= this.earthShield) {
+        amount -= this.earthShield;
+        this.earthShield = 0;
+      } else {
+        this.earthShield -= amount;
+        this.lastHitDamage = 0;   // 全被护盾吸收，不掉血
+        return false;
+      }
+    }
+    // 防御减免
+    amount = DefenseSystem.applyDefense(this.defense, amount);
+    this.hp -= amount;
+    this.lastHitDamage = amount;
+    if (!skipFlash) this.hitFlash = 0.08;
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.isDead = true;
+      return true;
+    }
+    return false;
+  }
+
+  destroy(fromScene?: boolean): void {
+    this.art.destroy();
+    this.ring.destroy();
+    this.hpBar.destroy();
+    super.destroy(fromScene);
+  }
+}

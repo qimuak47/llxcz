@@ -1,0 +1,2157 @@
+import { viewW, viewH, applyRenderScale } from '../utils/render';
+/**
+ * UIScene - HUD 覆盖层
+ * 显示：血条、经验条、等级、计时、击杀数、boss 血条、五行法术、天劫倒计时、神使血条
+ */
+import Phaser from 'phaser';
+import { COLORS, COLOR_STR } from '../utils/colors';
+import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
+import { GRADE_NAMES, GRADE_COLORS } from '../systems/TreasureSystem';
+import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
+import { DefenseSystem } from '../systems/DefenseSystem';
+import { getSpellDamage, getSpellHeal, getSpellInterval, PlayerStats } from '../systems/UpgradeSystem';
+import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
+import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
+import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
+import { hpBarFillWidth, paintHpBarFill, paintHpBarFrame } from '../ui/HpBar';
+import { createStatChip, StatChipHandle } from '../ui/StatChip';
+import { PanelFrame, colorToStr } from '../ui/PanelFrame';
+import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+
+import { UI_DEPTH } from '../utils/depth';
+
+/** HUD 血条 / 经验条几何（create 与 relayout 共用，避免两处硬编码漂移） */
+const HUD_BAR_W = 280;
+const HUD_BAR_H = 18;
+const HUD_XP_H = 8;
+const HUD_XP_GAP = 4;
+/** 经验条顶部 Y（相对血条容器） */
+const HUD_XP_Y = HUD_BAR_H + HUD_XP_GAP;
+/** 爆种冷却总时长（秒）：仅用于绘制冷却圆环的满量程 */
+const BURST_COOLDOWN = 45;
+/**
+ * 法宝面板底部「详情块」占用的总高度（含与网格之间的 8px 间距）。
+ * 高度写在这里而不是各算一处：面板定高、网格容量、块本身位置三处必须同源，
+ * 否则背包多一件就会把详情块顶出面板。
+ */
+const TREASURE_DETAIL_H = 92;
+
+/**
+ * 竖屏断点：小于此宽度改为两行布局。
+ *
+ * 420×800（基准竖屏）下单行放不下 —— 血条 280 + 名称 + Lv 徽章 + 右上计时，
+ * 三块互相压在一起。两行不是"缩小"，而是**重新分组**：
+ *   第 1 行  身份 + 生命（名称 / 血条 / 等级）
+ *   第 2 行  成长 + 战况（经验条 / 计时·击杀胶囊）
+ * 这样任意两个元素的包围盒都不会相交，也不需要把字缩到看不清。
+ */
+const HUD_PORTRAIT_W = 520;
+/** 竖屏两侧安全边距 */
+const PORTRAIT_MARGIN = 12;
+/** 竖屏「老雷」名字列宽（固定，不按 Text.width 反算 —— 字号来回切换后测量值会差几像素） */
+const PORTRAIT_NAME_W = 26;
+/** 竖屏等级徽章尺寸（横屏是 54×23） */
+const PORTRAIT_BADGE_W = 34;
+const PORTRAIT_BADGE_H = 20;
+/** 竖屏「计时 / 击杀」胶囊尺寸 */
+// 竖屏胶囊宽 104：右侧要放「灵钱123」这种 3~4 字符的次值，
+// 92 会压到中缝。加宽的 12px 从经验条里扣，视觉上几乎无感。
+const PORTRAIT_CHIP_W = 104;
+const PORTRAIT_CHIP_H = 20;
+
+
+/** HUD 上一个 debuff 条目（图标点 + 名称 + 剩余时间条） */
+interface DebuffChip {
+  container: Phaser.GameObjects.Container;
+  barGfx: Phaser.GameObjects.Graphics;
+  label: Phaser.GameObjects.Text;
+  /** 右侧剩余秒数（右对齐，宽度预留，避免每秒变宽导致整排抖动） */
+  num: Phaser.GameObjects.Text;
+  width: number;
+  color: number;
+  /** 观测到的最大剩余时间，用作时间条满量程（同名 debuff 取最大值） */
+  maxTime: number;
+  /** 上次写入的秒数，相同则跳过 setText（Text 重排代价高于数值比较） */
+  lastNum: number;
+}
+
+/** debuff 分类配色：毒=绿、燃=橙、减速/定身=冰蓝、锈蚀=棕、禁疗=暗红、撕裂=血红、衰弱=紫 */
+function debuffColor(name: string): number {
+  if (name.startsWith('中毒')) return COLORS.GREEN;
+  if (name.startsWith('燃烧')) return 0xff7043;
+  if (name.startsWith('减速') || name.startsWith('眩晕') || name.startsWith('定身')) return COLORS.INFO;
+  if (name.startsWith('锈蚀')) return 0x8d6e63;
+  if (name.startsWith('禁疗')) return 0xb71c1c;
+  if (name.startsWith('撕裂')) return 0xef5350;
+  if (name.startsWith('衰弱')) return 0x9575cd;
+  return 0x90a4ae;
+}
+
+interface UIData {
+  hp: number;
+  maxHp: number;
+  level: number;
+  xp: number;
+  xpToNext: number;
+  time: number;
+  kills: number;
+  /** 坊市货币（灵钱） */
+  coin: number;
+  boss: { hp: number; maxHp: number } | null;
+  spells: { id: string; element: Element; name: string }[];
+  tribulation?: {
+    active: boolean;
+    timer: number;
+    count: number;
+    envoy: { hp: number; maxHp: number; name: string; element: Element } | null;
+  };
+  debuffs?: { name: string; time: number }[];
+}
+
+export class UIScene extends Phaser.Scene {
+  /** 尺寸变化处理（保存引用以便 shutdown 时移除监听器） */
+  private onScaleResize = (gameSize: Phaser.Structs.Size): void => {
+    this.cameras.main.setSize(gameSize.width, gameSize.height);
+    this.relayoutForViewport();
+  };
+  /** 已注册的 DOM 监听器，供场景关闭时移除（否则每次开局都会累积一份） */
+  private domListeners: { target: EventTarget; type: string; fn: EventListener }[] = [];
+
+  // ===== HUD：血条 / 经验条 / 等级徽章（整体装在容器里，resize 只移动容器） =====
+  private hudBars!: Phaser.GameObjects.Container;
+  private hpLabel!: Phaser.GameObjects.Text;
+  private hpFrameGfx!: Phaser.GameObjects.Graphics;
+  private hpFillGfx!: Phaser.GameObjects.Graphics;
+  private hpGlossGfx!: Phaser.GameObjects.Graphics;
+  private hpDangerGlow!: Phaser.GameObjects.Graphics;
+  private hpBarText!: Phaser.GameObjects.Text;
+  private xpFrameGfx!: Phaser.GameObjects.Graphics;
+  private xpFillGfx!: Phaser.GameObjects.Graphics;
+  private xpFlowDot!: Phaser.GameObjects.Arc;
+  private levelBadge!: Phaser.GameObjects.Container;
+  private levelBadgeBg!: Phaser.GameObjects.Graphics;
+  private levelText!: Phaser.GameObjects.Text;
+  /** 当前血条宽度（横屏固定 280，竖屏按屏宽反算 —— 所有绘制/数值都读它） */
+  private barW = HUD_BAR_W;
+  /** 当前经验条宽度（竖屏比血条窄，给右侧「计时/击杀」胶囊让位） */
+  private xpW = HUD_BAR_W;
+  /** 当前是否竖屏两行布局 */
+  private portraitHud = false;
+  /** 竖屏专用：计时 + 击杀合一的胶囊（横屏用右上角的大字） */
+  private infoChip!: StatChipHandle;
+  /** 上次绘制的填充像素宽：无变化就跳过重绘（UI 每秒 20 次推送，多数帧无变化） */
+  private lastHpDrawW = -1;
+  private lastXpDrawW = -1;
+  private hpRatio = 1;
+  private xpRatio = 0;
+  /** 经验条流光相位（0~1，前后往返） */
+  private xpFlowPhase = 0;
+  private hpLowTween: Phaser.Tweens.Tween | null = null;
+
+  private timeText!: Phaser.GameObjects.Text;
+  private killsText!: Phaser.GameObjects.Text;
+  /** 坊市货币（灵钱）。与击杀分离后必须单独显示，否则玩家攒了钱看不到余额 */
+  private coinText!: Phaser.GameObjects.Text;
+
+  // ===== Boss / 神使血条（含掉血白缓冲段） =====
+  private bossBar?: Phaser.GameObjects.Container;
+  private bossFrameGfx?: Phaser.GameObjects.Graphics;
+  private bossBufferGfx?: Phaser.GameObjects.Graphics;
+  private bossFillGfx?: Phaser.GameObjects.Graphics;
+  private bossBarText?: Phaser.GameObjects.Text;
+  private bossRatio = 1;
+  private bossBuffer = 1;
+  private lastBossDrawW = -1;
+  private lastBossBufW = -1;
+
+  private envoyBar?: Phaser.GameObjects.Container;
+  private envoyFrameGfx?: Phaser.GameObjects.Graphics;
+  private envoyBufferGfx?: Phaser.GameObjects.Graphics;
+  private envoyFillGfx?: Phaser.GameObjects.Graphics;
+  private envoyBarText?: Phaser.GameObjects.Text;
+  private envoyRatio = 1;
+  private envoyBuffer = 1;
+  private envoyElement: Element | null = null;
+  private lastEnvoyDrawW = -1;
+  private lastEnvoyBufW = -1;
+
+  // ===== debuff 条目（图标点 + 名称 + 时间条） =====
+  private debuffGroup!: Phaser.GameObjects.Container;
+  private debuffChips = new Map<string, DebuffChip>();
+
+  // 磁场转动按钮
+  private magneticBtn!: Phaser.GameObjects.Container;
+  private magneticBtnGfx!: Phaser.GameObjects.Graphics;
+  private magneticBtnText!: Phaser.GameObjects.Text;
+  private magneticIcon!: Phaser.GameObjects.Image;
+  /** 冷却扇形遮罩 + 进度环（仅在冷却期间重绘，100ms 节流） */
+  private magneticCdGfx!: Phaser.GameObjects.Graphics;
+  private magneticCdTimer = 0;
+  /** 上次写入按钮的剩余秒数（相同则跳过 setText） */
+  private magneticCdLabel = -1;
+  private magneticCooldown = 0;
+  private magneticActive = false;
+  private magneticActiveTimer = 0;
+  // 依赖视口尺寸、需在 resize 时重排的 HUD 元素
+  private panelButtons: IconButtonHandle[] = [];
+  private elementGuideText!: Phaser.GameObjects.Text;
+  // 天劫 UI
+  private tribulationTimerText!: Phaser.GameObjects.Text;
+  private tribulationTimerBg!: Phaser.GameObjects.Rectangle;
+
+  constructor() {
+    super('UI');
+  }
+
+  create(): void {
+    applyRenderScale(this);
+    invalidateSafeAreaCache();
+    // 场景实例会被复用（重开一局不是新建对象）：上一次运行留下的引用与计时必须归零，
+    // 否则会拿到已销毁的 tween / GameObject，冷却也会带进新局。
+    this.hpLowTween = null;
+    this.lastHpDrawW = -1;
+    this.lastXpDrawW = -1;
+    this.lastBossDrawW = -1;
+    this.lastBossBufW = -1;
+    this.lastEnvoyDrawW = -1;
+    this.lastEnvoyBufW = -1;
+    this.bossRatio = 1; this.bossBuffer = 1;
+    this.envoyRatio = 1; this.envoyBuffer = 1; this.envoyElement = null;
+    this.hpRatio = 1; this.xpRatio = 0; this.xpFlowPhase = 0;
+    this.magneticCooldown = 0; this.magneticActive = false; this.magneticActiveTimer = 0;
+    this.magneticCdLabel = -1; this.magneticCdTimer = 0;
+    this.debuffChips.clear();
+    this.panelButtons = [];
+    this.domListeners = [];
+    this.statsFrame = null;
+    this.treasureFrame = null;
+    this.treasureSlots = [];
+    this.treasureSelected = null;
+    this.treasureDetailShown = null;
+    this.spiritFrame = null;
+
+    const view = getSafeViewport(this.scale);
+    const top = view.y;
+    const right = view.x + view.width;
+
+    // ===== 顶部血条 + 经验条 + 等级徽章（避开刘海）=====
+    this.createHudBars();
+
+    // ===== 右上：计时 + 击杀 =====
+    // 计时 / 击杀：底色从纯黑换成宣纸后，原来的「纯白 28px + 冷灰 14px」
+    // 在纸面上几乎看不见（白 on 米 ≈ 1.3:1）。改暖墨字 + 米色描边，
+    // 压到山脊（Y≈0.25）时也有 3.5:1。
+    this.timeText = this.add.text(right - 20, top + 12, '0:00', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '28px',
+      color: '#2b2418',
+      fontStyle: 'bold',
+      stroke: '#f5eedf',
+      strokeThickness: 3,
+    }).setOrigin(1, 0);
+
+    this.killsText = this.add.text(right - 20, top + 50, '击杀 0', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '14px',
+      color: '#3b3428',
+      stroke: '#f2ebdc',
+      strokeThickness: 2,
+    }).setOrigin(1, 0);
+
+    this.coinText = this.add.text(right - 20, top + 74, `${COIN_NAME} 0`, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '14px',
+      color: '#8a6414',
+      stroke: '#f2ebdc',
+      strokeThickness: 2,
+      fontStyle: 'bold',
+    }).setOrigin(1, 0);
+
+    // ===== Boss 血条（顶部中央，仅 boss 存在时显示） =====
+    this.createBossBar();
+
+    // 监听 GameScene 事件。
+    // 这些 handler 挂在 Game 场景的事件总线上，UIScene 关闭时不会自动解绑，
+    // 若不解绑，每重开一局就会多叠一层 updateUI（同一实例被调用 N 次）。
+    const game = this.scene.get('Game');
+    const onUiUpdate = (data: UIData): void => this.updateUI(data);
+    const onBossSpawn = (): void => this.showBossBar();
+    const onBossDead = (): void => this.hideBossBar();
+    game.events.on('ui-update', onUiUpdate);
+    game.events.on('boss-spawn', onBossSpawn);
+    game.events.on('boss-dead', onBossDead);
+
+    // debuff 条目（血条下方，图标点 + 名称 + 时间条）
+    this.debuffGroup = this.add.container(0, 0).setDepth(UI_DEPTH.GUIDE_2);
+    this.debuffGroup.setVisible(false);
+
+    // 属性按钮（右下角）
+    this.createStatsButton();
+
+    // 磁场转动按钮（右侧正中，跟随相机）
+    this.createMagneticButton();
+
+    // 天劫倒计时（顶部中央，醒目）
+    this.createTribulationTimer();
+
+    // 神使血条（顶部中央，天劫时显示）
+    this.createEnvoyBar();
+
+    // 五行相克说明（右下角）
+    this.createElementGuide();
+
+    // 统一按安全区落一次位（与 relayoutForViewport 同一套坐标，避免 create 与 resize 两处漂移）
+    this.relayoutForViewport();
+
+    // 缩放适配：视口变化时同步相机尺寸并重排依赖视口尺寸的 HUD 元素
+    this.scale.on('resize', this.onScaleResize);
+
+    // 移动端横竖屏切换：安全区随之变化，且部分浏览器 resize 不触发，需额外监听
+    this.bindOrientationEvents();
+
+    // 上述监听器都挂在场景之外（Game 事件总线 / 全局 ScaleManager / window / visualViewport），
+    // 场景关闭不会自动清理，必须在 shutdown 时全部卸载，否则反复开局会不断累积。
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', this.onScaleResize);
+      game.events.off('ui-update', onUiUpdate);
+      game.events.off('boss-spawn', onBossSpawn);
+      game.events.off('boss-dead', onBossDead);
+      for (const l of this.domListeners) l.target.removeEventListener(l.type, l.fn);
+      this.domListeners = [];
+    });
+
+    // 给所有浅色文字加深色描边（地图背景是淡色，提高可读性）
+    this.children.list.forEach(obj => {
+      if (obj instanceof Phaser.GameObjects.Text) {
+        const style = obj.style;
+        // 只给没有描边或描边很浅的文字加描边
+        if (!style.strokeThickness || style.strokeThickness < 2) {
+          obj.setStroke('#1a1a2e', 3);
+        }
+      }
+    });
+  }
+
+  /**
+   * 顶部 HUD：血条 + 经验条 + 等级徽章。
+   *
+   * 全部装进容器、坐标用局部值（容器左上 = 血条左上）：
+   * resize 时只需移动容器，不必重算每个子对象位置，也不会漏掉新增的子元素。
+   *
+   * 宽度不写死：`this.barW` 由 {@link relayoutForViewport} 按视口算出，
+   * 绘制与数值更新全部读它，避免"create 用一套尺寸、resize 后另一套"的漂移。
+   */
+  private createHudBars(): void {
+    const view = getSafeViewport(this.scale);
+    const barX = view.x + 18;
+    const barY = view.y + 20;
+
+    this.hpLabel = this.add.text(barX, barY - 9, '老雷', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: COLOR_STR.CYAN,
+      fontStyle: 'bold',
+    }).setOrigin(0, 0.5).setDepth(UI_DEPTH.GUIDE_2);
+    this.hudBars = this.add.container(barX, barY).setDepth(UI_DEPTH.GUIDE);
+
+    // 低血脉动光晕（压在条下面，仅 <30% 时呼吸）
+    this.hpDangerGlow = this.add.graphics();
+    this.hpDangerGlow.fillStyle(COLORS.DANGER, 0.55);
+    this.hpDangerGlow.fillRoundedRect(-4, -4, HUD_BAR_W + 8, HUD_BAR_H + 8, 9);
+    this.hpDangerGlow.setAlpha(0);
+    this.hudBars.add(this.hpDangerGlow);
+
+    this.hpFrameGfx = this.add.graphics();
+    this.hpFillGfx = this.add.graphics();
+    this.hpGlossGfx = this.add.graphics();
+    this.hpBarText = this.add.text(HUD_BAR_W / 2, HUD_BAR_H / 2, '', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '11px',
+      color: COLOR_STR.WHITE,
+      fontStyle: 'bold',
+      stroke: '#0a0e1a',
+      strokeThickness: 2,
+    }).setOrigin(0.5);
+
+    this.xpFrameGfx = this.add.graphics();
+    this.xpFillGfx = this.add.graphics();
+    // 经验流光点：沿填充段前后往返，让「在涨经验」这件事有存在感
+    this.xpFlowDot = this.add.circle(0, HUD_XP_Y + HUD_XP_H / 2, 2.2, COLORS.WHITE, 0.9);
+    this.xpFlowDot.setVisible(false);
+
+    this.hudBars.add([
+      this.hpFrameGfx, this.hpFillGfx, this.hpGlossGfx, this.hpBarText,
+      this.xpFrameGfx, this.xpFillGfx, this.xpFlowDot,
+    ]);
+
+    // 等级徽章（血条右侧）
+    this.levelBadge = this.add.container(barX + HUD_BAR_W + 36, barY + HUD_BAR_H / 2)
+      .setDepth(UI_DEPTH.GUIDE);
+    this.levelBadgeBg = this.add.graphics();
+    this.levelBadge.add(this.levelBadgeBg);
+    this.levelText = this.add.text(0, -1, 'Lv.1', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: COLOR_STR.GOLD,
+      fontStyle: 'bold',
+      stroke: '#1a1a2e',
+      strokeThickness: 2,
+    }).setOrigin(0.5);
+    this.levelBadge.add(this.levelText);
+    this.paintLevelBadge(54, 23);
+
+    // 竖屏「计时 / 击杀」胶囊（横屏隐藏在右上角用大字）
+    this.infoChip = createStatChip(this, 0, 0, {
+      width: PORTRAIT_CHIP_W,
+      height: PORTRAIT_CHIP_H,
+      depth: UI_DEPTH.GUIDE,
+    });
+    this.infoChip.setVisible(false);
+
+    this.paintHudFrames();
+    this.paintHpFill(1);
+    this.paintXpFill(0);
+  }
+
+  /**
+   * 重绘等级徽章（横屏 54×23 / 竖屏 34×20）。
+   * 不用 `setScale` 缩放：文字会跟着放大缩小，13px 缩到 8px 就糊了。
+   */
+  private paintLevelBadge(w: number, h: number): void {
+    const g = this.levelBadgeBg;
+    g.clear();
+    const hw = w / 2;
+    g.fillStyle(COLORS.BLACK, 0.42);
+    g.fillRoundedRect(-hw, -h / 2 + 2, w, h, 6);
+    g.fillStyle(COLORS.BG_DARK, 0.75);
+    g.fillRoundedRect(-hw, -h / 2, w, h - 1, 6);
+    g.fillStyle(COLORS.TEXT_GOLD, 0.1);
+    g.fillRoundedRect(-hw, -h / 2, w, h * 0.46, { tl: 6, tr: 6, bl: 0, br: 0 });
+    g.lineStyle(1.4, COLORS.TEXT_GOLD, 0.75);
+    g.strokeRoundedRect(-hw + 0.5, -h / 2 + 0.5, w - 1, h - 2, 6);
+    this.levelText.setFontSize(w < 44 ? 10 : 13);
+    this.levelText.setY(h < 22 ? -0.5 : -1);
+  }
+
+  /** 切换血条 / 经验条宽度（只有真的变了才重绘，resize 事件里不必每次重画） */
+  private setBarWidth(hpW: number, xpWidth = hpW): void {
+    const same = Math.abs(this.barW - hpW) < 0.5 && Math.abs(this.xpW - xpWidth) < 0.5;
+    if (same) return;
+    this.barW = hpW;
+    this.xpW = xpWidth;
+    this.lastHpDrawW = -1;
+    this.lastXpDrawW = -1;
+    this.hpDangerGlow.clear();
+    this.hpDangerGlow.fillStyle(COLORS.DANGER, 0.55);
+    this.hpDangerGlow.fillRoundedRect(-4, -4, hpW + 8, HUD_BAR_H + 8, 9);
+    this.hpBarText.setPosition(hpW / 2, HUD_BAR_H / 2);
+    this.paintHudFrames();
+    this.paintHpFill(this.hpRatio);
+    this.paintXpFill(this.xpRatio);
+  }
+
+  /** 绘制 HUD 静态框体（容器局部坐标）—— 配方在 ui/HpBar，竞技场共用同一份 */
+  private paintHudFrames(): void {
+    paintHpBarFrame(this.hpFrameGfx, { width: this.barW, height: HUD_BAR_H });
+
+    // 经验条空槽：原来槽底是 0x0b1220（和 HUD 内轨同一个近黑），
+    // 空槽与底色只差 1.1:1，等于「经验条没有槽」——条一空整条就消失。
+    // 现在槽底提亮到 0x1c2740 + 内描边，再补一道顶部内阴影，读成一条凹槽。
+    const x = this.xpFrameGfx;
+    const xw = this.xpW;
+    x.clear();
+    x.fillStyle(0x1c2740, 1);
+    x.fillRoundedRect(0, HUD_XP_Y, xw, HUD_XP_H, 4);
+    x.fillStyle(COLORS.BLACK, 0.30);
+    x.fillRoundedRect(1, HUD_XP_Y + 1, xw - 2, HUD_XP_H * 0.5, { tl: 3, tr: 3, bl: 0, br: 0 });
+    x.lineStyle(1, 0x2f4160, 0.55);
+    x.strokeRoundedRect(1.5, HUD_XP_Y + 1.5, xw - 3, HUD_XP_H - 3, 3);
+    // 外沿墨线：HUD 现在压在宣纸底上，浅灰槽没有边界线会和纸面糊在一起
+    x.lineStyle(1, 0x0d1420, 0.45);
+    x.strokeRoundedRect(0.5, HUD_XP_Y + 0.5, xw - 1, HUD_XP_H - 1, 3.5);
+  }
+
+  /** 重绘血条填充（低血三段压暗 + 顶部高光） */
+  private paintHpFill(ratio: number): void {
+    paintHpBarFill(this.hpFillGfx, this.hpGlossGfx, { width: this.barW, height: HUD_BAR_H }, ratio);
+  }
+
+  /** 重绘经验条填充 */
+  private paintXpFill(ratio: number): void {
+    const g = this.xpFillGfx;
+    g.clear();
+    const w = Math.round((this.xpW - 2) * ratio);
+    const h = HUD_XP_H - 2;
+    if (w < 2) return;
+    g.fillStyle(COLORS.XP_FILL, 1);
+    g.fillRoundedRect(1, HUD_XP_Y + 1, w, h, 3);
+    g.fillStyle(COLORS.WHITE, 0.22);
+    g.fillRoundedRect(1, HUD_XP_Y + 1, w, h * 0.45, { tl: 3, tr: 3, bl: 0, br: 0 });
+  }
+
+  /** 低血呼吸光晕：进入/退出只切换一次 tween，不做每帧判断重绘 */
+  private setLowHpState(low: boolean): void {
+    if (low) {
+      if (this.hpLowTween) return;
+      this.hpLowTween = this.tweens.add({
+        targets: this.hpDangerGlow,
+        alpha: { from: 0.12, to: 0.55 },
+        duration: 620,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    } else if (this.hpLowTween) {
+      this.hpLowTween.stop();
+      this.hpLowTween = null;
+      this.hpDangerGlow.setAlpha(0);
+    }
+  }
+
+  // ===== debuff 条目 =====
+
+  /** 创建单个 debuff 条目：底板 + 左端分类色点 + 名称 + 剩余秒数 + 底部时间条 */
+  private createDebuffChip(name: string, color: number): DebuffChip {
+    const container = this.add.container(0, 0);
+    const label = this.add.text(16, 8, name, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '12px',
+      color: '#ffffff',
+      fontStyle: 'bold',
+      stroke: '#0a0e1a',
+      strokeThickness: 2,
+    }).setOrigin(0, 0.5);
+
+    // 宽度：左内边距 + 名称 + 间隔 + 秒数栏（预留 24px，避免每秒变宽抖动）
+    const width = Math.max(62, 16 + label.width + 6 + 24 + 6);
+    const gfx = this.add.graphics();
+    gfx.fillStyle(COLORS.BLACK, 0.45);
+    gfx.fillRoundedRect(0, 0, width, 20, 9);
+    gfx.fillStyle(color, 0.16);
+    gfx.fillRoundedRect(0, 0, width, 20, 9);
+    gfx.lineStyle(1.2, color, 0.8);
+    gfx.strokeRoundedRect(0.6, 0.6, width - 1.2, 18.8, 9);
+    // 分类色点
+    gfx.fillStyle(color, 1);
+    gfx.fillCircle(9, 8, 3.4);
+    gfx.fillStyle(COLORS.WHITE, 0.35);
+    gfx.fillCircle(8, 7, 1.2);
+
+    const num = this.add.text(width - 7, 8, '', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '11px',
+      color: '#' + color.toString(16).padStart(6, '0'),
+      fontStyle: 'bold',
+      stroke: '#0a0e1a',
+      strokeThickness: 2,
+    }).setOrigin(1, 0.5);
+
+    const barGfx = this.add.graphics();
+    container.add([gfx, barGfx, label, num]);
+    this.debuffGroup.add(container);
+
+    return { container, barGfx, label, num, width, color, maxTime: 1, lastNum: -1 };
+  }
+
+  /** 同步 debuff 条目：名称集合变化时才增删，其余帧只更新秒数与时间条 */
+  private syncDebuffs(list: { name: string; time: number }[]): void {
+    const seen = new Set<string>();
+    // 窄屏放不下一排时换行，避免条目被推出屏幕外
+    const maxW = viewW(this) - 36;
+    let x = 0;
+    let row = 0;
+    for (const d of list) {
+      if (seen.has(d.name)) continue;
+      seen.add(d.name);
+
+      let chip = this.debuffChips.get(d.name);
+      if (!chip) {
+        chip = this.createDebuffChip(d.name, debuffColor(d.name));
+        this.debuffChips.set(d.name, chip);
+      }
+      if (x > 0 && x + chip.width > maxW) {
+        row++;
+        x = 0;
+      }
+      // 首次观测到的剩余时间即视为满量程（同名 debuff 时长固定，取历史最大值以防重挂）
+      chip.maxTime = Math.max(chip.maxTime, d.time);
+      const ratio = Phaser.Math.Clamp(d.time / Math.max(0.001, chip.maxTime), 0, 1);
+
+      const bw = chip.width - 10;
+      const g = chip.barGfx;
+      g.clear();
+      g.fillStyle(COLORS.BLACK, 0.5);
+      g.fillRoundedRect(5, 15, bw, 3, 1.5);
+      if (ratio > 0) {
+        g.fillStyle(chip.color, 0.95);
+        g.fillRoundedRect(5, 15, Math.max(1.5, bw * ratio), 3, 1.5);
+      }
+
+      const secs = Math.max(1, Math.ceil(d.time));
+      if (chip.lastNum !== secs) {
+        chip.num.setText(`${secs}s`);
+        chip.lastNum = secs;
+      }
+      chip.container.setPosition(x, row * 23);
+      x += chip.width + 6;
+    }
+
+    for (const [name, chip] of this.debuffChips) {
+      if (!seen.has(name)) {
+        chip.container.destroy(true);
+        this.debuffChips.delete(name);
+      }
+    }
+    this.debuffGroup.setVisible(list.length > 0);
+  }
+
+  /**
+   * 绘制磁场按钮外观（以按钮中心为原点，坐标相对中心），
+   * 这样按钮只需移动 container 即可完成 resize 重排，无需重绘。
+   */
+  private drawMagneticButtonGfx(gfx: Phaser.GameObjects.Graphics, color: number, scale: number): void {
+    gfx.clear();
+    // 外圈光晕
+    gfx.fillStyle(color, 0.15);
+    gfx.fillCircle(0, 0, 35 * scale);
+    // 按钮主体
+    gfx.fillStyle(color, 0.8);
+    gfx.fillCircle(0, 0, 28 * scale);
+    // 高光
+    gfx.fillStyle(COLORS.WHITE, 0.25);
+    gfx.fillCircle(-8 * scale, -8 * scale, 12 * scale);
+    // 边框
+    gfx.lineStyle(3, COLORS.WHITE, 0.6);
+    gfx.strokeCircle(0, 0, 28 * scale);
+    // 内圈装饰
+    gfx.lineStyle(1, COLORS.WHITE, 0.3);
+    gfx.strokeCircle(0, 0, 22 * scale);
+  }
+
+  /** 创建氪命爆种按钮（右侧正中，仿真按钮样式 + 冷却扇形） */
+  private createMagneticButton(): void {
+    const view = getSafeViewport(this.scale);
+    const btnX = view.x + view.width - 55;
+    const btnY = view.y + view.height / 2;
+
+    // 仿真按钮：圆形渐变+高光+边框（相对中心绘制，便于 resize 重排）
+    this.magneticBtnGfx = this.add.graphics();
+    this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
+
+    // 闪电图标替代「氪命爆种」四字（圆形内塞四字太挤，图标更快识别）
+    this.magneticIcon = this.add.image(0, -8, iconTexture(this, 'bolt'))
+      .setDisplaySize(24, 24)
+      .setTint(COLORS.WHITE);
+
+    this.magneticBtnText = this.add.text(0, 13, '爆种', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '11px',
+      color: '#ffffff',
+      fontStyle: 'bold',
+      align: 'center',
+      // 显式给 2px 描边：create() 末尾的统一描边只处理 <2 的文字，
+      // 否则 11px 字被套 3px 描边会糊成一团
+      stroke: '#1a1a2e',
+      strokeThickness: 2,
+    }).setOrigin(0.5);
+
+    // 冷却扇形遮罩 + 进度环（压在按钮之上、命中区之下）
+    this.magneticCdGfx = this.add.graphics();
+
+    const hitArea = this.add.rectangle(0, 0, 70, 70, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+
+    this.magneticBtn = this.add.container(btnX, btnY, [
+      // 顺序：底 → 冷却遮罩 → 图标 → 文字 → 命中区
+      // 遮罩只压暗底盘，闪电与剩余秒数保持可读
+      this.magneticBtnGfx, this.magneticCdGfx, this.magneticIcon, this.magneticBtnText, hitArea,
+    ]);
+    this.magneticBtn.setDepth(UI_DEPTH.WIDGET);
+
+    hitArea.on('pointerdown', () => {
+      if (this.magneticCooldown > 0) {
+        // 提示挂在容器内（原实现用绝对坐标 -80,0，实际飘在屏幕左上角外）
+        const tip = this.add.text(0, -52, `经脉尚未平复 · 还需 ${Math.ceil(this.magneticCooldown)} 秒`, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '13px',
+          color: '#ff8a80',
+          fontStyle: 'bold',
+          backgroundColor: '#0a0e1a',
+          padding: { x: 8, y: 4 },
+        }).setOrigin(0.5).setAlpha(0);
+        this.magneticBtn.add(tip);
+        this.tweens.add({
+          targets: tip, alpha: 1, duration: 160, yoyo: true, hold: 900,
+          onComplete: () => tip.destroy(),
+        });
+        return;
+      }
+      // 发出意图事件：扣血、开启爆发、播台词均由 GameScene 处理
+      // 注意需转发到 GameScene 的事件总线，UIScene 与 GameScene 的 events 相互独立
+      const gameScene = this.scene.get('Game');
+      // 必须确认 Game 场景仍在运行：否则会向已关闭的场景发事件，
+      // 其残留监听器会在死场景上执行并抛错。
+      if (!gameScene || !gameScene.scene.isActive()) return;
+      gameScene.events.emit('magnetic-burst');
+      this.magneticActive = true;
+      this.magneticActiveTimer = 15;
+      this.magneticCooldown = BURST_COOLDOWN;
+      // 按钮变金色
+      this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.TEXT_GOLD, 1.15);
+      this.magneticBtnText.setText('爆发中');
+      this.magneticBtnText.setPosition(0, 13);
+      this.magneticIcon.setTint(COLORS.TEXT_GOLD);
+      // 立即画出满量程冷却环，避免点了之后 100ms 内没有任何反馈
+      this.drawMagneticCooldown();
+      this.magneticCdTimer = 0.1;
+    });
+  }
+
+  /**
+   * 绘制冷却扇形（剩余部分遮暗）+ 已恢复进度环。
+   * 只在冷却期间按 100ms 节流重绘，不进每帧绘制路径。
+   */
+  private drawMagneticCooldown(): void {
+    const g = this.magneticCdGfx;
+    g.clear();
+    if (this.magneticCooldown <= 0) return;
+    const remain = Phaser.Math.Clamp(this.magneticCooldown / BURST_COOLDOWN, 0, 1);
+    const start = -Math.PI / 2;
+    const end = start + Math.PI * 2 * remain;
+    // 剩余时间扇形（顺时针收缩，像表盘在倒走）
+    if (remain > 0.005) {
+      g.fillStyle(0x000000, 0.58);
+      g.slice(0, 0, 29, start, end, false);
+      g.fillPath();
+    }
+    // 快好时进度环转成金色，给「马上能用」的正反馈
+    const ringColor = remain < 0.25 ? COLORS.TEXT_GOLD : COLORS.WHITE;
+    if (remain < 0.999) {
+      g.lineStyle(2.5, ringColor, 0.8);
+      g.beginPath();
+      g.arc(0, 0, 31.5, end, start + Math.PI * 2, false);
+      g.strokePath();
+    }
+  }
+
+  /** 将磁场按钮恢复为默认（冷却结束） */
+  private resetMagneticButtonAppearance(): void {
+    this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
+    this.magneticBtnText.setText('爆种');
+    this.magneticBtnText.setPosition(0, 13);
+    this.magneticIcon.setTint(COLORS.WHITE);
+    this.magneticCdGfx.clear();
+    this.magneticCdLabel = -1;
+  }
+
+  private createStatsButton(): void {
+    const view = getSafeViewport(this.scale);
+    const right = view.x + view.width;
+    const bottom = view.y + view.height;
+
+    // 三个面板入口统一走 IconButton：烘焙矢量图标替代 emoji，
+    // 圆角底板 + 角饰与主菜单按钮同一套视觉语言。
+    const y = bottom - 54;
+    const opts = { width: 76, height: 30 };
+    const spiritBtn = createIconButton(this, right - 211, y, {
+      ...opts, icon: 'spirit', label: '灵宝', color: COLORS.DANGER,
+      onClick: () => this.showSpiritTreasurePanel(),
+    });
+    const treasureBtn = createIconButton(this, right - 131, y, {
+      ...opts, icon: 'treasure', label: '法宝', color: COLORS.TEXT_GOLD,
+      onClick: () => this.showTreasurePanel(),
+    });
+    const btn = createIconButton(this, right - 51, y, {
+      ...opts, icon: 'stats', label: '属性', color: COLORS.PLAYER,
+      onClick: () => this.showStatsPanel(),
+    });
+
+    // 记录下来供 resize 时重排
+    this.panelButtons = [spiritBtn, treasureBtn, btn];
+  }
+
+  // ===== 弹窗（框体统一交给 PanelFrame，ESC / 遮罩关闭都在组件内）=====
+  private statsFrame: PanelFrame | null = null;
+  private treasureFrame: PanelFrame | null = null;
+  private treasureSlots: Phaser.GameObjects.GameObject[] = [];
+  private treasureSelected: { type: 'equip' | 'bag'; index: number } | null = null;
+  /**
+   * 底部详情块当前展示的法宝。
+   *
+   * 为什么需要它：移动端没有右键，「右键查看详情」这条路径在手机上等于不存在。
+   * 现在点任意栏位都会把该法宝写进这里，由 renderTreasureSlots 在面板底部
+   * 常驻渲染一块详情（名称 / 品级 / 五行 / 描述），不依赖鼠标。
+   */
+  private treasureDetailShown: any = null;
+  private spiritFrame: PanelFrame | null = null;
+
+  /** 属性面板（PanelFrame 统一框体） */
+  private showStatsPanel(): void {
+    // 已开则关（按钮即开关）
+    if (this.statsFrame) { this.statsFrame.close(); return; }
+
+    const game = this.scene.get('Game') as any;
+    const stats = game?.stats;
+    if (!stats) return;
+
+    // 各项均取运行时真实值，避免与实际生效数值脱节：
+    //   生命     —— 当前血量/上限（只显示上限看不到当前血量）
+    //   防御     —— DefenseSystem 统一计算（基础 + 临时 + 法宝 + 升级）
+    //   移速     —— Player.baseMoveSpeed（含法宝加成）
+    //   生命回复 —— Player.effectiveHpRegen（含法宝加成）
+    //   五行减伤 —— stats.elementReduction
+    const player = game.player;
+    const level = game.level ?? 1;
+    const kills = game.kills ?? 0;
+    const elapsed = game.elapsed ?? 0;
+    const defense = player ? Math.round(DefenseSystem.getEffectiveDefense(player.defense)) : 0;
+    const moveSpeed = Math.round(player ? player.baseMoveSpeed : stats.moveSpeed);
+    const hpRegen = (player ? player.effectiveHpRegen : stats.hpRegen).toFixed(1);
+    const curHp = Math.ceil(player ? player.hp : 0);
+    const maxHp = Math.ceil(stats.maxHp);
+    const shield = player ? Math.round(player.earthShield ?? 0) : 0;
+    const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
+
+    // 高度按「实际要显示的行数」算：
+    // 法术 / 法宝改成整宽多列网格后，行数 = ceil(条目数 / 列数)，条目再多也是线性增长，
+    // 不再像原来那样固定只给 6 行、剩下的写「…还有 N 项」。
+    const spellsAll = stats.spells as any[];
+    const equippedAll = (stats.equippedTreasures as any[]).filter((t: any) => t !== null);
+    const frameW0 = Math.min(560, viewW(this) - 56);
+    const gridCols0 = frameW0 < 470 ? 2 : 3;
+    const chipRows0 = Math.ceil(8 / (frameW0 < 470 ? 2 : 4));
+    const spellRows0 = Math.max(1, Math.ceil(spellsAll.length / gridCols0));
+    const eqRows0 = Math.max(1, Math.ceil(equippedAll.length / gridCols0));
+    // 行高 22 起，条目特别多时退到 20 / 18，尽量把全部条目塞进一屏
+    let rowH0 = 22;
+    const needH = (rh: number): number =>
+      chipRows0 * 52 + 80 /* 顶部留白 */ + 16 /* 分隔线上下 */
+      + (spellRows0 * rh + 22) + 8
+      + (eqRows0 * rh + 22)
+      + 34 /* 底部留白 */;
+    const availH = viewH(this) - 56;
+    while (needH(rowH0) > availH && rowH0 > 18) rowH0 -= 2;
+    // 下限放到 340：条目少时（例如只有 2 个法术）不再留一大块空白，
+    // 但仍旧够放标题 + 两行数值卡
+    const panelH = Phaser.Math.Clamp(needH(rowH0), 340, availH);
+
+    const frame = new PanelFrame(this, {
+      title: '老雷 · 修行录',
+      subtitle: `境界 Lv.${level} · 击杀 ${kills} · 存活 ${formatTime(elapsed)}`,
+      color: COLORS.PLAYER,
+      width: frameW0,
+      height: panelH,
+      pauseScene: 'Game',
+      onClose: () => { if (this.statsFrame === frame) this.statsFrame = null; },
+    });
+    this.statsFrame = frame;
+
+    const hw = frame.halfW;
+    const hh = frame.halfH;
+    // 窄屏（手机竖屏）用 2 列 4 行放数值卡，否则 4 列 2 行
+    const narrow = frame.width < 470;
+    const chipCols = narrow ? 2 : 4;
+
+    // ===== 八项核心数值：数值卡（原来是一整段多行文字）=====
+    const chips = [
+      { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
+      { label: '护盾', value: shield > 0 ? `+${shield}` : '—', color: COLORS.ELEMENT_EARTH },
+      { label: '防御', value: String(defense), color: 0x90a4ae },
+      { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
+      { label: '攻速', value: `${stats.attackSpeed.toFixed(1)}/s`, color: COLORS.LIGHTNING },
+      { label: '移速', value: String(moveSpeed), color: COLORS.PLAYER },
+      { label: '生命回复', value: `${hpRegen}/s`, color: COLORS.GREEN },
+      { label: '五行减伤', value: `${elemReduce}%`, color: COLORS.MAGNETIC },
+    ];
+
+    const gap = 8;
+    const chipW = (frame.width - 44 - gap * (chipCols - 1)) / chipCols;
+    const chipH = 44;
+    const chipTop = -hh + 80;
+    const chipRows = Math.ceil(chips.length / chipCols);
+    const startX = -hw + 22;
+
+    const chipsG = this.add.graphics();
+    chips.forEach((c, i) => {
+      const cx = startX + (i % chipCols) * (chipW + gap);
+      const cy = chipTop + Math.floor(i / chipCols) * (chipH + gap);
+      chipsG.fillStyle(COLORS.BLACK, 0.5);
+      chipsG.fillRoundedRect(cx, cy + 2, chipW, chipH, 8);
+      chipsG.fillStyle(COLORS.BG_DARK, 0.8);
+      chipsG.fillRoundedRect(cx, cy, chipW, chipH, 8);
+      chipsG.lineStyle(1, c.color, 0.34);
+      chipsG.strokeRoundedRect(cx, cy, chipW, chipH, 8);
+      // 左侧竖色条：一眼区分属性类别
+      chipsG.fillStyle(c.color, 0.85);
+      chipsG.fillRoundedRect(cx + 1, cy + 9, 2.6, chipH - 18, 1.3);
+    });
+    frame.add(chipsG);
+
+    chips.forEach((c, i) => {
+      const cx = startX + (i % chipCols) * (chipW + gap);
+      const cy = chipTop + Math.floor(i / chipCols) * (chipH + gap);
+      frame.add(this.add.text(cx + 10, cy + 7, c.label, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '10px',
+        color: '#78909c',
+      }));
+      frame.add(this.add.text(cx + 10, cy + 20, c.value, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '15px',
+        color: colorToStr(c.color),
+        fontStyle: 'bold',
+      }));
+    });
+
+    // ===== 分隔线 =====
+    const divY = chipTop + chipRows * (chipH + gap) + 6;
+    const divG = this.add.graphics();
+    divG.lineStyle(1, COLORS.PLAYER, 0.16);
+    divG.beginPath();
+    divG.moveTo(-hw + 22, divY);
+    divG.lineTo(hw - 22, divY);
+    divG.strokePath();
+    frame.add(divG);
+
+    // ===== 法术 / 法宝列表：整宽多列网格 =====
+    //
+    // 为什么改掉「左法术 / 右法宝」两栏：法术池现在最多 17 个
+    // （五行 5 + 新增 3 + 坊市 6 + 巨门化暗 1），半宽栏 22px 一行只放得下 6 行，
+    // 剩下全靠「…还有 N 项」——等于看不到。
+    // 改成整宽网格后行数 = ceil(条目数 / 列数)：PC 三列、手机两列，
+    // 17 个法术在竖屏也只占 9 行，一屏放得下。
+    const cols = gridCols0;
+    const rowH = rowH0;
+    const colX = -hw + 22;
+    const gridW = frame.width - 44;
+    const cellGap = 8;
+    const cellW = (gridW - cellGap * (cols - 1)) / cols;
+    const nameFont = rowH >= 22 ? 12 : 11;
+    const tailFont = rowH >= 22 ? 11 : 10;
+    const bottomLimit = hh - 34;
+
+    let cursor = divY + 10;
+
+    /** 粗略估宽（CJK 1em / 其余 0.56em）：只用来决定是否截断名称，不必精确 */
+    const estWidth = (str: string, fs: number): number => {
+      let w = 0;
+      for (const ch of str) w += /[\u2e80-\u9fff\uff00-\uffef]/.test(ch) ? fs : fs * 0.56;
+      return w;
+    };
+    const ellipsize = (str: string, fs: number, maxW: number): string => {
+      if (maxW <= 0) return '';
+      if (estWidth(str, fs) <= maxW) return str;
+      let out = '';
+      for (const ch of str) {
+        if (estWidth(out + ch + '…', fs) > maxW) break;
+        out += ch;
+      }
+      return out + '…';
+    };
+
+    /**
+     * 一个格子：图标 + 名称 + 右对齐数值，整格可点。
+     *
+     * 数值先量宽再决定名称可用宽度：否则「青木长生诀 Lv.3 + 治疗 38.4」这种长条目
+     * 会把数字顶出格子边缘（在 2 列的窄屏上尤其明显）。
+     */
+    const drawCell = (
+      x: number, y: number, w: number, color: number, glyph: GlyphKind,
+      title: string, sub: string, tail: string, onTap: () => void,
+    ): void => {
+      const hit = this.add.rectangle(x + w / 2, y + rowH / 2, w, rowH - 2, COLORS.WHITE, 0)
+        .setInteractive({ useHandCursor: true });
+      hit.on('pointerover', () => hit.setFillStyle(COLORS.WHITE, 0.07));
+      hit.on('pointerout', () => hit.setFillStyle(COLORS.WHITE, 0));
+      hit.on('pointerdown', onTap);
+      frame.add(hit);
+
+      const icon = this.add.image(x + 8, y + rowH / 2, glyphTexture(this, glyph))
+        .setDisplaySize(14, 14).setTint(color);
+      frame.add(icon);
+
+      const tailW = tail ? Math.min(w * 0.42, estWidth(tail, tailFont) + 6) : 0;
+      if (tail) {
+        frame.add(this.add.text(x + w - 4, y + rowH / 2, tail, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: `${tailFont}px`,
+          color: colorToStr(color),
+        }).setOrigin(1, 0.5));
+      }
+      // 名称优先：先试「名称 + 等级」，放不下就丢掉等级只留名称，最后才用省略号。
+      // （窄屏两列时「青木长生诀 Lv.3 + 治疗 30」会顶出格子，丢掉等级比截断名字更好读；
+      //   等级在详情弹窗里仍然能看到。）
+      const nameMax = w - 22 - tailW - 4;
+      let label = sub ? `${title} ${sub}` : title;
+      if (estWidth(label, nameFont) > nameMax) label = title;
+      frame.add(this.add.text(x + 20, y + rowH / 2, ellipsize(label, nameFont, nameMax), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: `${nameFont}px`,
+        color: '#e8eef5',
+      }).setOrigin(0, 0.5));
+    };
+
+    const addSectionTitle = (text: string, color: number): void => {
+      frame.add(this.add.text(colX, cursor, text, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '13px',
+        color: colorToStr(color),
+        fontStyle: 'bold',
+      }));
+      cursor += 22;
+    };
+
+    // ---- 五行法术 ----
+    addSectionTitle('五行法术', COLORS.TEXT_CYAN);
+    if (spellsAll.length === 0) {
+      frame.add(this.add.text(colX + 6, cursor + 2, '（暂无）', {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#546e7a',
+      }));
+      cursor += rowH;
+    } else {
+      // 正常情况全部放得下；只有「横屏小面板 + 17 个法术」这种极端组合才会截断
+      const maxRows = Math.max(1, Math.floor((bottomLimit - cursor - 22 - 8) / rowH) - eqRows0);
+      const visible = Math.min(spellsAll.length, maxRows * cols);
+      for (let i = 0; i < visible; i++) {
+        const sp = spellsAll[i];
+        const stacks = stats.spellStacks[sp.id] ?? 0;
+        // 与施法共用 getSpellDamage，含法宝的五行/全局法术加成
+        const dmg = getSpellDamage(sp, stats);
+        const dmgLabel = dmg === null
+          // 治疗量会随叠加反复乘 1.1 / 1.3，还要吃法宝的木行加成：走同一函数并格式化
+          ? (sp.id === 'wood' ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}` : '护盾')
+          : `${Math.round(dmg)}`;
+        const ec = ELEMENT_COLORS[sp.element as Element] ?? COLORS.TEXT_CYAN;
+        drawCell(
+          colX + (i % cols) * (cellW + cellGap), cursor + Math.floor(i / cols) * rowH,
+          cellW, ec, toGlyphKind(sp.element),
+          sp.name + (sp.evolved ? ' ★' : ''), `Lv.${stacks}`, dmgLabel,
+          () => {
+            // desc 是池子里的初始文案，叠加后数值早变了：补一行实时的当前值
+            const live = this.spellLiveLine(sp, stats);
+            this.showPanelPopup(frame, sp.name,
+              [`等级 Lv.${stacks}${sp.evolved ? ' · ★ 已进化' : ''}`, sp.desc, live]
+                .filter(s => s).join('\n'), ec);
+          },
+        );
+      }
+      cursor += Math.ceil(visible / cols) * rowH;
+      if (spellsAll.length > visible) {
+        frame.add(this.add.text(colX + 20, cursor + 1, `…还有 ${spellsAll.length - visible} 项`, {
+          fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
+        }));
+        cursor += rowH;
+      }
+    }
+
+    cursor += 8;
+
+    // ---- 已装备法宝 ----
+    addSectionTitle('已装备法宝', COLORS.TEXT_GOLD);
+    if (equippedAll.length === 0) {
+      frame.add(this.add.text(colX + 6, cursor + 2, '（暂无）', {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#546e7a',
+      }));
+    } else {
+      const maxRows = Math.max(1, Math.floor((bottomLimit - cursor) / rowH));
+      const visible = Math.min(equippedAll.length, maxRows * cols);
+      for (let i = 0; i < visible; i++) {
+        const t = equippedAll[i];
+        const gc = GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS];
+        drawCell(
+          colX + (i % cols) * (cellW + cellGap), cursor + Math.floor(i / cols) * rowH,
+          cellW, gc, toGlyphKind(t.element),
+          t.name, '', GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES],
+          () => this.showPanelPopup(frame, t.name,
+            `【${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES]}品法宝】\n${t.desc}`, gc),
+        );
+      }
+      if (equippedAll.length > visible) {
+        frame.add(this.add.text(colX + 20, cursor + Math.ceil(visible / cols) * rowH + 1,
+          `…还有 ${equippedAll.length - visible} 项`, {
+            fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
+          }));
+      }
+    }
+  }
+
+  /**
+   * 法术详情里的「当前」一行。
+   *
+   * 池子里的 `desc` 是**初始**文案（例如「每5秒恢复30生命」），叠加/进化之后
+   * 数值早就变了；只显示 desc 会出现「列表里治疗 65.9、弹窗里写 30」的矛盾。
+   * 这里按当前法术对象重算一遍，所有数字统一走 fmtNum，避免浮点尾巴。
+   */
+  private spellLiveLine(sp: any, stats: PlayerStats): string {
+    const parts: string[] = [];
+    const dmg = getSpellDamage(sp, stats);
+    if (dmg !== null) parts.push(`伤害 ${Math.round(dmg)}`);
+    if (sp.id === 'wood') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
+    if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
+    if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
+    if (sp.duration) parts.push(`持续 ${fmtNum(sp.duration)} 秒`);
+    return parts.length ? `当前：${parts.join(' · ')}` : '';
+  }
+
+  /**
+   * 面板内的详情弹窗。
+   * 挂在 `frame.content` 末尾，天然压在面板内容之上；点击任意处关闭，
+   * 面板自身关闭时随容器一起销毁，不需要额外清理。
+   */
+  private showPanelPopup(frame: PanelFrame, title: string, desc: string, color: number): void {
+    if (frame.isClosed) return;
+    frame.content.getByName('panelPopup')?.destroy();
+
+    const boxW = Math.min(380, frame.width - 56);
+    // Phaser 的 wordWrap 只按空格断行，中文长句不会折行 —— 用项目的按字数折行
+    const charsPerLine = Math.max(8, Math.floor((boxW - 48) / 13));
+    const wrapped = desc.split('\n')
+      .map(line => wrapByChars(line, charsPerLine).replace(/\n$/, ''))
+      .join('\n');
+    const body = this.add.text(0, 0, wrapped, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: '#e8eef5',
+      lineSpacing: 6,
+    }).setOrigin(0, 0);
+    const boxH = 46 + body.height + 30;
+
+    const c = this.add.container(0, 0).setName('panelPopup');
+    // 压暗面板其余内容并吞掉点击
+    const shade = this.add.rectangle(0, 0, frame.width, frame.height, COLORS.BLACK, 0.62)
+      .setInteractive();
+    shade.on('pointerdown', () => c.destroy());
+    c.add(shade);
+
+    const g = this.add.graphics();
+    g.fillStyle(COLORS.BLACK, 0.55);
+    g.fillRoundedRect(-boxW / 2 + 2, -boxH / 2 + 4, boxW, boxH, 10);
+    g.fillGradientStyle(0x1b2740, 0x1b2740, 0x0b111c, 0x0b111c, 0.99, 0.99, 0.99, 0.99);
+    g.fillRoundedRect(-boxW / 2, -boxH / 2, boxW, boxH, 10);
+    g.lineStyle(2, color, 0.85);
+    g.strokeRoundedRect(-boxW / 2, -boxH / 2, boxW, boxH, 10);
+    // 顶部色条
+    g.fillStyle(color, 0.16);
+    g.fillRoundedRect(-boxW / 2, -boxH / 2, boxW, 26, 10);
+    c.add(g);
+
+    c.add(this.add.text(-boxW / 2 + 24, -boxH / 2 + 7, title, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '15px',
+      color: colorToStr(color),
+      fontStyle: 'bold',
+    }));
+    body.setPosition(-boxW / 2 + 24, -boxH / 2 + 38);
+    c.add(body);
+    c.add(this.add.text(0, boxH / 2 - 15, '点击关闭', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '10px',
+      color: '#546e7a',
+    }).setOrigin(0.5));
+
+    frame.content.add(c);
+  }
+
+  /** 法宝面板：选中 → 交换模式（框体走 PanelFrame） */
+  private showTreasurePanel(): void {
+    // 已开则关（按钮即开关）
+    if (this.treasureFrame) { this.treasureFrame.close(); return; }
+
+    const game = this.scene.get('Game') as any;
+    const stats = game?.stats;
+    if (!stats) return;
+
+    // 先按栏位排布算出需要多高，避免背包只有几件时下方留出大片空白
+    const frameW = Math.min(580, viewW(this) - 56);
+    const bagCount = (stats.treasures as any[]).length;
+    const gap = 8;
+    const areaW = frameW - 44;
+    const maxH = Math.min(560, viewH(this) - 56);
+    let slotSize = 68;
+    let panelH = 400;
+    for (; slotSize >= 40; slotSize -= 4) {
+      const cols = Math.max(1, Math.floor((areaW + gap) / (slotSize + gap)));
+      const rows = Math.max(1, Math.ceil(bagCount / cols));
+      const gridH = rows * slotSize + (rows - 1) * gap;
+      // 末尾多留 TREASURE_DETAIL_H：底部常驻详情块的固定高度
+      panelH = 78 + 24 + slotSize + 16 + 24 + gridH + 44 + TREASURE_DETAIL_H;
+      // 装备栏固定 5 格，必须也能排进面板宽度（窄屏上这是真正的约束）
+      if (slotSize * 5 + gap * 4 <= areaW && panelH <= maxH) break;
+    }
+    panelH = Math.min(panelH, maxH);
+
+    // 默认展示第一件已装备的法宝：面板一打开就有内容，不用先点
+    this.treasureDetailShown = (stats.equippedTreasures as any[]).find(t => t) ?? null;
+
+    const frame = new PanelFrame(this, {
+      title: '法宝 · 装备栏',
+      subtitle: '点击栏位查看详情 · 再点其它栏位交换',
+      color: COLORS.TEXT_GOLD,
+      width: frameW,
+      height: panelH,
+      pauseScene: 'Game',
+      onClose: () => {
+        this.treasureSlots = [];
+        this.treasureSelected = null;
+        this.treasureDetailShown = null;
+        if (this.treasureFrame === frame) this.treasureFrame = null;
+      },
+    });
+    this.treasureFrame = frame;
+    this.treasureSelected = null;
+
+    this.renderTreasureSlots(stats);
+  }
+
+  /** 渲染法宝栏位（装备栏 + 背包栏），坐标全部为面板局部坐标 */
+  private renderTreasureSlots(stats: any): void {
+    const frame = this.treasureFrame;
+    if (!frame || frame.isClosed) return;
+
+    for (const el of this.treasureSlots) el.destroy();
+    this.treasureSlots = [];
+
+    const hw = frame.halfW;
+    const hh = frame.halfH;
+    const gap = 8;
+    const areaW = frame.width - 44;
+    const top = -hh + 78;
+    // 底部留出详情块的高度：网格不允许压进去
+    const bottomLimit = hh - 30 - TREASURE_DETAIL_H;
+    const bag = stats.treasures as any[];
+
+    // 档位自适应：优先 68px，装不下就逐档缩小到 44px，尽量把所有法宝放进一屏
+    let size = 68;
+    let cols = 1;
+    let rows = 1;
+    for (; size >= 40; size -= 4) {
+      cols = Math.max(1, Math.floor((areaW + gap) / (size + gap)));
+      const gridTop = top + 24 + size + 16 + 24;
+      rows = Math.max(1, Math.floor((bottomLimit - gridTop + gap) / (size + gap)));
+      if (size * 5 + gap * 4 <= areaW && cols * rows >= bag.length) break;
+    }
+    const capacity = cols * rows;
+
+    // ---- 装备栏 ----
+    this.treasureSlots.push(this.add.text(-hw + 22, top, '【装备中】生效中', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: colorToStr(COLORS.TEXT_GOLD),
+      fontStyle: 'bold',
+    }));
+
+    const equipTotalW = 5 * size + 4 * gap;
+    const equipX0 = -equipTotalW / 2 + size / 2;
+    const equipCY = top + 24 + size / 2;
+    for (let i = 0; i < 5; i++) {
+      this.createTreasureSlot(
+        equipX0 + i * (size + gap), equipCY, size,
+        stats.equippedTreasures[i], 'equip', i, stats,
+      );
+    }
+
+    // ---- 背包栏 ----
+    const bagTitleY = top + 24 + size + 16;
+    this.treasureSlots.push(this.add.text(-hw + 22, bagTitleY, `【背包】${bag.length} 件`, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: colorToStr(COLORS.TEXT_CYAN),
+      fontStyle: 'bold',
+    }));
+
+    const gridTop = bagTitleY + 24;
+    const usedCols = Math.max(1, Math.min(cols, bag.length));
+    const gridW = usedCols * size + (usedCols - 1) * gap;
+    const gridX0 = -gridW / 2 + size / 2;
+    const shown = Math.min(bag.length, capacity);
+    for (let i = 0; i < shown; i++) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      this.createTreasureSlot(
+        gridX0 + col * (size + gap),
+        gridTop + row * (size + gap) + size / 2,
+        size, bag[i], 'bag', i, stats,
+      );
+    }
+    if (bag.length > shown) {
+      this.treasureSlots.push(this.add.text(0, bottomLimit - 2,
+        `背包仅显示前 ${shown} 件（合成 / 熔炼后可见其余 ${bag.length - shown} 件）`, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '11px',
+          color: '#78909c',
+        }).setOrigin(0.5, 1));
+    }
+
+    // ---- 底部常驻详情 ----
+    this.renderTreasureDetail(stats);
+
+    // 统一挂进面板内容层
+    frame.add(...this.treasureSlots);
+  }
+
+  /**
+   * 面板底部的法宝详情块。
+   *
+   * 移动端没有右键，原先「右键查看详情」等于没有；改成常驻一块：
+   * 点任意栏位 → 这里立刻显示该法宝的名称 / 品级 / 五行 / 完整描述。
+   * 描述用 wrapByChars 手工折行（按 11px 字宽估算每行字数），
+   * 不走 Phaser 的 wordWrap —— 它对纯中文长句的断行点不可控。
+   */
+  private renderTreasureDetail(stats: any): void {
+    const frame = this.treasureFrame;
+    if (!frame || frame.isClosed) return;
+
+    const hw = frame.halfW;
+    const hh = frame.halfH;
+    const blockW = frame.width - 44;
+    const blockH = TREASURE_DETAIL_H - 8;
+    const cy = hh - 30 - blockH / 2;
+
+    // 详情目标失效（例如被合成掉了）时回退到第一件已装备法宝
+    let t = this.treasureDetailShown;
+    const equipped = (stats.equippedTreasures as any[]).filter(x => x);
+    const bag = stats.treasures as any[];
+    if (t && !equipped.includes(t) && !bag.includes(t)) t = equipped[0] ?? null;
+    this.treasureDetailShown = t;
+
+    const g = this.add.graphics();
+    g.fillStyle(COLORS.BLACK, 0.28);
+    g.fillRoundedRect(-blockW / 2, cy - blockH / 2 + 2, blockW, blockH, 8);
+    g.fillStyle(COLORS.BG_DARK, 0.9);
+    g.fillRoundedRect(-blockW / 2, cy - blockH / 2, blockW, blockH, 8);
+    const accent = t ? GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS] : COLORS.HP_BG;
+    g.lineStyle(1.2, accent, t ? 0.55 : 0.3);
+    g.strokeRoundedRect(-blockW / 2, cy - blockH / 2, blockW, blockH, 8);
+    if (t) {
+      // 左侧品级色条：一眼看出人 / 地 / 天
+      g.fillStyle(accent, 0.85);
+      g.fillRoundedRect(-blockW / 2 + 1, cy - blockH / 2 + 8, 3, blockH - 16, 1.5);
+    }
+    this.treasureSlots.push(g);
+
+    if (!t) {
+      this.treasureSlots.push(this.add.text(0, cy, '点击任意法宝查看详情', {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '12px',
+        color: '#546e7a',
+      }).setOrigin(0.5));
+      return;
+    }
+
+    const left = -blockW / 2 + 14;
+    const gradeName = GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES];
+    const elemName = ELEMENT_NAMES[(t.element ?? 'none') as Element] ?? '无';
+    const isEquipped = equipped.includes(t);
+
+    this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 9, t.name, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '15px',
+      color: colorToStr(accent),
+      fontStyle: 'bold',
+    }));
+    this.treasureSlots.push(this.add.text(-blockW / 2 + blockW - 12, cy - blockH / 2 + 12,
+      `${gradeName}品 · ${elemName}行 · ${isEquipped ? '已装备' : '背包中'}`, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '11px',
+        color: '#90a4ae',
+      }).setOrigin(1, 0));
+
+    // 描述：11px 字宽，每行可容纳 (宽度-20)/11 个全角字
+    const charsPerLine = Math.max(8, Math.floor((blockW - 28) / 11));
+    this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 32,
+      wrapByChars(t.desc ?? '', charsPerLine).replace(/\n$/, ''), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '11px',
+        color: '#cfd8dc',
+        lineSpacing: 3,
+      }));
+  }
+
+  /** 创建单个法宝栏位 */
+  private createTreasureSlot(
+    x: number, y: number, size: number,
+    treasure: any, type: 'equip' | 'bag', index: number, stats: any,
+  ): void {
+    const frame = this.treasureFrame;
+    if (!frame) return;
+
+    const isSelected = this.treasureSelected?.type === type && this.treasureSelected.index === index;
+    const gradeColor = treasure
+      ? GRADE_COLORS[treasure.grade as keyof typeof GRADE_COLORS]
+      : COLORS.HP_BG;
+
+    const c = this.add.container(x, y);
+    const g = this.add.graphics();
+    const hs = size / 2;
+    // 投影 + 底
+    g.fillStyle(COLORS.BLACK, 0.45);
+    g.fillRoundedRect(-hs + 1, -hs + 3, size, size, 8);
+    g.fillStyle(COLORS.BG_DARK, 0.92);
+    g.fillRoundedRect(-hs, -hs, size, size, 8);
+    if (treasure) {
+      // 品级色只做「底晕 + 顶条」，主图形交给五行纹样
+      g.fillStyle(gradeColor, isSelected ? 0.24 : 0.12);
+      g.fillRoundedRect(-hs, -hs, size, size, 8);
+      g.fillStyle(gradeColor, 0.9);
+      g.fillRoundedRect(-hs + 8, -hs + 6, size - 16, 2.6, 1.3);
+    }
+    g.lineStyle(isSelected ? 2.6 : 1.4, isSelected ? COLORS.WHITE : gradeColor, isSelected ? 1 : 0.72);
+    g.strokeRoundedRect(-hs, -hs, size, size, 8);
+    // 四角饰线（只在大格子上画，小格子会糊）
+    if (size >= 56) {
+      const cl = 7;
+      g.lineStyle(1.4, isSelected ? COLORS.WHITE : gradeColor, 0.55);
+      for (const [px, py, sx, sy] of [
+        [-hs + 2, -hs + 2, 1, 1], [hs - 2, -hs + 2, -1, 1],
+        [-hs + 2, hs - 2, 1, -1], [hs - 2, hs - 2, -1, -1],
+      ]) {
+        g.beginPath();
+        g.moveTo(px, py + cl * sy);
+        g.lineTo(px, py);
+        g.lineTo(px + cl * sx, py);
+        g.strokePath();
+      }
+    }
+    c.add(g);
+
+    if (treasure) {
+      const iconSize = Math.max(16, size * 0.42);
+      const icon = this.add.image(0, -size * 0.13, glyphTexture(this, toGlyphKind(treasure.element)))
+        .setDisplaySize(iconSize, iconSize)
+        .setTint(gradeColor);
+      c.add(icon);
+
+      c.add(this.add.text(0, size * 0.19, treasure.name.slice(0, 4), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: size >= 56 ? '11px' : '10px',
+        color: '#e8eef5',
+        fontStyle: 'bold',
+      }).setOrigin(0.5));
+
+      if (size >= 52) {
+        c.add(this.add.text(0, size * 0.36, GRADE_NAMES[treasure.grade as keyof typeof GRADE_NAMES], {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '9px',
+          color: colorToStr(gradeColor),
+        }).setOrigin(0.5));
+      }
+    } else {
+      c.add(this.add.text(0, 0, '空', {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '12px',
+        color: '#546e7a',
+      }).setOrigin(0.5));
+    }
+
+    const hit = this.add.rectangle(0, 0, size, size, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.rightButtonDown()) {
+        if (treasure) this.showTreasureDetail(treasure);
+        return;
+      }
+      if (treasure || this.treasureSelected) this.handleSlotClick(type, index, stats);
+    });
+    c.add(hit);
+
+    this.treasureSlots.push(c);
+  }
+
+  /** 处理栏位点击（选中 / 取消 / 交换），同时驱动底部详情 */
+  private handleSlotClick(type: 'equip' | 'bag', index: number, stats: any): void {
+    const pick = (t2: 'equip' | 'bag', i: number): any =>
+      (t2 === 'equip' ? stats.equippedTreasures[i] : stats.treasures[i]);
+    const clicked = pick(type, index);
+    const cur = this.treasureSelected;
+
+    if (!cur) {
+      // 没有选中：选中当前栏位（空栏位不可作为拖动源）
+      if (clicked) {
+        this.treasureSelected = { type, index };
+        // 首次点击就刷新详情 —— 移动端没有右键，这是唯一能读到描述的地方
+        this.treasureDetailShown = clicked;
+      }
+    } else if (cur.type === type && cur.index === index) {
+      this.treasureSelected = null;
+    } else {
+      this.swapTreasures(cur, { type, index }, stats);
+      this.treasureSelected = null;
+      // 交换后详情跟随「刚点的这个栏位」现在装的东西，符合直觉
+      this.treasureDetailShown = pick(type, index) ?? this.treasureDetailShown;
+    }
+    this.renderTreasureSlots(stats);
+  }
+
+  /** 交换两个法宝位置（装备栏 ↔ 背包） */
+  private swapTreasures(src: { type: string; index: number }, dst: { type: string; index: number }, stats: any): void {
+    const srcTreasure = src.type === 'equip' ? stats.equippedTreasures[src.index] : stats.treasures[src.index];
+    const dstTreasure = dst.type === 'equip' ? stats.equippedTreasures[dst.index] : stats.treasures[dst.index];
+    if (!srcTreasure) return;
+
+    if (src.type === 'equip' && dst.type === 'equip') {
+      stats.equippedTreasures[src.index] = dstTreasure;
+      stats.equippedTreasures[dst.index] = srcTreasure;
+    } else if (src.type === 'bag' && dst.type === 'bag') {
+      stats.treasures[src.index] = dstTreasure;
+      stats.treasures[dst.index] = srcTreasure;
+    } else if (src.type === 'equip' && dst.type === 'bag') {
+      if (dstTreasure) {
+        stats.equippedTreasures[src.index] = dstTreasure;
+        stats.treasures[dst.index] = srcTreasure;
+      } else {
+        stats.equippedTreasures[src.index] = null;
+        stats.treasures.push(srcTreasure);
+      }
+    } else if (src.type === 'bag' && dst.type === 'equip') {
+      if (dstTreasure) {
+        stats.treasures[src.index] = dstTreasure;
+        stats.equippedTreasures[dst.index] = srcTreasure;
+      } else {
+        stats.equippedTreasures[dst.index] = srcTreasure;
+        stats.treasures.splice(src.index, 1);
+      }
+    }
+  }
+
+  /** 法宝详情（右键）：复用面板内弹窗 */
+  private showTreasureDetail(treasure: any): void {
+    const frame = this.treasureFrame;
+    if (!frame || frame.isClosed) return;
+    const gc = GRADE_COLORS[treasure.grade as keyof typeof GRADE_COLORS];
+    const gradeName = GRADE_NAMES[treasure.grade as keyof typeof GRADE_NAMES];
+    this.showPanelPopup(frame, `${treasure.name} · ${gradeName}品`, treasure.desc, gc);
+  }
+
+  /** 关闭法宝面板 */
+  private closeTreasurePanel(): void {
+    this.treasureFrame?.close();
+  }
+
+  /** 先天灵宝面板（框体走 PanelFrame，标题不再用绝对坐标） */
+  private showSpiritTreasurePanel(): void {
+    if (this.spiritFrame) { this.spiritFrame.close(); return; }
+
+    const game = this.scene.get('Game') as any;
+    const stats = game?.stats;
+    if (!stats) return;
+
+    const ids = (stats.spiritTreasures ?? []) as string[];
+    const frame = new PanelFrame(this, {
+      title: '先天灵宝',
+      subtitle: ids.length > 0
+        ? `已获 ${ids.length} 件 · 不占法宝栏位，永久生效`
+        : '尚未寻得先天灵宝',
+      color: COLORS.DANGER,
+      width: 520,
+      height: Math.min(460, 78 + ids.length * 94 + 40),
+      pauseScene: 'Game',
+      onClose: () => { if (this.spiritFrame === frame) this.spiritFrame = null; },
+    });
+    this.spiritFrame = frame;
+
+    const hw = frame.halfW;
+    const hh = frame.halfH;
+
+    if (ids.length === 0) {
+      frame.add(this.add.text(0, 0, '（暂无先天灵宝）', {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '15px',
+        color: '#546e7a',
+      }).setOrigin(0.5));
+      return;
+    }
+
+    // 每件一张卡：左侧纹样圆牌 + 名称 / 描述，卡片之间用细分隔线
+    const cardH = 84;
+    const top = -hh + 78;
+    let y = top;
+    for (const id of ids) {
+      const t = SPIRIT_TREASURE_POOL.find((s: any) => s.id === id);
+      if (!t) continue;
+
+      const g = this.add.graphics();
+      g.fillStyle(COLORS.BLACK, 0.4);
+      g.fillRoundedRect(-hw + 22, y + 2, frame.width - 44, cardH, 8);
+      g.fillStyle(COLORS.BG_DARK, 0.72);
+      g.fillRoundedRect(-hw + 22, y, frame.width - 44, cardH, 8);
+      g.lineStyle(1, COLORS.DANGER, 0.34);
+      g.strokeRoundedRect(-hw + 22, y, frame.width - 44, cardH, 8);
+      // 左侧竖直强调条
+      g.fillStyle(COLORS.DANGER, 0.8);
+      g.fillRoundedRect(-hw + 23, y + 10, 2.6, cardH - 20, 1.3);
+      frame.add(g);
+
+      // 纹样圆牌
+      const badge = this.add.graphics();
+      badge.fillStyle(COLORS.DANGER, 0.14);
+      badge.fillCircle(-hw + 56, y + 32, 20);
+      badge.lineStyle(1.4, COLORS.DANGER, 0.6);
+      badge.strokeCircle(-hw + 56, y + 32, 20);
+      frame.add(badge);
+      frame.add(this.add.image(-hw + 56, y + 32, glyphTexture(this, 'none'))
+        .setDisplaySize(24, 24).setTint(0xff8a80));
+
+      frame.add(this.add.text(-hw + 84, y + 10, t.name, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '16px',
+        color: colorToStr(COLORS.TEXT_GOLD),
+        fontStyle: 'bold',
+      }));
+      frame.add(this.add.text(-hw + 84, y + 34, t.desc, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '12px',
+        color: '#b0bec5',
+        lineSpacing: 4,
+        wordWrap: { width: frame.width - 130 },
+      }));
+
+      y += cardH + 10;
+    }
+  }
+
+
+  /**
+   * 监听横竖屏切换与可视视口变化。
+   * iOS Safari 在地址栏收放或旋转时不保证触发 Phaser 的 resize，
+   * 而安全区数值只在方向变化后才更新，故需主动重排。
+   */
+  private bindOrientationEvents(): void {
+    if (typeof window === 'undefined') return;
+
+    const relayout = () => {
+      // 延后一帧，等待浏览器完成方向与安全区计算
+      this.time.delayedCall(50, () => {
+        if (!this.scene.isActive()) return;
+        this.cameras.main.setSize(this.scale.width, this.scale.height);
+        this.relayoutForViewport();
+      });
+    };
+
+    // 统一登记，便于 shutdown 时卸载
+    const add = (target: EventTarget, type: string): void => {
+      target.addEventListener(type, relayout, { passive: true });
+      this.domListeners.push({ target, type, fn: relayout });
+    };
+    add(window, 'orientationchange');
+    add(window, 'resize');
+    // visualViewport 在移动端更贴近真实可视区域（不含地址栏）
+    if (window.visualViewport) add(window.visualViewport, 'resize');
+  }
+
+  /**
+   * 依据当前视口尺寸与移动端安全区重排所有依赖视口的 HUD 元素。
+   * 视口变化（横竖屏切换、窗口缩放）时调用，避免元素错位到屏幕外或被刘海/底部横条遮挡。
+   */
+  private relayoutForViewport(): void {
+    // 横竖屏切换会改变安全区，需重新读取
+    invalidateSafeAreaCache();
+    const view = getSafeViewport(this.scale);
+    const left = view.x;
+    const top = view.y;
+    const right = view.x + view.width;
+    const bottom = view.y + view.height;
+    const cx = (left + right) / 2;
+
+    // ===== 顶部：横屏单行 / 竖屏两行 =====
+    const portrait = view.width < HUD_PORTRAIT_W;
+    this.portraitHud = portrait;
+
+    if (portrait) {
+      // ---- 第 1 行：名称 + 血条 + 等级徽章 ----
+      const m = PORTRAIT_MARGIN;
+      const row1Y = top + 6;
+      this.hpLabel.setFontSize(11);
+      const barX = left + m + PORTRAIT_NAME_W + 6;
+      // 血条右侧留给「间距 8 + 徽章 34 + 边距 12」，宽度由屏宽反算
+      const barW = Math.max(150, right - m - PORTRAIT_BADGE_W - 8 - barX);
+      this.setBarWidth(barW);
+      this.hudBars.setPosition(barX, row1Y);
+      this.hpLabel.setPosition(left + m, row1Y + HUD_BAR_H / 2);
+      this.levelBadge.setPosition(right - m - PORTRAIT_BADGE_W / 2, row1Y + HUD_BAR_H / 2);
+      this.paintLevelBadge(PORTRAIT_BADGE_W, PORTRAIT_BADGE_H);
+      this.levelText.setY(0);
+
+      // ---- 第 2 行：经验条 + 计时/击杀胶囊 ----
+      const row2Top = row1Y + HUD_BAR_H + 6;
+      const chipCy = row2Top + PORTRAIT_CHIP_H / 2;
+      const xpW = Math.max(120, right - m - PORTRAIT_CHIP_W - 8 - barX);
+      this.setBarWidth(barW, xpW);
+      this.infoChip.setVisible(true);
+      this.infoChip.setPosition(right - m - PORTRAIT_CHIP_W / 2, chipCy);
+      this.timeText.setVisible(false);
+      this.killsText.setVisible(false);
+      this.coinText.setVisible(false);
+
+      // 横屏的「天劫倒计时常驻条」在竖屏会压住第 2 行：整块下移到第 2 行下方
+      this.tribulationTimerBg.setPosition(cx, row2Top + PORTRAIT_CHIP_H + 22);
+      this.tribulationTimerText.setPosition(cx, row2Top + PORTRAIT_CHIP_H + 22);
+
+      // debuff 排在第 2 行下方
+      this.debuffGroup.setPosition(left + m, row2Top + PORTRAIT_CHIP_H + 8);
+    } else {
+      // ---- 横屏：维持单行 ----
+      const barX = left + 18;
+      const barY = top + 20;
+      this.hpLabel.setFontSize(13);
+      this.setBarWidth(HUD_BAR_W);
+      this.hudBars.setPosition(barX, barY);
+      this.hpLabel.setPosition(barX, barY - 9);
+      this.levelBadge.setPosition(barX + this.barW + 36, barY + HUD_BAR_H / 2);
+      this.paintLevelBadge(54, 23);
+      this.levelText.setY(-1);
+      this.infoChip.setVisible(false);
+      this.timeText.setVisible(true);
+      this.killsText.setVisible(true);
+      this.coinText.setVisible(true);
+      this.debuffGroup.setPosition(barX, barY + HUD_BAR_H + 18);
+
+      // 天劫倒计时：居中，但要避开左侧等级徽章与右上角计时。
+      // 900 宽的"窄横屏"下 cx 会正好压在 Lv 徽章上（640 宽以上才够位置），
+      // 因此按两侧的可用区间夹一次。
+      const badgeRight = barX + this.barW + 36 + 27;
+      const tribX = Phaser.Math.Clamp(cx, badgeRight + 104, right - 20 - 130);
+      this.tribulationTimerBg.setPosition(tribX, top + 48);
+      this.tribulationTimerText.setPosition(tribX, top + 48);
+    }
+
+    // 右上：计时 + 击杀 + 灵钱（避开右侧刘海；竖屏已隐藏）
+    this.timeText.setPosition(right - 20, top + 12);
+    this.killsText.setPosition(right - 20, top + 50);
+    this.coinText.setPosition(right - 20, top + 74);
+
+    // 右下角三按钮（顺序对应 panelButtons），避开底部横条
+    const btnOffsets = [211, 131, 51];
+    this.panelButtons.forEach((btn, i) => btn.setPosition(right - btnOffsets[i], bottom - 54));
+
+    // 右下角五行说明（压在按钮下方的角上）
+    this.elementGuideText.setPosition(right - 12, bottom - 4);
+
+    // 右侧正中：磁场转动按钮
+    this.magneticBtn.setPosition(right - 55, (top + bottom) / 2);
+
+    // 顶部中央：boss 血条 / 神使血条（容器整体移动，子对象用局部坐标）
+    this.bossBar?.setPosition(cx, top + 70);
+    this.envoyBar?.setPosition(cx, top + 90);
+  }
+
+  /** 创建五行相克说明（右下角小字） */
+  private createElementGuide(): void {
+    const W = viewW(this);
+    const H = viewH(this);
+    // 战场底色在美化-6 从纯黑换成了宣纸，原来那套「浅灰小字 @0.7」的写法
+    // 直接塌成纸面上的一层雾（实际对比不到 1.6:1）。改成暖墨字 + 米色描边：
+    // 墨字保证在纸面上有 8:1，描边保证它偶尔压到阴影/山石上时不糊。
+    const txt = this.add.text(W - 12, H - 12,
+      '金克木 · 木克土 · 土克水 · 水克火 · 火克金\n相克造成 2 倍伤害',
+      {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '11px',
+        color: '#4a4238',
+        align: 'right',
+        lineSpacing: 3,
+        stroke: '#efe8d8',
+        strokeThickness: 2,
+      }).setOrigin(1, 1).setDepth(UI_DEPTH.GUIDE);
+    this.elementGuideText = txt;
+  }
+
+  /** 创建天劫倒计时（顶部中央醒目） */
+  private createTribulationTimer(): void {
+    const view = getSafeViewport(this.scale);
+    const cx = view.x + view.width / 2;
+    const y = view.y + 48;
+    // 背景
+    this.tribulationTimerBg = this.add.rectangle(cx, y, 200, 32, COLORS.BLACK, 0.6)
+      .setStrokeStyle(2, COLORS.DANGER, 0.8);
+    this.tribulationTimerBg.setDepth(UI_DEPTH.GUIDE);
+    // 文字
+    this.tribulationTimerText = this.add.text(cx, y, '', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '15px',
+      color: '#ff5252',
+      fontStyle: 'bold',
+      stroke: '#000',
+      strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(UI_DEPTH.GUIDE_2);
+  }
+
+  /** 创建神使血条（顶部中央，天劫时显示；描边/填充随神使五行变色） */
+  private createEnvoyBar(): void {
+    const view = getSafeViewport(this.scale);
+    this.envoyFrameGfx = this.add.graphics();
+    this.envoyBufferGfx = this.add.graphics();
+    this.envoyFillGfx = this.add.graphics();
+    this.envoyBarText = this.add.text(0, 9, '', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: COLOR_STR.WHITE,
+      fontStyle: 'bold',
+      stroke: '#000',
+      strokeThickness: 2,
+    }).setOrigin(0.5);
+
+    this.envoyBar = this.add.container(
+      view.x + view.width / 2, view.y + 90,
+      [this.envoyFrameGfx, this.envoyBufferGfx, this.envoyFillGfx, this.envoyBarText],
+    );
+    this.envoyBar.setDepth(UI_DEPTH.GUIDE_3);
+    this.envoyBar.setVisible(false);
+    this.paintEnvoyFrame(COLORS.DANGER);
+    this.paintEnvoyFill();
+  }
+
+  private createBossBar(): void {
+    const view = getSafeViewport(this.scale);
+    this.bossFrameGfx = this.add.graphics();
+    this.bossBufferGfx = this.add.graphics();
+    this.bossFillGfx = this.add.graphics();
+    this.bossBarText = this.add.text(0, 7, '妖兽统领', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '12px',
+      color: COLOR_STR.WHITE,
+      fontStyle: 'bold',
+      stroke: '#000',
+      strokeThickness: 2,
+    }).setOrigin(0.5);
+
+    this.bossBar = this.add.container(
+      view.x + view.width / 2, view.y + 70,
+      [this.bossFrameGfx, this.bossBufferGfx, this.bossFillGfx, this.bossBarText],
+    );
+    this.bossBar.setDepth(UI_DEPTH.GUIDE);
+    this.bossBar.setVisible(false);
+    this.paintBossFrame();
+    this.paintBossFill();
+  }
+
+  /** Boss 血条静态框体（局部坐标：x 以中心为 0，y 从 0 到 H） */
+  private paintBossFrame(): void {
+    const g = this.bossFrameGfx;
+    if (!g) return;
+    const W = 400;
+    const H = 14;
+    const hw = W / 2;
+    g.clear();
+    // 投影
+    g.fillStyle(COLORS.BLACK, 0.45);
+    g.fillRoundedRect(-hw, 2, W, H, 7);
+    // 内轨
+    g.fillStyle(0x140508, 0.95);
+    g.fillRoundedRect(-hw, 0, W, H, 7);
+    // 顶部高光
+    g.fillStyle(COLORS.WHITE, 0.05);
+    g.fillRoundedRect(-hw + 2, 1, W - 4, 5, { tl: 5, tr: 5, bl: 0, br: 0 });
+    // 描边
+    g.lineStyle(1.4, 0xe53935, 0.9);
+    g.strokeRoundedRect(-hw + 0.7, 0.7, W - 1.4, H - 1.4, 6.3);
+    // 两端菱形端帽
+    g.fillStyle(COLORS.TEXT_GOLD, 0.85);
+    for (const sx of [-1, 1]) {
+      const dx = sx * (hw + 8);
+      g.fillPoints([
+        new Phaser.Geom.Point(dx - 5, H / 2),
+        new Phaser.Geom.Point(dx, H / 2 - 5),
+        new Phaser.Geom.Point(dx + 5, H / 2),
+        new Phaser.Geom.Point(dx, H / 2 + 5),
+      ], true);
+    }
+  }
+
+  /** Boss 血条填充 + 掉血白缓冲段（缓冲段画在填充段之下） */
+  private paintBossFill(): void {
+    const bg = this.bossBufferGfx;
+    const fg = this.bossFillGfx;
+    if (!bg || !fg) return;
+    const W = 400;
+    const H = 14;
+    const inner = W - 4;
+    const b = Math.max(0, Math.round(inner * this.bossBuffer));
+    const w = Math.max(0, Math.round(inner * this.bossRatio));
+    bg.clear();
+    fg.clear();
+    if (b > 2) {
+      bg.fillStyle(COLORS.WHITE, 0.45);
+      bg.fillRoundedRect(-W / 2 + 2, 2, b, H - 4, 5);
+    }
+    if (w > 2) {
+      fg.fillStyle(0xe53935, 1);
+      fg.fillRoundedRect(-W / 2 + 2, 2, w, H - 4, 5);
+      fg.fillStyle(COLORS.BLACK, 0.16);
+      fg.fillRoundedRect(-W / 2 + 2, 2 + (H - 4) * 0.52, w, (H - 4) * 0.48, { tl: 0, tr: 0, bl: 5, br: 5 });
+    }
+  }
+
+  /** 神使血条静态框体（颜色随五行） */
+  private paintEnvoyFrame(color: number): void {
+    const g = this.envoyFrameGfx;
+    if (!g) return;
+    const W = 500;
+    const H = 18;
+    const hw = W / 2;
+    g.clear();
+    g.fillStyle(COLORS.BLACK, 0.5);
+    g.fillRoundedRect(-hw, 3, W, H, 9);
+    g.fillStyle(0x0a0e1a, 0.95);
+    g.fillRoundedRect(-hw, 0, W, H, 9);
+    g.fillStyle(COLORS.WHITE, 0.05);
+    g.fillRoundedRect(-hw + 2, 1, W - 4, 7, { tl: 6, tr: 6, bl: 0, br: 0 });
+    g.lineStyle(1.6, color, 0.95);
+    g.strokeRoundedRect(-hw + 0.8, 0.8, W - 1.6, H - 1.6, 8.2);
+    // 端帽
+    g.fillStyle(color, 0.9);
+    for (const sx of [-1, 1]) {
+      const dx = sx * (hw + 9);
+      g.fillPoints([
+        new Phaser.Geom.Point(dx - 6, H / 2),
+        new Phaser.Geom.Point(dx, H / 2 - 6),
+        new Phaser.Geom.Point(dx + 6, H / 2),
+        new Phaser.Geom.Point(dx, H / 2 + 6),
+      ], true);
+    }
+  }
+
+  /** 神使血条填充 + 白缓冲段 */
+  private paintEnvoyFill(): void {
+    const bg = this.envoyBufferGfx;
+    const fg = this.envoyFillGfx;
+    if (!bg || !fg) return;
+    const W = 500;
+    const H = 18;
+    const inner = W - 4;
+    const color = this.envoyElement ? ELEMENT_COLORS[this.envoyElement] : COLORS.DANGER;
+    const b = Math.max(0, Math.round(inner * this.envoyBuffer));
+    const w = Math.max(0, Math.round(inner * this.envoyRatio));
+    bg.clear();
+    fg.clear();
+    if (b > 2) {
+      bg.fillStyle(COLORS.WHITE, 0.45);
+      bg.fillRoundedRect(-W / 2 + 2, 2, b, H - 4, 7);
+    }
+    if (w > 2) {
+      fg.fillStyle(color, 1);
+      fg.fillRoundedRect(-W / 2 + 2, 2, w, H - 4, 7);
+      fg.fillStyle(COLORS.BLACK, 0.16);
+      fg.fillRoundedRect(-W / 2 + 2, 2 + (H - 4) * 0.52, w, (H - 4) * 0.48, { tl: 0, tr: 0, bl: 7, br: 7 });
+    }
+  }
+
+  /** 只在像素宽度变化时重绘 Boss 条 */
+  private drawBossBar(): void {
+    const inner = 400 - 4;
+    const w = Math.round(inner * this.bossRatio);
+    const b = Math.round(inner * this.bossBuffer);
+    if (w === this.lastBossDrawW && b === this.lastBossBufW) return;
+    this.lastBossDrawW = w;
+    this.lastBossBufW = b;
+    this.paintBossFill();
+  }
+
+  /** 只在像素宽度变化时重绘神使条 */
+  private drawEnvoyBar(): void {
+    const inner = 500 - 4;
+    const w = Math.round(inner * this.envoyRatio);
+    const b = Math.round(inner * this.envoyBuffer);
+    if (w === this.lastEnvoyDrawW && b === this.lastEnvoyBufW) return;
+    this.lastEnvoyDrawW = w;
+    this.lastEnvoyBufW = b;
+    this.paintEnvoyFill();
+  }
+
+  private showBossBar(): void {
+    this.bossBar?.setVisible(true);
+  }
+
+  private hideBossBar(): void {
+    // 重新出现时缓冲段应归位，否则会残留上一只 boss 的白色残影
+    this.bossRatio = 1;
+    this.bossBuffer = 1;
+    this.lastBossDrawW = -1;
+    this.lastBossBufW = -1;
+    this.paintBossFill();
+    this.bossBar?.setVisible(false);
+  }
+
+  private updateUI(data: UIData): void {
+    // 血条
+    const hpRatio = Phaser.Math.Clamp(data.hp / Math.max(1, data.maxHp), 0, 1);
+    this.hpRatio = hpRatio;
+    const hpW = hpBarFillWidth({ width: this.barW, height: HUD_BAR_H }, hpRatio);
+    if (hpW !== this.lastHpDrawW) {
+      this.lastHpDrawW = hpW;
+      this.paintHpFill(hpRatio);
+    }
+    this.hpBarText.setText(`${Math.ceil(data.hp)} / ${Math.ceil(data.maxHp)}`);
+    this.setLowHpState(hpRatio < 0.3 && hpRatio > 0);
+
+    // 经验条
+    const xpRatio = Phaser.Math.Clamp(data.xp / Math.max(1, data.xpToNext), 0, 1);
+    this.xpRatio = xpRatio;
+    const xpW = Math.round((this.xpW - 2) * xpRatio);
+    if (xpW !== this.lastXpDrawW) {
+      this.lastXpDrawW = xpW;
+      this.paintXpFill(xpRatio);
+    }
+
+    // 等级
+    this.levelText.setText(`Lv.${data.level}`);
+
+    // 时间 / 击杀：横屏是大字（右上角），竖屏是同一个胶囊（第 2 行右端）
+    const timeStr = formatTime(data.time);
+    this.timeText.setText(timeStr);
+    this.infoChip.setLeft(timeStr);
+    this.killsText.setText(`击杀 ${data.kills}`);
+    this.coinText.setText(`${COIN_NAME} ${data.coin}`);
+    // 竖屏只有一处次值位（胶囊右侧，约 33px 宽），优先放货币 ——
+    // 击杀已降级为纯统计，可在结算页与横屏 HUD 查看。
+    this.infoChip.setRight(`${COIN_NAME}${data.coin}`);
+
+    // boss 血条：主条立即生效，白缓冲段在 update() 里延迟追上
+    if (data.boss && this.bossBar) {
+      this.bossRatio = Phaser.Math.Clamp(data.boss.hp / Math.max(1, data.boss.maxHp), 0, 1);
+      if (this.bossRatio > this.bossBuffer) this.bossBuffer = this.bossRatio;
+      this.drawBossBar();
+    }
+
+    // 五行法术不在 HUD 常驻显示，改用属性面板查看
+
+    // debuff 条目
+    this.syncDebuffs(data.debuffs ?? []);
+
+    // 天劫倒计时 / 神使血条
+    this.updateTribulation(data.tribulation);
+  }
+
+  /**
+   * 天劫倒计时的显隐。
+   *
+   * 竖屏顶栏只有两行，常驻的 200×32 倒计时条一定会压住经验条；
+   * 而它在开局很长一段时间内都是「2:00 → 0:30」这种无信息量的常驻，
+   * 因此竖屏只在 **最后 10 秒** 出现，天劫进行中由神使血条接管。
+   */
+  private setTribTimerVisible(v: boolean): void {
+    this.tribulationTimerBg.setVisible(v);
+    this.tribulationTimerText.setVisible(v);
+  }
+
+  /** 更新天劫 UI */
+  private updateTribulation(trib?: UIData['tribulation']): void {
+    if (!trib) {
+      this.tribulationTimerText.setText('天劫 2:00');
+      this.envoyBar?.setVisible(false);
+      this.setTribTimerVisible(!this.portraitHud);
+      return;
+    }
+    if (trib.active) {
+      // 天劫进行中：显示神使血条，隐藏倒计时
+      this.tribulationTimerText.setText('「天劫降临」');
+      // 竖屏：神使血条已经带了名字与血量，倒计时条只会撞它，直接收起
+      this.setTribTimerVisible(!this.portraitHud);
+      this.tribulationTimerText.setColor('#ff5252');
+      this.tribulationTimerBg.setStrokeStyle(2, COLORS.DANGER, 1);
+      if (trib.envoy) {
+        this.envoyBar?.setVisible(true);
+        this.envoyRatio = Phaser.Math.Clamp(trib.envoy.hp / Math.max(1, trib.envoy.maxHp), 0, 1);
+        if (this.envoyRatio > this.envoyBuffer) this.envoyBuffer = this.envoyRatio;
+        // 描边与填充随神使五行变化，一眼能看出这一劫是什么属性
+        if (this.envoyElement !== trib.envoy.element) {
+          this.envoyElement = trib.envoy.element;
+          this.paintEnvoyFrame(ELEMENT_COLORS[trib.envoy.element]);
+          this.lastEnvoyDrawW = -1;
+          this.lastEnvoyBufW = -1;
+        }
+        this.drawEnvoyBar();
+        this.envoyBarText?.setText(
+          `${trib.envoy.name}  ${Math.round(trib.envoy.hp)}/${Math.round(trib.envoy.maxHp)}`,
+        );
+      }
+    } else {
+      // 倒计时阶段
+      this.envoyBar?.setVisible(false);
+      // 神使血条下次出现时从头计起（否则会残留上一只的白色缓冲段）
+      this.envoyBuffer = 1;
+      this.envoyRatio = 1;
+      this.envoyElement = null;
+      const t = Math.max(0, trib.timer);
+      const timeStr = formatTime(t);
+      this.setTribTimerVisible(!this.portraitHud || t <= 10);
+      // 最后 30 秒闪烁警示
+      if (t < 30) {
+        const blink = Math.floor(t * 4) % 2 === 0;
+        this.tribulationTimerText.setText(`天劫 ${timeStr}`);
+        this.tribulationTimerText.setColor(blink ? '#ff5252' : '#ffffff');
+        this.tribulationTimerBg.setFillStyle(0x4a0000, 0.8);
+        this.tribulationTimerBg.setStrokeStyle(3, COLORS.DANGER, 1);
+      } else {
+        this.tribulationTimerText.setText(`天劫倒计时 ${timeStr}`);
+        this.tribulationTimerText.setColor('#ffb74d');
+        this.tribulationTimerBg.setFillStyle(COLORS.BLACK, 0.6);
+        this.tribulationTimerBg.setStrokeStyle(2, COLORS.DANGER, 0.8);
+      }
+    }
+  }
+
+  update(time: number, delta: number): void {
+    // 限制单帧步长：切后台回来后 delta 可能是几秒，会把冷却/缓冲一次跳完
+    const dt = Math.min(delta, 100) / 1000;
+
+    // 磁场转动冷却：扇形按 100ms 节流重绘，秒数变化时才改文字
+    if (this.magneticCooldown > 0) {
+      this.magneticCooldown -= dt;
+      if (this.magneticCooldown <= 0) {
+        this.magneticCooldown = 0;
+        this.resetMagneticButtonAppearance();
+      } else {
+        this.magneticCdTimer -= dt;
+        if (this.magneticCdTimer <= 0) {
+          this.magneticCdTimer = 0.1;
+          this.drawMagneticCooldown();
+          const secs = Math.ceil(this.magneticCooldown);
+          if (secs !== this.magneticCdLabel) {
+            this.magneticCdLabel = secs;
+            // 爆发期间（前 15s）文字固定显示「爆发中」，结束后再切回剩余秒数
+            if (!this.magneticActive) this.magneticBtnText.setText(`${secs}秒`);
+          }
+        }
+      }
+    }
+
+    // 磁场转动激活计时
+    if (this.magneticActive) {
+      this.magneticActiveTimer -= dt;
+      if (this.magneticActiveTimer <= 0) {
+        this.magneticActive = false;
+        // 爆发结束但冷却仍在：按钮回到红色，文字切回剩余秒数
+        // （战斗状态由 GameScene 自行计时并关闭 magneticBoost，UI 不直接写战斗状态）
+        this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
+        this.magneticIcon.setTint(COLORS.WHITE);
+        this.magneticCdLabel = -1;
+        this.magneticBtnText.setText(
+          this.magneticCooldown > 0 ? `${Math.ceil(this.magneticCooldown)}秒` : '爆种',
+        );
+      }
+    }
+
+    // 经验条流光：沿已填充段前后往返（相位驱动，不新建 tween）
+    if (this.xpRatio > 0.02) {
+      this.xpFlowDot.setVisible(true);
+      this.xpFlowPhase += dt * 0.5;
+      const t = 0.5 - 0.5 * Math.cos(this.xpFlowPhase * Math.PI * 2);
+      const span = (this.xpW - 2) * this.xpRatio;
+      this.xpFlowDot.setPosition(1 + span * t, HUD_XP_Y + HUD_XP_H / 2);
+    } else if (this.xpFlowDot.visible) {
+      this.xpFlowDot.setVisible(false);
+    }
+
+    // 掉血白缓冲段：按指数逼近目标值（约 0.4s 追上），回血则立即对齐
+    if (this.bossBuffer > this.bossRatio + 0.001) {
+      this.bossBuffer += (this.bossRatio - this.bossBuffer) * Math.min(1, dt * 6);
+      if (this.bossBuffer - this.bossRatio < 0.003) this.bossBuffer = this.bossRatio;
+      this.drawBossBar();
+    }
+    if (this.envoyBuffer > this.envoyRatio + 0.001) {
+      this.envoyBuffer += (this.envoyRatio - this.envoyBuffer) * Math.min(1, dt * 6);
+      if (this.envoyBuffer - this.envoyRatio < 0.003) this.envoyBuffer = this.envoyRatio;
+      this.drawEnvoyBar();
+    }
+  }
+}

@@ -1,0 +1,45 @@
+# 项目长期约定（llxcz / 老雷幸存者）
+
+## 验证尺度（重要，用户明确要求）
+
+**按改动大小匹配验证力度，不要每次都跑全流程 / 全量回归。**
+
+- 小改动（改文案、调数值、改布局常量、单点样式、明确的局部修复）：**只做针对性检查** —— `tsc --noEmit` 通过 + 必要时一段最小脚本验证「改的那一处」即可。**不要**跑全流程、多场景回归、长跑、监听器计数等重验证。
+- 只有涉及以下情况才值得扩大验证：跨场景/跨模块的生命周期改动、渲染管线或性能改动、打包产物本身的可用性、用户明确要求回归。
+- 不要为了「稳妥」而重复已经验证过的路径。之前全流程 + 全量回归动辄跑十几分钟，用户认为是浪费时间。
+- 用户偏好：**快速给出结果**，有问题他会自己试出来再反馈。
+
+## 交付约定
+
+- 出包统一用 **`npm run pack`**：会先 `tsc && vite build`，再把 `dist/index.html` 复制为带时间戳的产物 `老雷幸存者-<版本号>-<时间戳>.html`。
+- 版本号单一来源：`src/version.ts` 的 `GAME_VERSION`（主菜单展示与打包命名共用）。改版本只改这一处。
+- 单文件产物要求：可直接双击运行（`vite-plugin-singlefile` + `removeViteModuleLoader`），零外部请求。
+
+## 架构约定
+
+- 相邻场景之间用**事件总线**通信，不直接 mutate 对方状态。
+- 玩家派生数值（移速、生命回复、法术伤害等）由 `Player` / 共享函数提供**单一事实来源**，UI 只读不算，避免显示值与实际生效值漂移。
+- 场景持有的外部监听器（全局 `ScaleManager` / `window` / `visualViewport` / 其他场景的 `events`）以及由本场景 `launch` 起的场景，**必须在 `shutdown` 时显式清理/停止**。
+- **游戏逻辑的时间推进一律用 `update(dt)` 的 dt，不要用 `delayedCall` 链 + 固定步长**：定时器在掉帧时每帧只跑一次，「每秒步数」会随帧率下降，速度跟着漂；若超时又按真实时间算，两者就会脱钩（火行符箓 2 秒只飞 73px 在半空炸开，就是这条）。
+- **持续性对象（投射物 / 特效 / 池）要收进数组，在 `create()` 清空、`shutdown` 销毁**：Phaser 重开一局是复用同一个场景实例，数组不清就会拿着已销毁对象（飘字池 → `drawImage of null`）。
+- **`fillGradientStyle` 是 WebGL-only，不能用于 `bakeArt*`/`generateTexture` 烘焙**：烘焙走 Canvas 渲染器，渐变那一笔会完全丢失（曾导致 2880×1620 战场底色整体透明）。需要渐变/径向光晕的**静态**纹理，用 `bakeCanvasTexture`（Canvas2D + `textures.createCanvas` + `refresh()`）。
+- 角色 / 妖兽这类**有轮廓的对象**，一律要有一条墨线（`addInkOutline` 或绘制时描边）：底色是宣纸 `#ded5c2`，任何浅色主体（妖兔 `#e0e0e0`）不加墨线就和背景融掉。
+- 场景级「贴地」表现（影子、磁场环、元素光环）必须按**脚底偏移**定位，不要用精灵中心：主角纹理 64 高、脚底在 y=52，`PLAYER_FOOT_OFFSET = 20`。
+
+## HUD 与美术资产的单一事实来源
+
+- **血条 / 信息胶囊只有一份配方**：`src/ui/HpBar.ts`（`paintHpBarFrame` / `paintHpBarFill` / `hpBarFillWidth` / `hpFillColor`）与 `src/ui/StatChip.ts`（`createStatChip`）。主线 `UIScene` 与 `ArenaScene` 都调这两个，**不要在任何场景里另画一套 `fillRect` 血条**。
+- **妖兽美术集中在 `src/entities/EnemyArt.ts`**，`SKIN` 是主色唯一来源；`Enemy.ts` 只管行为。加新妖兽 = 在 `SKIN` 加色板 + 在 `drawEnemyArt` 的 `switch` 加一支。
+- 妖兽美术必须**不透明填充**：`addInkOutline` 按 `alpha > 205` 二值化剪影，alpha < 0.8 的部件会被排除在墨线外。要「半透明感」就叠两层不透明色。
+- **同屏多种敌人的主色要按 WCAG 相对亮度排阶梯**（两两 Y 差 ≥ 12%），不能凭眼睛估 —— 石蟒 `#4e8f4a` 与灵狼 `#6b7c8a` 的 0-255 灰度值看着差一截，相对亮度只差 10.9%。
+- **布局断言用逻辑矩形，不要用 `GameObject.getBounds()`**：Graphics 没有尺寸，`getBounds()` 恒返回 `0×0`，会给出假阳性。紧凑布局（竖屏顶栏）的列宽写死常量，不要用 `Text.width` 反算（切字号后会漂几像素）。
+- **静态大图（太极、背景、月晕）烘焙一次 + `setRotation`**，不要每帧 `clear()` 重画 `arc`；径向渐变上不要叠等距细圆（会出现可见色阶环）。
+- **任何「深底时代」的配色结论都不能直接套到宣纸底上**：UI 小字一律「暖墨字 + 米色描边」（描边用米色 `#efe8d8` 而不是白色，避免压在阴影上出现塑料白边），不要靠提亮来提升对比。判断依据是当前底色 `#ded5c2`（Y≈0.67）的 WCAG 对比，不是记忆里的色号。
+- **预览/缩略图要按「可见内容包围盒」缩放，不是按纹理尺寸**：妖兽纹理为了放耳朵翅膀留了 60% 透明边，按纹理缩放主体只占框内 40%。参考 `CodexScene.artBox()`（读一次 alpha 通道、缓存）。
+- **面板里展示的玩法数据（出没阶段 / 掉落 / 成长倍率）必须从玩法代码取或反查常量表**，不要在文案里另写一份，改数值时不会同步。图鉴的 `spawn` / `drop` 就是对应 `GameScene.spawnEnemy` 与三处死亡回调。
+- **精英人形（弟子 / 老祖）美术集中在 `src/entities/EliteArt.ts`**，与 `EnemyArt` 同规矩：Canvas2D 绘制 + `addInkOutline` + 不透明填充 + 五行只落在腰带/袖口/脚下光环。加新的人形单位 = 在 EliteArt 加一个 draw 函数 + 一个 `xxxPreviewTexture` 导出（局内与图鉴共用同一份缓存）。
+- **小尺寸人形不要用"帽子"**：28~40px 下宽梯形冠会和头发糊成两层黑、读成"顶着个黑碗"；抹额 + 圆发髻 + 金簪在剪影上多一个凸点，更容易认成道士。
+- **不用每帧重绘 Graphics 的实体**：拆「本体 Image + 附属 Image（旋转/位移）+ 变化时才重画的血条」三件套，参考 `Ancestor.syncArt` / `Envoy.syncArt`。
+- **人形美术的 Canvas 工具统一放在 `src/entities/Art2D.ts`**（`hexOf` / `rgba` / `fillPoly` / `inkPoly` / `line` / `groundAura` / `ngon`）。`EliteArt`、`EnvoyArt` 都从它 import，不要在各自文件里再抄一份 —— 同一条墨线抄成三种宽度，风格就散了。
+- **神使美术在 `src/entities/EnvoyArt.ts`**：法相轮是**独立纹理**（要 `setRotation`），本体单独一张；图鉴要静态形象时用 `envoyCodexTexture` 把两者合成（轮子缩 0.85，否则包围盒被轮子撑满）。任何「带旋转附属层」的角色都按这个模式处理。
+

@@ -1,0 +1,422 @@
+/**
+ * 妖兽 - 修仙界弱小敌人
+ * 多种类型：妖兔/石蟒/灵狼/妖蝠/统领
+ * 简单 AI：朝玩家移动接触造成伤害
+ * 每种妖兽有五行属性，相克影响伤害
+ *
+ * 渲染说明：
+ * 原先每帧 gfx.clear() 后用世界坐标重绘 20~50 个图元，Phaser 会在渲染时
+ * 反复三角化这段指令列表，单位一多即成为瓶颈（实测 100 只时占满一帧渲染耗时的 85%）。
+ * 现改为：矢量绘制在首次使用时烘焙成纹理（utils/artCache），
+ * 每帧只更新 Image 的位置 / 动画帧号 / 闪白 tint；
+ * 五行属性点因 element 由 kind 唯一决定，一并烘焙进纹理；
+ * 减速、中毒标记变动较少，放在独立的 overlay 层，仅在状态变化时重绘。
+ */
+import Phaser from 'phaser';
+import { COLORS } from '../utils/colors';
+import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
+import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { addInkOutline, bakeArt } from '../utils/artCache';
+import { drawEnemyArt, enemyArtSize } from './EnemyArt';
+
+import { WORLD_DEPTH } from '../utils/depth';
+export type EnemyKind = 'rabbit' | 'snake' | 'wolf' | 'bat' | 'crab' | 'owl' | 'toad' | 'boss';
+
+const TAU = Math.PI * 2;
+
+/**
+ * 雷羽枭：偏好距离 / 射程 / 开火间隔。
+ *
+ * 距离定在 150 而不是更远：竖屏可视半宽只有 210（420 宽的画布），
+ * 站在 260 处它整个人在屏幕外，冷羽一出生就被"出界清理"删掉，
+ * 玩家只会看到"屏幕外莫名其妙飞来的伤害"。150 让它始终在视野内、看得见在拉弓。
+ */
+const OWL_PREFERRED_DIST = 150;
+const OWL_SHOT_RANGE = 380;
+const OWL_SHOT_INTERVAL = 3.4;
+/** 泥沼蟾：蛙跳节奏（间隔 / 冲刺窗 / 窗口内提速倍数） */
+const TOAD_HOP_INTERVAL = 2.6;
+const TOAD_HOP_WINDOW = 0.26;
+const TOAD_HOP_MUL = 2.6;
+
+interface EnemyDef {
+  hp: number;
+  speed: number;
+  damage: number;     // 接触伤害（每次命中）
+  radius: number;
+  color: number;
+  xp: number;         // 击杀掉落经验
+  score: number;
+  element: Element;   // 五行属性
+}
+
+/** 各类妖兽的基础防御（小怪 3 / 统领 8），图鉴与局内共用 */
+export const ENEMY_DEFENSE: Record<EnemyKind, number> = {
+  rabbit: 3, snake: 3, wolf: 3, bat: 3,
+  // 玄水蟹是唯一的「甲壳型」小怪：防御 9，配慢速高血，逼玩家换输出手法
+  crab: 9,
+  owl: 3,
+  toad: 5,
+  boss: 8,
+};
+
+export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = {
+  // 基础血量整体上调（v0.6.9 后：除统领外，所有小怪基础血量翻倍，玄水蟹单独拉到 220）
+  rabbit: { hp: 32,  speed: 120, damage: 26, radius: 11, color: COLORS.ENEMY_RABBIT, xp: 3,  score: 1, element: 'wood' },
+  snake:  { hp: 84,  speed: 65,  damage: 38, radius: 13, color: COLORS.ENEMY_SNAKE,  xp: 7,  score: 2, element: 'earth' },
+  wolf:   { hp: 56,  speed: 140, damage: 34, radius: 12, color: COLORS.ENEMY_WOLF,   xp: 5,  score: 2, element: 'metal' },
+  bat:    { hp: 24,  speed: 155, damage: 22, radius: 9,  color: COLORS.ENEMY_BAT,    xp: 2,  score: 1, element: 'fire' },
+  // 玄水蟹：慢、厚、接触伤害高，甲壳型肉盾（水行妖兽的「墙」）。基础 220 血 + 防 9
+  crab:   { hp: 220, speed: 54,  damage: 46, radius: 16, color: COLORS.ENEMY_CRAB,   xp: 10, score: 3, element: 'water' },
+  // 雷羽枭：唯一的远程小怪，保持距离放冷羽，逼玩家主动贴脸
+  owl:    { hp: 60,  speed: 112, damage: 24, radius: 12, color: COLORS.ENEMY_OWL,    xp: 7,  score: 2, element: 'metal' },
+  // 泥沼蟾：蛙跳逼近，死亡喷毒瘴（见 GameScene.onEnemyDeath）
+  toad:   { hp: 124, speed: 76,  damage: 36, radius: 14, color: COLORS.ENEMY_TOAD,   xp: 8,  score: 2, element: 'wood' },
+  boss:   { hp: 400, speed: 55, damage: 34, radius: 28, color: COLORS.ENEMY_BOSS,   xp: 80, score: 50, element: 'water' },
+};
+
+/**
+ * 每种妖兽的动画参数。
+ * frames：烘焙的动画帧数；freq：每秒循环次数。
+ * freq 取值与原 time 驱动公式严格等价：
+ *   snake 原为 sin(t*3)      → 3/2π
+ *   wolf  原为 sin(t*4)      → 4/2π
+ *   bat   原为 sin(t*8)      → 8/2π
+ *   boss  原为 time/500 弧度 → 1/π
+ */
+const ENEMY_ANIM: Record<EnemyKind, { frames: number; freq: number }> = {
+  rabbit: { frames: 1, freq: 0 },
+  snake:  { frames: 8, freq: 3 / TAU },
+  wolf:   { frames: 8, freq: 4 / TAU },
+  bat:    { frames: 8, freq: 8 / TAU },
+  // 蟹足交替划水：6 帧、约 0.55 秒一轮
+  crab:   { frames: 6, freq: 2 / TAU },
+  // 枭翼慢拍：6 帧、约 1.1 秒一轮，比妖蝠慢一档，远距也能分清
+  owl:    { frames: 6, freq: 3 / TAU },
+  // 蟾呼吸/鼓腮：4 帧、约 2 秒一轮，节奏最慢
+  toad:   { frames: 4, freq: 1.2 / TAU },
+  boss:   { frames: 8, freq: 1 / Math.PI },
+};
+
+/**
+ * 图鉴 / 菜单用：取某类妖兽的静态形象纹理。
+ * 与局内共用同一份烘焙缓存（key 为 `enemy/<kind>/0`），不会重复占显存。
+ */
+export function enemyPreviewTexture(scene: Phaser.Scene, kind: EnemyKind): string {
+  const def = ENEMY_DEFS[kind];
+  const base = bakeArt(
+    scene,
+    `enemy/${kind}/0`,
+    enemyArtSize(def.radius),
+    (g, cx, cy) => drawEnemyArt(g, cx, cy, 0, kind, def.radius, def.element),
+  );
+  // 与局内共用同一条墨线，图鉴里的剪影跟场上一致
+  return addInkOutline(scene, base);
+}
+
+export class Enemy extends Phaser.Physics.Arcade.Sprite {
+  public kind: EnemyKind;
+  public hp: number;
+  public maxHp: number;
+  public damage: number;
+  /** 当前移速（基础速度 + 随时间成长的加成，生成时快照） */
+  public moveSpeed: number;
+  /**
+   * 最近一次「实际承受」的伤害（已过防御/减伤）。
+   * 供 GameScene 的飘字系统读取：命中回调里无需再算一遍数值，
+   * 也不会在「同属性吸收/护盾全挡」时显示错误的伤害数字。
+   */
+  public lastHitDamage = 0;
+  public xp: number;
+  public score: number;
+  public element: Element;       // 五行属性
+  private radius: number;
+  private color: number;
+
+  /** 受伤闪烁计时 */
+  private hitFlash = 0;
+  /** 美术层：烘焙纹理，每帧只更新位置 / 帧号 / tint */
+  private art: Phaser.GameObjects.Image;
+  /** 状态标记层（减速 / 中毒）：局部坐标，仅状态变化时重绘 */
+  private overlay: Phaser.GameObjects.Graphics;
+  /** 上一次的状态标记快照，避免每帧重绘 overlay */
+  private overlayState = '';
+  /** 上一次使用的动画帧号 */
+  private lastFrame = -1;
+  /** 当前是否处于闪白状态，避免每帧重复设置 tint */
+  private tinted = false;
+
+  // ===== 状态效果 =====
+  /** 减速倍率（0.5=半速），随时间衰减 */
+  public slowMul = 1.0;
+  private slowTimer = 0;
+  /** 中毒：每秒掉血，持续 N 秒 */
+  public poisonDps = 0;
+  private poisonTimer = 0;
+  /** 击退速度（外部设置，自然衰减） */
+  public knockbackVx = 0;
+  public knockbackVy = 0;
+  /** 雷羽枭：下次放冷羽的倒计时（首轮随机化，避免整屏同时开火） */
+  private shotTimer = 0;
+  /** 泥沼蟾：距下次蛙跳的时间 / 当前冲刺窗剩余 */
+  private hopTimer = 0;
+  private hopWindow = 0;
+
+  constructor(scene: Phaser.Scene, x: number, y: number, kind: EnemyKind, hpScale = 1) {
+    super(scene, x, y, 'enemy_body');
+    scene.add.existing(this);
+    scene.physics.add.existing(this);
+
+    const def = ENEMY_DEFS[kind];
+    this.kind = kind;
+    this.maxHp = Math.round(def.hp * hpScale);
+    this.hp = this.maxHp;
+    this.damage = def.damage;
+    this.moveSpeed = def.speed;
+    this.xp = def.xp;
+    this.score = def.score;
+    this.radius = def.radius;
+    this.color = def.color;
+    this.element = def.element;
+    this.defense.defense = ENEMY_DEFENSE[kind];
+
+    this.setCircle(def.radius, 0, 0);
+    this.setCollideWorldBounds(true);
+    this.setDepth(WORLD_DEPTH.ENEMY_BODY);
+
+    this.art = scene.add.image(x, y, this.frameTexture(0)).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.overlay = scene.add.graphics().setDepth(WORLD_DEPTH.ENEMY_UI);
+    this.lastFrame = 0;
+
+    // 行为计时器错峰：否则同屏 10 只雷羽枭会整齐地齐射，像一个人在开火
+    this.shotTimer = OWL_SHOT_INTERVAL * (0.35 + Math.random() * 0.65);
+    this.hopTimer = TOAD_HOP_INTERVAL * (0.4 + Math.random() * 0.6);
+  }
+
+  /** 取（并首次烘焙）指定动画帧的纹理 key */
+  private frameTexture(index: number): string {
+    const anim = ENEMY_ANIM[this.kind];
+    // 外观只由 kind / 帧号决定，因此同一纹理可在所有同种妖兽间共享。
+    // 底色是宣纸（≈#ded5c2），而妖兔 0xe0e0e0 几乎同亮度 —— 必须统一加一圈墨线，
+    // 否则浅色妖兽在纸面上直接"消失"。
+    const base = bakeArt(
+      this.scene,
+      `enemy/${this.kind}/${index}`,
+      enemyArtSize(this.radius),
+      (g, cx, cy) => {
+        drawEnemyArt(g, cx, cy, index / anim.frames, this.kind, this.radius, this.element);
+      },
+    );
+    return addInkOutline(this.scene, base);
+  }
+
+  /** 每帧更新：朝目标移动 + 状态效果 */
+  update(dt: number, targetX: number, targetY: number): void {
+    // 状态效果衰减
+    DefenseSystem.updateDefense(this.defense, dt);
+    if (this.slowTimer > 0) {
+      this.slowTimer -= dt;
+      if (this.slowTimer <= 0) { this.slowMul = 1.0; }
+    }
+    if (this.poisonTimer > 0) {
+      this.poisonTimer -= dt;
+      this.takeDamage(this.poisonDps * dt, true);  // 中毒伤害不触发五行
+      if (this.poisonTimer <= 0) { this.poisonDps = 0; }
+    }
+
+    // 击退衰减
+    if (Math.abs(this.knockbackVx) > 1 || Math.abs(this.knockbackVy) > 1) {
+      this.knockbackVx *= 0.85;
+      this.knockbackVy *= 0.85;
+    } else {
+      this.knockbackVx = 0;
+      this.knockbackVy = 0;
+    }
+
+    // 朝目标移动（受减速影响）；移速取实例快照值，随战局时间成长
+    this.moveToward(dt, targetX, targetY);
+
+    if (this.hitFlash > 0) this.hitFlash -= dt;
+
+    this.syncArt();
+  }
+
+  /**
+   * 移动策略（按种类分流）。
+   *
+   * 其余小怪都是「直线贴脸」，这两种必须区别对待，否则新怪只是换皮：
+   *   · 雷羽枭：保持 200~320 的中距离绕飞并周期放冷羽 —— 解法是玩家主动缩短距离，
+   *     贴到 200 以内它会后退（但后退速度只有 85%），贴脸后它基本丧失输出；
+   *   · 泥沼蟾：追击中每 2.6 秒一次 0.26 秒的蛙跳（瞬时 2.6 倍速），
+   *     压迫感来自节奏而不是基础移速，读起来像"一下一下扑过来"。
+   */
+  private moveToward(dt: number, targetX: number, targetY: number): void {
+    const angle = Phaser.Math.Angle.Between(this.x, this.y, targetX, targetY);
+    const sp = this.moveSpeed * this.slowMul;
+    let vx = 0;
+    let vy = 0;
+
+    if (this.kind === 'owl') {
+      const dist = Phaser.Math.Distance.Between(this.x, this.y, targetX, targetY);
+      if (dist > OWL_PREFERRED_DIST + 50) {
+        vx = Math.cos(angle) * sp;
+        vy = Math.sin(angle) * sp;
+      } else if (dist < OWL_PREFERRED_DIST - 50) {
+        vx = -Math.cos(angle) * sp * 0.85;
+        vy = -Math.sin(angle) * sp * 0.85;
+      } else {
+        vx = -Math.sin(angle) * sp * 0.55;
+        vy = Math.cos(angle) * sp * 0.55;
+      }
+      this.shotTimer -= dt;
+      if (this.shotTimer <= 0 && dist < OWL_SHOT_RANGE) {
+        this.shotTimer = OWL_SHOT_INTERVAL;
+        // 冷羽伤害取接触伤害的 90%：远程已经占了便宜，单发不该等同于贴脸
+        this.scene.events.emit('enemy-shot', this.x, this.y, targetX, targetY, this.damage * 0.9);
+      }
+    } else if (this.kind === 'toad') {
+      this.hopTimer -= dt;
+      if (this.hopTimer <= 0) {
+        this.hopTimer = TOAD_HOP_INTERVAL;
+        this.hopWindow = TOAD_HOP_WINDOW;
+      }
+      let hopMul = 1;
+      if (this.hopWindow > 0) {
+        this.hopWindow -= dt;
+        hopMul = TOAD_HOP_MUL;
+      }
+      vx = Math.cos(angle) * sp * hopMul;
+      vy = Math.sin(angle) * sp * hopMul;
+    } else {
+      vx = Math.cos(angle) * sp;
+      vy = Math.sin(angle) * sp;
+    }
+
+    this.setVelocity(vx + this.knockbackVx, vy + this.knockbackVy);
+  }
+
+  /**
+   * 同步渲染层。
+   * 这是原先每帧重绘 Graphics 的替代实现：现在只做纹理切换与位置赋值。
+   */
+  private syncArt(): void {
+    const anim = ENEMY_ANIM[this.kind];
+
+    // 动画帧号：相位按 kind 的固有频率推进，与原先 time 驱动等价
+    if (anim.frames > 1) {
+      const t = this.scene.time.now / 1000;
+      const frame = Math.floor(((t * anim.freq) % 1) * anim.frames) % anim.frames;
+      if (frame !== this.lastFrame) {
+        this.art.setTexture(this.frameTexture(frame));
+        this.lastFrame = frame;
+      }
+    }
+
+    this.art.setPosition(this.x, this.y);
+
+    // 朝向：美术统一按「朝右」绘制，向左移动时水平翻转。
+    // 之前完全没有翻转，敌人从右侧逼近时是在倒着走。
+    // 加死区避免速度抖动导致左右反复闪。
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    if (body && Math.abs(body.velocity.x) > 6) {
+      this.art.setFlipX(body.velocity.x < 0);
+    }
+
+    // 受击闪白：整张纹理填充白色，与原先"各部件绘制为白色"视觉一致
+    const flashing = this.hitFlash > 0;
+    if (flashing !== this.tinted) {
+      this.tinted = flashing;
+      if (flashing) this.art.setTintFill(COLORS.WHITE);
+      else this.art.clearTint();
+    }
+
+    // 状态标记：仅在状态变化时重绘（减速 / 中毒都很少变动）
+    const stateKey = `${this.slowMul < 1 ? 's' : ''}${this.poisonDps > 0 ? 'p' : ''}`;
+    if (stateKey !== this.overlayState) {
+      this.overlayState = stateKey;
+      this.drawOverlay();
+    }
+    if (stateKey) this.overlay.setPosition(this.x, this.y);
+    // 无状态效果时隐藏：不可见的 Graphics 会被渲染器整批跳过。
+    // 否则每个敌人都会占用一个绘制批次（实测 149 个敌人 = 149 个批次）。
+    this.overlay.setVisible(stateKey !== '');
+  }
+
+  /** 绘制状态标记（局部坐标，随实体移动） */
+  private drawOverlay(): void {
+    const g = this.overlay;
+    g.clear();
+    let sx = -this.radius * 0.7;
+    const sy = -this.radius * 0.7;
+    if (this.slowMul < 1.0) {
+      // 减速：蓝色小三角
+      g.fillStyle(COLORS.INFO, 1);
+      g.fillTriangle(sx, sy - 3, sx - 3, sy + 2, sx + 3, sy + 2);
+      sx -= 8;
+    }
+    if (this.poisonDps > 0) {
+      // 中毒：紫色小圆
+      g.fillStyle(COLORS.ENEMY_BAT, 1);
+      g.fillCircle(sx, sy, 3);
+    }
+  }
+
+  /** 施加减速 */
+  applySlow(mul: number, duration: number): void {
+    // 取更强的减速
+    if (mul < this.slowMul) {
+      this.slowMul = mul;
+    }
+    this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  /** 施加中毒 */
+  applyPoison(dps: number, duration: number): void {
+    this.poisonDps = Math.max(this.poisonDps, dps);
+    this.poisonTimer = Math.max(this.poisonTimer, duration);
+  }
+
+  /** 施加击退 */
+  applyKnockback(vx: number, vy: number): void {
+    this.knockbackVx = vx;
+    this.knockbackVy = vy;
+  }
+
+  /** 是否已死亡（待 GameScene 清理） */
+  public isDead = false;
+  public grievousTimer = 0;
+  /** 防御属性 */
+  public defense: IDefensible = DefenseSystem.createDefense();
+
+  /** 末法魔化（受到的所有伤害减少90%） */
+  public magicDesolation = false;
+
+  /** 受伤
+   * @param amount 伤害值（已含五行倍率）
+   * @param skipFlash 是否跳过闪烁（中毒等持续伤害）
+   * @param pierceDesolation 是否无视末法魔化 —— 按「最大生命百分比」结算的法宝特效
+   *        （雷劫符 / 灭世雷劫）走 true，否则末法时代 80% 会被压成 4%，与描述不符
+   */
+  takeDamage(amount: number, skipFlash = false, pierceDesolation = false): boolean {
+    if (this.isDead) return true;
+    // 末法魔化减伤95%（按百分比结算的特效除外）
+    if (this.magicDesolation && !pierceDesolation) amount *= 0.05;
+    // 防御减免
+    amount = DefenseSystem.applyDefense(this.defense, amount);
+    this.hp -= amount;
+    this.lastHitDamage = amount;
+    if (!skipFlash) this.hitFlash = 0.08;
+    if (this.hp <= 0) {
+      this.hp = 0;
+      this.isDead = true;
+      return true;
+    }
+    return false;
+  }
+
+  destroy(fromScene?: boolean): void {
+    this.art.destroy();
+    this.overlay.destroy();
+    super.destroy(fromScene);
+  }
+}
