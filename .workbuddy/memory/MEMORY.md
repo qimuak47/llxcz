@@ -43,3 +43,11 @@
 - **人形美术的 Canvas 工具统一放在 `src/entities/Art2D.ts`**（`hexOf` / `rgba` / `fillPoly` / `inkPoly` / `line` / `groundAura` / `ngon`）。`EliteArt`、`EnvoyArt` 都从它 import，不要在各自文件里再抄一份 —— 同一条墨线抄成三种宽度，风格就散了。
 - **神使美术在 `src/entities/EnvoyArt.ts`**：法相轮是**独立纹理**（要 `setRotation`），本体单独一张；图鉴要静态形象时用 `envoyCodexTexture` 把两者合成（轮子缩 0.85，否则包围盒被轮子撑满）。任何「带旋转附属层」的角色都按这个模式处理。
 
+
+## 法术系统的单一派发层（第 0 步审计后）
+
+- **法术的「打什么 / 打多远 / 打几次」只在 `src/systems/SpellRuntime.ts` 的 `planSpell()` 里决定一次**，主线 `Player` 与竞技场 `ArenaPlayer` 都只是调它；场景侧只保留 `applySpellEffect(effect)` 按 `effect.kind` 变成画面。**任何场景都不得再按 `spell.id` 或 `spell.type` 分发**（这是「新增法术 = 复制一份敌人遍历」的病根）。
+- **两个场景的差异一律写进 `MAIN_SPELL_TUNING` / `ARENA_SPELL_TUNING`**（弹速、漩涡 DPS 比、锥形半角、护盾是否吃法宝加成…），不要在新场景里写第 N 处 `if (scene === arena)`。竞技场确实少一个机制（墙不再是实体、标记发黑刀）时，那部分留在 `ArenaScene.applySpellEffect` 的落地降级里，并在文档标注「落地降级」而非「参数差异」。
+- **触发源是 `SpellTrigger = auto | onHit | onDamaged | onKill`**（定义在 `UpgradeSystem.ts`，`SpellRuntime` 转出，`SpellDef.trigger` 直接引用）。非 auto 的触发走 `notifySpellTrigger(source, origin)`，自带 `triggerDepth` 深度守卫（防 onKill→击杀→onKill 递归）与 `getTriggerCooldown() = clamp(interval*0.5, 0.2, 1.5)` 内置冷却。加新触发类法术只需给 `SpellDef.trigger` 标对值，不用动场景。
+- **`aoe` 类法术的附加状态由元素决定**（水=减速+锈蚀、火=击退），不按 id 特判；要新的附加语义就加 `WorldSpellEffect` 的 kind 或扩元素表，别在 case 里插 `if (spell.id === ...)`。
+- **`SpellRuntime` 必须能在纯 Node 下被 import**（不引 Phaser）：需要的常量放 `src/systems/SpellConstants.ts`，不要从 `entities/` 反向 import —— 否则验证脚本会被 Phaser 拖进依赖图跑不起来。
