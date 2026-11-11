@@ -58,6 +58,17 @@ export interface Treasure {
   effect: TreasureEffect;
 }
 
+/**
+ * 绿日光阴的**固定**移速（不是倍率，是覆盖值）。
+ *
+ * 语义是「覆盖」：期间减速 / 锈蚀 / 木行加速一概不参与，
+ * 所以不能写成倍率（×1.9 会被减速乘掉，玩家在读秒里仍是爬）。
+ *
+ * 定义在这里而不是某个场景里：主线 GameScene 与竞技场 ArenaScene 都要用它，
+ * 两边各写一份 300 就是「改一处漏一处」的老病根。
+ */
+export const GREEN_TIME_FIXED_SPEED = 400;
+
 /** 法宝池 */
 export const TREASURE_POOL: Treasure[] = [
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
@@ -202,7 +213,7 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
-    desc: '每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 300 移速（不受加减速影响）',
+    desc: `每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 ${GREEN_TIME_FIXED_SPEED} 移速（不受加减速影响）`,
     effect: { special: 'stun_all', specialValue: 2, specialCooldown: 6 },
   },
 ];

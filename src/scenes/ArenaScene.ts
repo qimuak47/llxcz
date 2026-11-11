@@ -32,7 +32,7 @@ import {
 } from '../systems/MarkSystem';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { TalismanInventory, getTalisman } from '../systems/ArenaTalismans';
-import { Treasure } from '../systems/TreasureSystem';
+import { Treasure, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { uiScale, scaledFont } from '../utils/responsive';
@@ -210,14 +210,16 @@ export class ArenaScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!p.fromEnemy) return;
       if (this.player.isDead) return;
-      // 化刃为盾：偏转在扣血之前判定 —— 偏转成功这一下完全免伤，
-      // 否则「偏转」就退化成了「减伤」。
-      if (this.tryDeflectProjectile(p)) return;
+      // 化刃为盾：**本次伤害照吃**，结算完之后弹体反向飞回。
+      // 偏转不免疫伤害 —— 否则它同时是减伤与输出，等于加强版护盾。
       this.player.takeDamage(
         p.damage * elementMultiplier(p.element, this.player.element),
         { x: p.x, y: p.y },
       );
       this.drawHitFx(this.player.x, this.player.y, ELEMENT_COLORS[p.element]);
+      if (!this.player.isDead) {
+        if (this.tryDeflectProjectile(p)) return;
+      }
       p.destroy();
     });
 
@@ -236,7 +238,8 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /**
-   * 化刃为盾的落地（竞技场）：把敌方弹体偏转回敌方，本次不结算伤害。
+   * 化刃为盾的落地（竞技场）：把敌方弹体偏转回敌方。
+   * 调用方已经先结算过本次伤害 —— 偏转只改写弹体归属，不免伤。
    * 与主线同名方法保持同一手感；竞技场没有土墙，只有「命中玩家」这一个入口。
    */
   private tryDeflectProjectile(p: SpellProjectile): boolean {
@@ -757,14 +760,14 @@ export class ArenaScene extends Phaser.Scene {
             e.applySlow(0.01, duration);
           }
         }
-        // 与主线同一口径：100 + 5% 生命上限；加速是固定 300 而不是倍率
+        // 与主线同一口径：100 + 5% 生命上限；加速是固定值而不是倍率
         const hpBefore = this.player.hp;
         this.player.heal(100 + this.player.effectiveMaxHp * 0.05);
         const healed = this.player.hp - hpBefore;
         if (healed >= 1) {
           this.showFloatText(this.player.x, this.player.y - 40, `+${Math.round(healed)}`, '#81c784');
         }
-        this.player.applyFixedSpeed(300, 3);
+        this.player.applyFixedSpeed(GREEN_TIME_FIXED_SPEED, 3);
         this.drawRingFx(px, py, range, COLORS.GREEN);
         break;
       }

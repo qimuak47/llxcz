@@ -16,7 +16,7 @@ export const GOD_HAND_STATS = {
   baseHp: 1800,
   hpCap: 20000,
   /** 基础攻击 */
-  damage: 40,
+  damage: 80,
   defense: 30,
   /** 追踪移速 */
   moveSpeed: 60,
@@ -28,8 +28,8 @@ export const GOD_HAND_STATS = {
   maxHpLossPerSecond: 0.15,
   /** 存在多少秒后狂暴 */
   enrageSeconds: 60,
-  /** 狂暴伤害倍率 */
-  enrageDamageMul: 1.5,
+  /** 狂暴伤害倍率（+100%，即在基础攻击上翻倍） */
+  enrageDamageMul: 2.0,
   /** 每秒回血比例 */
   regenRatio: 0.02,
 } as const;

@@ -32,7 +32,7 @@ import {
   MARK_TUNING, MarkState, ReactionDef,
   addThunderMark, applyElementMark,
 } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { playElementCast } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
@@ -140,11 +140,10 @@ const SHOP_ARROW_RADIUS = 180;
 /** 箭头末段淡出的时长（秒），避免时间到了硬消失 */
 const SHOP_ARROW_FADE = 1.2;
 /**
- * 绿日光阴（天品法宝）：加速期间的**固定**移速与持续秒数。
- * 语义是「覆盖」不是「加成」—— 期间减速、锈蚀、木行加速全部不参与，
- * 所以不能写成倍率（×1.9 会被减速乘掉，玩家在读秒里仍是爬）。
+ * 绿日光阴（天品法宝）的加速持续秒数。
+ * 固定移速值本身在 `TreasureSystem.GREEN_TIME_FIXED_SPEED`（法宝数据所在处），
+ * 场景不另存一份 —— 否则主线的 300 与竞技场的 300 会各改各的。
  */
-const GREEN_TIME_FIXED_SPEED = 300;
 const GREEN_TIME_BUFF_SECONDS = 3;
 /**
  * 玩家法术的震屏强度倍率。
@@ -1169,10 +1168,11 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!(p as any).fromEnemy) return;
       const pl = player as Player;
-      // 化刃为盾：结算动词是「偏转」，不是「抵消」也不是「减免」——
-      // 弹体本身变成己方的飞回去，玩家这一下完全免伤。
-      // 判定放在扣血之前：偏转成功就不该再走任何受伤分支（否则等于减伤而不是偏转）。
-      if (this.tryDeflectProjectile(p, pl)) return;
+      // 化刃为盾：结算动词是「偏转」——弹体变成己方的飞回去反打。
+      // 但**本次伤害照吃**：偏转是「反打」，不是「白嫖」。免疫伤害会让它同时是
+      // 减伤与输出，与「结算动词替换」的设计意图相反（那样只是加强版护盾）。
+      // 因此偏转不放在扣血之前拦截，而是等伤害与附加状态都结算完再弹回去
+      // （deflect() 会清空敌方减益标记，先弹的话这一发的燃烧/中毒/禁疗就丢了）。
       pl.takeDamage(p.damage, { x: p.x, y: p.y });
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
@@ -1239,7 +1239,11 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('spawn-water-vortex', pl.x, pl.y,
           (p as any).vortexSize ?? 250, (p as any).vortexDuration ?? 3, (p as any).vortexDps ?? 50);
       }
-      p.destroy();
+      // 化刃为盾：附加状态结算完之后再偏转，弹体不销毁而是反向飞回。
+      // 偏转成功就不能 destroy()（那是「抵消」的收尾动作，会把刚弹回的弹体吃掉）。
+      // 玩家已阵亡时不再偏转：这一发已经结算完毕，没必要再替他反击。
+      const deflected = pl.hp <= 0 ? false : this.tryDeflectProjectile(p, pl);
+      if (!deflected) p.destroy();
     });
 
     // 土墙 vs 敌人（阻挡）
@@ -1824,11 +1828,11 @@ export class GameScene extends Phaser.Scene {
     });
 
     // ===== 神之手五行攻击 =====
-    // 金：并排5把刀剑枪锤镰（空隙增大，击中禁疗10秒，附带灵石*0.05金行伤害）
+    // 金：并排4把刀剑枪锤镰（空隙增大，击中禁疗8秒，附带灵石 × 0.15 金行伤害）
     this.events.on('godhand-metal', (x: number, y: number, tx: number, ty: number, dmg: number) => {
       const baseAngle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = 840;
-      const gemBonus = this.gemsCollected * 0.08;  // 灵石数*0.08的额外伤害
+      const gemBonus = this.gemsCollected * 0.15;  // 灵石数 × 0.15 的额外伤害
       for (let i = -1; i <= 2; i++) {  // 4个投射物（原5个）
         const a = baseAngle + i * 0.25;
         const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg + gemBonus, 'metal', 0, 0);
@@ -3350,7 +3354,7 @@ export class GameScene extends Phaser.Scene {
    * 化刃为盾的落地：尝试把一发敌方弹体偏转回敌方。
    *
    * 两个入口共用这一处（玩家被打中 / 土墙拦下弹体），保证「偏转」只有一种手感：
-   *   - 玩家被弹体命中 → 完全免伤，弹体反向飞回
+   *   - 玩家被弹体命中 → **本次伤害照吃**，之后弹体反向飞回（偏转不免疫伤害）
    *   - 土墙拦截弹体 → 墙照常消耗一次抵挡次数，但弹体不是消失而是被弹回去
    *
    * 弹体类型不支持偏转时（石柱 / 火球 / 冰晶）返回 false，调用方继续走原有逻辑。
@@ -4340,7 +4344,7 @@ export class GameScene extends Phaser.Scene {
       }
       case 'stun_all': {
         // 绿日光阴：每6秒眩晕3000范围内所有敌人2秒（神之手除外）
-        // + 恢复「100 + 5% 生命上限」+ 3 秒固定移速 300
+        // + 恢复「100 + 5% 生命上限」+ 3 秒固定移速（值见 GREEN_TIME_FIXED_SPEED）
         const range = 3000;
         const stunDuration = t.effect.specialValue ?? 2;
         const ring = this.add.circle(x, y, 10, COLORS.GREEN, 0.3).setStrokeStyle(5, COLORS.GREEN, 0.8);
@@ -4352,7 +4356,7 @@ export class GameScene extends Phaser.Scene {
         this.player.heal(100 + this.stats.maxHp * 0.05);
         this.showHealFloat(this.player.x, this.player.y, this.player.hp - hpBefore, true);
         this.playHealBurst(this.player.x, this.player.y);
-        // 3 秒固定 300 移速：覆盖减速/加速（旧版是 ×1.9 倍率，被减速乘掉就没了）
+        // 3 秒固定移速：覆盖减速/加速（旧版是 ×1.9 倍率，被减速乘掉就没了）
         this.player.applyFixedSpeed(GREEN_TIME_FIXED_SPEED, GREEN_TIME_BUFF_SECONDS);
         const allTargets = [
           ...this.enemies.getChildren() as Enemy[],

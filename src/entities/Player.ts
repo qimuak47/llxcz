@@ -261,7 +261,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const nx = moveX / (len > 1 ? len : 1);
       const ny = moveY / (len > 1 ? len : 1);
       const rustSlow = this.rustSlowMul;  // 锈蚀减速
-      // 固定移速优先：绿日光阴期间直接钉在 300，减速 / 加速一概不参与
+      // 固定移速优先：绿日光阴期间钉在固定值，减速 / 加速一概不参与
       const spd = this.fixedSpeedTimer > 0
         ? this.fixedSpeedValue
         : this.baseMoveSpeed * this.woodSpeedMul * this.slowMul * rustSlow;
