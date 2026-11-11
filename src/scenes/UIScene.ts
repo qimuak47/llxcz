@@ -1009,7 +1009,7 @@ export class UIScene extends Phaser.Scene {
       }));
       cursor += rowH;
     } else {
-      // 正常情况全部放得下；只有「横屏小面板 + 17 个法术」这种极端组合才会截断
+      // 正常情况全部放得下；只有「横屏小面板 + 14 个法术」这种极端组合才会截断
       const maxRows = Math.max(1, Math.floor((bottomLimit - cursor - 22 - 8) / rowH) - eqRows0);
       const visible = Math.min(spellsAll.length, maxRows * cols);
       for (let i = 0; i < visible; i++) {

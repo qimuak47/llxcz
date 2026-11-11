@@ -467,33 +467,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.scene.events.emit('spell-vine', this.x, this.y, dmg, rangeMul, spell.value ?? 1.2);
         break;
       }
-      case 'meteor': {
-        // 飞岩落石：落点取最近敌人，砸落 0.38 秒后结算
-        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
-        this.scene.events.emit(
-          'spell-meteor', this.x, this.y, target.x, target.y,
-          dmg, rangeMul, spell.value ?? 240,
-        );
-        break;
-      }
       case 'shop_metal2': {
         // 千机飞刃：目标数与搜索半径都在场景侧统一处理
         this.scene.events.emit('spell-shop-metal2', this.x, this.y, dmg, spell.value ?? 3);
-        break;
-      }
-      case 'shop_water2': {
-        this.scene.events.emit(
-          'spell-shop-water2', this.x, this.y, dmg, rangeMul,
-          spell.value ?? 0.5, spell.duration ?? 3,
-        );
-        break;
-      }
-      case 'shop_fire2': {
-        const target = nearest ?? new Phaser.Math.Vector2(this.x + 1, this.y);
-        this.scene.events.emit(
-          'spell-shop-fire2', this.x, this.y, target.x, target.y,
-          dmg, rangeMul, spell.value ?? 1,
-        );
         break;
       }
     }

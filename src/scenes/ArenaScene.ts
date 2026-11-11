@@ -460,7 +460,7 @@ export class ArenaScene extends Phaser.Scene {
         this.aoeDamage(x, y, range, dmg, element);
         break;
       }
-      // ===== 本批新增的六种类型：与主线同一套语义，只是舞台更小 =====
+      // ===== 本批新增的类型：与主线同一套语义，只是舞台更小 =====
       case 'strike': {
         // 九霄雷引：瞬发落雷（单点满伤 + 小范围溅射 + 短暂麻痹）
         const tx = nearest ? nearest.x : x;
@@ -482,14 +482,6 @@ export class ArenaScene extends Phaser.Scene {
         this.drawRingFx(x, y, range, ELEMENT_COLORS[element]);
         break;
       }
-      case 'meteor': {
-        // 飞岩落石：先给落点预警，再结算（与主线同样的 0.32 秒躲避窗口）
-        const tx = nearest ? nearest.x : x;
-        const ty = nearest ? nearest.y : y;
-        this.drawRingFx(tx, ty, range, ELEMENT_COLORS[element]);
-        this.time.delayedCall(320, () => this.aoeDamage(tx, ty, range, dmg, element));
-        break;
-      }
       case 'volley': {
         // 千机飞刃：向最近 N 名敌人各射一枚
         const count = Math.round(spell.value ?? 3);
@@ -503,33 +495,6 @@ export class ArenaScene extends Phaser.Scene {
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, element);
           this.addProjectile(proj, Math.cos(angle) * speed, Math.sin(angle) * speed);
         }
-        break;
-      }
-      case 'tide': {
-        // 碧海潮生：范围伤害 + 击退 + 减速
-        this.aoeDamage(x, y, range, dmg, element);
-        for (const e of this.livingEnemies()) {
-          if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= range) continue;
-          const a = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-          e.applyKnockback(Math.cos(a) * 260, Math.sin(a) * 260);
-          e.applySlow(spell.value ?? 0.5, spell.duration ?? 3);
-        }
-        this.drawRingFx(x, y, range, ELEMENT_COLORS[element]);
-        break;
-      }
-      case 'bomb': {
-        // 焚天符：飞到落点后炸开
-        const tx = nearest ? nearest.x : x;
-        const ty = nearest ? nearest.y : y;
-        const delay = Math.max(200, (spell.value ?? 1) * 1000);
-        const mark = this.add.circle(tx, ty, range, ELEMENT_COLORS[element], 0.12)
-          .setDepth(WORLD_DEPTH.FX_LOW);
-        this.time.delayedCall(delay, () => {
-          mark.destroy();
-          this.aoeDamage(tx, ty, range, dmg, element);
-          this.drawRingFx(tx, ty, range, ELEMENT_COLORS[element]);
-          this.cameras.main.shake(200, 0.006);
-        });
         break;
       }
       default: {

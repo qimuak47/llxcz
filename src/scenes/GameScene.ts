@@ -229,8 +229,8 @@ const CUSTOM_SCENE_EVENTS = [
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
   'godhand-fire', 'godhand-earth', 'godhand-rock-launch',
   'spell-metal', 'spell-wood', 'spell-water', 'spell-fire', 'spell-earth',
-  'spell-thunder', 'spell-vine', 'spell-meteor',
-  'spell-shop-metal2', 'spell-shop-water2', 'spell-shop-fire2',
+  'spell-thunder', 'spell-vine',
+  'spell-shop-metal2',
   'spell-shop-metal', 'spell-shop-wood', 'spell-shop-water', 'spell-shop-fire', 'spell-shop-earth', 'spell-shop-earth2',
   'earth-shield-reflect',
   'player-hit', 'player-dead',
@@ -2028,42 +2028,6 @@ export class GameScene extends Phaser.Scene {
       });
     });
 
-    // 土·飞岩落石：落点预警 + 延迟砸落
-    this.events.on('spell-meteor', (
-      x: number, y: number, tx: number, ty: number, dmg: number, range: number, knockback: number,
-    ) => {
-      // 落点预警圈：给 0.38 秒的躲避窗口，玩家能不能走开是"读招"的一部分
-      const mark = this.add.circle(tx, ty, range, COLORS.ELEMENT_EARTH, 0.12)
-        .setStrokeStyle(2, COLORS.ELEMENT_EARTH, 0.6).setDepth(WORLD_DEPTH.FX_LOW);
-      const rock = this.add.circle(tx, ty - 420, 20, COLORS.ELEMENT_EARTH, 1)
-        .setStrokeStyle(3, 0x2b1d10, 1).setDepth(WORLD_DEPTH.FX_TOP);
-      this.tweens.add({
-        targets: rock,
-        y: ty,
-        duration: 380,
-        ease: 'Quad.easeIn',
-        onComplete: () => {
-          rock.destroy();
-          mark.destroy();
-          // 落地：碎屑 + 地裂环
-          for (let i = 0; i < 14; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const spd = 120 + Math.random() * 160;
-            this.emitHitParticle(
-              tx, ty, Math.cos(a) * spd, Math.sin(a) * spd,
-              i % 3 === 0 ? 0x2b1d10 : COLORS.ELEMENT_EARTH, 0.5, 1.1 + Math.random() * 0.6,
-            );
-          }
-          const ring = this.add.circle(tx, ty, 12, COLORS.ELEMENT_EARTH, 0)
-            .setStrokeStyle(5, COLORS.ELEMENT_EARTH, 0.95).setDepth(WORLD_DEPTH.FX);
-          this.tweens.add({ targets: ring, scale: range / 12, alpha: 0, duration: 380, onComplete: () => ring.destroy() });
-          this.damageInRadius(tx, ty, range, dmg, 'earth', { knockback });
-          this.damageGodHandIfInRange(tx, ty, range, dmg, 'earth');
-          this.shakeSpell(140, 0.006);
-        },
-      });
-    });
-
     // 金·千机飞刃：向最近的多个目标各射一枚
     this.events.on('spell-shop-metal2', (x: number, y: number, dmg: number, count: number) => {
       const targets = this.nearestTargets(x, y, count, VOLLEY_SEARCH_RADIUS);
@@ -2079,75 +2043,6 @@ export class GameScene extends Phaser.Scene {
         proj.setHitRadius(14);
         this.spellProjectiles.add(proj);
       }
-    });
-
-    // 水·碧海潮生：环形爆发 + 击退 + 减速
-    this.events.on('spell-shop-water2', (
-      x: number, y: number, dmg: number, range: number, slowMul: number, slowDur: number,
-    ) => {
-      playElementCast(this, this.emitParticle, 'water', x, y, range);
-      for (let i = 0; i < 2; i++) {
-        const ring = this.add.circle(x, y, 12, COLORS.ELEMENT_WATER, 0)
-          .setStrokeStyle(6 - i * 2, COLORS.ELEMENT_WATER, 0.9 - i * 0.35).setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({
-          targets: ring, scale: range / 12, alpha: 0, duration: 420 + i * 160,
-          onComplete: () => ring.destroy(),
-        });
-      }
-      // 击退 300：刚好把贴脸的怪推到画面边缘，不追求"推很远"
-      this.damageInRadius(x, y, range, dmg, 'water', {
-        knockback: 300,
-        slow: { mul: slowMul, duration: slowDur },
-      });
-      this.damageGodHandIfInRange(x, y, range, dmg, 'water', {
-        slow: { mul: slowMul, duration: slowDur },
-      });
-      this.shakeSpell(120, 0.004);
-    });
-
-    // 火·焚天符：掷出巨符，到点炸开
-    this.events.on('spell-shop-fire2', (
-      x: number, y: number, tx: number, ty: number, dmg: number, range: number, delay: number,
-    ) => {
-      // 落点预警：与陨石同一套"提前看到危险"的语言
-      const mark = this.add.circle(tx, ty, range, COLORS.ELEMENT_FIRE, 0.12)
-        .setStrokeStyle(2, COLORS.ELEMENT_FIRE, 0.6).setDepth(WORLD_DEPTH.FX_LOW);
-      // 符纸：竖长纸条 + 朱砂纹，旋转着飞过去
-      const paper = this.add.rectangle(x, y, 14, 24, 0xf7f2e4, 1)
-        .setStrokeStyle(2, 0xb3261e, 1).setDepth(WORLD_DEPTH.FX_TOP);
-      const flyMs = Math.max(200, delay * 1000);
-      this.tweens.add({
-        targets: paper,
-        x: tx,
-        y: ty,
-        angle: 540,
-        duration: flyMs,
-        ease: 'Quad.easeIn',
-        onComplete: () => {
-          paper.destroy();
-          mark.destroy();
-          // 爆炸：双层火环 + 火星
-          for (let i = 0; i < 26; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const spd = 150 + Math.random() * 260;
-            this.emitHitParticle(
-              tx, ty, Math.cos(a) * spd, Math.sin(a) * spd,
-              i % 3 === 0 ? COLORS.WHITE : COLORS.ELEMENT_FIRE, 0.6, 1.2 + Math.random() * 0.9,
-            );
-          }
-          for (let i = 0; i < 2; i++) {
-            const ring = this.add.circle(tx, ty, 12, COLORS.ELEMENT_FIRE, i === 0 ? 0.35 : 0)
-              .setStrokeStyle(6 - i * 3, COLORS.ELEMENT_FIRE, 0.95 - i * 0.4).setDepth(WORLD_DEPTH.FX);
-            this.tweens.add({
-              targets: ring, scale: range / 12, alpha: 0, duration: 380 + i * 180,
-              onComplete: () => ring.destroy(),
-            });
-          }
-          this.damageInRadius(tx, ty, range, dmg, 'fire', { knockback: 160 });
-          this.damageGodHandIfInRange(tx, ty, range, dmg, 'fire');
-          this.shakeSpell(220, 0.008);
-        },
-      });
     });
 
     this.events.on('spell-metal', (x: number, y: number, vx: number, vy: number, dmg: number, poisonDps: number, poisonDur: number) => {

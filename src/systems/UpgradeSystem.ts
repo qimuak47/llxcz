@@ -58,14 +58,8 @@ export interface SpellDef {
     | 'strike'
     /** 地面定身：范围伤害 + 完全定身（荆棘缠藤） */
     | 'root'
-    /** 天降巨石：延迟落地后范围伤害 + 击退（飞岩落石） */
-    | 'meteor'
-    /** 多发点射：向最近的多个目标各射一发（千机飞刃） */
-    | 'volley'
-    /** 环形爆发：范围伤害 + 击退 + 减速（碧海潮生） */
-    | 'tide'
-    /** 延迟爆炸：掷出后定时炸开（焚天符） */
-    | 'bomb';
+    /** 多目标点射：向最近的多个目标各射一发（千机飞刃） */
+    | 'volley';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
   /** 范围（像素） */
@@ -77,8 +71,8 @@ export interface SpellDef {
   /**
    * `value` 的叠加方向：
    * - 'up'（默认）：数值越大越强，叠加时乘倍率。
-   * - 'down'：数值越小越强（减速倍率、引爆延迟），叠加时改为除倍率，
-   *   否则层数越高控制反而越弱、巨符反而炸得越慢。
+   * - 'down'：数值越小越强（减速倍率），叠加时改为除倍率，
+   *   否则层数越高控制反而越弱。
    */
   valueScale?: 'up' | 'down';
   /** 命中中毒：每秒按目标最大生命的比例扣血（0.03 = 3%/秒），时长复用 duration */
@@ -245,17 +239,6 @@ export const UPGRADE_POOL: Upgrade[] = [
       desc: '每6秒荆棘破土，范围内敌人定身1.2秒并受伤',
     } },
   },
-  // 土：飞岩落石 —— 有落点的延迟伤害，走位怪会被砸中
-  {
-    id: 'spell_meteor', name: '飞岩落石', desc: '解锁土行：巨石砸落，范围伤害并击退',
-    rarity: 'epic', maxStacks: 4,
-    effect: { unlockSpell: {
-      id: 'meteor', element: 'earth', name: '飞岩落石',
-      trigger: 'auto', interval: 3.6, type: 'meteor',
-      damageMul: 2.2, range: 110, value: 240,
-      desc: '每3.6秒在最近敌人头顶砸落巨石，范围伤害并击退',
-    } },
-  },
   // 土行：阻挡墙
   {
     id: 'spell_earth', name: '厚土壁垒', desc: '周期性在周围生成土墙，阻挡敌人和投射物',
@@ -325,28 +308,6 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 3, type: 'volley',
       damageMul: 1.5, value: 3,
       desc: '每3秒向最近3名敌人各射一枚飞刃，可穿透',
-    } },
-  },
-  // 水：碧海潮生 - 近身解围（击退 + 减速），补上水行缺的"自保"手段
-  {
-    id: 'shop_water2', name: '碧海潮生', desc: '水行：掀潮推开近身敌人并减速',
-    rarity: 'epic', maxStacks: 8,
-    effect: { unlockSpell: {
-      id: 'shop_water2', element: 'water', name: '碧海潮生',
-      trigger: 'auto', interval: 7, type: 'tide',
-      damageMul: 2.4, range: 215, value: 0.5, valueScale: 'down', duration: 3,
-      desc: '每7秒掀潮：范围伤害、击退并减速3秒',
-    } },
-  },
-  // 火：焚天符 - 蓄爆型大伤，和火焰漩涡的"持续铺场"互补
-  {
-    id: 'shop_fire2', name: '焚天符', desc: '火行：掷出巨符，1秒后炸开',
-    rarity: 'epic', maxStacks: 8,
-    effect: { unlockSpell: {
-      id: 'shop_fire2', element: 'fire', name: '焚天符',
-      trigger: 'auto', interval: 6.5, type: 'bomb',
-      damageMul: 3.4, range: 150, value: 1, valueScale: 'down',
-      desc: '每6.5秒掷出巨符，1秒后炸开，大范围高伤并击退',
     } },
   },
   // 土：坚震甲胄 - 护盾抵消伤害+反弹
