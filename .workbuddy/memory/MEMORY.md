@@ -59,3 +59,15 @@
 - **自损类效果不能走 `takeDamage`**：会被土行护盾吸收（护盾替法术付代价 → 消耗类法术彻底失去意义），还会 emit `player-hit` 从而触发受击反击，形成「烧血换反击」的自我循环。走 `applySelfSpellEffect('hpCost')` + 单独的 `player-hp-cost` 事件，并保底留 1 点血。
 - **改弹体归属时要一次做全**：翻 `fromEnemy` 必须同时清 `hitSet`（否则飞回去一个都打不中）、`ownerEnemy`（否则还判定命中玩家）、敌方减益标记（`applyPoisonOnHit` 等是「命中玩家时挂什么」），并重算 `life`。判定圈重建（`setHitRadius`）会重置速度，所以先设半径再写速度。
 - **先判定「能不能做」再消费冷却**：例如偏转前先 `canDeflect()`，否则石柱/火球这种不可偏转的弹体会白白吃掉一次机会。
+
+## 命中印记系统（第二期之后）
+
+- **`src/systems/MarkSystem.ts` 是五行反应与引雷印的唯一规则来源**，纯函数、不引 Phaser。`Enemy` / `ArenaEnemy` 各持有一个 `MarkState`，在 `update(dt)` 里 `tickMarks`；**印记的叠加 / 消耗 / 冷却一律走这里**，场景不得另写一套。
+- **施加点只有一处**：主线 `GameScene.applyHitMarks`（由 `onEnemyHit` 调用）、竞技场 `ArenaScene.applyHitMarks`。为此 `onEnemyHit` 的第 4 个参数是 `element` —— **只有显式标注攻击五行的命中才挂印记**，雷劫 / 法宝百分比特效这类「无属性」伤害不参与，否则它们会免费帮玩家凑五行组合。
+- **反应伤害是独立乘区**：直接 `damageMul × stats.damage`，**不乘 `elementMultiplier`**。再乘一次相克会让「水打火 ×2.0」叠反应倍率后失控。
+- **反应不二次挂印记**：结算走 `takeDamage` + **不带 element** 的 `onEnemyHit`。否则一次命中能连锁出新的反应，炸满屏。
+- **印记只挂妖兽（含精英）**。人形单位（弟子 / 神使 / 老祖 / 神之手）不参与五行反应 —— 这是设计边界：否则「打谁都能凑五行」，构筑决策就消失了。
+- **引爆 / 传导由场景消费，不由实体结算**：引爆要作用于其他敌人，实体不该知道场上还有谁。实体只把到期层数写进 `thunderPopPending`。传导目标**排除已挂印的敌人**，保证链条收敛（否则 A→B→A 无限来回）。
+- **`SpellDef.interval` 不要给「倒计时由常量管」的 passive 法术设置**：叠加逻辑会 ×0.85 改小它，导致面板与实际的倒计时脱钩（引雷印就是这样）。这类参数放 `MARK_TUNING`。
+- **竞技场的 `ArenaEnemy.takeDamage` 有「每次至少 1 点」保底**：任何按帧结算的 DoT 都不能走它，否则变成每秒 60 点起步、比直伤还猛。走 `tickDot`（直接扣 hp、不吃防御）。
+- **`GameScene.ts` 是 CRLF**：用脚本批量改写时若 `join('\n')` 会把整文件转成 LF，`git diff` 会把全文件算作改动。改完必须 `replace(/\n/g,'\r\n')` 转回去再提交。
