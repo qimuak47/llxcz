@@ -78,3 +78,13 @@
 - **偏转类效果与伤害的结算顺序**：`deflect()` 会清空敌方弹体的减益标记（那些字段的语义是「命中玩家时挂什么」），所以必须**先结算伤害与附加状态、再偏转**。反过来的话，这一发的燃烧/中毒/禁疗会全部丢失。偏转成功时不能 `destroy()` 弹体。
 - **「免疫伤害的偏转」等于加强版护盾**：只要偏转附带免伤，这个法术就同时是减伤与输出，「结算动词被替换」的设计意图就不成立了。这类机制一律「伤害照吃、只改弹体归属」。
 - 改 `ENEMY_DEFS` / `GOD_HAND_STATS` 这类常量表后，图鉴（`CodexScene`）会自动跟随，**不要再去改图鉴文案**；要检查的是有没有第二份硬编码散落在场景里。
+
+## 持续实体与脚本改写的坑（第十轮之后）
+
+- **玩家的可叠加 debuff 只能有一个施加入口**：锈蚀是 `Player.applyRust(stacks)`，常量在 `DebuffSystem.RUST_DEBUFF`。新增施加方（玄水蟹钳击就是第二个）时不要复制「记录基准防御」那段 —— 复制后它与 `clearRust` 的复位口径迟早对不上。
+- **自定义实体方法名要先避开 Phaser 基类的同名 API**：`setBounce` 是 `Sprite` 的弹力系数，直接覆盖会被 TS 报类型不兼容。回旋飞剑的入口叫 `setBouncing`。
+- **「同一发弹体多次命中」不能复用 `hitSet`**（永久去重）。用按目标计时的 `rehitTimers`，并且只在 `bouncesLeft > 0` 时走这条路径，反弹耗尽后回落到普通穿透规则 —— 这样默认值 0 时对既有法术零影响。
+- **地面场域必须按 tick 结算，不能生成时扫一次**：后来走进来的敌人踩不到、走出去的解不掉。`FrostPatch` 每 0.2 s 结算一次，减速时长取 tick 的 1.2 倍（否则 5 Hz 结算会读出「一顿一顿」）。
+- **同一属性不要被补间和逐帧代码同时写**：`PullField` 的 alpha 只由 `update()` 按 `age/life` 算，补间只管缩放。两者都写时，`update()` 第一帧就把淡入覆盖掉了。
+- **`WorldSpellEffect` 的每种 kind 都必须带 `element`**：`ArenaScene.applySpellEffect` 顶部就解构它，末尾还要统一画施法光效。例外是 `frostPatch`（每秒 4 块，叠光效会糊）—— 那里显式跳过 `drawCastFx`。
+- **Python 文本模式改写会把 CRLF 静默转成 LF**：`GameScene.ts` / `ArenaScene.ts` / `SpellProjectile.ts` / `UpgradeSystem.ts` / `Player.ts` / `CodexScene.ts` 都是 CRLF，**这些文件只能用 Edit 工具改**；确需脚本时读写都要 `newline=''` 且写回前把 `\n` 转 `\r\n`，改完 `git diff --stat` 复核行数。
