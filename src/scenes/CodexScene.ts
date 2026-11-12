@@ -20,8 +20,9 @@ import { envoyCodexTexture } from '../entities/Envoy';
 import {
   ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
-  ENVOY_FIRE_BONUS_RATIO, ENVOY_WATER_RUST,
+  ENVOY_FIRE_BONUS_RATIO,
 } from '../entities/Envoy';
+import { RUST_DEBUFF } from '../systems/DebuffSystem';
 import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WOOD_DRAGON_STATS, woodDragonStats } from '../entities/WoodDragon';
 import {
@@ -149,6 +150,13 @@ export class CodexScene extends Phaser.Scene {
           `速度：${def.speed}`,
           `经验：${def.xp}`,
           `防御：${ENEMY_DEFENSE[kind]}`,
+          // 特性只写「与其它妖兽不同」的那一条：全都是同一句「接触造成伤害」等于没写。
+          // 数值从 RUST_DEBUFF 取，改平衡时图鉴自动跟随。
+          ...(kind === 'crab'
+            ? [`特性：钳击施加 1 层锈蚀（上限 ${RUST_DEBUFF.maxStacks} 层，每层减速 `
+              + `${pct(RUST_DEBUFF.slowPerStack)}、降防 ${pct(RUST_DEBUFF.defensePerStack)}，`
+              + `持续 ${RUST_DEBUFF.duration} 秒）`]
+            : []),
         ],
       });
     }
@@ -223,8 +231,8 @@ export class CodexScene extends Phaser.Scene {
       }
       if (el === 'water') {
         traits.push(
-          `锈蚀攻击：最多 ${ENVOY_WATER_RUST.maxStacks} 层，每层减速 ${pct(ENVOY_WATER_RUST.slowPerStack)}、`
-          + `降防 ${pct(ENVOY_WATER_RUST.defensePerStack)}，持续 ${ENVOY_WATER_RUST.duration} 秒`,
+          `锈蚀攻击：最多 ${RUST_DEBUFF.maxStacks} 层，每层减速 ${pct(RUST_DEBUFF.slowPerStack)}、`
+          + `降防 ${pct(RUST_DEBUFF.defensePerStack)}，持续 ${RUST_DEBUFF.duration} 秒`,
         );
       }
       if (el === 'fire') {

@@ -85,7 +85,18 @@ export interface SpellDef {
      * 常驻印记：任意命中给敌人叠「引雷」层，延迟按层数引爆并传导（引雷印）。
      * 自身不施法、不产出效果，只在命中点被查询。
      */
-    | 'thunderMark';
+    | 'thunderMark'
+    /**
+     * 移动即施法：走位决定形态（残影寒潭）。
+     * 节奏不走 `interval`，由施法者按自身位移状态调用。
+     */
+    | 'frostTrail'
+    /** 回旋投射物：撞边界或敌人反弹，同一发弹体可多次命中（回旋飞剑） */
+    | 'bounce'
+    /** 召唤物：维持若干随行单位，数量随叠加层数增长（剑灵随行） */
+    | 'summon'
+    /** 纯功能场域：零伤害，把敌人拉向场心（聚引场） */
+    | 'pullField';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
   /** 范围（像素） */
@@ -428,6 +439,63 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 2.0×，叠加还会继续抬高这个系数
       damageMul: 0.4,
       desc: '任意法术命中叠1层引雷（上限5层），1.5秒后按层数引爆并传导给附近1名敌人',
+    } },
+  },
+  // ===== 差异化机制批次 · 第三期（设计文档 A5 / A3 / B5 / C3）=====
+  // 水：残影寒潭 —— 打破「法术节奏由 interface 计时器决定」这个公约数：
+  // 它两套形态都由**走位**切换，interval 在这里完全不参与（所以是 passive）。
+  // 移动铺冰面（零伤害、只减速）把「跑位」变成地图控制；
+  // 静止 1 秒炸霜爆，给「站桩」一个代价与回报都明确的选项 ——
+  // 被围住时停下换一次范围清场，跑动时用冰面把怪拖成一条线。
+  {
+    id: 'shop_water3', name: '残影寒潭', desc: '水行：移动结冰留痕，静止炸裂霜环',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_water3', element: 'water', name: '残影寒潭',
+      trigger: 'passive', type: 'frostTrail',
+      // range 是「静止霜爆」的半径；冰面半径在 SpellConstants.FROST_TRAIL 里
+      range: 130, damageMul: 0.9,
+      desc: '移动时脚下留下冰面（减速），静止1秒后炸出环形霜爆',
+    } },
+  },
+  // 金：回旋飞剑 —— 打破「穿透 = 一次打穿多个」这个唯一的弹道成长方式：
+  // 同一发弹体撞墙 / 撞敌人各反弹一次，共 3 次，因此能**在不同时刻重复命中同一目标**。
+  // 对单体的总伤害远高于面板，代价是打不满站桩靶（弹体会飞走）。
+  {
+    id: 'shop_metal5', name: '回旋飞剑', desc: '金行：飞剑撞墙反弹，可重复命中',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_metal5', element: 'metal', name: '回旋飞剑',
+      trigger: 'auto', interval: 2.2, type: 'bounce',
+      damageMul: 1.6,
+      desc: '每2.2秒掷出回旋飞剑，撞墙或敌人反弹3次，同一目标可重复命中',
+    } },
+  },
+  // 金：剑灵随行 —— 打破「层数只加数值」这个公约数：
+  // 叠层只增加剑灵数量（上限 3），单发伤害不变。成长方向从「更高的数字」
+  // 换成「更多的输出点」，与「千机飞刃」的多目标点射区分开：
+  // 飞刃是每次施法摊开，剑灵是**常驻**地持续开火。
+  {
+    id: 'shop_metal6', name: '剑灵随行', desc: '金行：召唤剑灵随行，自动索敌',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_metal6', element: 'metal', name: '剑灵随行',
+      trigger: 'auto', interval: 12, type: 'summon',
+      damageMul: 0.55,
+      desc: '召唤剑灵随行10秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3）',
+    } },
+  },
+  // 水：聚引场 —— 纯功能场域，零伤害。
+  // 它自己几乎不产生收益，价值全部来自「让别的法术更容易命中」：
+  // 聚怪之后一次范围法术 / 一次五行反应能覆盖的目标数直接翻倍。
+  // 这是设计文档里明确要留的「构筑胶水」，不能靠加伤害来让它显得有用。
+  {
+    id: 'shop_water4', name: '聚引场', desc: '水行：生成聚引场，把敌人拉向一点',
+    rarity: 'epic', maxStacks: 8,
+    effect: { unlockSpell: {
+      id: 'shop_water4', element: 'water', name: '聚引场',
+      trigger: 'auto', interval: 7, type: 'pullField',
+      desc: '每7秒在最近敌群处生成聚引场，把范围内敌人拉向场心（零伤害）',
     } },
   },
 ];

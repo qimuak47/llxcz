@@ -17,6 +17,10 @@ import { ArenaPlayer } from '../entities/ArenaPlayer';
 import { ArenaEnemy } from '../entities/ArenaEnemy';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
+import { SwordSpiritGroup } from '../entities/SwordSpirit';
+import { PullField } from '../entities/PullField';
+import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
+import { BOUNCE_SWORD, FROST_TRAIL } from '../systems/SpellConstants';
 import { PlayerStats } from '../systems/UpgradeSystem';
 import {
   ARENA_WAVES, ARENA_W, ARENA_H, ARENA_SPIRIT_PER_KILL, ARENA_KARMA_PER_KILL,
@@ -65,6 +69,10 @@ export class ArenaScene extends Phaser.Scene {
   private spellProjectiles!: Phaser.Physics.Arcade.Group;
   /** 火焰漩涡（商店法术「火焰漩涡」命中后生成） */
   private fireVortices!: Phaser.GameObjects.Group;
+  /** 残影寒潭的冰面 / 聚引场 / 剑灵：持续对象，create 清空、shutdown 销毁 */
+  private frostPatches: FrostPatch[] = [];
+  private pullFields: PullField[] = [];
+  private swordSpirits!: SwordSpiritGroup;
   private currentWave = 0;
   private waveActive = false;
   private kills = 0;
@@ -162,6 +170,10 @@ export class ArenaScene extends Phaser.Scene {
     this.enemies = this.physics.add.group();
     this.spellProjectiles = this.physics.add.group();
     this.fireVortices = this.add.group();
+    // 持续对象：数组随场景重建，必须在这里清空
+    this.frostPatches.length = 0;
+    this.pullFields.length = 0;
+    this.swordSpirits = new SwordSpiritGroup(this);
 
     this.setupOverlaps();
 
@@ -169,7 +181,15 @@ export class ArenaScene extends Phaser.Scene {
     this.joystick = new VirtualJoystick(this);
     // 同 GameScene：全局监听器需在 shutdown 显式卸载，否则场景关闭后仍会触发
     this.scale.on('resize', this.onViewportResize);
-    this.events.once('shutdown', () => this.scale.off('resize', this.onViewportResize));
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', this.onViewportResize);
+      // 持续对象主动销毁：Phaser 复用同一场景实例，留着就是拿着已销毁的贴图
+      for (const p of this.frostPatches) p.destroy();
+      this.frostPatches.length = 0;
+      for (const f of this.pullFields) f.destroy();
+      this.pullFields.length = 0;
+      this.swordSpirits.clear();
+    });
 
     this.createHud();
     this.createEvents();
@@ -385,6 +405,13 @@ export class ArenaScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.vx, effect.vy, effect.damage, element,
         );
         if (element === 'metal') proj.maxPierceOverride = 3;
+        // 回旋飞剑：两场景同一份实现（反弹次数 / 重复命中冷却都在弹体上）
+        if (effect.bounces && effect.bounces > 0) {
+          proj.setHitRadius(BOUNCE_SWORD.hitRadius);
+          proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
+        } else if (effect.hitRadius) {
+          proj.setHitRadius(effect.hitRadius);
+        }
         this.addProjectile(proj, effect.vx, effect.vy);
         break;
       }
@@ -549,12 +576,37 @@ export class ArenaScene extends Phaser.Scene {
         }
         break;
       }
+      case 'frostPatch': {
+        if (this.frostPatches.length >= FROST_TRAIL.maxPatches) {
+          this.frostPatches.shift()?.destroy();
+        }
+        this.frostPatches.push(new FrostPatch(
+          this, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
+        ));
+        break;
+      }
+      case 'summon': {
+        this.swordSpirits.summon(
+          effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
+        );
+        break;
+      }
+      case 'pullField': {
+        this.pullFields.push(new PullField(
+          this, effect.x, effect.y, effect.radius, effect.duration,
+          effect.pull, effect.tangentMul, null,
+        ));
+        break;
+      }
     }
-    this.drawCastFx(
-      effect.kind === 'mark' ? this.player.x : effect.x,
-      effect.kind === 'mark' ? this.player.y : effect.y,
-      element,
-    );
+    // 冰面每秒铺 4 块，每次再叠一圈施法光效会把地面糊成一片 —— 它自带落冰动画
+    if (effect.kind !== 'frostPatch') {
+      this.drawCastFx(
+        effect.kind === 'mark' ? this.player.x : effect.x,
+        effect.kind === 'mark' ? this.player.y : effect.y,
+        element,
+      );
+    }
   }
 
   /**
@@ -989,6 +1041,9 @@ export class ArenaScene extends Phaser.Scene {
     const nearest = this.findNearestEnemy(this.player.x, this.player.y);
     this.player.update(dt, dx, dy, nearest);
 
+    // 剑灵随行：绕玩家转 + 自动索敌（与主线共用同一份实现）
+    this.swordSpirits.update(dt, this.player.x, this.player.y, nearest);
+
     // 法宝主动特效
     this.updateTreasureSpecials(dt);
 
@@ -1016,6 +1071,20 @@ export class ArenaScene extends Phaser.Scene {
       if (!v.active) continue;
       v.update(dt);
       if (v.active) v.applyEffect(this.livingEnemies(), dt);
+    }
+
+    // 地面场域（冰面 / 聚引场）：有效期与结算全走 update(dt)
+    const fieldTargets = this.livingEnemies();
+    for (const p of this.frostPatches) p.update(dt, fieldTargets as FrostTarget[]);
+    for (let i = this.frostPatches.length - 1; i >= 0; i--) {
+      if (!this.frostPatches[i].active) this.frostPatches.splice(i, 1);
+    }
+    for (const f of this.pullFields) {
+      f.update(dt);
+      if (f.active) f.applyEffect(fieldTargets, dt);
+    }
+    for (let i = this.pullFields.length - 1; i >= 0; i--) {
+      if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
 
     // 波次完成（玩家死亡已在方法开头结算）

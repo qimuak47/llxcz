@@ -9,12 +9,13 @@ import { COLORS } from '../utils/colors';
 import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../systems/UpgradeSystem';
 import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
-import { DebuffSystem, IDebuffable } from '../systems/DebuffSystem';
+import { DebuffSystem, IDebuffable, RUST_DEBUFF } from '../systems/DebuffSystem';
 import {
   planSpell, MAIN_SPELL_TUNING, getTriggerCooldown, getDeflectCooldown,
   findDeflectSpell,
   SelfSpellEffect, SpellPoint, SpellTrigger, WorldSpellEffect,
 } from '../systems/SpellRuntime';
+import { FROST_TRAIL } from '../systems/SpellConstants';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
@@ -53,6 +54,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public rustSlowMul = 1.0;
   /** 攻击计时器（秒） */
   private attackTimer = 0;
+  /** 残影寒潭：距下一块冰面的剩余时间（秒） */
+  private frostStepTimer = 0;
+  /** 残影寒潭：已静止时长（秒），到 idleDelay 炸一次霜爆 */
+  private frostIdleTimer = 0;
   /** 磁暴计时器（秒） */
   private stormTimer = 0;
   /** 受伤无敌时间 */
@@ -318,10 +323,41 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
           this.castSpell(spell, nearestEnemy);
         }
       }
+      // 移动即施法（残影寒潭）：节奏由位移状态决定，不看 interval
+      this.updateFrostTrail(dt, nearestEnemy);
+    } else {
+      // 眩晕期间不积累「静止"计时，否则解控那一帧会立刻炸一发 ——
+      // 那不是玩家站桩换来的，是程序替他攒的。
+      this.frostStepTimer = 0;
+      this.frostIdleTimer = 0;
     }
 
     // 更新视觉
     this.updateVisual(dt);
+  }
+
+  /**
+   * 施加锈蚀（层叠式）：每层减速 8%、削防 10%，持续 15 秒，上限 10 层。
+   *
+   * 这是唯一的施加入口 —— 水行神使散弹与玄水蟹钳击都必须调它。
+   * 之前这段逻辑内联在 GameScene 的弹体命中回调里，第二个施加方（玄水蟹）
+   * 要么复制一份、要么改不动；复制一份就意味着「记录基准防御」的时机
+   * 与 `clearRust` 的复位口径迟早会对不上。
+   *
+   * @param stacks 本次叠加层数（默认 1）
+   */
+  public applyRust(stacks = 1): void {
+    if (this.rustStacks === undefined) {
+      this.rustStacks = 0;
+      // 记录锈蚀前的固定防御总量（基础 + 法宝/升级），临时防御不参与
+      this.rustBaseDefense = this.defense.defense + (this.defense.extraDefense ?? 0);
+    }
+    const next = Math.min(RUST_DEBUFF.maxStacks, this.rustStacks + Math.max(1, Math.floor(stacks)));
+    this.rustStacks = next;
+    const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
+    this.defense.defense = Math.max(0, this.rustBaseDefense - defReduction);
+    this.rustTimer = RUST_DEBUFF.duration;
+    this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
   }
 
   /**
@@ -384,13 +420,56 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     nearest: Phaser.Math.Vector2 | null,
     source: SpellTrigger = 'auto',
     origin?: SpellPoint,
+    opts?: { moving?: boolean; yOffset?: number },
   ): void {
     const plan = planSpell(spell, this.stats, {
-      x: this.x, y: this.y, nearest, source, origin,
+      x: this.x,
+      // 贴地类法术（冰面 / 霜爆）要落在脚下而不是身体中心：
+      // 判定圈与视觉必须同一个圆心，否则玩家会觉得"冰结在半空中"
+      y: this.y + (opts?.yOffset ?? 0),
+      nearest, source, origin, moving: opts?.moving,
     }, MAIN_SPELL_TUNING);
 
     for (const effect of plan.self) this.applySelfSpellEffect(effect);
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
+  }
+
+  /**
+   * 残影寒潭的节奏控制：**走位决定形态**。
+   *
+   * 移动 → 每 `stepInterval` 秒在脚下留一块冰面（零伤害、只减速）；
+   * 静止 → 攒满 `idleDelay` 秒炸一次环形霜爆（吃面板伤害 + 更强减速）。
+   *
+   * 为什么不用 interval 计时器：它有两套节奏，而且哪一套生效取决于玩家，
+   * 不是取决于时间。写成 auto + interval 等于把它退化成「每 N 秒一次范围伤害」。
+   */
+  private updateFrostTrail(dt: number, nearest: Phaser.Math.Vector2 | null): void {
+    const spell = this.stats.spells.find(s => s.type === 'frostTrail');
+    if (!spell) {
+      this.frostStepTimer = 0;
+      this.frostIdleTimer = 0;
+      return;
+    }
+    if (this.animMoving) {
+      this.frostIdleTimer = 0;
+      this.frostStepTimer -= dt;
+      if (this.frostStepTimer > 0) return;
+      // 起步的第一帧 timer 为 0（或负），会立刻落第一块 —— 这是有意的：
+      // 起步延迟 0.25 秒会让玩家觉得「刚走的那一步漏了」。
+      this.frostStepTimer = FROST_TRAIL.stepInterval;
+      this.castSpell(spell, nearest, 'passive', undefined, {
+        moving: true, yOffset: PLAYER_FOOT_OFFSET,
+      });
+      return;
+    }
+    // 静止：重置铺冰节奏，攒霜爆
+    this.frostStepTimer = 0;
+    this.frostIdleTimer += dt;
+    if (this.frostIdleTimer < FROST_TRAIL.idleDelay) return;
+    this.frostIdleTimer = 0;
+    this.castSpell(spell, nearest, 'passive', undefined, {
+      moving: false, yOffset: PLAYER_FOOT_OFFSET,
+    });
   }
 
   /** 自身类法术效果（治疗 / 加速 / 护盾 / 自损）由施法者结算，场景只负责表现 */

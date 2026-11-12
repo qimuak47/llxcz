@@ -1,0 +1,282 @@
+/**
+ * 剑灵随行 · 召唤单位。
+ *
+ * 机制定位（设计文档 B5）：**成长方向是「更多输出点」，不是「更高的数字」**。
+ * 叠加层数只增加剑灵数量（上限 3），每一发的伤害固定。
+ * 因此它和「千机飞刃」的差别不是数值而是形状：飞刃每次施法摊开一次，
+ * 剑灵是常驻在场上持续开火 —— 玩家可以继续走位，输出不停。
+ *
+ * 生命周期：
+ *   - 由场景持有的 SwordSpiritGroup 统一 `update(dt)`；
+ *   - 到期由自己淡出并销毁贴图，`active=false` 后由宿主从数组里剔除；
+ *   - 场景 shutdown 时宿主调 `destroy()`（幂等）。
+ *
+ * 时间推进一律走 dt：不用 `delayedCall` 排开火节奏，否则掉帧时
+ * 射速会随帧率下降（项目已有过一次同类事故，见火行符箓注释）。
+ */
+import Phaser from 'phaser';
+import { Element } from '../systems/ElementSystem';
+import { WORLD_DEPTH } from '../utils/depth';
+import { addInkOutline, bakeArt } from '../utils/artCache';
+import { SWORD_SPIRIT } from '../systems/SpellConstants';
+
+/** 剑灵纹理画布边长 */
+const ART_SIZE = 96;
+/** 剑体朝向：画布内向右 */
+const ART_HALF = ART_SIZE / 2;
+
+/** 剑灵配色：剑身银白、剑格金、灵尾淡青 —— 与庚金剑气（纯银）区分开 */
+const SPIRIT_BLADE = 0xf2f7ff;
+const SPIRIT_EDGE = 0xb9c7d6;
+const SPIRIT_GOLD = 0xd9b45a;
+const SPIRIT_WISP = 0xbfe6ff;
+
+/**
+ * 绘制一把「灵体飞剑」：剑尖朝右。
+ *
+ * 与小尺寸人形一样，细节必须收敛：这枚贴图在屏幕上只显示约 28px，
+ * 多一根飘带就变成一团白点。可读的部分只有三块 ——
+ * 尖（三角）、身（渐窄的长条）、尾（两条向内卷的灵尾）。
+ */
+function drawSpirit(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const tipX = cx + 30;
+  const guardX = cx - 4;
+  const tailX = cx - 18;
+
+  // 灵尾：两条向后卷的淡青飘带（先画，压在剑身之下）
+  for (const s of [-1, 1]) {
+    const pts: Phaser.Types.Math.Vector2Like[] = [];
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
+      pts.push({
+        x: tailX - 22 * t,
+        y: cy + s * (2 + Math.sin(t * Math.PI * 1.3) * 7) + s * t * 4,
+      });
+    }
+    g.lineStyle(3.2, SPIRIT_WISP, 0.55);
+    g.beginPath();
+    g.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+    g.strokePath();
+  }
+
+  // 剑身：从剑格到剑尖逐渐收窄的四边形
+  const halfW = 5.2;
+  g.fillStyle(SPIRIT_BLADE, 1);
+  g.fillPoints([
+    { x: guardX, y: cy - halfW },
+    { x: tipX, y: cy },
+    { x: guardX, y: cy + halfW },
+    { x: guardX - 3, y: cy },
+  ], true);
+  // 中脊：一道暗边，让它不像一根白棍
+  g.lineStyle(1.4, SPIRIT_EDGE, 0.9);
+  g.lineBetween(guardX, cy, tipX - 3, cy);
+
+  // 剑格：斜置的短金条（正面看是菱形）
+  g.fillStyle(SPIRIT_GOLD, 1);
+  g.fillPoints([
+    { x: guardX + 2, y: cy - 9 },
+    { x: guardX + 6, y: cy },
+    { x: guardX + 2, y: cy + 9 },
+    { x: guardX - 2, y: cy },
+  ], true);
+
+  // 剑柄 + 剑首
+  g.fillStyle(SPIRIT_EDGE, 1);
+  g.fillRect(tailX, cy - 2, guardX - tailX - 1, 4);
+  g.fillStyle(SPIRIT_GOLD, 1);
+  g.fillCircle(tailX - 1, cy, 3.2);
+}
+
+function spiritTexture(scene: Phaser.Scene): string {
+  const base = bakeArt(scene, 'metal/swordSpirit', ART_SIZE, (g, cx, cy) => {
+    drawSpirit(g, cx, cy);
+  });
+  return addInkOutline(scene, base);
+}
+
+/** 一把剑灵。由 SwordSpiritGroup 统一管理与更新 */
+export class SwordSpirit {
+  public active = true;
+
+  private readonly scene: Phaser.Scene;
+  private readonly img: Phaser.GameObjects.Image;
+  private readonly damage: number;
+  private readonly element: Element;
+
+  private life: number;
+  private readonly maxLife: number;
+  /** 环绕相位（弧度） */
+  private phase: number;
+  /** 实际位置（对玩家位置做平滑跟随，避免瞬移） */
+  private x: number;
+  private y: number;
+  private fireTimer: number;
+  private bob: number;
+
+  constructor(
+    scene: Phaser.Scene, px: number, py: number,
+    damage: number, element: Element, duration: number, slot: number, total: number,
+  ) {
+    this.scene = scene;
+    this.damage = damage;
+    this.element = element;
+    this.life = duration;
+    this.maxLife = duration;
+    // 槽位错开相位：三只剑灵齐刷刷叠在一个角度上会读成"一把大剑"
+    this.phase = (slot / Math.max(1, total)) * Math.PI * 2;
+    this.x = px + Math.cos(this.phase) * SWORD_SPIRIT.orbitRadius;
+    this.y = py + Math.sin(this.phase) * SWORD_SPIRIT.orbitRadius;
+    // 首发错峰：刚召唤出来不要三只同时开火
+    this.fireTimer = SWORD_SPIRIT.fireInterval * (0.35 + slot * 0.22);
+    this.bob = Math.random() * Math.PI * 2;
+
+    this.img = scene.add.image(this.x, this.y, spiritTexture(scene))
+      .setDepth(WORLD_DEPTH.FX_TOP)
+      .setScale(0);
+    // 出现：从 0 放大 + 轻微回弹
+    scene.tweens.add({
+      targets: this.img, scale: 1, duration: 260, ease: 'Back.easeOut',
+    });
+  }
+
+  /** 续命（重复施法时刷新，而不是再叠一只新的） */
+  refresh(duration: number): void {
+    this.life = Math.max(this.life, duration);
+  }
+
+  /** 重排环绕相位（剑灵数量变化时调用） */
+  setSlot(slot: number, total: number): void {
+    this.phase = (slot / Math.max(1, total)) * Math.PI * 2;
+  }
+
+  /**
+   * @param px,py    玩家位置（剑灵绕它转）
+   * @param target   最近的敌方目标；null 表示不出手
+   */
+  update(dt: number, px: number, py: number, target: { x: number; y: number } | null): void {
+    if (!this.active) return;
+
+    this.life -= dt;
+    if (this.life <= 0) {
+      this.die();
+      return;
+    }
+
+    // 环绕：相位匀速推进，半径固定。加减速交给平滑跟随，
+    // 于是玩家跑动时剑灵会"拖"在后面，停下时追上来 —— 读起来像活的。
+    this.phase += SWORD_SPIRIT.orbitSpeed * dt;
+    this.bob += dt * 2.4;
+    const tx = px + Math.cos(this.phase) * SWORD_SPIRIT.orbitRadius;
+    // 漂浮在身体上方一点：剑灵不该像贴地法阵那样趴在地上
+    const ty = py - 16 + Math.sin(this.phase) * SWORD_SPIRIT.orbitRadius * 0.72 + Math.sin(this.bob) * 3;
+    const k = Math.min(1, dt * 7);
+    this.x += (tx - this.x) * k;
+    this.y += (ty - this.y) * k;
+
+    // 尾段淡出
+    const fade = this.life < 0.7 ? this.life / 0.7 : 1;
+    this.img.setAlpha(fade);
+    this.img.setPosition(this.x, this.y);
+
+    // 朝向：优先看目标，没有目标就看飞行方向
+    const faceX = target ? target.x - this.x : Math.cos(this.phase + Math.PI / 2);
+    const faceY = target ? target.y - this.y : Math.sin(this.phase + Math.PI / 2);
+    if (Math.abs(faceX) + Math.abs(faceY) > 0.01) {
+      this.img.setRotation(Math.atan2(faceY, faceX));
+    }
+
+    this.fireTimer -= dt;
+    if (this.fireTimer > 0 || !target) return;
+    const dx = target.x - this.x;
+    const dy = target.y - this.y;
+    if (dx * dx + dy * dy > SWORD_SPIRIT.searchRadius * SWORD_SPIRIT.searchRadius) return;
+
+    this.fireTimer = SWORD_SPIRIT.fireInterval;
+    const a = Math.atan2(dy, dx);
+    // 走场景已有的 spell-effects 通道：剑灵的飞剑与其它法术弹体是同一种东西，
+    // 不需要为它单开一条命中/结算路径。
+    this.scene.events.emit('spell-effects', [{
+      kind: 'projectile' as const,
+      x: this.x, y: this.y,
+      vx: Math.cos(a) * SWORD_SPIRIT.boltSpeed,
+      vy: Math.sin(a) * SWORD_SPIRIT.boltSpeed,
+      damage: this.damage,
+      element: this.element,
+      hitRadius: SWORD_SPIRIT.boltHitRadius,
+    }]);
+  }
+
+  private die(): void {
+    if (!this.active) return;
+    this.active = false;
+    const img = this.img;
+    const scene = this.scene;
+    scene.tweens.add({
+      targets: img,
+      alpha: 0,
+      scale: 0.4,
+      duration: Math.min(260, this.maxLife * 1000),
+      ease: 'Sine.easeIn',
+      onComplete: () => { if (img.active) img.destroy(); },
+    });
+  }
+
+  destroy(): void {
+    this.active = false;
+    if (this.img.active) this.img.destroy();
+  }
+}
+
+/**
+ * 剑灵宿主：把「维持 N 只、刷新寿命、每帧更新、场景关闭清理」的样板
+ * 收在一处，两个场景各持一个实例即可。
+ *
+ * 不把这段逻辑复制进两个场景，是因为它包含一条容易写错的状态机：
+ * 数量变化时要**重排所有剑灵的相位**，否则从 1 只涨到 3 只时，
+ * 前两只不会让位，新来的那只只能挤在旧相位上。
+ */
+export class SwordSpiritGroup {
+  private list: SwordSpirit[] = [];
+  private readonly scene: Phaser.Scene;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+  }
+
+  /** 按召唤效果维持指定数量（幂等：重复召唤只刷新寿命与数量） */
+  summon(
+    px: number, py: number,
+    count: number, damage: number, element: Element, duration: number,
+  ): void {
+    const want = Math.max(1, Math.min(SWORD_SPIRIT.maxCount, count));
+    // 多余的淡出（不直接销毁，避免"凭空消失"）
+    while (this.list.length > want) {
+      this.list.pop()!.destroy();
+    }
+    while (this.list.length < want) {
+      this.list.push(new SwordSpirit(
+        this.scene, px, py, damage, element, duration, this.list.length, want,
+      ));
+    }
+    for (const s of this.list) s.refresh(duration);
+    // 数量变化后重排相位
+    this.list.forEach((s, i) => s.setSlot(i, this.list.length));
+  }
+
+  update(dt: number, px: number, py: number, target: { x: number; y: number } | null): void {
+    if (this.list.length === 0) return;
+    for (const s of this.list) s.update(dt, px, py, target);
+    // 到期的剑灵自行淡出，这里只把它从管理列表里剔除
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      if (!this.list[i].active) this.list.splice(i, 1);
+    }
+  }
+
+  /** 场景 shutdown 时调用（幂等） */
+  clear(): void {
+    for (const s of this.list) s.destroy();
+    this.list.length = 0;
+  }
+}

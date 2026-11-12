@@ -11,7 +11,7 @@ import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { boltAuraTexture } from '../systems/SpellFx';
 
-import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS } from '../systems/SpellConstants';
+import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS, BOUNCE_SWORD } from '../systems/SpellConstants';
 
 /** 投射物默认的圆形判定半径（纹理 1×1，半径即判定半径） */
 const BASE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS;
@@ -98,6 +98,20 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public playerPos?: { x: number; y: number };
   public retargetTimer = 0;
 
+  // --- 回旋飞剑（A3）---
+  /** 剩余反弹次数；0 = 普通弹体（行为与既有法术完全一致） */
+  public bouncesLeft = 0;
+  /** 同一目标的重复命中冷却（秒）；仅 bouncesLeft > 0 时生效 */
+  public rehitCooldown = 0;
+  /** 视觉：旋转的三叶刀轮 */
+  public isBouncingSword = false;
+  /**
+   * 按目标计时的重复命中冷却。
+   * 普通弹体用 `hitSet` 做**永久**去重（同一发打不到同一只第二次），
+   * 但回旋飞剑的整个机制就是「不同时刻重复命中」，因此两条路径必须分开。
+   */
+  private rehitTimers: Map<Phaser.GameObjects.GameObject, number> = new Map();
+
   // --- 敌方投射物对玩家的附加效果 ---
   public applyRust = false;
   public applyStun = false;
@@ -153,9 +167,86 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     body.setVelocity(vx, vy);
   }
 
+  /**
+   * 设为回旋飞剑：可反弹 `bounces` 次，同一目标每 `rehit` 秒最多命中一次。
+   *
+   * 寿命单独给（默认 2 秒太短，弹体还没来得及弹几次就消失了）。
+   * 不设 `maxPierceOverride` 为 999 —— 反弹次数耗尽后它应当被一次命中正常消耗掉，
+   * 而不是继续穿透。
+   */
+  setBouncing(bounces: number, rehit: number, life: number): void {
+    this.bouncesLeft = Math.max(0, Math.floor(bounces));
+    this.rehitCooldown = Math.max(0, rehit);
+    this.life = life;
+    this.isBouncingSword = true;
+  }
+
+  /**
+   * 沿「目标 → 弹体」的法线反射速度。
+   * 只在该方向确实"撞上去"（v·n < 0）时才翻，否则会出现
+   * 「刚弹开又被翻回来」的抖动，弹体会粘在敌人身上。
+   */
+  private reflectOff(p: { x: number; y: number }): void {
+    if (this.bouncesLeft <= 0) return;
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    if (!body) return;
+    let vx = body.velocity.x;
+    let vy = body.velocity.y;
+    let nx = this.x - p.x;
+    let ny = this.y - p.y;
+    const nl = Math.hypot(nx, ny);
+    if (nl < 0.001) {
+      // 正中重叠（理论上进不来，因为判定圈有半径）：直接原路返回
+      nx = -vx;
+      ny = -vy;
+    } else {
+      nx /= nl;
+      ny /= nl;
+    }
+    const dot = vx * nx + vy * ny;
+    if (dot >= 0) return;
+    vx -= 2 * dot * nx;
+    vy -= 2 * dot * ny;
+    body.setVelocity(vx, vy);
+    this.angle2 = Math.atan2(vy, vx);
+    this.bouncesLeft--;
+  }
+
+  /** 撞世界边界反弹（只对回旋飞剑生效） */
+  private reflectOnBounds(): void {
+    if (this.bouncesLeft <= 0) return;
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    if (!body) return;
+    const b = this.scene.physics.world.bounds;
+    const m = BOUNCE_SWORD.wallMargin;
+    let vx = body.velocity.x;
+    let vy = body.velocity.y;
+    let hit = false;
+    if (this.x <= b.x + m && vx < 0) { vx = -vx; hit = true; }
+    else if (this.x >= b.right - m && vx > 0) { vx = -vx; hit = true; }
+    if (this.y <= b.y + m && vy < 0) { vy = -vy; hit = true; }
+    else if (this.y >= b.bottom - m && vy > 0) { vy = -vy; hit = true; }
+    if (!hit) return;
+    body.setVelocity(vx, vy);
+    this.angle2 = Math.atan2(vy, vx);
+    this.bouncesLeft--;
+  }
+
   update(dt: number): void {
     this.life -= dt;
     this.flightTime += dt;
+
+    // 回旋飞剑：先推进重复命中冷却，再处理边界反弹
+    if (this.bouncesLeft > 0) {
+      if (this.rehitTimers.size > 0) {
+        for (const [k, v] of this.rehitTimers) {
+          const next = v - dt;
+          if (next <= 0) this.rehitTimers.delete(k);
+          else this.rehitTimers.set(k, next);
+        }
+      }
+      this.reflectOnBounds();
+    }
 
     // 木行神使符箓追踪：每0.5秒重新瞄准玩家（由GameScene设置retargetTimer和playerPos）
     if (this.isWoodTalisman && this.playerPos) {
@@ -275,6 +366,16 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   /** 命中敌人处理，返回 true 表示已命中过或已销毁（不应再造成伤害） */
   onHit(enemy: Phaser.GameObjects.GameObject): boolean {
+    // 回旋飞剑走独立的去重路径：命中即反弹，不用永久 hitSet。
+    // 冷却中的目标返回 true（让调用方跳过伤害），冷却结束可再次命中。
+    if (this.bouncesLeft > 0) {
+      const cd = this.rehitTimers.get(enemy) ?? 0;
+      if (cd > 0) return true;
+      this.rehitTimers.set(enemy, this.rehitCooldown);
+      this.reflectOff(enemy as unknown as { x: number; y: number });
+      return false;
+    }
+
     if (this.hitSet.has(enemy)) return true;  // 已命中过，返回true阻止重复伤害
     this.hitSet.add(enemy);
 
@@ -330,6 +431,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     if (this.isFlame) return 1.5;
     if (this.isBigIce) return 1.4;
     if (this.isIceNeedle) return 0.7;
+    if (this.isBouncingSword) return 1.15;
     if (this.isFireball || this.isFireballVisual) return 1.35;
     return 0.85;
   }
@@ -516,6 +618,27 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       this.gfx.fillCircle(this.x, this.y, r * 0.34);
       this.gfx.fillStyle(COLORS.WHITE, 1);
       this.gfx.fillCircle(this.x, this.y, r * 0.16);
+    } else if (this.isBouncingSword) {
+      // 回旋飞剑：三叶旋转刀轮。用旋转而不是沿飞行方向画剑身 ——
+      // 它每 0.3 秒就可能改一次方向，画成"剑尖朝前"会读成抽搐。
+      const rot = this.flightTime * 17;
+      this.gfx.fillStyle(ELEMENT_COLORS.metal, 0.16);
+      this.gfx.fillCircle(this.x, this.y, 19);
+      for (let i = 0; i < 3; i++) {
+        const a = rot + (i / 3) * Math.PI * 2;
+        const bx = this.x + Math.cos(a) * 3.5;
+        const by = this.y + Math.sin(a) * 3.5;
+        const tx = this.x + Math.cos(a) * 15;
+        const ty = this.y + Math.sin(a) * 15;
+        const nx = -Math.sin(a) * 4;
+        const ny = Math.cos(a) * 4;
+        this.gfx.fillStyle(COLORS.WHITE, 0.95);
+        this.gfx.fillTriangle(tx, ty, bx + nx, by + ny, bx - nx, by - ny);
+        this.gfx.lineStyle(1, COLORS.ELEMENT_METAL, 0.85);
+        this.gfx.strokeTriangle(tx, ty, bx + nx, by + ny, bx - nx, by - ny);
+      }
+      this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
+      this.gfx.fillCircle(this.x, this.y, 3);
     } else if (isPillar) {
       // 石柱：旋转的岩石块（视觉大小与碰撞体48一致）
       const rot = this.flightTime * 8;

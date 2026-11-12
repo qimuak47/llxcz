@@ -12,14 +12,18 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
+import { BOUNCE_SWORD, FROST_TRAIL } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import { Envoy, ENVOY_WATER_RUST } from '../entities/Envoy';
+import { Envoy } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
 import { Shop } from '../entities/Shop';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
+import { SwordSpiritGroup } from '../entities/SwordSpirit';
+import { PullField } from '../entities/PullField';
+import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import {
   createInitialStats, applyUpgrade, rollUpgrades,
@@ -39,7 +43,7 @@ import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { spawnThornBurst } from '../systems/ThornBurst';
 import { checkSynthesizable, executeSynthesis, RECIPES, Recipe } from '../systems/SynthesisSystem';
-import { DebuffSystem } from '../systems/DebuffSystem';
+import { DebuffSystem, RUST_DEBUFF } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
 import { levelAuraScale, xpNeededAtLevel } from '../systems/PlayerGrowth';
@@ -300,6 +304,16 @@ export class GameScene extends Phaser.Scene {
   private gems!: Phaser.GameObjects.Group;
   private shops!: Phaser.GameObjects.Group;       // 商店
   private fireVortices!: Phaser.GameObjects.Group; // 火焰漩涡
+  /**
+   * 残影寒潭的地面冰面（最多 FROST_TRAIL.maxPatches 块）。
+   * 收进数组、create 清空、shutdown 销毁 —— 与所有持续对象同一套约定：
+   * Phaser 重开一局复用同一场景实例，不清就会拿着已销毁的贴图。
+   */
+  private frostPatches: FrostPatch[] = [];
+  /** 聚引场（零伤害场域） */
+  private pullFields: PullField[] = [];
+  /** 剑灵随行：数量 / 相位 / 清理由宿主类统一管（与竞技场共用同一份实现） */
+  private swordSpirits!: SwordSpiritGroup;
   /** 在飞的火行符箓（dt 驱动，见 updateFireTalismans） */
   private fireTalismans: FireTalisman[] = [];
   /** 活着的坊市指引箭头（dt 驱动，见 updateShopArrows） */
@@ -624,6 +638,10 @@ export class GameScene extends Phaser.Scene {
     this.gems = this.add.group();
     this.shops = this.add.group();
     this.fireVortices = this.add.group();
+    // 持续对象：数组随场景重建，必须在这里清空
+    this.frostPatches.length = 0;
+    this.pullFields.length = 0;
+    this.swordSpirits = new SwordSpiritGroup(this);
 
     // 输入
     this.joystick = new VirtualJoystick(this);
@@ -644,6 +662,12 @@ export class GameScene extends Phaser.Scene {
       // 指引箭头是 Graphics，主动销毁一次更保险（场景销毁顺序不一定覆盖）
       for (const a of this.shopArrows) a.gfx?.destroy();
       this.shopArrows.length = 0;
+      // 地面场域与召唤物：主动销毁，避免重开一局后拿着已销毁的显示对象
+      for (const p of this.frostPatches) p.destroy();
+      this.frostPatches.length = 0;
+      for (const f of this.pullFields) f.destroy();
+      this.pullFields.length = 0;
+      this.swordSpirits.clear();
       this.setHudVisible(true);
       // UIScene 由本场景 launch 启动，必须随之停止。否则它会成为孤儿场景：
       // 仍在响应点击、并向已关闭的 GameScene 发事件，导致运行时报错。
@@ -1100,8 +1124,12 @@ export class GameScene extends Phaser.Scene {
         // 燃烧2秒（dps按玩家最大生命5%）
         p.applyBurn(p.stats.maxHp * 0.05, 2);
       } else if (e.kind === 'crab') {
-        // 蟹钳夹住：减速40%，1.2秒（配合它的高接触伤害，被夹住很痛）
-        p.applySlow(0.6, 1.2);
+        // 蟹钳夹住并锈蚀：施加一层锈蚀（减速 + 削防，见 RUST_DEBUFF）。
+        // 原先只挂一个 1.2 秒的减速 —— 那与妖兔、雷羽枭的附加效果同构，
+        // 玄水蟹作为「水行甲壳肉盾」就只剩下「血厚」这一个特征。
+        // 锈蚀是唯一会削玩家防御的 debuff，且可叠到 10 层：
+        // 被它钳住几次之后，后续每一次接触伤害都会更痛，逼玩家先清它。
+        p.applyRust(1);
       } else if (e.kind === 'owl') {
         // 雷羽枭：贴脸时用爪，0.15 秒僵直
         DebuffSystem.applyDebuff(p.debuffContainer, 'stun', 0.15);
@@ -1186,20 +1214,9 @@ export class GameScene extends Phaser.Scene {
       if ((p as any).applyPoisonOnHit) {
         pl.applyPoison?.((p as any).poisonRatio ?? 0.03, (p as any).poisonDuration ?? 20);
       }
-      // 水行神使散弹附加锈蚀debuff（层数/减速/降防/持续时间见 ENVOY_WATER_RUST）
+      // 水行神使散弹附加锈蚀debuff（层数/减速/降防/持续时间见 RUST_DEBUFF）
       if ((p as any).applyRust) {
-        if (pl.rustStacks === undefined) {
-          pl.rustStacks = 0;
-          // 记录锈蚀前的固定防御总量（基础 + 法宝/升级），临时防御不参与
-          pl.rustBaseDefense = pl.defense.defense + (pl.defense.extraDefense ?? 0);
-        }
-        if (pl.rustStacks < ENVOY_WATER_RUST.maxStacks) {
-          pl.rustStacks++;
-          const defReduction = pl.rustBaseDefense * ENVOY_WATER_RUST.defensePerStack * pl.rustStacks;
-          pl.defense.defense = Math.max(0, pl.rustBaseDefense - defReduction);
-        }
-        pl.rustTimer = ENVOY_WATER_RUST.duration;
-        pl.rustSlowMul = 1 - ENVOY_WATER_RUST.slowPerStack * pl.rustStacks;
+        pl.applyRust(1);
       }
       // 水行神使散弹附加减速（旧逻辑保留给其他用途）
       if ((p as any).applySlowOnHit) {
@@ -2681,6 +2698,19 @@ export class GameScene extends Phaser.Scene {
     for (const effect of effects) this.applySpellEffect(effect);
   }
 
+  /**
+   * 收下一块冰面，并按上限淘汰最老的一块。
+   *
+   * 实测正常节奏下同屏只有约 12 块（0.25 秒一块 × 3 秒存活），到不了 24；
+   * 这个上限是防御性的 —— 万一某一帧 dt 异常，也不会让数组无限增长。
+   */
+  private pushFrostPatch(patch: FrostPatch): void {
+    if (this.frostPatches.length >= FROST_TRAIL.maxPatches) {
+      this.frostPatches.shift()?.destroy();
+    }
+    this.frostPatches.push(patch);
+  }
+
   private applySpellEffect(effect: WorldSpellEffect): void {
     switch (effect.kind) {
       case 'projectile': {
@@ -2688,6 +2718,14 @@ export class GameScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.vx, effect.vy,
           effect.damage, effect.element, effect.poisonRatio ?? 0, effect.poisonDuration ?? 0,
         );
+        // 回旋飞剑：反弹次数 + 重复命中冷却。这两个字段缺省为 0，
+        // 因此所有既有法术仍走原来的「永久去重 + 穿透数」路径。
+        if (effect.bounces && effect.bounces > 0) {
+          proj.setHitRadius(BOUNCE_SWORD.hitRadius);
+          proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
+        } else if (effect.hitRadius) {
+          proj.setHitRadius(effect.hitRadius);
+        }
         this.spellProjectiles.add(proj);
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
         break;
@@ -2978,6 +3016,29 @@ export class GameScene extends Phaser.Scene {
           const healed = this.player.hp - before;
           if (healed >= 1) this.showHealFloat(this.player.x, this.player.y, healed);
         }
+        break;
+      }
+      case 'frostPatch': {
+        // 冰面：贴地场域，零伤害。同屏上限由 pushFrostPatch 统一截断，
+        // 因此这里不需要额外判断 —— 超过上限时最老的一块会立刻融化。
+        this.pushFrostPatch(new FrostPatch(
+          this, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
+        ));
+        break;
+      }
+      case 'summon': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 110);
+        this.swordSpirits.summon(
+          effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
+        );
+        break;
+      }
+      case 'pullField': {
+        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        this.pullFields.push(new PullField(
+          this, effect.x, effect.y, effect.radius, effect.duration,
+          effect.pull, effect.tangentMul, this.emitParticle,
+        ));
         break;
       }
     }
@@ -6249,6 +6310,10 @@ export class GameScene extends Phaser.Scene {
     // 更新玩家
     this.player.update(dt, mx, my, nearest);
 
+    // 剑灵随行：绕玩家转 + 自动索敌开火。
+    // 放在玩家更新之后，是为了让剑灵跟的是**这一帧**的位置而不是上一帧的。
+    this.swordSpirits.update(dt, this.player.x, this.player.y, nearest);
+
     // 氪命爆种计时
     if (this.player.magneticBoostTimer > 0) {
       this.player.magneticBoostTimer -= dt;
@@ -6513,6 +6578,21 @@ export class GameScene extends Phaser.Scene {
       } else {
         v.applyEffect(allEnemiesForVortex, dt);
       }
+    }
+
+    // 地面场域（冰面 / 聚引场）：有效期与结算全走 update(dt)。
+    // 目标列表直接复用上面那一份 —— 同一帧内敌人集合没有变化，不必再收集一次。
+    for (const p of this.frostPatches) p.update(dt, allEnemiesForVortex as FrostTarget[]);
+    // 冰面到期后自行淡出并把 active 置 false，这里只负责从数组里剔除
+    for (let i = this.frostPatches.length - 1; i >= 0; i--) {
+      if (!this.frostPatches[i].active) this.frostPatches.splice(i, 1);
+    }
+    for (const f of this.pullFields) {
+      f.update(dt);
+      if (f.active) f.applyEffect(allEnemiesForVortex, dt);
+    }
+    for (let i = this.pullFields.length - 1; i >= 0; i--) {
+      if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
 
     // 更新灵石

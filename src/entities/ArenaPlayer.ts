@@ -20,6 +20,8 @@ import { DebuffSystem, IDebuffable } from '../systems/DebuffSystem';
 import { Element } from '../systems/ElementSystem';
 import { sumTreasurePassiveBonus, TreasurePassiveBonus } from '../systems/TreasureSystem';
 import { ARENA_SPIRIT_REGEN_RATIO } from '../systems/ArenaConfig';
+import { FROST_TRAIL } from '../systems/SpellConstants';
+import { PLAYER_FOOT_OFFSET } from './PlayerArt';
 
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
@@ -81,6 +83,9 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
   /** 固定移速（绿日光阴）：>0 时覆盖一切乘算修正 */
   private fixedSpeedTimer = 0;
   private fixedSpeedValue = 0;
+  /** 残影寒潭：距下一块冰面的剩余时间 / 已静止时长（秒） */
+  private frostStepTimer = 0;
+  private frostIdleTimer = 0;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, stats: PlayerStats,
@@ -251,6 +256,9 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
+    // 移动即施法（残影寒潭）：与主线同一套节奏判定
+    this.updateFrostTrail(dt, nearestEnemy, moveX * moveX + moveY * moveY > 0.02);
+
     this.draw();
   }
 
@@ -294,13 +302,48 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
     nearest: Phaser.Math.Vector2 | null,
     source: SpellTrigger = 'auto',
     origin?: SpellPoint,
+    opts?: { moving?: boolean; yOffset?: number },
   ): void {
     const plan = planSpell(spell, this.stats, {
-      x: this.x, y: this.y, nearest, source, origin,
+      x: this.x, y: this.y + (opts?.yOffset ?? 0),
+      nearest, source, origin, moving: opts?.moving,
     }, ARENA_SPELL_TUNING);
 
     for (const effect of plan.self) this.applySelfSpellEffect(effect);
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
+  }
+
+  /**
+   * 残影寒潭：走位决定形态（移动铺冰面 / 静止炸霜爆）。
+   * 与主线 Player.updateFrostTrail 同一套规则，只是位移来源不同
+   * （竞技场由摇杆给的单位向量判断，主线由动画相位自带的 animMoving 判断）。
+   */
+  private updateFrostTrail(
+    dt: number, nearest: Phaser.Math.Vector2 | null, moving: boolean,
+  ): void {
+    const spell = this.stats.spells.find(s => s.type === 'frostTrail');
+    if (!spell) {
+      this.frostStepTimer = 0;
+      this.frostIdleTimer = 0;
+      return;
+    }
+    if (moving) {
+      this.frostIdleTimer = 0;
+      this.frostStepTimer -= dt;
+      if (this.frostStepTimer > 0) return;
+      this.frostStepTimer = FROST_TRAIL.stepInterval;
+      this.castSpell(spell, nearest, 'passive', undefined, {
+        moving: true, yOffset: PLAYER_FOOT_OFFSET,
+      });
+      return;
+    }
+    this.frostStepTimer = 0;
+    this.frostIdleTimer += dt;
+    if (this.frostIdleTimer < FROST_TRAIL.idleDelay) return;
+    this.frostIdleTimer = 0;
+    this.castSpell(spell, nearest, 'passive', undefined, {
+      moving: false, yOffset: PLAYER_FOOT_OFFSET,
+    });
   }
 
   /** 自身类法术效果：与主线同一套语义，只是落地到 ArenaPlayer 的 API */

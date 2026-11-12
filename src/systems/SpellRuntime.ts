@@ -23,7 +23,9 @@ import {
   getSpellDamage, getSpellHeal, getSpellInterval,
 } from './UpgradeSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
-import { ICE_NEEDLE_HIT_RADIUS } from './SpellConstants';
+import {
+  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD,
+} from './SpellConstants';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
 export type { SpellTrigger };
@@ -43,6 +45,13 @@ export interface SpellCastContext {
   source: SpellTrigger;
   /** 事件载荷位置：onDamaged 的攻击者 / onKill 的死亡点 */
   origin?: SpellPoint;
+  /**
+   * 施法者当前是否在移动。
+   * 只有「残影寒潭」这类**形态由走位决定**的法术会读它：
+   * 移动 → 铺冰面，静止 → 炸霜爆。缺省按「移动」处理（铺冰面），
+   * 因为静止形态是特例，而铺冰面是它的常态。
+   */
+  moving?: boolean;
 }
 
 /**
@@ -102,6 +111,14 @@ export type WorldSpellEffect =
       kind: 'projectile'; x: number; y: number; vx: number; vy: number;
       damage: number; element: Element;
       poisonRatio?: number; poisonDuration?: number; hitRadius?: number;
+      /**
+       * 回旋次数（缺省 0 = 普通弹体，命中即按穿透规则消失）。
+       * >0 时弹体撞到世界边界或敌人会反弹，且**不**用永久命中集合去重 ——
+       * 改用 `rehitCooldown` 的按目标计时。
+       */
+      bounces?: number;
+      /** 同一目标的重复命中冷却（秒）；仅 `bounces > 0` 时有意义 */
+      rehitCooldown?: number;
     }
   | {
       kind: 'aoe'; x: number; y: number; radius: number;
@@ -160,6 +177,31 @@ export type WorldSpellEffect =
       damage: number; element: Element;
       /** 每击杀 1 名敌人回复的最大生命比例 */
       healOnKillRatio: number;
+    }
+  /**
+   * 冰面（残影寒潭的移动形态）：贴地场域，零伤害、只减速。
+   * 单独一种 kind 而不是复用 `aoe`，因为它是**持续 3 秒的地面**，
+   * 而不是一次扩散结算 —— 套 aoe 会让「离开冰面就不再减速」这个关键手感丢失。
+   */
+  | {
+      kind: 'frostPatch'; x: number; y: number;
+      element: Element; radius: number; duration: number; slowMul: number;
+    }
+  /**
+   * 召唤（剑灵随行）：在施法者身边维持 `count` 只剑灵。
+   * 数量来自叠加层数，**伤害不随层数成长** —— 这是它区别于其它法术的成长方向。
+   */
+  | {
+      kind: 'summon'; x: number; y: number;
+      count: number; damage: number; element: Element; duration: number;
+    }
+  /**
+   * 聚引场（C3）：零伤害，只把敌人拉向场心。
+   * 它自己是构筑胶水 —— 让后续的范围法术与五行反应一次命中更多目标。
+   */
+  | {
+      kind: 'pullField'; x: number; y: number;
+      element: Element; radius: number; duration: number; pull: number; tangentMul: number;
     };
 
 export interface SpellPlan {
@@ -382,6 +424,73 @@ export function planSpell(
         x: ctx.x, y: ctx.y, radius: range,
         damage, element,
         healOnKillRatio: spell.healOnKillRatio ?? 0.02,
+      });
+      break;
+    }
+    case 'frostTrail': {
+      // 同一件法术的两种形态，由**走位**而不是计时器决定：
+      //   移动 → 脚下留一块持续 3 s 的冰面（零伤害，只减速）
+      //   静止 → 一次环形霜爆（吃面板伤害 + 更强减速）
+      // 这就是它「移动即施法」的机制格：节奏来自玩家的走位，不是 interval。
+      if (ctx.moving === false) {
+        world.push({
+          kind: 'aoe',
+          x: ctx.x, y: ctx.y, radius: range,
+          damage, element,
+          slow: { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration },
+        });
+      } else {
+        world.push({
+          kind: 'frostPatch',
+          x: ctx.x, y: ctx.y, element,
+          radius: FROST_TRAIL.patchRadius,
+          duration: FROST_TRAIL.patchDuration,
+          slowMul: FROST_TRAIL.patchSlowMul,
+        });
+      }
+      break;
+    }
+    case 'bounce': {
+      // 速度取「千机飞刃」那一档：2000 的庚金剑气弹速下，一发弹体在屏幕上
+      // 停留不到 0.3 秒，反弹三次等于看不见轨迹。
+      world.push({
+        kind: 'projectile',
+        x: ctx.x, y: ctx.y,
+        vx: Math.cos(angle) * tuning.volleySpeed,
+        vy: Math.sin(angle) * tuning.volleySpeed,
+        damage, element,
+        bounces: BOUNCE_SWORD.bounces,
+        rehitCooldown: BOUNCE_SWORD.rehitCooldown,
+      });
+      break;
+    }
+    case 'summon': {
+      // 数量 = 叠加层数（上限 3）：成长方向是「更多输出点」，不是「更高数字」。
+      const count = Math.max(1, Math.min(SWORD_SPIRIT.maxCount, stats.spellStacks[spell.id] ?? 1));
+      world.push({
+        kind: 'summon',
+        x: ctx.x, y: ctx.y,
+        count, damage, element,
+        duration: SWORD_SPIRIT.duration,
+      });
+      break;
+    }
+    case 'pullField': {
+      // 落点取最近敌人：那是怪群最密的方向。
+      // 没有目标时落在身前 —— 不要用 `target` 的 +1 兜底（会落在脚下，等于没放）。
+      const at = ctx.nearest
+        ? { x: ctx.nearest.x, y: ctx.nearest.y }
+        : {
+            x: ctx.x + Math.cos(angle) * PULL_FIELD.fallbackDistance,
+            y: ctx.y + Math.sin(angle) * PULL_FIELD.fallbackDistance,
+          };
+      world.push({
+        kind: 'pullField',
+        x: at.x, y: at.y, element,
+        radius: PULL_FIELD.radius,
+        duration: PULL_FIELD.duration,
+        pull: PULL_FIELD.pull,
+        tangentMul: PULL_FIELD.tangentMul,
       });
       break;
     }

@@ -88,14 +88,6 @@ export const ENVOY_WOOD_GRIEVOUS_REGEN_MUL = 0.2;
 /** 火行攻击附加「当前生命」的额外伤害比例 */
 export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 
-/** 水行锈蚀参数（作用于玩家） */
-export const ENVOY_WATER_RUST = {
-  maxStacks: 10,
-  slowPerStack: 0.08,
-  defensePerStack: 0.1,
-  duration: 15,
-} as const;
-
 /**
  * 图鉴 / 菜单用：取某元素神使的形象纹理。
  * 与局内共用同一份烘焙缓存（key 只含 element），不会重复占显存。

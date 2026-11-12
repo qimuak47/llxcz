@@ -13,6 +13,27 @@ export type DebuffType = 'tear' | 'stun' | 'weaken' | 'grievous';
 /** 撕裂伤害系数：每移动 20 距离造成的无视防御伤害 */
 const TEAR_DAMAGE_PER_20PX = 1.5;
 
+/**
+ * 锈蚀（作用于玩家）：层叠式削防 + 减速。
+ *
+ * 施加方有三处：水行神使的散弹、玄水蟹的钳击，以及任何想复用同一套语义的敌人。
+ * 参数放在这里而不是某个实体文件里，是因为它是**玩家侧的 debuff 模型**，
+ * 图鉴文案、Player.applyRust 与各施加点必须读同一份数，否则改一处漏一处。
+ *
+ * 防御削减按「中锈蚀前的固定防御总量」比例计算（每层 -10%），不是固定值 ——
+ * 否则后期防御成长后锈蚀会变成毫无意义的挠痒。
+ */
+export const RUST_DEBUFF = {
+  /** 层数上限 */
+  maxStacks: 10,
+  /** 每层移速 -8%（10 层 = 只剩 20% 速度） */
+  slowPerStack: 0.08,
+  /** 每层防御 -10%（相对中锈蚀前的基准） */
+  defensePerStack: 0.1,
+  /** 持续时间（秒）；每次叠层刷新 */
+  duration: 15,
+} as const;
+
 /** Debuff 实例 */
 export interface DebuffInstance {
   type: DebuffType;
