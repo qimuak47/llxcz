@@ -60,7 +60,7 @@ export interface SpellDef {
    * - `auto`：按 `interval` 周期触发（当前多数法术）。
    * - `onHit` / `onDamaged` / `onKill`：由 `Player.notifySpellTrigger` 唤起，
    *   并受 `getTriggerCooldown()` 的内置冷却与 `triggerDepth` 连锁守卫约束。
-   * - `passive`：常驻规则，不施法（如「化刃为盾」改写弹体命中结果）。
+   * - `passive`：常驻规则，不施法（如「化镜为刃」改写弹体命中结果）。
    */
   trigger: SpellTrigger;
   /** 自动触发间隔（秒）；`onDamaged` 等事件触发时用于推算内置冷却 */
@@ -77,7 +77,7 @@ export interface SpellDef {
     | 'volley'
     /** 受击反击：落点取攻击者位置而非自身（罡气反震） */
     | 'counter'
-    /** 常驻偏转：敌方弹体命中时反向飞回（本次伤害照常结算，化刃为盾） */
+    /** 常驻偏转：敌方弹体命中时反向飞回（本次伤害照常结算，化镜为刃） */
     | 'deflect'
     /** 自损爆发：先扣自身生命，再对全场结算（焚血符） */
     | 'sacrifice'
@@ -95,7 +95,7 @@ export interface SpellDef {
     | 'bounce'
     /** 召唤物：维持若干随行单位，数量随叠加层数增长（剑灵随行） */
     | 'summon'
-    /** 纯功能场域：零伤害，把敌人拉向场心（聚引场） */
+    /** 牵引场域：把敌人拉向场心，每秒附带水行伤害（聚引场） */
     | 'pullField';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
@@ -164,45 +164,45 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlock: 'chain' },
   },
   {
-    id: 'def1', name: '铜筋铁骨', desc: '防御 +3',
+    id: 'def1', name: '铜筋铁骨', desc: '防御 +4',
     rarity: 'common', maxStacks: 8,
-    effect: { defenseAdd: 3 },
+    effect: { defenseAdd: 4 },
   },
 
   // ===== 磁场领域 =====
   {
-    id: 'aura1', name: '磁场扩张', desc: '磁场领域范围 +50%',
+    id: 'aura1', name: '磁场扩张', desc: '磁场领域范围 +60%',
     rarity: 'common', maxStacks: 5,
-    effect: { auraRangeMul: 1.5 },
+    effect: { auraRangeMul: 1.6 },
   },
 
   // ===== 肉身强化 =====
   {
-    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +50',
+    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +75',
     rarity: 'common', maxStacks: 8,
-    effect: { maxHpAdd: 50 },
+    effect: { maxHpAdd: 75 },
   },
   {
-    id: 'regen1', name: '生生不息', desc: '每秒恢复 3 点生命',
+    id: 'regen1', name: '生生不息', desc: '每秒恢复 5 点生命',
     rarity: 'rare', maxStacks: 5,
-    effect: { hpRegenAdd: 3 },
+    effect: { hpRegenAdd: 5 },
   },
   {
-    id: 'move1', name: '御风而行', desc: '移动速度 +15',
+    id: 'move1', name: '御风而行', desc: '移动速度 +20',
     rarity: 'common', maxStacks: 5,
-    effect: { moveSpeedAdd: 15 },
+    effect: { moveSpeedAdd: 20 },
   },
 
   // ===== 灵石收集 =====
   {
-    id: 'pickup1', name: '磁吸之力', desc: '灵石拾取范围 +50%',
+    id: 'pickup1', name: '磁吸之力', desc: '灵石拾取范围 +75%',
     rarity: 'common', maxStacks: 4,
-    effect: { pickupRangeMul: 1.5 },
+    effect: { pickupRangeMul: 1.75 },
   },
   {
-    id: 'xp1', name: '悟道通明', desc: '经验获取 +30%',
+    id: 'xp1', name: '悟道通明', desc: '经验获取 +40%',
     rarity: 'common', maxStacks: 5,
-    effect: { xpMul: 1.30 },
+    effect: { xpMul: 1.40 },
   },
 
   // ===== 史诗新能力 =====
@@ -394,16 +394,16 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       desc: '每次受击，向攻击者方向反震，造成1倍伤害并定身0.8秒（有内置冷却）',
     } },
   },
-  // 土：化刃为盾 —— 打破「结算动词只有伤害 / 控制」这个公约数：
+  // 土：化镜为刃 —— 打破「结算动词只有伤害 / 控制」这个公约数：
   // 它不减去伤害（本次照吃），也不加减速，而是把敌方弹体**变成己方弹体**反向飞回。
   // 早期版本让偏转连带免伤，结果它同时是减伤与输出，等于一个加强版护盾 ——
   // 「结算动词被替换」这件事只有在伤害照吃时才成立。
   // passive：不进 auto 计时器，也不被战斗事件唤起，由场景在弹体命中玩家时查询。
   {
-    id: 'shop_earth3', name: '化刃为盾', desc: '土行：弹体命中时化为己方飞剑反打',
+    id: 'shop_earth3', name: '化镜为刃', desc: '土行：弹体命中时化为己方飞剑反打',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
-      id: 'shop_earth3', element: 'earth', name: '化刃为盾',
+      id: 'shop_earth3', element: 'earth', name: '化镜为刃',
       trigger: 'passive', interval: 2.4, type: 'deflect',
       damageMul: 1.6,
       desc: '敌方弹体命中时照常受伤，但弹体化为己方飞剑反向飞回（每2.4秒一次）',
@@ -485,17 +485,21 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       desc: '召唤剑灵随行10秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3）',
     } },
   },
-  // 水：聚引场 —— 纯功能场域，零伤害。
-  // 它自己几乎不产生收益，价值全部来自「让别的法术更容易命中」：
-  // 聚怪之后一次范围法术 / 一次五行反应能覆盖的目标数直接翻倍。
-  // 这是设计文档里明确要留的「构筑胶水」，不能靠加伤害来让它显得有用。
+  // 水：聚引场 —— 机制格子是「牵引」，DPS 只是附带代价。
+  // 早期版本写成「零伤害」，但 getSpellDamage 对没有 damageMul 的法术会退回
+  // `stats.damage × 1`，属性面板因此显示 20 点伤害，与卡面「零伤害」直接打架。
+  // 现在把这份「面板上本来就在的伤害」坐实：damageMul = 每秒 0.5 系数，
+  // 与 drain 同口径（damageMul 即每秒倍率），文案、面板、实际结算三者对齐。
+  // 场域按 0.2s tick 结算且不挂五行印记 —— 5 Hz 挂印记会让玩家白嫖满屏反应。
   {
-    id: 'shop_water4', name: '聚引场', desc: '水行：生成聚引场，把敌人拉向一点',
+    id: 'shop_water4', name: '聚引场', desc: '水行：牵引敌人聚成一团，每秒附带水行伤害',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_water4', element: 'water', name: '聚引场',
       trigger: 'auto', interval: 7, type: 'pullField',
-      desc: '每7秒在最近敌群处生成聚引场，把范围内敌人拉向场心（零伤害）',
+      // 每秒伤害系数（× 玩家基础伤害），不是单次命中伤害
+      damageMul: 0.5,
+      desc: '每7秒在最近敌群处生成聚引场，把敌人拉向场心，场内每秒受到0.5倍水行伤害',
     } },
   },
 ];

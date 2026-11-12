@@ -368,7 +368,7 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
-   * 化刃为盾：尝试消费一次偏转。返回本次偏转的伤害（null = 没有该法术或正在冷却）。
+   * 化镜为刃：尝试消费一次偏转。返回本次偏转的伤害（null = 没有该法术或正在冷却）。
    */
   public consumeDeflectCharge(): number | null {
     const spell = findDeflectSpell(this.stats, this.triggerCooldowns);

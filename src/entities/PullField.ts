@@ -1,13 +1,17 @@
 /**
- * 聚引场（设计文档 C3）· 纯功能场域。
+ * 聚引场（设计文档 C3）· 牵引场域 + 持续水行伤害。
  *
- * 它不造成任何伤害 —— 这是刻意的。它的价值来自**改变敌人的位置**：
- * 把散开的怪潮收成一坨，于是下一次范围法术 / 一次五行反应能覆盖的目标数直接翻倍。
- * 一旦给它加上可观的 DPS，它就会退化成「又一个伤害圈」，构筑胶水的定位随之消失。
+ * 它的机制格子是**改变敌人的位置**：把散开的怪潮收成一坨，于是下一次范围法术 /
+ * 一次五行反应能覆盖的目标数直接翻倍。DPS 只是「站在场里要付的代价」，
+ * 每秒 0.5 系数（见 `SpellDef.damageMul`），不喧宾夺主。
  *
  * 牵引公式与 `FireVortex` 同源（径向 + 切向），但参数方向相反：
  *   · 漩涡要"卷" —— 切向倍率 1.5，敌人绕着走；
  *   · 聚引场要"聚" —— 切向倍率 0.35，敌人基本是直线被吸进去，且拉力更强。
+ *
+ * 伤害按 `PULL_FIELD.damageTick` 结算而不是每帧：走进来的怪会立刻开始掉血，
+ * 走出去的解掉；每帧结算则会把「每秒倍率」变成「每帧倍率」。
+ * **不走 `onEnemyHit`、不挂五行印记** —— 5 Hz 的场域挂印记会让玩家白嫖满屏反应。
  *
  * 性能约定：贴图烘焙一次 + 只改 rotation；逐帧只重绘 8 条吸入流线。
  */
@@ -15,6 +19,7 @@ import Phaser from 'phaser';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
+import { PULL_FIELD } from '../systems/SpellConstants';
 
 /** 画布边长 / 有效半径 */
 const ART_SIZE = 256;
@@ -31,6 +36,12 @@ export interface PullTarget {
   y: number;
   applyKnockback?(vx: number, vy: number): void;
 }
+
+/**
+ * 单次 tick 的伤害落地，由场景提供：两场景的敌人类型、五行乘算与击杀回调不同。
+ * 场域只决定「谁在范围内 / 该扣多少」，不碰实体内部状态。
+ */
+export type PullDamageFn = (target: PullTarget, amount: number) => void;
 
 function fieldTexture(scene: Phaser.Scene): string {
   return bakeArt(scene, 'water/pull/field', ART_SIZE, (g, cx, cy) => {
@@ -97,17 +108,22 @@ export class PullField {
   private readonly emit: EmitParticleFn | null;
   private readonly pull: number;
   private readonly tangentMul: number;
+  private readonly dps: number;
+  private readonly onDamage: PullDamageFn;
 
   private life: number;
   private readonly maxLife: number;
   private age = 0;
   private spin = 0;
   private emberAcc = 0;
+  /** 距下次伤害结算的累计时间 */
+  private damageAcc = 0;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number,
     radius: number, duration: number, pull: number, tangentMul: number,
     emit: EmitParticleFn | null,
+    dps: number, onDamage: PullDamageFn,
   ) {
     this.scene = scene;
     this.x = x;
@@ -118,6 +134,8 @@ export class PullField {
     this.pull = pull;
     this.tangentMul = tangentMul;
     this.emit = emit;
+    this.dps = dps;
+    this.onDamage = onDamage;
 
     const scale = (radius * 2) / (ART_R * 2);
     this.disc = scene.add.image(x, y, fieldTexture(scene))
@@ -142,7 +160,11 @@ export class PullField {
     this.gfx = scene.add.graphics().setDepth(WORLD_DEPTH.FX);
   }
 
-  update(dt: number): void {
+  /**
+   * 推进寿命、牵引与伤害结算，全走 `dt`。
+   * `targets` 由场景每帧传入（与冰面共用同一份敌人快照，不重复收集）。
+   */
+  update(dt: number, targets: readonly PullTarget[]): void {
     if (!this.active) return;
     this.life -= dt;
     if (this.life <= 0) {
@@ -175,12 +197,26 @@ export class PullField {
       this.gfx.strokePath();
     }
 
+    // 牵引每帧结算（施加的是击退速度，与伤害的 tick 节奏无关）
+    this.applyPull(targets);
+    // 伤害按固定 tick：掉帧时补齐欠下的 tick，但每帧最多补 3 次，
+    // 避免长时间卡顿后一次性把整段寿命的伤害全打出去。
+    if (this.dps > 0) {
+      this.damageAcc += dt;
+      let ticks = 0;
+      while (this.damageAcc >= PULL_FIELD.damageTick && ticks < 3) {
+        this.damageAcc -= PULL_FIELD.damageTick;
+        this.applyDamageTick(targets);
+        ticks++;
+      }
+      if (ticks >= 3) this.damageAcc = 0;
+    }
+
     this.emitAmbient(dt, fade);
   }
 
   /** 把范围内目标拉向场心（径向 + 切向），不造成伤害 */
-  applyEffect(enemies: readonly PullTarget[], _dt: number): void {
-    if (!this.active) return;
+  private applyPull(enemies: readonly PullTarget[]): void {
     const range = this.radius;
     const r2 = range * range;
     for (const e of enemies) {
@@ -198,6 +234,18 @@ export class PullField {
         nx * force - ny * force * this.tangentMul,
         ny * force + nx * force * this.tangentMul,
       );
+    }
+  }
+
+  /** 一次 tick 的水行伤害：金额 = 每秒 dps × tick 间隔，落地交给场景 */
+  private applyDamageTick(enemies: readonly PullTarget[]): void {
+    const amount = this.dps * PULL_FIELD.damageTick;
+    const r2 = this.radius * this.radius;
+    for (const e of enemies) {
+      const dx = e.x - this.x;
+      const dy = e.y - this.y;
+      if (dx * dx + dy * dy > r2) continue;
+      this.onDamage(e, amount);
     }
   }
 

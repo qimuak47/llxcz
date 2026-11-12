@@ -22,7 +22,7 @@ import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
 import { Shop } from '../entities/Shop';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
-import { PullField } from '../entities/PullField';
+import { PullField, PullTarget } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import {
@@ -1196,7 +1196,7 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!(p as any).fromEnemy) return;
       const pl = player as Player;
-      // 化刃为盾：结算动词是「偏转」——弹体变成己方的飞回去反打。
+      // 化镜为刃：结算动词是「偏转」——弹体变成己方的飞回去反打。
       // 但**本次伤害照吃**：偏转是「反打」，不是「白嫖」。免疫伤害会让它同时是
       // 减伤与输出，与「结算动词替换」的设计意图相反（那样只是加强版护盾）。
       // 因此偏转不放在扣血之前拦截，而是等伤害与附加状态都结算完再弹回去
@@ -1256,7 +1256,7 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('spawn-water-vortex', pl.x, pl.y,
           (p as any).vortexSize ?? 250, (p as any).vortexDuration ?? 3, (p as any).vortexDps ?? 50);
       }
-      // 化刃为盾：附加状态结算完之后再偏转，弹体不销毁而是反向飞回。
+      // 化镜为刃：附加状态结算完之后再偏转，弹体不销毁而是反向飞回。
       // 偏转成功就不能 destroy()（那是「抵消」的收尾动作，会把刚弹回的弹体吃掉）。
       // 玩家已阵亡时不再偏转：这一发已经结算完毕，没必要再替他反击。
       const deflected = pl.hp <= 0 ? false : this.tryDeflectProjectile(p, pl);
@@ -3038,11 +3038,32 @@ export class GameScene extends Phaser.Scene {
         this.pullFields.push(new PullField(
           this, effect.x, effect.y, effect.radius, effect.duration,
           effect.pull, effect.tangentMul, this.emitParticle,
+          effect.dps, this.pullFieldDamage,
         ));
         break;
       }
     }
   }
+
+  /**
+   * 聚引场 tick 伤害的落地：五行乘算 + 击杀回调，但**不挂五行印记**。
+   * 场域是 5 Hz 的持续伤害，若每次 tick 都算一次「显式五行命中」，
+   * 玩家只要站进场里就能白嫖满屏五行反应（见 `applyHitMarks` 的语义约束）。
+   */
+  private pullFieldDamage = (t: PullTarget, amount: number): void => {
+    const e = t as unknown as SpiritTarget & { isDead?: boolean; element?: Element };
+    if (!e.active || e.isDead) return;
+    const mul = elementMultiplier('water', e.element ?? 'none');
+    // 神使同属性吸收 / 五行减伤要读本次攻击的五行
+    if (e instanceof Envoy) e.setAttackElement('water');
+    const dead = e.takeDamage(amount * mul);
+    if (dead) {
+      if (e instanceof Enemy) this.onEnemyDeath(e);
+      else if (e instanceof Disciple) this.onDiscipleDeath(e);
+      else if (e instanceof Ancestor) this.onAncestorDeath(e);
+      else if (e instanceof Envoy) this.onEnvoyDeath();
+    }
+  };
 
   private damageInRadius(
     x: number, y: number, radius: number,
@@ -3412,7 +3433,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 化刃为盾的落地：尝试把一发敌方弹体偏转回敌方。
+   * 化镜为刃的落地：尝试把一发敌方弹体偏转回敌方。
    *
    * 两个入口共用这一处（玩家被打中 / 土墙拦下弹体），保证「偏转」只有一种手感：
    *   - 玩家被弹体命中 → **本次伤害照吃**，之后弹体反向飞回（偏转不免疫伤害）
@@ -3732,7 +3753,50 @@ export class GameScene extends Phaser.Scene {
     a.destroy();
   }
 
-  /** 神使死亡：天劫解除 + 特殊法术三选一（经验奖励在选完法术后发放） */
+  /**
+   * 神使馈赠：从 UPGRADE_POOL 里随机挑一项**没有叠满**的升级直接给玩家。
+   *
+   * 复用 `rollUpgrades(taken, 1)` 而不是另写一份随机：它已经处理了
+   * `maxStacks` 过滤与稀有度权重，与正常升级三选一同口径；整池叠满时返回空数组，
+   * 这里静默跳过（不弹窗、不报错）。
+   *
+   * `player.onUpgrade()` 必须调：属性/法术变化后要重算派生数值，
+   * 否则 HUD 与磁场范围还停在旧值（与 `selectUpgrade` 走同一路径）。
+   */
+  private grantEnvoyReward(x: number, y: number): void {
+    const reward = rollUpgrades(this.takenUpgrades, 1)[0];
+    if (!reward) return;
+    applyUpgrade(this.stats, reward);
+    this.takenUpgrades[reward.id] = (this.takenUpgrades[reward.id] ?? 0) + 1;
+    this.player.onUpgrade();
+
+    const { cx, cy } = this.getCameraCenter();
+    const title = this.add.text(cx, cy - 150, `神使馈赠 · ${reward.name}`, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '22px', color: '#ffd54f', fontStyle: 'bold',
+      stroke: '#000', strokeThickness: 5,
+    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    const sub = this.add.text(cx, cy - 118, reward.desc, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '14px', color: '#efe8d8',
+      stroke: '#000', strokeThickness: 4,
+    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    this.tweens.add({
+      targets: [title, sub],
+      alpha: 1,
+      duration: 380,
+      yoyo: true,
+      hold: 1900,
+      onComplete: () => {
+        if (title.active) title.destroy();
+        if (sub.active) sub.destroy();
+      },
+    });
+    // 陨落点再飘一次名字：镜头跟着玩家走时，中央公告可能已经滑出视野
+    this.emitFloatText(x, y - 40, reward.name, 0xffd54f, { size: 16, life: 1.4 });
+  }
+
+  /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
   private onEnvoyDeath(): void {
     const envoy = this.currentEnvoy;
     if (!envoy) return;
@@ -3769,6 +3833,9 @@ export class GameScene extends Phaser.Scene {
 
     // 掉落对应五行的地品法宝（rollTreasure 内部按 element 过滤，无匹配时回退按品级随机）
     this.dropTreasure(envoy.x, envoy.y, 'earth', envoy.element);
+
+    // 神使馈赠：白送一项尚未叠满的 UPGRADE_POOL 升级（不弹三选一、不发经验）
+    this.grantEnvoyReward(envoy.x, envoy.y);
 
     // 解除封锁
     this.endTribulation();
@@ -6543,7 +6610,7 @@ export class GameScene extends Phaser.Scene {
             const fx = this.add.circle(p.x, p.y, 6, COLORS.ELEMENT_EARTH, 0.8);
             fx.setDepth(WORLD_DEPTH.FX_TOP);
             this.tweens.add({ targets: fx, scale: 2, alpha: 0, duration: 300, onComplete: () => fx.destroy() });
-            // 有化刃为盾时，这一发不是消失而是被弹回去（墙照样消耗一次抵挡次数）
+            // 有化镜为刃时，这一发不是消失而是被弹回去（墙照样消耗一次抵挡次数）
             const deflected = this.player ? this.tryDeflectProjectile(p, this.player) : false;
             if (!deflected) p.cancel();
             w.blockCharges--;
@@ -6587,10 +6654,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = this.frostPatches.length - 1; i >= 0; i--) {
       if (!this.frostPatches[i].active) this.frostPatches.splice(i, 1);
     }
-    for (const f of this.pullFields) {
-      f.update(dt);
-      if (f.active) f.applyEffect(allEnemiesForVortex, dt);
-    }
+    for (const f of this.pullFields) f.update(dt, allEnemiesForVortex);
     for (let i = this.pullFields.length - 1; i >= 0; i--) {
       if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }

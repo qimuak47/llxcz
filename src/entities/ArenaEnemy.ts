@@ -252,7 +252,12 @@ export class ArenaEnemy extends Phaser.Physics.Arcade.Sprite {
    * 按帧调用就变成每秒 60 点起步，DoT 会比直伤还猛。DoT 也不吃防御 ——
    * 它按目标最大生命比例定标，再过一次减防会让高防目标几乎免疫。
    */
-  private tickDot(amount: number): void {
+  /**
+   * 持续伤害（中毒 / 场域 DoT）专用：直接扣 hp、不吃防御、不触发受击事件。
+   * 公开给场景的场域实体调用；死亡只置 isDead，由 `ArenaScene.resolveDeaths` 统一结算。
+   * 不能复用 `takeDamage` —— 它的「每次至少 1 点」保底在按帧结算时会变成每秒 60 点。
+   */
+  tickDot(amount: number): void {
     if (this.isDead || amount <= 0) return;
     this.hp -= amount;
     if (this.hp <= 0) {

@@ -87,4 +87,13 @@
 - **地面场域必须按 tick 结算，不能生成时扫一次**：后来走进来的敌人踩不到、走出去的解不掉。`FrostPatch` 每 0.2 s 结算一次，减速时长取 tick 的 1.2 倍（否则 5 Hz 结算会读出「一顿一顿」）。
 - **同一属性不要被补间和逐帧代码同时写**：`PullField` 的 alpha 只由 `update()` 按 `age/life` 算，补间只管缩放。两者都写时，`update()` 第一帧就把淡入覆盖掉了。
 - **`WorldSpellEffect` 的每种 kind 都必须带 `element`**：`ArenaScene.applySpellEffect` 顶部就解构它，末尾还要统一画施法光效。例外是 `frostPatch`（每秒 4 块，叠光效会糊）—— 那里显式跳过 `drawCastFx`。
-- **Python 文本模式改写会把 CRLF 静默转成 LF**：`GameScene.ts` / `ArenaScene.ts` / `SpellProjectile.ts` / `UpgradeSystem.ts` / `Player.ts` / `CodexScene.ts` 都是 CRLF，**这些文件只能用 Edit 工具改**；确需脚本时读写都要 `newline=''` 且写回前把 `\n` 转 `\r\n`，改完 `git diff --stat` 复核行数。
+- **Python 文本模式改写会把 CRLF 静默转成 LF**：`GameScene.ts` / `ArenaScene.ts` / `SpellProjectile.ts` / `UpgradeSystem.ts` / `Player.ts` / `CodexScene.ts` 都是 CRLF，**这些文件只能用 Edit 工具改**；确需脚本时读写都要 `newline=''` 且写回前把 `\n` 转 `\r\n`，改完 `git diff --stat` 复核行数。二进制 `read_bytes()/write_bytes()` 替换则完全不动行尾，是全库改名/精确数值块替换的首选。
+
+## 文案 / 面板 / 实际结算的一致性（第十一轮之后）
+
+- **`getSpellDamage` 没有「零伤害」这个返回值**：default 是 `stats.damage × (damageMul ?? 1)`，任何没标 `damageMul` 的法术都会让属性面板显示一个非零伤害（聚引场就是这样：desc 写零伤害、面板显示 20）。想做零伤害法术必须给它明确语义，不能靠 desc 一句话。
+- **`damageMul` 在持续场域里是「每秒系数」**（`drain` / `pullField` 同口径），不是单次命中伤害；场域按 `damageTick` 结算，每 tick 金额 = `dps × tick`。
+- **场域 DoT 一律不挂五行印记**：不调 `onEnemyHit`、不带 element 走反应，只用 `takeDamage` / `tickDot` + 击杀回调。高频 tick 挂印记等于让玩家白嫖满屏反应（与「反应不二次挂印记」同一条边界）。
+- **竞技场高频 DoT 走公开的 `ArenaEnemy.tickDot`**，绕开 `takeDamage` 的「每次至少 1 点」保底；死亡由 `resolveDeaths` 统一结算。
+- **BOSS / 神使白送升级的标准三件套**：`applyUpgrade` + `takenUpgrades[id]++` + `player.onUpgrade()`；随机复用 `rollUpgrades(taken, 1)`（自带 `maxStacks` 过滤与稀有度权重），不要另写一份随机。
+- **给法术改名时全库替换**（卡面 / 卡池 / 飘字 / 注释 / 两份文档），但 id 与 type 保持不变 —— 事件名、存档、场景分支都不依赖显示名。

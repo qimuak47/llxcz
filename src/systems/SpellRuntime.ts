@@ -196,12 +196,15 @@ export type WorldSpellEffect =
       count: number; damage: number; element: Element; duration: number;
     }
   /**
-   * 聚引场（C3）：零伤害，只把敌人拉向场心。
-   * 它自己是构筑胶水 —— 让后续的范围法术与五行反应一次命中更多目标。
+   * 聚引场（C3）：把敌人拉向场心，同时按 `dps` 每秒结算水行伤害。
+   * 牵引是它的机制格子；dps 只是「站在场里要付的代价」，不喧宾夺主。
    */
   | {
       kind: 'pullField'; x: number; y: number;
-      element: Element; radius: number; duration: number; pull: number; tangentMul: number;
+      element: Element; radius: number; duration: number;
+      pull: number; tangentMul: number;
+      /** 每秒伤害（= SpellDef.damageMul × 玩家伤害 × 法宝加成） */
+      dps: number;
     };
 
 export interface SpellPlan {
@@ -229,7 +232,7 @@ export function getDeflectCooldown(spell: SpellDef): number {
 }
 
 /**
- * 取一个「可用的」偏转法术（化刃为盾）。
+ * 取一个「可用的」偏转法术（化镜为刃）。
  *
  * 冷却与事件触发类法术共用 `triggerCooldowns`，但仍由施法者自己递减，
  * 保证「游戏逻辑时间只走 update(dt)」这条约定不被打破。
@@ -491,6 +494,7 @@ export function planSpell(
         duration: PULL_FIELD.duration,
         pull: PULL_FIELD.pull,
         tangentMul: PULL_FIELD.tangentMul,
+        dps: damage,
       });
       break;
     }

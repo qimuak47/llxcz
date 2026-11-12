@@ -311,7 +311,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 五行法术触发（眩晕时无法释放）
-    // `trigger !== 'auto'` 同时排除了事件触发型与 `passive`（化刃为盾等常驻规则）法术
+    // `trigger !== 'auto'` 同时排除了事件触发型与 `passive`（化镜为刃等常驻规则）法术
     if (!isStunned) {
       for (const spell of this.stats.spells) {
         if (spell.trigger !== 'auto') continue;
@@ -501,7 +501,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
-   * 化刃为盾：尝试消费一次偏转。
+   * 化镜为刃：尝试消费一次偏转。
    * 成功时返回本次偏转应有的伤害（0 表示没有该法术或还在冷却）。
    * 冷却写在 `triggerCooldowns` 里，与事件型法术共用同一份 update(dt) 递减。
    */
@@ -515,7 +515,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /**
    * 引雷印：持有该常驻法术时返回其定义（每层引爆倍率写在 `damageMul` 里）。
    *
-   * 与化刃为盾同属「常驻规则、不施法」一类：场景在命中时查询它，
+   * 与化镜为刃同属「常驻规则、不施法」一类：场景在命中时查询它，
    * 而不是让法术自己进计时器跑空计划。
    */
   public getThunderMarkSpell(): SpellDef | undefined {

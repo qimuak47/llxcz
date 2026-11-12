@@ -18,7 +18,7 @@ import { ArenaEnemy } from '../entities/ArenaEnemy';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
-import { PullField } from '../entities/PullField';
+import { PullField, PullTarget } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { BOUNCE_SWORD, FROST_TRAIL } from '../systems/SpellConstants';
 import { PlayerStats } from '../systems/UpgradeSystem';
@@ -230,7 +230,7 @@ export class ArenaScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!p.fromEnemy) return;
       if (this.player.isDead) return;
-      // 化刃为盾：**本次伤害照吃**，结算完之后弹体反向飞回。
+      // 化镜为刃：**本次伤害照吃**，结算完之后弹体反向飞回。
       // 偏转不免疫伤害 —— 否则它同时是减伤与输出，等于加强版护盾。
       this.player.takeDamage(
         p.damage * elementMultiplier(p.element, this.player.element),
@@ -258,7 +258,7 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /**
-   * 化刃为盾的落地（竞技场）：把敌方弹体偏转回敌方。
+   * 化镜为刃的落地（竞技场）：把敌方弹体偏转回敌方。
    * 调用方已经先结算过本次伤害 —— 偏转只改写弹体归属，不免伤。
    * 与主线同名方法保持同一手感；竞技场没有土墙，只有「命中玩家」这一个入口。
    */
@@ -269,7 +269,7 @@ export class ArenaScene extends Phaser.Scene {
     if (damage === null) return false;
     if (!p.deflect(damage)) return false;
     this.drawRingFx(p.x, p.y, 40, COLORS.ELEMENT_EARTH);
-    this.showFloatText(this.player.x, this.player.y - 34, '化刃为盾', '#a1887f');
+    this.showFloatText(this.player.x, this.player.y - 34, '化镜为刃', '#a1887f');
     return true;
   }
 
@@ -595,6 +595,7 @@ export class ArenaScene extends Phaser.Scene {
         this.pullFields.push(new PullField(
           this, effect.x, effect.y, effect.radius, effect.duration,
           effect.pull, effect.tangentMul, null,
+          effect.dps, this.pullFieldDamage,
         ));
         break;
       }
@@ -693,6 +694,17 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   /** 圆形范围伤害，返回实际造成的总伤害 */
+  /**
+   * 聚引场 tick 伤害的落地。走 `tickDot` 而不是 `takeDamage`：
+   * 后者有「每次至少 1 点」保底，按帧/高频结算会把低倍率 DoT 放大成直伤。
+   * 同样不挂五行印记（场域 DoT 不参与五行反应），死亡由 `resolveDeaths` 统一结算。
+   */
+  private pullFieldDamage = (t: PullTarget, amount: number): void => {
+    const e = t as ArenaEnemy;
+    if (!e.active || e.isDead) return;
+    e.tickDot(amount * elementMultiplier('water', e.element as Element));
+  };
+
   private aoeDamage(x: number, y: number, range: number, dmg: number, element: Element): number {
     let dealt = 0;
     for (const e of this.livingEnemies()) {
@@ -1079,10 +1091,7 @@ export class ArenaScene extends Phaser.Scene {
     for (let i = this.frostPatches.length - 1; i >= 0; i--) {
       if (!this.frostPatches[i].active) this.frostPatches.splice(i, 1);
     }
-    for (const f of this.pullFields) {
-      f.update(dt);
-      if (f.active) f.applyEffect(fieldTargets, dt);
-    }
+    for (const f of this.pullFields) f.update(dt, fieldTargets);
     for (let i = this.pullFields.length - 1; i >= 0; i--) {
       if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
