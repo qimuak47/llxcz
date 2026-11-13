@@ -12,6 +12,7 @@ import { DefenseSystem } from '../systems/DefenseSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
+import { bounceCountFor } from '../systems/SpellRuntime';
 import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
@@ -1095,6 +1096,8 @@ export class UIScene extends Phaser.Scene {
     if (dmg !== null) parts.push(`伤害 ${Math.round(dmg)}`);
     if (sp.id === 'wood') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
     if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
+    // 回旋飞剑的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
+    if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
     if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
     if (sp.duration) parts.push(`持续 ${fmtNum(sp.duration)} 秒`);
     return parts.length ? `当前：${parts.join(' · ')}` : '';

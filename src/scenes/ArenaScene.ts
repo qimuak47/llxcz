@@ -20,7 +20,7 @@ import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { PullField, PullTarget } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
-import { BOUNCE_SWORD, FROST_TRAIL } from '../systems/SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, MIRROR_BLADE } from '../systems/SpellConstants';
 import { PlayerStats } from '../systems/UpgradeSystem';
 import {
   ARENA_WAVES, ARENA_W, ARENA_H, ARENA_SPIRIT_PER_KILL, ARENA_KARMA_PER_KILL,
@@ -230,10 +230,13 @@ export class ArenaScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!p.fromEnemy) return;
       if (this.player.isDead) return;
-      // 化镜为刃：**本次伤害照吃**，结算完之后弹体反向飞回。
-      // 偏转不免疫伤害 —— 否则它同时是减伤与输出，等于加强版护盾。
+      // 化镜为刃：触发时这一发**伤害减半**，结算完之后弹体反向飞回。
+      // 打折必须先于 takeDamage 决定 → 先 peek 一次可用性（不消费冷却），
+      // 真正的消费在下面的 tryDeflectProjectile。
+      const raw = p.damage * elementMultiplier(p.element, this.player.element);
+      const guarded = p.canDeflect() && this.player.canDeflect();
       this.player.takeDamage(
-        p.damage * elementMultiplier(p.element, this.player.element),
+        guarded ? raw * MIRROR_BLADE.damageTakenMul : raw,
         { x: p.x, y: p.y },
       );
       this.drawHitFx(this.player.x, this.player.y, ELEMENT_COLORS[p.element]);

@@ -249,6 +249,18 @@ export function findDeflectSpell(
   return null;
 }
 
+/**
+ * 回旋飞剑的反弹次数 = 基础次数 + (叠加层数 − 1)。
+ *
+ * 单独抽出来是为了让**属性面板与施法取同一个数**：面板（`UIScene` 的
+ * 「当前：反弹 N 次」）与 `planSpell` 都调它。面板写 3 次而实际弹 8 次，
+ * 正是这套代码里最该避免的那种漂移。
+ */
+export function bounceCountFor(spell: SpellDef, stats: PlayerStats): number {
+  const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
+  return BOUNCE_SWORD.bounces + (stacks - 1);
+}
+
 /** 按法术类型产出施法计划；伤害 / 治疗 / 间隔全部走 UpgradeSystem 的单一公式 */
 export function planSpell(
   spell: SpellDef,
@@ -462,7 +474,7 @@ export function planSpell(
         vx: Math.cos(angle) * tuning.volleySpeed,
         vy: Math.sin(angle) * tuning.volleySpeed,
         damage, element,
-        bounces: BOUNCE_SWORD.bounces,
+        bounces: bounceCountFor(spell, stats),
         rehitCooldown: BOUNCE_SWORD.rehitCooldown,
       });
       break;

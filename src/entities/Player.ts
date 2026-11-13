@@ -101,9 +101,18 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 结果「妖蝠 5%/s × 2s」会被「神使 3 倍 × 5s」整层吃掉，小火等于白挂。
    */
   private burnStacks: BurnStack[] = [];
-  /** 当前燃烧总 dps（派生值，UI / 光环只读） */
+  /**
+   * 当前燃烧总 dps（派生值，UI / 光环只读）。
+   *
+   * 这里返回的是**减伤后**的数值：燃烧是火行伤害，五行减伤对它同样生效
+   * （见 `update` 里的结算）。显示层若直接读原始 dps，就会比实际掉血高一截。
+   */
   public get burnDps(): number {
-    return burnTotalDps(this.burnStacks);
+    return burnTotalDps(this.burnStacks) * this.burnTakenMul;
+  }
+  /** 燃烧的受击倍率：唯一的减伤口径，结算与展示共用 */
+  private get burnTakenMul(): number {
+    return Math.max(0, 1 - this.stats.elementReduction);
   }
   /** 燃烧剩余时间取**最晚到期的一层**（派生值，只用于「是否燃烧」与倒计时显示） */
   public get burnTimer(): number {
@@ -224,9 +233,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (this.rustTimer <= 0) this.clearRust();
     }
 
-    // 火行燃烧伤害（无视无敌帧，持续掉血）：逐层结算，层与层之间互不影响
+    // 火行燃烧伤害（无视无敌帧，持续掉血）：逐层结算，层与层之间互不影响。
+    // 五行减伤对它同样生效 —— 燃烧是火行伤害，没有理由比「火行弹体」多穿一层减免；
+    // 但**不吃防御**（防御是物理口径，DoT 一律不比直伤更痛）。
     {
-      const burn = tickBurnStacks(this.burnStacks, dt);
+      const burn = tickBurnStacks(this.burnStacks, dt) * this.burnTakenMul;
       if (burn > 0) {
         this.hp -= burn;
         if (this.hp <= 0) {
@@ -518,6 +529,18 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         break;
       }
     }
+  }
+
+  /**
+   * 化镜为刃：当前是否有可用的偏转 —— **只查询，不消费冷却**。
+   *
+   * 场景在结算伤害**之前**调用它：触发偏转的这一发伤害要按
+   * `MIRROR_BLADE.damageTakenMul` 打折，所以必须先知道「这次会不会弹回去」。
+   * 真正的消费仍走 `consumeDeflectCharge`，两处共用 `findDeflectSpell`，
+   * 冷却口径只有一份。
+   */
+  public canDeflect(): boolean {
+    return findDeflectSpell(this.stats, this.triggerCooldowns) !== null;
   }
 
   /**

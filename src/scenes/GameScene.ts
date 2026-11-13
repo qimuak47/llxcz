@@ -12,12 +12,12 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
-import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS } from '../systems/SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import {
   Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON,
-  ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED,
+  ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
 } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
@@ -237,6 +237,7 @@ const CUSTOM_SCENE_EVENTS = [
   'player-fire', 'player-attack-fx', 'chain-fx', 'chain-damage',
   'player-storm', 'disciple-fire', 'disciple-talisman',
   'envoy-fire', 'envoy-fire-counter', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
+  'envoy-crush-windup', 'envoy-crush-start', 'envoy-crush-trail', 'envoy-crush-end',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
   'godhand-fire', 'godhand-earth', 'godhand-rock-launch',
   'spell-effects',
@@ -1159,6 +1160,17 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.envoys, this.player, (env, player) => {
       const e = env as Envoy;
       const p = player as Player;
+      // 泰山压顶：冲撞中的接触是**一次**碾压（自身最大生命 2% + 1 秒眩晕），
+      // 同一次冲撞只结算一次；冲刺之外的贴身接触照旧走普通接触伤害。
+      if (e.isCharging) {
+        if (!e.consumeCrushHit()) return;
+        const hit = p.takeDamage(e.crushDamage, { x: e.x, y: e.y });
+        // 伤害被无敌帧 / 护盾吃掉时不再追加眩晕：无敌帧本来就该连控制一起挡掉，
+        // 否则「挡下了伤害但被定住一秒」会让玩家觉得护盾是负收益。
+        if (hit) DebuffSystem.applyDebuff(p.debuffContainer, 'stun', ENVOY_EARTH_CRUSH.stunDuration);
+        this.cameras.main.shake(120, 0.007);
+        return;
+      }
       p.takeDamage(e.damage, { x: e.x, y: e.y });
     });
 
@@ -1206,11 +1218,16 @@ export class GameScene extends Phaser.Scene {
       if (!(p as any).fromEnemy) return;
       const pl = player as Player;
       // 化镜为刃：结算动词是「偏转」——弹体变成己方的飞回去反打。
-      // 但**本次伤害照吃**：偏转是「反打」，不是「白嫖」。免疫伤害会让它同时是
-      // 减伤与输出，与「结算动词替换」的设计意图相反（那样只是加强版护盾）。
-      // 因此偏转不放在扣血之前拦截，而是等伤害与附加状态都结算完再弹回去
-      // （deflect() 会清空敌方减益标记，先弹的话这一发的燃烧/中毒/禁疗就丢了）。
-      pl.takeDamage(p.damage, { x: p.x, y: p.y });
+      // 触发时这一发**伤害减半**（MIRROR_BLADE.damageTakenMul）。完全免伤会让它
+      // 同时是减伤与输出（等于加强版护盾），一点不减又只是「白送一发」；
+      // 减半才是「挡一下、再打回去」。
+      // 打折必须在 takeDamage **之前**决定，所以这里先 peek 一次可用性
+      // （pl.canDeflect 只查询不消费冷却），真正的消费仍在下面的 tryDeflectProjectile。
+      const guarded = p.canDeflect() && pl.canDeflect();
+      pl.takeDamage(
+        p.damage * (guarded ? MIRROR_BLADE.damageTakenMul : 1),
+        { x: p.x, y: p.y },
+      );
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
         pl.applyBurn?.((p as any).burnDps, (p as any).burnDuration);
@@ -1553,6 +1570,68 @@ export class GameScene extends Phaser.Scene {
       (proj as any).stunDuration = 1.5;  // 撞击眩晕1.5秒
       proj.setHitRadius(48);  // 体积+200%（原16→48）
       this.spellProjectiles.add(proj);
+    });
+
+    // ===== 泰山压顶（土行神使）：起手 → 冲撞 → 收势 =====
+    // 起手必须给提示：600 px/s 的直线冲撞在竖屏里眨眼就到，
+    // 没有这半秒的「地裂环 + 方向线」，玩家只会读成「突然被撞飞」。
+    this.events.on('envoy-crush-windup', (x: number, y: number, angle: number) => {
+      const ring = this.add.circle(x, y, 14, ELEMENT_COLORS.earth, 0.2)
+        .setStrokeStyle(3, ELEMENT_COLORS.earth, 0.9);
+      ring.setDepth(WORLD_DEPTH.FX_LOW);
+      this.tweens.add({
+        targets: ring, scale: 2.2, alpha: 0,
+        duration: ENVOY_EARTH_CRUSH.windup * 1000, ease: 'Cubic.out',
+        onComplete: () => ring.destroy(),
+      });
+      const len = ENVOY_EARTH_CRUSH.telegraphLength;
+      const lane = this.add.rectangle(
+        x + Math.cos(angle) * len / 2, y + Math.sin(angle) * len / 2,
+        len, 6, ELEMENT_COLORS.earth, 0.22,
+      ).setRotation(angle);
+      lane.setDepth(WORLD_DEPTH.FX_LOW);
+      this.tweens.add({
+        targets: lane, alpha: 0,
+        duration: ENVOY_EARTH_CRUSH.windup * 1000, ease: 'Cubic.out',
+        onComplete: () => lane.destroy(),
+      });
+    });
+
+    this.events.on('envoy-crush-start', (x: number, y: number, dx: number, dy: number) => {
+      this.cameras.main.shake(140, 0.006);
+      // 起步溅起的尘土往**身后**飞（方向取反），强调这是它蹬地蹬出来的
+      const back = Math.atan2(dy, dx) + Math.PI;
+      for (let i = 0; i < 8; i++) {
+        const a = back + (Math.random() - 0.5) * 1.6;
+        const d = 18 + Math.random() * 26;
+        const puff = this.add.circle(x, y, 3 + Math.random() * 3, ELEMENT_COLORS.earth, 0.5);
+        puff.setDepth(WORLD_DEPTH.FX_LOW);
+        this.tweens.add({
+          targets: puff, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d,
+          alpha: 0, scale: 0.4, duration: 320, ease: 'Cubic.out',
+          onComplete: () => puff.destroy(),
+        });
+      }
+    });
+
+    // 冲撞途中的拖尘：由 Envoy 每 0.08 秒 emit 一次，这里只负责画
+    this.events.on('envoy-crush-trail', (x: number, y: number) => {
+      const puff = this.add.circle(x, y, 5 + Math.random() * 4, ELEMENT_COLORS.earth, 0.32);
+      puff.setDepth(WORLD_DEPTH.FX_LOW);
+      this.tweens.add({
+        targets: puff, alpha: 0, scale: 1.9, duration: 300,
+        onComplete: () => puff.destroy(),
+      });
+    });
+
+    this.events.on('envoy-crush-end', (x: number, y: number) => {
+      const ring = this.add.circle(x, y, 12, ELEMENT_COLORS.earth, 0.18)
+        .setStrokeStyle(2, ELEMENT_COLORS.earth, 0.7);
+      ring.setDepth(WORLD_DEPTH.FX_LOW);
+      this.tweens.add({
+        targets: ring, scale: 2.6, alpha: 0, duration: 320,
+        onComplete: () => ring.destroy(),
+      });
     });
 
     // 石柱破碎：范围伤害 + 飞溅动画

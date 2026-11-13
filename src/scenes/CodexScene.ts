@@ -21,6 +21,7 @@ import {
   ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
   ENVOY_FIRE_BONUS_RATIO, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
+  ENVOY_EARTH_CRUSH,
 } from '../entities/Envoy';
 import { RUST_DEBUFF } from '../systems/DebuffSystem';
 import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
@@ -244,7 +245,14 @@ export class CodexScene extends Phaser.Scene {
           + `自动打出一发火焰锥（与普通攻击同效，不占用攻击间隔）`,
         );
       }
-      if (el === 'earth') traits.push('每 3 秒驱散自身全部负面状态');
+      if (el === 'earth') {
+        traits.push(
+          '每 3 秒驱散自身全部负面状态',
+          `泰山压顶：每 ${ENVOY_EARTH_CRUSH.interval} 秒锁定方向直线冲撞`
+          + `（${ENVOY_EARTH_CRUSH.duration} 秒 · ${ENVOY_EARTH_CRUSH.speed} px/s），`
+          + `撞到造成 ${pct(ENVOY_EARTH_CRUSH.damageHpRatio)} 自身最大生命伤害并眩晕 ${ENVOY_EARTH_CRUSH.stunDuration} 秒`,
+        );
+      }
       this.entries.push({
         id: 'envoy_' + el, name: cfg.name, category: 'enemy',
         element: el,

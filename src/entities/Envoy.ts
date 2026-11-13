@@ -16,7 +16,7 @@ import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './Envo
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
-  ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED,
+  ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
   ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
 } from '../systems/EnvoyTuning';
 /**
@@ -57,6 +57,7 @@ export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 /** 受击行为的调参常量放在 Phaser-free 模块里（验证脚本要能直接读到） */
 export {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
+  ENVOY_EARTH_CRUSH,
 } from '../systems/EnvoyTuning';
 
 /**
@@ -130,6 +131,24 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   private hasTarget = false;
   /** 水行召龙冷却（秒） */
   private summonCd = 0;
+
+  /**
+   * 泰山压顶（土行）：`idle` 常态 → `windup` 起手锁向 → `charging` 直线冲撞。
+   * 三个相位都在 `update(dt)` 里推进，不用定时器链：掉帧时不会出现
+   * 「冲撞还在跑、冷却已经走完」的错位。
+   */
+  private crushPhase: 'idle' | 'windup' | 'charging' = 'idle';
+  /** 当前相位剩余时间 */
+  private crushTimer = 0;
+  /** 下一次起手的倒计时（按「发起 → 发起」计时） */
+  private crushCd = ENVOY_EARTH_CRUSH.interval;
+  /** 冲撞方向：起手瞬间锁定，之后不再修正 */
+  private crushDirX = 1;
+  private crushDirY = 0;
+  /** 本次冲撞是否已经撞到过玩家（一次冲撞只结算一次） */
+  private crushHitPlayer = false;
+  /** 冲撞尘土的发射节流 */
+  private crushTrailTimer = 0;
 
   // 状态效果（与 Enemy/Disciple 一致接口）
   public slowMul = 1.0;
@@ -211,20 +230,44 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
-    // 移动：绕玩家中距离巡逻（受减速影响，增强进攻性）
-    this.patrolAngle += dt * 0.6;
-    const idealDist = 150;  // 从220降低到150，更靠近玩家
-    const patrolX = targetX + Math.cos(this.patrolAngle) * idealDist;
-    const patrolY = targetY + Math.sin(this.patrolAngle) * idealDist;
-    const angle = Phaser.Math.Angle.Between(this.x, this.y, patrolX, patrolY);
-    const sp = this.config.speed * this.slowMul;
-    this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
+    // 泰山压顶（土行）：状态机必须先于移动推进 —— 冲撞期间它接管 velocity，
+    // 与「绕玩家巡逻」是互斥的两套位移，谁也不能每帧覆盖对方。
+    // 用 `!isDead` 而不是 `hp > 0`：同生共死状态下血条已空但仍在场，
+    // 它照常放石柱，也就该照常冲撞 —— 两种行为不能一条规则两种口径。
+    if (this.element === 'earth' && !this.isDead) {
+      this.updateEarthCrush(dt, targetX, targetY);
+    }
 
-    // 攻击
-    this.attackTimer -= dt;
-    if (this.attackTimer <= 0) {
-      this.attackTimer = this.config.attackInterval * this.attackIntervalMul();
-      this.fireAttack(targetX, targetY);
+    // 移动：绕玩家中距离巡逻（受减速影响，增强进攻性）
+    if (this.crushPhase === 'charging') {
+      // 冲撞速度**不吃减速**：这是「体重压在一条直线上」的位移，不是走位。
+      // 让冰面把 600 削成 300，泰山压顶就会退化成一次慢吞吞的贴脸，
+      // 玩家也再没有「侧移躲开起手」的动机。
+      this.setVelocity(
+        this.crushDirX * ENVOY_EARTH_CRUSH.speed,
+        this.crushDirY * ENVOY_EARTH_CRUSH.speed,
+      );
+    } else if (this.crushPhase === 'windup') {
+      // 起手原地蓄力：这时候还能看见它、也还躲得开
+      this.setVelocity(0, 0);
+    } else {
+      this.patrolAngle += dt * 0.6;
+      const idealDist = 150;  // 从220降低到150，更靠近玩家
+      const patrolX = targetX + Math.cos(this.patrolAngle) * idealDist;
+      const patrolY = targetY + Math.sin(this.patrolAngle) * idealDist;
+      const angle = Phaser.Math.Angle.Between(this.x, this.y, patrolX, patrolY);
+      const sp = this.config.speed * this.slowMul;
+      this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
+    }
+
+    // 攻击：起手与冲撞期间不发石柱 —— 它把整个身体当武器，没有第三只手结印。
+    // 计时器也一并暂停，否则蓄力 2 秒后会在冲撞结束的一瞬间补一发。
+    if (this.crushPhase === 'idle') {
+      this.attackTimer -= dt;
+      if (this.attackTimer <= 0) {
+        this.attackTimer = this.config.attackInterval * this.attackIntervalMul();
+        this.fireAttack(targetX, targetY);
+      }
     }
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
@@ -249,6 +292,73 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   applyPoison(dps: number, duration: number): void {
     this.poisonDps = Math.max(this.poisonDps, dps);
     this.poisonTimer = Math.max(this.poisonTimer, duration);
+  }
+
+  /**
+   * 泰山压顶（土行神使）：起手锁向 → 直线冲撞。
+   *
+   * 方向在**起手瞬间**锁定，冲撞开始后不再修正（`crushDir` 只在 windup 入口写一次）：
+   * 这是它与石柱（自机狙）最根本的区别 —— 石柱会追着你拐弯，冲撞只认起手那一刻的方位。
+   * 玩家因此可以在 0.5 秒的蓄力里侧移躲开，而不是被一路黏着碾。
+   */
+  private updateEarthCrush(dt: number, tx: number, ty: number): void {
+    if (this.crushPhase === 'idle') {
+      this.crushCd -= dt;
+      if (this.crushCd > 0) return;
+      // 起手：此刻锁死方向，并把下一次起手的倒计时压上（3.5 秒按「发起 → 发起」计）
+      this.crushCd = ENVOY_EARTH_CRUSH.interval;
+      this.crushPhase = 'windup';
+      this.crushTimer = ENVOY_EARTH_CRUSH.windup;
+      const a = Math.atan2(ty - this.y, tx - this.x);
+      this.crushDirX = Math.cos(a);
+      this.crushDirY = Math.sin(a);
+      this.crushHitPlayer = false;
+      this.setVelocity(0, 0);
+      this.scene.events.emit('envoy-crush-windup', this.x, this.y, a);
+      return;
+    }
+
+    this.crushTimer -= dt;
+
+    if (this.crushPhase === 'windup') {
+      if (this.crushTimer > 0) return;
+      this.crushPhase = 'charging';
+      this.crushTimer = ENVOY_EARTH_CRUSH.duration;
+      this.crushTrailTimer = 0;
+      this.scene.events.emit('envoy-crush-start', this.x, this.y, this.crushDirX, this.crushDirY);
+      return;
+    }
+
+    // charging：尘土按固定间隔撒，不每帧 emit
+    this.crushTrailTimer -= dt;
+    if (this.crushTrailTimer <= 0) {
+      this.crushTrailTimer = ENVOY_EARTH_CRUSH.trailInterval;
+      this.scene.events.emit('envoy-crush-trail', this.x, this.y);
+    }
+    if (this.crushTimer > 0) return;
+    this.crushPhase = 'idle';
+    this.setVelocity(0, 0);
+    this.scene.events.emit('envoy-crush-end', this.x, this.y);
+  }
+
+  /** 泰山压顶：是否正在冲撞（场景的接触判定据此改走冲撞伤害） */
+  public get isCharging(): boolean {
+    return this.crushPhase === 'charging';
+  }
+
+  /** 泰山压顶：撞到玩家的伤害（自身最大生命的固定比例，不吃攻击力成长） */
+  public get crushDamage(): number {
+    return this.maxHp * ENVOY_EARTH_CRUSH.damageHpRatio;
+  }
+
+  /**
+   * 领取本次冲撞的命中。一次冲撞只结算一次 ——
+   * 否则 1.5 秒的接触会把玩家按在「2% 生命 + 1 秒眩晕」里反复结算。
+   */
+  public consumeCrushHit(): boolean {
+    if (this.crushPhase !== 'charging' || this.crushHitPlayer) return false;
+    this.crushHitPlayer = true;
+    return true;
   }
 
   /**

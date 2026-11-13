@@ -368,6 +368,14 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 化镜为刃：当前是否有可用的偏转 —— 只查询，不消费冷却。
+   * 场景在结算伤害前调用它，决定这一发要不要按 `MIRROR_BLADE.damageTakenMul` 打折。
+   */
+  public canDeflect(): boolean {
+    return findDeflectSpell(this.stats, this.triggerCooldowns) !== null;
+  }
+
+  /**
    * 化镜为刃：尝试消费一次偏转。返回本次偏转的伤害（null = 没有该法术或正在冷却）。
    */
   public consumeDeflectCharge(): number | null {
