@@ -16,17 +16,14 @@ import { COLORS, COLOR_STR } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { Upgrade } from '../systems/UpgradeSystem';
 import { upgradeIcon } from './UpgradeIcon';
+import { rarityColor, rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
 
-/** 稀有度主题色 / 标签，卡片与行卡共用 */
-export function rarityColor(upg: Upgrade): number {
-  return upg.rarity === 'common' ? COLORS.ENEMY_WOLF
-    : upg.rarity === 'rare' ? COLORS.PLAYER : COLORS.TEXT_GOLD;
-}
-
-export function rarityLabel(upg: Upgrade): string {
-  return upg.rarity === 'common' ? '凡品' : upg.rarity === 'rare' ? '灵品' : '仙品';
-}
+/**
+ * 稀有度主题色 / 标签 / 已修习文案统一在 `UpgradeTier`（无 Phaser 依赖）里，
+ * 这里只做 re-export，避免场景侧改 import 路径。
+ */
+export { rarityColor, rarityLabel, stackText } from './UpgradeTier';
 
 export interface UpgradeCardConfig {
   x: number;
@@ -54,9 +51,9 @@ export function createUpgradeCard(
   let glow: Phaser.GameObjects.Graphics | undefined;
   if (upg.rarity === 'epic') {
     glow = scene.add.graphics();
-    glow.lineStyle(3, COLORS.TEXT_GOLD, 0.5);
+    glow.lineStyle(3, color, 0.5);
     glow.strokeRoundedRect(-w / 2 - 5, -h / 2 - 5, w + 10, h + 10, 12);
-    glow.fillStyle(COLORS.TEXT_GOLD, 0.05);
+    glow.fillStyle(color, 0.05);
     glow.fillRoundedRect(-w / 2 - 5, -h / 2 - 5, w + 10, h + 10, 12);
     glow.setAlpha(0.35);
   }
@@ -143,7 +140,7 @@ export function createUpgradeCard(
     align: 'center',
   }).setOrigin(0.5);
 
-  const stackText = taken > 0 ? scene.add.text(0, stackY, `已修习 ${taken} 次`, {
+  const stackTxt = taken > 0 ? scene.add.text(0, stackY, stackText(upg, taken), {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '10px' : '12px',
     color: COLOR_STR.DIM,
@@ -154,7 +151,7 @@ export function createUpgradeCard(
   children.push(bg, top);
   if (corners) children.push(corners);
   children.push(rarityText, iconImg, nameText, descText);
-  if (stackText) children.push(stackText);
+  if (stackTxt) children.push(stackTxt);
 
   const c = scene.add.container(x, y, children);
   c.setDepth(cfg.depth ?? UI_DEPTH.OVERLAY_2);
@@ -297,7 +294,7 @@ export function createUpgradeRow(
   }).setOrigin(0, 0);
 
   // 右端：已修习次数 + 指示箭头
-  const stackText = taken > 0 ? scene.add.text(w / 2 - 30, h / 2 - 15, `已修习 ${taken}`, {
+  const stackLabel = taken > 0 ? scene.add.text(w / 2 - 30, h / 2 - 15, stackText(upg, taken), {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '10px',
     color: COLOR_STR.DIM,
@@ -311,7 +308,7 @@ export function createUpgradeRow(
   }).setOrigin(0.5);
 
   const children: Phaser.GameObjects.GameObject[] = [plate, plateIco, iconImg, nameText, rareText, descText, chevron];
-  if (stackText) children.push(stackText);
+  if (stackLabel) children.push(stackLabel);
 
   const c = scene.add.container(x, y, children);
   c.setDepth(cfg.depth ?? UI_DEPTH.OVERLAY_2);

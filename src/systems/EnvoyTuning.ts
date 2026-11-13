@@ -7,20 +7,101 @@
  */
 
 /**
+ * 神使的数值表。
+ *
+ * 与下面的受击行为常量同处一个 Phaser-free 模块：这些是本作里最常被调的
+ * 数字（伤害 / 血量 / 攻击间隔 / 防御），验证脚本必须能直接读到，
+ * 而不是到继承 Phaser 精灵的 `entities/Envoy` 里正则源码。
+ * `entities/Envoy` 与 `scenes/CodexScene` 都从那里 re-export 取用。
+ */
+import { Element } from './ElementSystem';
+
+/** 神使攻击模式 */
+export type EnvoyAttackType = 'sword' | 'talisman' | 'shotgun' | 'flame' | 'pillar';
+
+export interface EnvoyConfig {
+  element: Element;
+  name: string;
+  hp: number;
+  damage: number;
+  speed: number;
+  radius: number;
+  attackType: EnvoyAttackType;
+  attackInterval: number;
+}
+
+/** 五行神使配置 */
+export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
+  metal: {
+    element: 'metal', name: '庚金杀神', hp: 800, damage: 45, speed: 70, radius: 30,
+    attackType: 'sword', attackInterval: 2.0,
+  },
+  wood: {
+    element: 'wood', name: '青木瘟神', hp: 900, damage: 40, speed: 60, radius: 30,
+    // 伤害 50→40、间隔 0.256→0.33：单发威胁降下来，压力改为「连绵不断」
+    attackType: 'talisman', attackInterval: 0.33,
+  },
+  water: {
+    element: 'water', name: '玄冰霜神', hp: 1300, damage: 75, speed: 65, radius: 30,
+    attackType: 'shotgun', attackInterval: 1.44,
+  },
+  fire: {
+    element: 'fire', name: '烈焰焚神', hp: 1100, damage: 60, speed: 75, radius: 30,
+    attackType: 'flame', attackInterval: 1.4,
+  },
+  earth: {
+    element: 'earth', name: '厚土镇神', hp: 1800, damage: 80, speed: 50, radius: 32,
+    attackType: 'pillar', attackInterval: 2.4,
+  },
+};
+
+/** 五行神使初始防御（金10 / 木15 / 水25 / 火15 / 土30） */
+export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
+  metal: 10,
+  wood: 15,
+  water: 25,
+  fire: 15,
+  earth: 30,
+};
+
+/**
+ * 火行神使**普通攻击**弹体的飞行速度（px/s）。
+ *
+ * 反击弹体的「2 倍速」是在这个值上乘出来的 —— 两处必须取同一个源，
+ * 否则调普通攻击的手感时，反击会悄悄变成另一个倍率。
+ */
+export const ENVOY_FLAME_SPEED = 250;
+
+/**
  * 火行神使：自动反击。
  *
- * 每损失 5% 最大生命就打出一次**与普通攻击完全相同**的火焰锥（同一条
- * `fireAttack('flame')` 路径，含燃烧与当前生命加成），但**不碰 `attackTimer`** ——
+ * 每损失 5% 最大生命就打出**一发**大火焰弹（不是普通攻击的 7 发扇形）：
+ * 伤害 = 基础攻击 + 当前生命 × `hpBonusRatio`，命中附 `burnDuration` 秒燃烧，
+ * 弹速是普通火焰弹的 `speedMul` 倍。它**不碰 `attackTimer`** ——
  * 反击与普通攻击是两条独立的时间线，既不会被普通攻击推迟，也不会推迟普通攻击。
  *
  * `maxTriggersPerHit` 是必要的护栏：单次受击若打出 10 次阈值（例如一发暴击），
- * 就是 70 发火焰在同一帧铺满屏幕，既看不清也打不动。
+ * 就是 10 发大弹在同一帧铺满屏幕，既看不清也打不动。
  */
 export const ENVOY_FIRE_COUNTER = {
   /** 每损失这个比例的最大生命触发一次 */
   hpRatioPerTrigger: 0.05,
   /** 单次受击最多反击次数，超出部分作废 */
   maxTriggersPerHit: 3,
+  /** 附加伤害：火行神使**当前生命** × 该系数（在基础攻击伤害之上叠加） */
+  hpBonusRatio: 0.08,
+  /** 命中后施加的燃烧时长（秒） */
+  burnDuration: 2,
+  /** 弹速相对普通火焰弹体的倍率 */
+  speedMul: 2,
+  /**
+   * 视觉与判定圈的放大倍率。
+   * 单发弹体没有扇形帮它「占画面」，不放大就会被小怪和粒子埋掉，
+   * 玩家读不出「这一发不一样」。
+   */
+  sizeMul: 1.8,
+  /** 燃烧 dps 相对弹体伤害的系数（与普通火焰弹同一口径） */
+  burnDpsRatio: 0.3,
 } as const;
 
 /**

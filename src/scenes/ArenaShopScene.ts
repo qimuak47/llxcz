@@ -24,6 +24,7 @@ import { uiScale, scaledFont } from '../utils/responsive';
 import { wrapByChars } from '../utils/format';
 import { glyphTexture, toGlyphKind } from '../ui/Glyphs';
 import { upgradeIcon, UpgradeIconRef } from '../ui/UpgradeIcon';
+import { rarityColor } from '../ui/UpgradeCard';
 import { ELEMENT_COLORS } from '../systems/ElementSystem';
 
 import { COLORS } from '../utils/colors';
@@ -257,7 +258,8 @@ export class ArenaShopScene extends Phaser.Scene {
       maxed,
       disabled: false,
       label: u.maxStacks > 0 ? `${u.name}（${bought}/${u.maxStacks}）` : u.name,
-      accent: u.rarity === 'common' ? COLORS.ENEMY_WOLF : u.rarity === 'rare' ? COLORS.PLAYER : COLORS.TEXT_GOLD,
+      // 与三选一卡片共用同一份品阶色（四阶紫 / 八阶金），别再各写一份三目
+      accent: rarityColor(u),
       icon: upgradeIcon(this, u),
       onBuy: () => this.buyUpgrade(u, price),
     };

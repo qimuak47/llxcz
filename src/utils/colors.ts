@@ -60,6 +60,12 @@ export const COLORS = {
   TEXT_DIM: 0xb0bec5,
   TEXT_GOLD: 0xffd54f,
   TEXT_CYAN: 0x4dd0e1,
+  /**
+   * 「仙品 · 四阶」的品阶色（紫）。
+   * 与八阶仙品的金色成对出现：两者 rarity 都是 epic，靠这一色区分
+   * 「只能叠 4 次」与「能叠 8 次」，见 `ui/UpgradeCard.rarityColor`。
+   */
+  TEXT_TIER4: 0xb388ff,
 
   // 升级卡
   CARD_BG: 0x1e2a44,

@@ -269,8 +269,8 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'thunder', element: 'metal', name: '九霄雷引',
       trigger: 'auto', interval: 2.8, type: 'strike',
-      damageMul: 1.7, range: 95, value: 0.5,
-      desc: '每2.8秒引落天雷，直击最近敌人并波及周围，短暂麻痹',
+      damageMul: 1.7, range: 135, value: 1.0,
+      desc: '每2.8秒引落天雷，直击最近敌人并波及周围，麻痹1秒',
     } },
   },
   // 木：荆棘缠藤 —— 唯一的「硬控」升级法术，用来打断贴脸节奏
@@ -279,9 +279,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'vine', element: 'wood', name: '荆棘缠藤',
-      trigger: 'auto', interval: 6, type: 'root',
-      damageMul: 1.2, range: 165, value: 1.2,
-      desc: '每6秒荆棘破土，范围内敌人定身1.2秒并受伤',
+      trigger: 'auto', interval: 4.5, type: 'root',
+      damageMul: 1.2, range: 165, value: 2.0,
+      desc: '每4.5秒荆棘破土，范围内敌人定身2秒并受伤',
     } },
   },
   // 土行：阻挡墙
@@ -543,13 +543,13 @@ export function createInitialStats(): PlayerStats {
   return {
     damage: 20,           // 初始伤害20
     attackSpeed: 1.5,
-    moveSpeed: 150,
+    moveSpeed: 165,       // 150 → 165（走位余量，贴身战更从容）
     maxHp: 200,           // 初始生命200
     auraRange: 80,
     auraDamage: 5,
     pickupRange: 240,     // 初始拾取范围+100（原140→240）
     xpMul: 1.0,
-    hpRegen: 0.5,         // 0 → 0.5（基础回血，缓解压力）
+    hpRegen: 2.0,         // 0.5 → 2.0（基础回血，缓解持续消耗）
     projectileCount: 1,
     pierce: 0,
     hasChain: false,
@@ -678,6 +678,22 @@ export function getSpellInterval(spell: SpellDef, stats: PlayerStats): number {
 export function getSpellHeal(spell: SpellDef, stats: PlayerStats): number {
   const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
   return (spell.value ?? 30) * bonus.damageMul;
+}
+
+/**
+ * 法术的堆叠上限（`spellStacks` 的封顶值）。
+ *
+ * 面板要显示 `Lv.3 / 4`，但 `spellStacks` 按**法术 id** 存、上限却写在
+ * `Upgrade.maxStacks` 上 —— 在这里做一次反查，别让 UI 自己拼第三张表。
+ * 找不到时返回 0（表示「无上限 / 非法术」，显示端回落到不带上限）。
+ */
+export function spellStackCap(spellId: string): number {
+  for (const pool of [UPGRADE_POOL, SHOP_SPELL_POOL]) {
+    for (const u of pool) {
+      if (u.effect.unlockSpell?.id === spellId) return u.maxStacks;
+    }
+  }
+  return 0;
 }
 
 /** 随机抽取 N 个升级（考虑稀有度和叠加次数） */

@@ -5,7 +5,7 @@
  * 初始法宝直接引用 TreasureSystem.TREASURE_POOL 的真实条目，
  * 保证效果与主线一致（此前竞技场自建的"空 effect"法宝实际零加成）。
  */
-import { PlayerStats } from './UpgradeSystem';
+import { PlayerStats, createInitialStats } from './UpgradeSystem';
 import { TREASURE_POOL, Treasure } from './TreasureSystem';
 
 import { COLORS } from '../utils/colors';
@@ -53,29 +53,13 @@ function requireTreasure(id: string): Treasure {
  * 此前两个角色各自硬编码 5/10 个 null，与 treasureSlots 字段存在双份事实。
  */
 function baseStats(treasureSlots: number, defenseAdd: number, overrides: Partial<PlayerStats>): PlayerStats {
+  // 以主线的初始属性为**唯一来源**：移速 / 回血 / 生命这类全局数值只在
+  // `createInitialStats` 改一处，两个场景同时生效（原先各写一份，改一边漏一边）。
   return {
-    damage: 20,
-    attackSpeed: 1.5,
-    moveSpeed: 150,
-    maxHp: 200,
-    auraRange: 80,
-    auraDamage: 5,
-    pickupRange: 240,
-    xpMul: 1.0,
-    hpRegen: 0.5,
-    projectileCount: 1,
-    pierce: 0,
-    hasChain: false,
-    hasStorm: false,
-    hasShield: false,
-    elementReduction: 0,
-    defenseAdd,
-    spells: [],
-    spellStacks: {},
-    treasures: [],
+    ...createInitialStats(),
+    // 竞技场的槽位与防御由角色决定（主线固定 5 槽、无初始防御）
     equippedTreasures: new Array(treasureSlots).fill(null),
-    spiritTreasures: [],
-    karma: 0,
+    defenseAdd,
     ...overrides,
   };
 }

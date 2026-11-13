@@ -9,7 +9,9 @@ import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem
 import { GRADE_NAMES, GRADE_COLORS } from '../systems/TreasureSystem';
 import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
 import { DefenseSystem } from '../systems/DefenseSystem';
-import { getSpellDamage, getSpellHeal, getSpellInterval, PlayerStats } from '../systems/UpgradeSystem';
+import {
+  getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
+} from '../systems/UpgradeSystem';
 import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
@@ -1015,6 +1017,10 @@ export class UIScene extends Phaser.Scene {
       for (let i = 0; i < visible; i++) {
         const sp = spellsAll[i];
         const stacks = stats.spellStacks[sp.id] ?? 0;
+        // 等级带上限：元素法术上限 4、商店法术上限 8 —— 只写 Lv.N 读不出还能叠几次。
+        // 上限反查 `Upgrade.maxStacks`，不在 UI 里另写一张表。
+        const cap = spellStackCap(sp.id);
+        const lvLabel = cap > 0 ? `Lv.${stacks}/${cap}` : `Lv.${stacks}`;
         // 与施法共用 getSpellDamage，含法宝的五行/全局法术加成
         const dmg = getSpellDamage(sp, stats);
         const dmgLabel = dmg === null
@@ -1025,12 +1031,13 @@ export class UIScene extends Phaser.Scene {
         drawCell(
           colX + (i % cols) * (cellW + cellGap), cursor + Math.floor(i / cols) * rowH,
           cellW, ec, toGlyphKind(sp.element),
-          sp.name + (sp.evolved ? ' ★' : ''), `Lv.${stacks}`, dmgLabel,
+          sp.name + (sp.evolved ? ' ★' : ''), lvLabel, dmgLabel,
           () => {
             // desc 是池子里的初始文案，叠加后数值早变了：补一行实时的当前值
             const live = this.spellLiveLine(sp, stats);
+            const lvTitle = cap > 0 ? `等级 Lv.${stacks} / ${cap}` : `等级 Lv.${stacks}`;
             this.showPanelPopup(frame, sp.name,
-              [`等级 Lv.${stacks}${sp.evolved ? ' · ★ 已进化' : ''}`, sp.desc, live]
+              [`${lvTitle}${sp.evolved ? ' · ★ 已进化' : ''}`, sp.desc, live]
                 .filter(s => s).join('\n'), ec);
           },
         );

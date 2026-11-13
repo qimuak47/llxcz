@@ -53,6 +53,11 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   // --- 视觉类型 ---
   public isFlame = false;
+  /**
+   * 火焰弹体的视觉/判定放大倍率（1 = 普通火焰弹）。
+   * 火行神使的反击是「单发大弹」，没有扇形帮它占画面 —— 不放大就读不出重量差。
+   */
+  public flameScale = 1;
   public isBigIce = false;
   public isWaterBubble = false;
   public isEnemyWater = false;
@@ -428,7 +433,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   private auraScale(): number {
     if (this.isPillar) return 1.7;
     if (this.isBigSword) return 2.4;
-    if (this.isFlame) return 1.5;
+    if (this.isFlame) return 1.5 * this.flameScale;
     if (this.isBigIce) return 1.4;
     if (this.isIceNeedle) return 0.7;
     if (this.isBouncingSword) return 1.15;
@@ -453,14 +458,15 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     const isPillar = this.isPillar;
 
     if (isFlame) {
-      // 火焰：大光晕 + 脉动（体积30）
+      // 火焰：大光晕 + 脉动（半径 30 × flameScale；普通 1.0，神使反击放大）
+      const s = this.flameScale;
       const pulse = 1 + Math.sin(this.flightTime * 20) * 0.2;
       this.gfx.fillStyle(color, 0.5);
-      this.gfx.fillCircle(this.x, this.y, 30 * pulse);
+      this.gfx.fillCircle(this.x, this.y, 30 * s * pulse);
       this.gfx.fillStyle(color, 0.9);
-      this.gfx.fillCircle(this.x, this.y, 20 * pulse);
+      this.gfx.fillCircle(this.x, this.y, 20 * s * pulse);
       this.gfx.fillStyle(COLORS.LIGHTNING, 1);
-      this.gfx.fillCircle(this.x, this.y, 12);
+      this.gfx.fillCircle(this.x, this.y, 12 * s);
     } else if (this.isBigIce) {
       // 巨大黑色冰晶
       this.gfx.fillStyle(COLORS.BLACK, 0.4);

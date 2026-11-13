@@ -12,10 +12,13 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
-import { BOUNCE_SWORD, FROST_TRAIL } from '../systems/SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON } from '../entities/Envoy';
+import {
+  Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON,
+  ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED,
+} from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
@@ -233,7 +236,7 @@ const FIRE_CASTER_FLEE = 180;   // 施法者躲闪速度 px/s
 const CUSTOM_SCENE_EVENTS = [
   'player-fire', 'player-attack-fx', 'chain-fx', 'chain-damage',
   'player-storm', 'disciple-fire', 'disciple-talisman',
-  'envoy-fire', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
+  'envoy-fire', 'envoy-fire-counter', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
   'godhand-fire', 'godhand-earth', 'godhand-rock-launch',
   'spell-effects',
@@ -1478,7 +1481,7 @@ export class GameScene extends Phaser.Scene {
         }
         case 'flame': {
           // 火：中距离锥形火焰（多发扇形）+燃烧
-          const speed = 250;
+          const speed = ENVOY_FLAME_SPEED;
           for (let i = -3; i <= 3; i++) {
             const a = angle + i * 0.08;  // 锥形7发
             const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg * 0.5, 'fire', 0, 0);
@@ -1491,6 +1494,27 @@ export class GameScene extends Phaser.Scene {
           break;
         }
       }
+    });
+
+    // 火行神使反击：单发**大**火焰弹（不是普通攻击的 7 发扇形）。
+    // 伤害由 Envoy 按「基础攻击 + 当前生命 × 0.08」算好后传进来；
+    // 弹速是普通火焰弹的 2 倍、判定与视觉一并放大，命中附 2 秒燃烧。
+    this.events.on('envoy-fire-counter', (x: number, y: number, tx: number, ty: number, dmg: number) => {
+      const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
+      const speed = ENVOY_FLAME_SPEED * ENVOY_FIRE_COUNTER.speedMul;
+      const proj = new SpellProjectile(
+        this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'fire', 0, 0,
+      );
+      proj.fromEnemy = true;
+      proj.isFlame = true;
+      proj.flameScale = ENVOY_FIRE_COUNTER.sizeMul;
+      proj.burnDps = dmg * ENVOY_FIRE_COUNTER.burnDpsRatio;
+      proj.burnDuration = ENVOY_FIRE_COUNTER.burnDuration;
+      // 判定圈跟着视觉走：只放大贴图而判定仍是 8px 会读成「明明命中了却没打中」
+      proj.setHitRadius(BASE_PROJECTILE_HIT_RADIUS * ENVOY_FIRE_COUNTER.sizeMul * 2);
+      this.spellProjectiles.add(proj);
+      // 起手：神使身前炸一圈火星，让「它要打你了」有半拍可读
+      this.drawHitFx(x, y, ELEMENT_COLORS.fire);
     });
 
     // 水行神使受击召唤水行蛟龙：数值与木行游龙同源（woodDragonStats），

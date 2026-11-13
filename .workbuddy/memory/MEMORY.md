@@ -102,8 +102,11 @@
 
 - **debuff 的「层」必须是独立实例**：只存一个 `dps + 剩余时间` 再写 `max()`，语义就变成「取最强」，多来源必然互相覆盖（小火被大火吃掉、短控被长控顶掉）。叠层要存数组，逐层推进、逐层移除，伤害**相加**。撕裂（`DebuffSystem` 的 tear 实例数组，上限 5）与燃烧（`BurnStack` 纯函数，上限 3）都是这个模型。
 - **燃烧的结算逻辑放在 `DebuffSystem` 的纯函数里**（`addBurnStack` / `tickBurnStacks` / `burnTotalDps` / `burnLongestRemaining`），`Player` 只持数组。`burnDps` / `burnTimer` 是**派生 getter**，任何清理走 `clearBurn()` —— 不要再出现 `player.burnTimer = 0` 这种只清一半的写法。
-- **神使的调参常量放 `src/systems/EnvoyTuning.ts`（不引 Phaser）**，`Envoy.ts` re-export：与 `SpellConstants` 同一条规矩 —— 验证脚本要能直接读到数值，不该在 Phaser 依赖的模块里正则源码。
-- **受击响应统一挂在 `takeDamage` 里**（火行反击 / 水行召龙）：只有单一入口才能保证「DoT 也算受伤」且不漏伤害路径。反击复用的是普通攻击的**函数**（`fireAttack`），不是复制一份参数，否则改数值就脱钩。
+- **神使的数值表与调参常量一律放 `src/systems/EnvoyTuning.ts`（不引 Phaser）**，`Envoy.ts` re-export（`ENVOY_CONFIGS` / `ENVOY_DEFENSE` / `ENVOY_FIRE_COUNTER` / `ENVOY_WATER_SUMMON` / `ENVOY_FLAME_SPEED` 都在那里）：与 `SpellConstants` 同一条规矩 —— 验证脚本要能直接读到数值，不该在 Phaser 依赖的模块里正则源码。
+- **受击响应统一挂在 `takeDamage` 里**（火行反击 / 水行召龙）：只有单一入口才能保证「DoT 也算受伤」且不漏伤害路径。
+- **「复用普通攻击的函数」只在两者形态相同时成立**：火行反击最初复用 `fireAttack('flame')`（7 发扇形），改成「单发大火焰弹」后就必须拆成独立事件 `envoy-fire-counter` —— 此时该共用的是**数值来源**（`ENVOY_FLAME_SPEED`、`this.damage`），不是函数。别把「不要复制参数」这条理解成「永远调同一个函数」。
+- **初始属性只有 `createInitialStats` 一处**：竞技场 `ArenaCharacters.baseStats` 用 `...createInitialStats()` 派生，只 override 角色身份值（槽位 / 防御 / 移速）。主线与竞技场不再各写一份 `moveSpeed` / `hpRegen`。
 - **无限召唤必须有上限**：冷却只能节流，「持续挨打」会让召唤物线性堆积。`ENVOY_WATER_SUMMON.maxAlive = 6` 就是这条护栏。
 - **`GameScene.woodDragons` 是正式字段**（不再是 `(this as any).woodDragons`）：木行游龙与水行蛟龙共用，范围法术 / 索敌 / 雷劫都读它。新增龙形变体只改 `variant`，不要在场景里按名字分支。
 - **视觉特征随五行走的实体要参数化配色**：`WoodDragon` 用 `DRAGON_PALETTES[variant]` 一次定义全部取色，`dragonPreviewTexture(scene, variant)` 让图鉴与局内共用同一份烘焙。
+- **「显示层品阶」必须是派生值，不许改 `rarity`**：`rarity` 参与 `rollUpgrades` 权重，为配色去动它会让掉落率跟着漂。四阶（上限 4）/ 八阶（上限 8）这类分档一律由 `maxStacks` 派生，放在 Phaser-free 的 `src/ui/UpgradeTier.ts`（`stackTierLabel` / `rarityColor` / `rarityLabel` / `stackText`），`UpgradeCard` 只负责画。要显示等级就带上限（`Lv.x/上限`、`已修习 x / 上限 次`），上限通过 `UpgradeSystem.spellStackCap(spellId)` 反查 `Upgrade.maxStacks`，不在 UI 里另写一张表。

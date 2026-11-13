@@ -15,53 +15,18 @@ import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
 
 import { WORLD_DEPTH } from '../utils/depth';
-import { ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON } from '../systems/EnvoyTuning';
-/** 神使攻击模式 */
-export type EnvoyAttackType = 'sword' | 'talisman' | 'shotgun' | 'flame' | 'pillar';
-
-interface EnvoyConfig {
-  element: Element;
-  name: string;
-  hp: number;
-  damage: number;
-  speed: number;
-  radius: number;
-  attackType: EnvoyAttackType;
-  attackInterval: number;
-}
-
-/** 五行神使配置 */
-export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
-  metal: {
-    element: 'metal', name: '庚金杀神', hp: 800, damage: 45, speed: 70, radius: 30,
-    attackType: 'sword', attackInterval: 2.0,
-  },
-  wood: {
-    element: 'wood', name: '青木瘟神', hp: 900, damage: 50, speed: 60, radius: 30,
-    attackType: 'talisman', attackInterval: 0.256,  // 攻击频率+25%（原0.32）
-  },
-  water: {
-    element: 'water', name: '玄冰霜神', hp: 1300, damage: 75, speed: 65, radius: 30,
-    attackType: 'shotgun', attackInterval: 1.44,
-  },
-  fire: {
-    element: 'fire', name: '烈焰焚神', hp: 1100, damage: 60, speed: 75, radius: 30,
-    attackType: 'flame', attackInterval: 1.4,
-  },
-  earth: {
-    element: 'earth', name: '厚土镇神', hp: 1800, damage: 80, speed: 50, radius: 32,
-    attackType: 'pillar', attackInterval: 2.4,
-  },
-};
-
-/** 五行神使初始防御（金10 / 木15 / 水25 / 火15 / 土30） */
-export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
-  metal: 10,
-  wood: 15,
-  water: 25,
-  fire: 15,
-  earth: 30,
-};
+import {
+  ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED,
+  ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
+} from '../systems/EnvoyTuning';
+/**
+ * 五行神使的数值表与受击行为常量都在 `systems/EnvoyTuning`（无 Phaser 依赖）：
+ * 验证脚本要能直接读到这些数字，不该在继承 Phaser 精灵的文件里正则源码。
+ * 这里 re-export，场景侧照旧从 `entities/Envoy` 取。
+ */
+export {
+  ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig, type EnvoyAttackType,
+} from '../systems/EnvoyTuning';
 
 /** 五行减伤率（仅对五行攻击生效，普通攻击不减伤） */
 export const ENVOY_ELEMENT_REDUCTION = 0.25;
@@ -90,7 +55,9 @@ export const ENVOY_WOOD_GRIEVOUS_REGEN_MUL = 0.2;
 export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 
 /** 受击行为的调参常量放在 Phaser-free 模块里（验证脚本要能直接读到） */
-export { ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE } from '../systems/EnvoyTuning';
+export {
+  ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
+} from '../systems/EnvoyTuning';
 
 /**
  * 图鉴 / 菜单用：取某元素神使的形象纹理。
@@ -344,8 +311,9 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
         break;
       }
       case 'flame': {
-        // 火：近距锥形高伤（短射程，带燃烧）
-        const speed = 200;
+        // 火：近距锥形高伤（短射程，带燃烧）。实际弹速在 GameScene 用
+        // ENVOY_FLAME_SPEED 落地，这里只借它取一个方向端点。
+        const speed = ENVOY_FLAME_SPEED;
         event('envoy-fire', this.x, this.y,
           this.x + Math.cos(angle) * speed, this.y + Math.sin(angle) * speed,
           this.element, dmg, 'flame');
@@ -361,7 +329,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   /**
    * 受击响应：**唯一入口**（只有 takeDamage 会调）。
-   * - 火：按累计伤害每满 5% 最大生命打一发火焰锥（与普通攻击同一条路径）
+   * - 火：按累计伤害每满 5% 最大生命打一发**大火焰弹**（独立事件，不同于普通攻击的扇形）
    * - 水：召唤一只水行蛟龙（2 秒冷却）
    * 其余元素没有受击行为。
    */
@@ -374,7 +342,13 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  /** 火行反击：累计受击伤害，每满一个阈值打一发，单次受击最多 maxTriggersPerHit 发 */
+  /**
+   * 火行反击：累计受击伤害，每满一个阈值打出一发**大火焰弹**。
+   *
+   * 与普通攻击的区别是刻意的：普通攻击是 7 发扇形（覆盖面），反击是 1 发大弹
+   * （可躲、可读、单发重）。伤害 = 基础攻击 + **当前生命** × `hpBonusRatio` ——
+   * 血量越低越弱，修掉了「残血反而最能打」的反直觉。
+   */
   private triggerFireCounter(amount: number): void {
     const per = this.maxHp * ENVOY_FIRE_COUNTER.hpRatioPerTrigger;
     if (per <= 0) return;
@@ -383,8 +357,13 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     while (this.counterPool >= per && fired < ENVOY_FIRE_COUNTER.maxTriggersPerHit) {
       this.counterPool -= per;
       fired++;
-      // 与普通攻击共用 fireAttack：同一套扇形、同一套伤害公式（含燃烧与当前生命加成）
-      if (this.hasTarget) this.fireAttack(this.lastTargetX, this.lastTargetY);
+      if (!this.hasTarget) continue;
+      // 基础攻击 + 当前生命的附加伤害（不含普通攻击自带的 0.1 生命加成，避免叠两次）
+      const dmg = this.damage + this.hp * ENVOY_FIRE_COUNTER.hpBonusRatio;
+      this.scene.events.emit(
+        'envoy-fire-counter',
+        this.x, this.y, this.lastTargetX, this.lastTargetY, dmg,
+      );
     }
     // 超过单次上限的余量直接作废，避免下一次小额伤害把攒下的阈值一次倾泻出来
     if (this.counterPool >= per) this.counterPool = 0;
