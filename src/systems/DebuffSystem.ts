@@ -3,15 +3,105 @@
  * 遵循开闭原则：通过组合方式扩展实体 debuff
  *
  * 支持的 debuff：
- * - 撕裂：每移动20距离受到1.5点无视防御的伤害，不可叠加
+ * - 撕裂：每移动20距离受到1.5点无视防御的伤害，最多叠 5 层（每层独立计时与位移累计）
  * - 眩晕：无法进行任何行动（攻击/法术/移动）
  */
 
 /** Debuff 类型 */
 export type DebuffType = 'tear' | 'stun' | 'weaken' | 'grievous';
 
-/** 撕裂伤害系数：每移动 20 距离造成的无视防御伤害 */
+/** 撕裂伤害系数：每移动 20 距离造成的无视防御伤害（单层） */
 const TEAR_DAMAGE_PER_20PX = 1.5;
+
+/**
+ * 撕裂（作用于玩家）：可叠加的距离触发伤害。
+ *
+ * 每一层是**独立实例**（各自的剩余时间与已累计位移），所以 3 层就是
+ * 「每移动 20 距离吃 4.5 点」。层数上限 5；
+ * 满层时不再新增，改为**刷新剩余时间最短的那一层** ——
+ * 否则高频低时长的撕裂会把层数顶满却全部只剩 1 秒，
+ * 玩家看到 5 层却几乎吃不到伤害。
+ */
+export const TEAR_DEBUFF = {
+  maxStacks: 5,
+  damagePer20px: TEAR_DAMAGE_PER_20PX,
+} as const;
+
+/**
+ * 燃烧（作用于玩家）：**分层独立结算**。
+ *
+ * 每一层记录自己的 dps 与剩余时间，逐层推进、逐层移除 ——
+ * 不同来源（妖蝠接触、火行神使弹体、火行范围法术）与不同时长互不影响，
+ * 3 层小火叠加就是 3 份 dps 同时跳。
+ * 满层时用「剩余总伤害最低」的那一层做替换（新层更弱则直接丢弃），
+ * 避免一次廉价小火把叠好的高伤层顶掉。
+ */
+export const BURN_DEBUFF = {
+  maxStacks: 3,
+} as const;
+
+/** 燃烧的一层：自己的 dps 与剩余时间，逐层推进、逐层移除 */
+export interface BurnStack {
+  dps: number;
+  remaining: number;
+}
+
+/**
+ * 施加一层燃烧。
+ * 满层时不新增，而是替换「剩余总伤害（dps × 剩余时间）最低」的一层；
+ * 新层连最弱的一层都不如时直接丢弃 —— 否则一次廉价小火会把叠好的高伤层顶掉。
+ */
+export function addBurnStack(stacks: BurnStack[], dps: number, duration: number): void {
+  if (dps <= 0 || duration <= 0) return;
+  if (stacks.length < BURN_DEBUFF.maxStacks) {
+    stacks.push({ dps, remaining: duration });
+    return;
+  }
+  let idx = 0;
+  let lowest = Infinity;
+  for (let i = 0; i < stacks.length; i++) {
+    const total = stacks[i].dps * stacks[i].remaining;
+    if (total < lowest) {
+      lowest = total;
+      idx = i;
+    }
+  }
+  if (dps * duration <= lowest) return;
+  stacks[idx] = { dps, remaining: duration };
+}
+
+/**
+ * 推进一帧：逐层扣时、到期移除，返回该帧应结算的总伤害。
+ * 返回值是**相加**而不是取最大值 —— 这正是「独立叠层」与「取最强」的区别。
+ */
+export function tickBurnStacks(stacks: BurnStack[], dt: number): number {
+  if (stacks.length === 0) return 0;
+  let damage = 0;
+  for (let i = stacks.length - 1; i >= 0; i--) {
+    const s = stacks[i];
+    s.remaining -= dt;
+    if (s.remaining <= 0) {
+      stacks.splice(i, 1);
+      continue;
+    }
+    damage += s.dps * dt;
+  }
+  return damage;
+}
+
+/** 当前燃烧总 dps（面板 / 光环用） */
+export function burnTotalDps(stacks: readonly BurnStack[]): number {
+  let total = 0;
+  for (const s of stacks) total += s.dps;
+  return total;
+}
+
+/** 最晚到期的一层剩余时间（只用于「是否燃烧」与倒计时显示） */
+export function burnLongestRemaining(stacks: readonly BurnStack[]): number {
+  let longest = 0;
+  for (const s of stacks) longest = Math.max(longest, s.remaining);
+  return longest;
+}
 
 /**
  * 锈蚀（作用于玩家）：层叠式削防 + 减速。
@@ -57,17 +147,35 @@ export class DebuffSystem {
     return { debuffs: [] };
   }
 
-  /** 施加 debuff（撕裂不可叠加，眩晕/衰弱取最长） */
+  /**
+   * 施加 debuff。
+   * - 撕裂：最多 5 层，每层独立；满层时刷新剩余时间最短的一层
+   * - 眩晕 / 衰弱 / 重伤：同类取最长持续时间
+   */
   static applyDebuff(d: IDebuffable, type: DebuffType, duration: number): void {
+    if (type === 'tear') {
+      const tears = d.debuffs.filter(db => db.type === 'tear');
+      if (tears.length < TEAR_DEBUFF.maxStacks) {
+        d.debuffs.push({ type, remaining: duration, accDist: 0 });
+        return;
+      }
+      // 满层：刷新最早到期的一层，不新增实例
+      let soonest = tears[0];
+      for (const t of tears) if (t.remaining < soonest.remaining) soonest = t;
+      soonest.remaining = Math.max(soonest.remaining, duration);
+      return;
+    }
     const existing = d.debuffs.find(db => db.type === type);
     if (existing) {
-      if (type === 'stun' || type === 'weaken' || type === 'grievous') {
-        existing.remaining = Math.max(existing.remaining, duration);
-      }
-      // tear 不刷新持续时间
+      existing.remaining = Math.max(existing.remaining, duration);
     } else {
       d.debuffs.push({ type, remaining: duration, accDist: 0 });
     }
+  }
+
+  /** 撕裂当前层数（HUD 与验证脚本共用） */
+  static tearStacks(d: IDebuffable): number {
+    return d.debuffs.filter(db => db.type === 'tear').length;
   }
 
   /** 检查是否有指定 debuff */

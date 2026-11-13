@@ -9,7 +9,10 @@ import { COLORS } from '../utils/colors';
 import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../systems/UpgradeSystem';
 import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
-import { DebuffSystem, IDebuffable, RUST_DEBUFF } from '../systems/DebuffSystem';
+import {
+  DebuffSystem, IDebuffable, RUST_DEBUFF,
+  BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
+} from '../systems/DebuffSystem';
 import {
   planSpell, MAIN_SPELL_TUNING, getTriggerCooldown, getDeflectCooldown,
   findDeflectSpell,
@@ -91,9 +94,25 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private shadowDistAccum = 0;
   private shadowLastX = 0;
   private shadowLastY = 0;
-  /** 火行燃烧状态（每秒掉血） */
-  public burnDps = 0;
-  public burnTimer = 0;
+  /**
+   * 燃烧状态：**分层独立**（层上限见 `BURN_DEBUFF.maxStacks`）。
+   * 每层记自己的 dps 与剩余时间，互不覆盖 —— 不同来源、不同时长同时生效，
+   * 逐层推进、逐层移除。原先用单一 burnDps/burnTimer 取 max，
+   * 结果「妖蝠 5%/s × 2s」会被「神使 3 倍 × 5s」整层吃掉，小火等于白挂。
+   */
+  private burnStacks: BurnStack[] = [];
+  /** 当前燃烧总 dps（派生值，UI / 光环只读） */
+  public get burnDps(): number {
+    return burnTotalDps(this.burnStacks);
+  }
+  /** 燃烧剩余时间取**最晚到期的一层**（派生值，只用于「是否燃烧」与倒计时显示） */
+  public get burnTimer(): number {
+    return burnLongestRemaining(this.burnStacks);
+  }
+  /** 燃烧层数（HUD 显示 xN） */
+  public get burnStackCount(): number {
+    return this.burnStacks.length;
+  }
   /** 土行护盾（商店法术）：抵消伤害+反弹 */
   public earthShield = 0;       // 当前护盾值
   public earthShieldMax = 0;    // 护盾上限
@@ -205,15 +224,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (this.rustTimer <= 0) this.clearRust();
     }
 
-    // 火行燃烧伤害（无视无敌帧，持续掉血）
-    if (this.burnTimer > 0) {
-      this.burnTimer -= dt;
-      this.hp -= this.burnDps * dt;
-      if (this.hp <= 0) {
-        this.hp = 0;
-        this.scene.events.emit('player-dead');
+    // 火行燃烧伤害（无视无敌帧，持续掉血）：逐层结算，层与层之间互不影响
+    {
+      const burn = tickBurnStacks(this.burnStacks, dt);
+      if (burn > 0) {
+        this.hp -= burn;
+        if (this.hp <= 0) {
+          this.hp = 0;
+          this.scene.events.emit('player-dead');
+        }
       }
-      if (this.burnTimer <= 0) this.burnDps = 0;
     }
 
     // 土行护盾冷却恢复
@@ -872,10 +892,21 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.slowTimer = Math.max(this.slowTimer, duration);
   }
 
-  /** 施加燃烧（火行神使攻击） */
+  /**
+   * 施加一层燃烧（火行神使攻击 / 妖蝠接触 / 火行范围法术）。
+   *
+   * 每次调用都是**新的一层**：层内保留自己的 dps 与时长，各自倒计时、各自结算，
+   * 所以「2 秒的小火」不会把「5 秒的大火」覆盖掉，两者会同时跳伤害。
+   * 满层（`BURN_DEBUFF.maxStacks`）后按「剩余总伤害最低」替换；
+   * 新层连最弱的一层都不如时直接丢弃，避免廉价小火反复顶掉高伤层。
+   */
   applyBurn(dps: number, duration: number): void {
-    this.burnDps = Math.max(this.burnDps, dps);
-    this.burnTimer = Math.max(this.burnTimer, duration);
+    addBurnStack(this.burnStacks, dps, duration);
+  }
+
+  /** 清空全部燃烧层（净化类效果走这里，避免只清掉一半状态） */
+  clearBurn(): void {
+    this.burnStacks.length = 0;
   }
 
   /** 应用升级后刷新最大生命 */

@@ -20,11 +20,11 @@ import { envoyCodexTexture } from '../entities/Envoy';
 import {
   ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
-  ENVOY_FIRE_BONUS_RATIO,
+  ENVOY_FIRE_BONUS_RATIO, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
 } from '../entities/Envoy';
 import { RUST_DEBUFF } from '../systems/DebuffSystem';
 import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
-import { WOOD_DRAGON_STATS, woodDragonStats } from '../entities/WoodDragon';
+import { WOOD_DRAGON_STATS, woodDragonStats, dragonPreviewTexture } from '../entities/WoodDragon';
 import {
   ENEMY_HP_DOUBLE_SECONDS, ENEMY_ATK_STEP_SECONDS, ENEMY_ATK_STEP_MULT,
   SPEED_STEP_SECONDS, SPEED_STEP_ADD, DEFENSE_STEP_SECONDS, DEFENSE_STEP_ADD,
@@ -231,12 +231,18 @@ export class CodexScene extends Phaser.Scene {
       }
       if (el === 'water') {
         traits.push(
-          `锈蚀攻击：最多 ${RUST_DEBUFF.maxStacks} 层，每层减速 ${pct(RUST_DEBUFF.slowPerStack)}、`
-          + `降防 ${pct(RUST_DEBUFF.defensePerStack)}，持续 ${RUST_DEBUFF.duration} 秒`,
+          `锈蚀散弹：每发 ${pct(ENVOY_WATER_RUST_CHANCE)} 几率施加 1 层锈蚀`
+          + `（上限 ${RUST_DEBUFF.maxStacks} 层，每层减速 ${pct(RUST_DEBUFF.slowPerStack)}、`
+          + `降防 ${pct(RUST_DEBUFF.defensePerStack)}，持续 ${RUST_DEBUFF.duration} 秒）`,
+          `受击召唤：召唤水行蛟龙（冷却 ${ENVOY_WATER_SUMMON.cooldown} 秒，场上最多 ${ENVOY_WATER_SUMMON.maxAlive} 条）`,
         );
       }
       if (el === 'fire') {
-        traits.push(`灼烧附加：攻击附加当前生命 ${pct(ENVOY_FIRE_BONUS_RATIO)} 的伤害`);
+        traits.push(
+          `灼烧附加：攻击附加当前生命 ${pct(ENVOY_FIRE_BONUS_RATIO)} 的伤害`,
+          `受击反击：每损失 ${pct(ENVOY_FIRE_COUNTER.hpRatioPerTrigger)} 最大生命`
+          + `自动打出一发火焰锥（与普通攻击同效，不占用攻击间隔）`,
+        );
       }
       if (el === 'earth') traits.push('每 3 秒驱散自身全部负面状态');
       this.entries.push({
@@ -299,6 +305,22 @@ export class CodexScene extends Phaser.Scene {
         `伤害：${fmtNum(dragonBase.damage)}`,
         `防御：${WOOD_DRAGON_STATS.defense}`,
         '特性：免疫木行 / 土行伤害；冲撞后返回神之手',
+      ],
+    });
+    // 水行蛟龙：同一实体的水行变体（数值完全一致，只换配色 / 五行 / 附加状态）
+    this.entries.push({
+      id: 'waterdragon', name: '水行蛟龙', category: 'enemy',
+      element: 'water',
+      spawn: `玄冰霜神受击召唤 · 冷却 ${ENVOY_WATER_SUMMON.cooldown} 秒、场上最多 ${ENVOY_WATER_SUMMON.maxAlive} 条`,
+      drop: '无',
+      growth: '与木行游龙同源：生命与伤害随战局时间线性成长（见木行游龙）',
+      details: [
+        '种类：水行蛟龙（水行神使召唤）',
+        '五行：水',
+        `生命：${fmtNum(dragonBase.hp)}（基础值，随战局时间成长）`,
+        `伤害：${fmtNum(dragonBase.damage)}（基础值，随战局时间成长）`,
+        `防御：${WOOD_DRAGON_STATS.defense}`,
+        '特性：免疫水行 / 土行伤害；冲撞附加 1 层锈蚀',
       ],
     });
 
@@ -947,6 +969,13 @@ export class CodexScene extends Phaser.Scene {
     }
     if (entry.id === 'ancestor') {
       return { texture: ancestorPreviewTexture(this, 'metal'), tint: 0xffffff, isArt: true };
+    }
+    // 龙形召唤物：两种变体都是局内同一份烘焙纹理，只差配色
+    if (entry.id === 'wooddragon') {
+      return { texture: dragonPreviewTexture(this, 'wood'), tint: 0xffffff, isArt: true };
+    }
+    if (entry.id === 'waterdragon') {
+      return { texture: dragonPreviewTexture(this, 'water'), tint: 0xffffff, isArt: true };
     }
     // 五行使者：各自一套形象（甲色 + 兵器 + 法相轮都不同）
     if (entry.id.startsWith('envoy_') && entry.element) {

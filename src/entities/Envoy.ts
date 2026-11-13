@@ -15,6 +15,7 @@ import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
 
 import { WORLD_DEPTH } from '../utils/depth';
+import { ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON } from '../systems/EnvoyTuning';
 /** 神使攻击模式 */
 export type EnvoyAttackType = 'sword' | 'talisman' | 'shotgun' | 'flame' | 'pillar';
 
@@ -88,6 +89,9 @@ export const ENVOY_WOOD_GRIEVOUS_REGEN_MUL = 0.2;
 /** 火行攻击附加「当前生命」的额外伤害比例 */
 export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 
+/** 受击行为的调参常量放在 Phaser-free 模块里（验证脚本要能直接读到） */
+export { ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE } from '../systems/EnvoyTuning';
+
 /**
  * 图鉴 / 菜单用：取某元素神使的形象纹理。
  * 与局内共用同一份烘焙缓存（key 只含 element），不会重复占显存。
@@ -151,6 +155,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   private lastDrawnHp = -1;
   /** 移动目标点（绕玩家巡逻） */
   private patrolAngle = 0;
+  /** 火行反击：已累计但未满一个阈值的受击伤害 */
+  private counterPool = 0;
+  /** 最近一次已知的玩家位置（反击用它算朝向） */
+  private lastTargetX = 0;
+  private lastTargetY = 0;
+  private hasTarget = false;
+  /** 水行召龙冷却（秒） */
+  private summonCd = 0;
 
   // 状态效果（与 Enemy/Disciple 一致接口）
   public slowMul = 1.0;
@@ -191,6 +203,11 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   }
 
   update(dt: number, targetX: number, targetY: number): void {
+    // 记录目标位置：受击反击要用它算朝向（反击可能发生在两帧之间）
+    this.lastTargetX = targetX;
+    this.lastTargetY = targetY;
+    this.hasTarget = true;
+    if (this.summonCd > 0) this.summonCd -= dt;
     // 重伤计时器衰减
     if (this.grievousTimer > 0) this.grievousTimer -= dt;
     // 木行神使回春被动：每秒恢复2%最大生命（重伤降低70%）
@@ -343,6 +360,37 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 受击响应：**唯一入口**（只有 takeDamage 会调）。
+   * - 火：按累计伤害每满 5% 最大生命打一发火焰锥（与普通攻击同一条路径）
+   * - 水：召唤一只水行蛟龙（2 秒冷却）
+   * 其余元素没有受击行为。
+   */
+  private handleHitReactions(amount: number): void {
+    if (amount <= 0.01) return;
+    if (this.element === 'fire') this.triggerFireCounter(amount);
+    if (this.element === 'water' && this.summonCd <= 0) {
+      this.summonCd = ENVOY_WATER_SUMMON.cooldown;
+      this.scene.events.emit('envoy-summon-dragon', this.x, this.y);
+    }
+  }
+
+  /** 火行反击：累计受击伤害，每满一个阈值打一发，单次受击最多 maxTriggersPerHit 发 */
+  private triggerFireCounter(amount: number): void {
+    const per = this.maxHp * ENVOY_FIRE_COUNTER.hpRatioPerTrigger;
+    if (per <= 0) return;
+    this.counterPool += amount;
+    let fired = 0;
+    while (this.counterPool >= per && fired < ENVOY_FIRE_COUNTER.maxTriggersPerHit) {
+      this.counterPool -= per;
+      fired++;
+      // 与普通攻击共用 fireAttack：同一套扇形、同一套伤害公式（含燃烧与当前生命加成）
+      if (this.hasTarget) this.fireAttack(this.lastTargetX, this.lastTargetY);
+    }
+    // 超过单次上限的余量直接作废，避免下一次小额伤害把攒下的阈值一次倾泻出来
+    if (this.counterPool >= per) this.counterPool = 0;
+  }
+
+  /**
    * 同步渲染层（替代原来每帧 `gfx.clear()` + 二十多个图元）。
    *
    * 法相轮自转、本体做 ±3% 半径的呼吸位移、血条只在掉血时重画。
@@ -471,6 +519,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash) this.hitFlash = 0.08;
+    // 受击响应（火行反击 / 水行召龙）：只在仍存活时触发，致命一击不再追加
+    if (this.hp > 0) this.handleHitReactions(amount);
     if (this.hp <= 0) {
       this.hp = 0;
       // 最终战：血条清空不死亡，转入同生共死

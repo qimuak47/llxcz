@@ -1,7 +1,10 @@
 /**
- * 木行游龙 - 神之手木行召唤
- * 免疫木行和土行伤害，青色长条龙形
- * 快速朝主角冲撞，成功后返回神之手旁等待1秒继续
+ * 龙形召唤物 - 神之手木行召唤（木行游龙）与水行神使受击召唤（水行蛟龙）
+ *
+ * 两者是同一个实体、同一套数值（`WOOD_DRAGON_STATS`），只有 `variant` 不同：
+ * 配色换成对应五行，攻击五行跟着换，冲撞附加的状态由场景按 variant 落地
+ * （木 = 2 秒撕裂，水 = 1 层锈蚀）。
+ * 快速朝主角冲撞，成功后返回巢点等待1秒继续。
  *
  * 渲染：
  *   上一版是每帧 Graphics 画「椭圆龙身 + 圆头 + 黄点眼」，
@@ -14,9 +17,9 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { Element } from '../systems/ElementSystem';
+import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
-import { bakeArt } from '../utils/artCache';
+import { addInkOutline, bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
 
 import { WORLD_DEPTH } from '../utils/depth';
@@ -26,7 +29,7 @@ const DRAGON_ART = 76;
 /** 碰撞半径 */
 const DRAGON_R = 12;
 
-/** 木行游龙基础参数（图鉴与局内共用） */
+/** 龙形召唤物基础参数（木行游龙 / 水行蛟龙共用；图鉴与局内同一份数） */
 export const WOOD_DRAGON_STATS = {
   defense: 5,
   baseHp: 300,
@@ -44,122 +47,161 @@ export function woodDragonStats(elapsed: number): { hp: number; damage: number }
 }
 
 /**
+ * 龙形配色。木行游龙与它的水行变体（水行蛟龙）共用同一套画法：
+ * 只有主色、鳍色、腹甲、角与须换成对应五行，剪影与比例完全一致 ——
+ * 玩家一眼能读成「同一类召唤物，属性不同」，而不是两种互不相干的怪。
+ */
+export type DragonVariant = 'wood' | 'water';
+
+const DRAGON_PALETTES: Record<DragonVariant, {
+  glow: number; fin: number; finLight: number;
+  bodyDark: number; bodyLight: number; belly: number;
+  horn: number; mane: number; whisker: number;
+}> = {
+  // 木：青绿（与旧版逐项一致）
+  wood: {
+    glow: COLORS.GREEN, fin: 0x2e7d32, finLight: 0x43a047,
+    bodyDark: 0x2e7d32, bodyLight: 0x8bc34a, belly: 0xc5e1a5,
+    horn: 0x33691e, mane: 0x2e7d32, whisker: 0xdcedc8,
+  },
+  // 水：靛蓝身 + 浅蓝腹甲（宣纸底上要比木行深一档，否则和底色糊在一起）
+  water: {
+    glow: ELEMENT_COLORS.water, fin: 0x0d47a1, finLight: 0x1976d2,
+    bodyDark: 0x1565c0, bodyLight: 0x64b5f6, belly: 0xb3e5fc,
+    horn: 0x0d47a1, mane: 0x1565c0, whisker: 0xe1f5fe,
+  },
+};
+
+/**
  * 侧视龙形，头朝 +x 方向绘制（这样 setRotation 后头部正好指向速度方向）。
  * 全部以画布中心为原点，纵向控制在 ±16 内。
  */
-function dragonTexture(scene: Phaser.Scene): string {
-  return bakeArt(scene, 'enemy/woodDragon', DRAGON_ART, (g, cx, cy) => {
-    const body: [number, number, number][] = [
-      [-24, 0, 3.2],
-      [-19, -1.2, 4.4],
-      [-13, -2.4, 5.4],
-      [-7, -1.6, 6.0],
-      [-1, 0.6, 6.2],
-      [5, 2.0, 5.8],
-      [10, 1.6, 5.4],
-      [14, 0.4, 5.2],
-    ];
+function drawDragonArt(
+  g: Phaser.GameObjects.Graphics, cx: number, cy: number, variant: DragonVariant,
+): void {
+  const p = DRAGON_PALETTES[variant];
+  const body: [number, number, number][] = [
+    [-24, 0, 3.2],
+    [-19, -1.2, 4.4],
+    [-13, -2.4, 5.4],
+    [-7, -1.6, 6.0],
+    [-1, 0.6, 6.2],
+    [5, 2.0, 5.8],
+    [10, 1.6, 5.4],
+    [14, 0.4, 5.2],
+  ];
 
-    // 外层柔光（圆对称，不随旋转失真）
-    g.fillStyle(COLORS.GREEN, 0.12);
-    g.fillCircle(cx, cy, 17);
+  // 外层柔光（圆对称，不随旋转失真）
+  g.fillStyle(p.glow, 0.12);
+  g.fillCircle(cx, cy, 17);
 
-    // 尾鳍：向后张开的两片
-    g.fillStyle(0x2e7d32, 0.95);
+  // 尾鳍：向后张开的两片
+  g.fillStyle(p.fin, 0.95);
+  g.fillPoints([
+    new Phaser.Geom.Point(cx - 26, cy),
+    new Phaser.Geom.Point(cx - 34, cy - 8),
+    new Phaser.Geom.Point(cx - 30, cy + 1),
+  ], true);
+  g.fillPoints([
+    new Phaser.Geom.Point(cx - 26, cy + 1),
+    new Phaser.Geom.Point(cx - 33, cy + 9),
+    new Phaser.Geom.Point(cx - 28, cy + 3),
+  ], true);
+
+  // 背鳍：三片小三角
+  g.fillStyle(p.finLight, 0.9);
+  for (const [bx, by, h] of [[-8, -1.6, 7], [-1, 0.6, 8], [6, 2.0, 6]] as [number, number, number][]) {
     g.fillPoints([
-      new Phaser.Geom.Point(cx - 26, cy),
-      new Phaser.Geom.Point(cx - 34, cy - 8),
-      new Phaser.Geom.Point(cx - 30, cy + 1),
+      new Phaser.Geom.Point(cx + bx - 3, cy + by),
+      new Phaser.Geom.Point(cx + bx + 1, cy + by - h),
+      new Phaser.Geom.Point(cx + bx + 3.4, cy + by + 0.4),
     ], true);
-    g.fillPoints([
-      new Phaser.Geom.Point(cx - 26, cy + 1),
-      new Phaser.Geom.Point(cx - 33, cy + 9),
-      new Phaser.Geom.Point(cx - 28, cy + 3),
-    ], true);
+  }
 
-    // 背鳍：三片小三角
-    g.fillStyle(0x43a047, 0.9);
-    for (const [bx, by, h] of [[-8, -1.6, 7], [-1, 0.6, 8], [6, 2.0, 6]] as [number, number, number][]) {
-      g.fillPoints([
-        new Phaser.Geom.Point(cx + bx - 3, cy + by),
-        new Phaser.Geom.Point(cx + bx + 1, cy + by - h),
-        new Phaser.Geom.Point(cx + bx + 3.4, cy + by + 0.4),
-      ], true);
-    }
+  // 龙身：由细到粗再略收的圆串，尾深头亮
+  for (let i = 0; i < body.length; i++) {
+    const [bx, by, r] = body[i];
+    const t = i / (body.length - 1);
+    const col = Phaser.Display.Color.Interpolate.ColorWithColor(
+      Phaser.Display.Color.ValueToColor(p.bodyDark),
+      Phaser.Display.Color.ValueToColor(p.bodyLight),
+      10,
+      Math.round(t * 10),
+    );
+    g.fillStyle(Phaser.Display.Color.GetColor(col.r, col.g, col.b), 1);
+    g.fillCircle(cx + bx, cy + by, r);
+  }
 
-    // 龙身：由细到粗再略收的圆串，尾绿头亮
-    for (let i = 0; i < body.length; i++) {
-      const [bx, by, r] = body[i];
-      const t = i / (body.length - 1);
-      const col = Phaser.Display.Color.Interpolate.ColorWithColor(
-        Phaser.Display.Color.ValueToColor(0x2e7d32),
-        Phaser.Display.Color.ValueToColor(0x8bc34a),
-        10,
-        Math.round(t * 10),
-      );
-      g.fillStyle(Phaser.Display.Color.GetColor(col.r, col.g, col.b), 1);
-      g.fillCircle(cx + bx, cy + by, r);
-    }
+  // 腹甲：沿身体下缘的浅色短弧（用扁圆点近似）
+  g.fillStyle(p.belly, 0.55);
+  for (let i = 2; i < body.length - 1; i++) {
+    const [bx, by, r] = body[i];
+    g.fillEllipse(cx + bx, cy + by + r * 0.62, r * 1.25, r * 0.5);
+  }
 
-    // 腹甲：沿身体下缘的浅色短弧（用扁圆点近似）
-    g.fillStyle(0xc5e1a5, 0.55);
-    for (let i = 2; i < body.length - 1; i++) {
-      const [bx, by, r] = body[i];
-      g.fillEllipse(cx + bx, cy + by + r * 0.62, r * 1.25, r * 0.5);
-    }
+  // 头部：略大的圆 + 前伸的吻部
+  g.fillStyle(p.bodyLight, 1);
+  g.fillCircle(cx + 17, cy - 0.5, 6.4);
+  g.fillEllipse(cx + 22.5, cy + 0.6, 8.5, 5.6);
 
-    // 头部：略大的圆 + 前伸的吻部
-    g.fillStyle(0x8bc34a, 1);
-    g.fillCircle(cx + 17, cy - 0.5, 6.4);
-    g.fillEllipse(cx + 22.5, cy + 0.6, 8.5, 5.6);
+  // 双角：向后掠
+  g.lineStyle(2.4, p.horn, 1);
+  g.beginPath();
+  g.moveTo(cx + 17, cy - 4.6);
+  g.lineTo(cx + 11, cy - 12);
+  g.lineTo(cx + 8.6, cy - 13.4);
+  g.strokePath();
+  g.beginPath();
+  g.moveTo(cx + 18.6, cy - 5.4);
+  g.lineTo(cx + 14.6, cy - 13.6);
+  g.strokePath();
 
-    // 双角：向后掠
-    g.lineStyle(2.4, 0x33691e, 1);
-    g.beginPath();
-    g.moveTo(cx + 17, cy - 4.6);
-    g.lineTo(cx + 11, cy - 12);
-    g.lineTo(cx + 8.6, cy - 13.4);
-    g.strokePath();
-    g.beginPath();
-    g.moveTo(cx + 18.6, cy - 5.4);
-    g.lineTo(cx + 14.6, cy - 13.6);
-    g.strokePath();
+  // 鬃毛：头后两缕
+  g.lineStyle(1.8, p.mane, 0.9);
+  g.beginPath();
+  g.moveTo(cx + 12, cy - 3.6);
+  g.lineTo(cx + 4, cy - 7.6);
+  g.strokePath();
+  g.beginPath();
+  g.moveTo(cx + 12.6, cy + 2.4);
+  g.lineTo(cx + 4.6, cy + 6.4);
+  g.strokePath();
 
-    // 鬃毛：头后两缕
-    g.lineStyle(1.8, 0x2e7d32, 0.9);
-    g.beginPath();
-    g.moveTo(cx + 12, cy - 3.6);
-    g.lineTo(cx + 4, cy - 7.6);
-    g.strokePath();
-    g.beginPath();
-    g.moveTo(cx + 12.6, cy + 2.4);
-    g.lineTo(cx + 4.6, cy + 6.4);
-    g.strokePath();
+  // 龙须
+  g.lineStyle(1.2, p.whisker, 0.8);
+  g.beginPath();
+  g.moveTo(cx + 25.4, cy - 1.4);
+  g.lineTo(cx + 31, cy - 5.6);
+  g.strokePath();
+  g.beginPath();
+  g.moveTo(cx + 25.4, cy + 1.6);
+  g.lineTo(cx + 30.6, cy + 6);
+  g.strokePath();
 
-    // 龙须
-    g.lineStyle(1.2, 0xdcedc8, 0.8);
-    g.beginPath();
-    g.moveTo(cx + 25.4, cy - 1.4);
-    g.lineTo(cx + 31, cy - 5.6);
-    g.strokePath();
-    g.beginPath();
-    g.moveTo(cx + 25.4, cy + 1.6);
-    g.lineTo(cx + 30.6, cy + 6);
-    g.strokePath();
+  // 眼：黄底 + 深色竖瞳（龙相）
+  g.fillStyle(COLORS.LIGHTNING, 1);
+  g.fillCircle(cx + 20, cy - 2.6, 2.5);
+  g.fillStyle(0x1b2a12, 1);
+  g.fillEllipse(cx + 20.4, cy - 2.6, 1.1, 3);
+}
 
-    // 眼：黄底 + 深色竖瞳（龙相）
-    g.fillStyle(COLORS.LIGHTNING, 1);
-    g.fillCircle(cx + 20, cy - 2.6, 2.5);
-    g.fillStyle(0x1b2a12, 1);
-    g.fillEllipse(cx + 20.4, cy - 2.6, 1.1, 3);
-  });
+function dragonTexture(scene: Phaser.Scene, variant: DragonVariant): string {
+  return bakeArt(scene, `enemy/dragon/${variant}`, DRAGON_ART,
+    (g, cx, cy) => drawDragonArt(g, cx, cy, variant));
+}
+
+/** 图鉴 / 菜单用静态形象：与局内共用同一份烘焙缓存与同一条墨线 */
+export function dragonPreviewTexture(scene: Phaser.Scene, variant: DragonVariant = 'wood'): string {
+  return addInkOutline(scene, dragonTexture(scene, variant));
 }
 
 export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
-  public element: Element = 'wood';
+  /** 龙形变体：木行游龙 / 水行蛟龙（决定配色、攻击五行与免疫项） */
+  public variant: DragonVariant;
+  public element: Element;
   public isDead = false;
   /** 末法魔化 */
   public magicDesolation = false;
@@ -185,12 +227,15 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, hp: number, damage: number,
-    homeX: number, homeY: number, emit?: EmitParticleFn,
+    homeX: number, homeY: number, emit?: EmitParticleFn, variant: DragonVariant = 'wood',
   ) {
-    super(scene, x, y, dragonTexture(scene));
+    super(scene, x, y, dragonTexture(scene, variant));
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
+    this.variant = variant;
+    // 攻击五行跟随变体：水行蛟龙的水行伤害才吃「水克火」与五行反应
+    this.element = variant === 'water' ? 'water' : 'wood';
     this.maxHp = hp;
     this.hp = hp;
     this.damage = damage;
@@ -280,8 +325,8 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
 
   takeDamage(amount: number, attackElement: Element = 'none', skipFlash = false): boolean {
     if (this.isDead) return true;
-    // 免疫木行和土行伤害
-    if (attackElement === 'wood' || attackElement === 'earth') {
+    // 免疫本行与土行伤害（木行游龙 → 木/土；水行蛟龙 → 水/土）
+    if (attackElement === this.element || attackElement === 'earth') {
       return false;
     }
     // 末法魔化减伤
@@ -336,7 +381,7 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
           this.x - Math.cos(this.facing) * 16,
           this.y - Math.sin(this.facing) * 16 - 2,
           0, 0,
-          COLORS.GREEN, 0.28, 2.2, false, 0.35,
+          ELEMENT_COLORS[this.element], 0.28, 2.2, false, 0.35,
         );
       }
     }

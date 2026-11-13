@@ -15,7 +15,7 @@ import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProject
 import { BOUNCE_SWORD, FROST_TRAIL } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import { Envoy } from '../entities/Envoy';
+import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
@@ -233,7 +233,7 @@ const FIRE_CASTER_FLEE = 180;   // 施法者躲闪速度 px/s
 const CUSTOM_SCENE_EVENTS = [
   'player-fire', 'player-attack-fx', 'chain-fx', 'chain-damage',
   'player-storm', 'disciple-fire', 'disciple-talisman',
-  'envoy-fire', 'envoy-pillar', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
+  'envoy-fire', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
   'godhand-fire', 'godhand-earth', 'godhand-rock-launch',
   'spell-effects',
@@ -304,6 +304,11 @@ export class GameScene extends Phaser.Scene {
   private gems!: Phaser.GameObjects.Group;
   private shops!: Phaser.GameObjects.Group;       // 商店
   private fireVortices!: Phaser.GameObjects.Group; // 火焰漩涡
+  /**
+   * 龙形召唤物：木行游龙（神之手木行）与水行蛟龙（水行神使受击）共用一个数组。
+   * 范围法术、索敌、雷劫都按这一个数组取目标，新增变体不必再改各处的目标收集。
+   */
+  private woodDragons: WoodDragon[] = [];
   /**
    * 残影寒潭的地面冰面（最多 FROST_TRAIL.maxPatches 块）。
    * 收进数组、create 清空、shutdown 销毁 —— 与所有持续对象同一套约定：
@@ -579,11 +584,9 @@ export class GameScene extends Phaser.Scene {
     this.killHealPending = 0;
     this.killHealFxAt = 0;
     this.shopTipCooldown = 0;
-    // 清理残留游龙
-    if ((this as any).woodDragons) {
-      for (const d of (this as any).woodDragons) d.destroy();
-      (this as any).woodDragons = [];
-    }
+    // 清理残留游龙（含上一局水行神使召唤的蛟龙）
+    for (const d of this.woodDragons) d.destroy();
+    this.woodDragons.length = 0;
     // 清理灵宝实体
     for (const e of this.spiritTreasureEntities) e.destroy();
     this.spiritTreasureEntities = [];
@@ -668,6 +671,9 @@ export class GameScene extends Phaser.Scene {
       for (const f of this.pullFields) f.destroy();
       this.pullFields.length = 0;
       this.swordSpirits.clear();
+      // 龙形召唤物（木行游龙 / 水行蛟龙）：与其它持续对象一致，主动销毁并清引用
+      for (const d of this.woodDragons) d.destroy();
+      this.woodDragons.length = 0;
       this.setHudVisible(true);
       // UIScene 由本场景 launch 启动，必须随之停止。否则它会成为孤儿场景：
       // 仍在响应点击、并向已关闭的 GameScene 发事件，导致运行时报错。
@@ -1214,7 +1220,11 @@ export class GameScene extends Phaser.Scene {
       if ((p as any).applyPoisonOnHit) {
         pl.applyPoison?.((p as any).poisonRatio ?? 0.03, (p as any).poisonDuration ?? 20);
       }
-      // 水行神使散弹附加锈蚀debuff（层数/减速/降防/持续时间见 RUST_DEBUFF）
+      // 水行神使散弹：每发独立 50% 几率施加 1 层锈蚀（层数/减速/降防见 RUST_DEBUFF）。
+      // 旧标记 applyRust 仍保留为「必中」通道，供玄水蟹以外的来源复用。
+      if ((p as any).rustChance && Math.random() < (p as any).rustChance) {
+        pl.applyRust(1);
+      }
       if ((p as any).applyRust) {
         pl.applyRust(1);
       }
@@ -1452,13 +1462,16 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case 'shotgun': {
-          // 水：散弹低伤减速圆珠（5发扇形，减速+30%）
+          // 水：散弹低伤减速圆珠（5发扇形）
+          // 锈蚀不再「必中」：每发独立判定 50%（判定在命中时做，见玩家受击回调），
+          // 5 发全打满时约 97% 至少挂 1 层，但单发贴脸时只剩一半概率 ——
+          // 玄水蟹的钳击是必中，两者的压迫感由此拉开。
           const speed = 300;
           for (let i = -2; i <= 2; i++) {
             const a = angle + i * 0.18;
             const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, 'water', 0, 0);
             (proj as any).fromEnemy = true;
-            (proj as any).applyRust = true;  // 水行神使施加锈蚀debuff
+            (proj as any).rustChance = ENVOY_WATER_RUST_CHANCE;  // 命中时按概率施加 1 层锈蚀
             this.spellProjectiles.add(proj);
           }
           break;
@@ -1478,6 +1491,28 @@ export class GameScene extends Phaser.Scene {
           break;
         }
       }
+    });
+
+    // 水行神使受击召唤水行蛟龙：数值与木行游龙同源（woodDragonStats），
+    // 只是变体换成 water（蓝色外观 + 水行攻击 + 冲撞挂锈蚀）。
+    // 冷却由 Envoy 自己管（2 秒），所以同一次受击最多召唤一只；
+    // 这里再判一次存活，避免玩家阵亡后尸体旁继续刷龙。
+    this.events.on('envoy-summon-dragon', (x: number, y: number) => {
+      if (!this.player?.active) return;
+      // 场上同一变体的数量上限（冷却只管节流，管不了「持续挨打刷满屏」）
+      const alive = this.woodDragons.filter(d => d.variant === 'water' && !d.isDead).length;
+      if (alive >= ENVOY_WATER_SUMMON.maxAlive) return;
+      const { hp, damage } = woodDragonStats(this.elapsed);
+      const a = Math.random() * Math.PI * 2;
+      const sx = x + Math.cos(a) * 46;
+      const sy = y + Math.sin(a) * 46;
+      const dragon = new WoodDragon(this, sx, sy, hp, damage, x, y, this.emitParticle, 'water');
+      dragon.magicDesolation = this.magicDesolation;
+      this.woodDragons.push(dragon);
+      // 出水特效：水色冲击环（与神之手木行召唤同款，只换色）
+      const ring = this.add.circle(sx, sy, 10, ELEMENT_COLORS.water, 0.5).setStrokeStyle(3, COLORS.WHITE, 1);
+      ring.setDepth(WORLD_DEPTH.FX);
+      this.tweens.add({ targets: ring, scale: 6, alpha: 0, duration: 420, onComplete: () => ring.destroy() });
     });
 
     // 土：发射石柱（撞击高额伤害不重复，飞1秒后爆裂碎片）
@@ -1780,8 +1815,8 @@ export class GameScene extends Phaser.Scene {
           }
         }
         // 木行游龙
-        if ((this as any).woodDragons) {
-          for (const d of (this as any).woodDragons as WoodDragon[]) {
+        if (this.woodDragons.length > 0) {
+          for (const d of this.woodDragons) {
             const dist = Phaser.Math.Distance.Between(tx, ty, d.x, d.y);
             if (dist < range) {
               d.takeDamage(dmg, 'earth');
@@ -1871,8 +1906,7 @@ export class GameScene extends Phaser.Scene {
         const sy = y + Math.sin(a) * 80;
         const dragon = new WoodDragon(this, sx, sy, dragonHp, dragonDmg, x, y, this.emitParticle);
         dragon.magicDesolation = this.magicDesolation;
-        (this as any).woodDragons = (this as any).woodDragons || [];
-        (this as any).woodDragons.push(dragon);
+        this.woodDragons.push(dragon);
       }
       // 召唤特效
       const ring = this.add.circle(x, y, 10, ELEMENT_COLORS.wood, 0.5).setStrokeStyle(3, COLORS.WHITE, 1);
@@ -2144,7 +2178,7 @@ export class GameScene extends Phaser.Scene {
         ...this.envoys.getChildren() as Envoy[],
       ];
       if (this.godHand) allTargets.push(this.godHand as any);
-      if ((this as any).woodDragons) allTargets.push(...(this as any).woodDragons as any[]);
+      allTargets.push(...this.woodDragons as any[]);
       for (const e of allTargets) {
         const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
         if (dist < range) {
@@ -2189,7 +2223,7 @@ export class GameScene extends Phaser.Scene {
         ...this.ancestors.getChildren() as Ancestor[],
         ...this.envoys.getChildren() as Envoy[],
       ];
-      if ((this as any).woodDragons) allTargets.push(...(this as any).woodDragons as any[]);
+      allTargets.push(...this.woodDragons as any[]);
       for (const e of allTargets) {
         const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
         if (dist < range) {
@@ -3199,8 +3233,8 @@ export class GameScene extends Phaser.Scene {
     x: number, y: number, radius: number, damage: number, element: Element,
     opts: { slow?: { mul: number; duration: number }; knockback?: number } = {},
   ): void {
-    const dragons = (this as unknown as { woodDragons?: WoodDragon[] }).woodDragons;
-    if (!dragons) return;
+    const dragons = this.woodDragons;
+    if (dragons.length === 0) return;
     for (const d of [...dragons]) {
       if (!d.active) continue;
       if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
@@ -4351,8 +4385,8 @@ export class GameScene extends Phaser.Scene {
           }
         }
         // 对木行游龙造成80%最大生命伤害
-        if ((this as any).woodDragons) {
-          for (const d of (this as any).woodDragons as WoodDragon[]) {
+        if (this.woodDragons.length > 0) {
+          for (const d of this.woodDragons) {
             const dd = Phaser.Math.Distance.Between(x, y, d.x, d.y);
             if (dd < range) {
               this.drawLightningArc(x, y - 300, d.x, d.y, COLORS.DANGER, 1, 250);
@@ -4454,7 +4488,7 @@ export class GameScene extends Phaser.Scene {
           ...this.envoys.getChildren() as Envoy[],
         ];
         if (this.godHand) allTargets.push(this.godHand as any);
-        if ((this as any).woodDragons) allTargets.push(...(this as any).woodDragons as any[]);
+        allTargets.push(...this.woodDragons as any[]);
         // 按距离排序，最多发射20把飞剑（防止性能问题）
         const sorted = allTargets
           .filter(t => t.active && !(t as any).isDead)
@@ -4492,7 +4526,7 @@ export class GameScene extends Phaser.Scene {
           ...this.ancestors.getChildren() as Ancestor[],
           ...this.envoys.getChildren() as Envoy[],
         ];
-        if ((this as any).woodDragons) allTargets.push(...(this as any).woodDragons as any[]);
+        allTargets.push(...this.woodDragons as any[]);
         for (const e of allTargets) {
           if (!e.active || (e as any).isDead) continue;
           if ((e as any) === this.godHand) continue;  // 神之手免疫
@@ -4711,7 +4745,7 @@ export class GameScene extends Phaser.Scene {
         }
       } else if (result.action === 'bu_gu_po_fa_cleanse') {        this.player.debuffContainer.debuffs = [];
         this.player.healBlockTimer = 0; this.player.poisonTimer = 0; this.player.poisonDpsRatio = 0;
-        this.player.burnTimer = 0; this.player.burnDps = 0; this.player.slowTimer = 0; this.player.slowMul = 1.0;
+        this.player.clearBurn(); this.player.slowTimer = 0; this.player.slowMul = 1.0;
         // 清理锈蚀：必须走统一入口，否则只会复位一半字段。
         // 原先这里漏了 rustSlowMul，导致移速被永久按 0.08*层数 乘下去，
         // 而 debuff 栏只看 rustTimer（已被清空），玩家看到的是"无 debuff 但极慢"。
@@ -5289,15 +5323,20 @@ export class GameScene extends Phaser.Scene {
     const debuffs: { name: string; time: number }[] = [];
     if (this.player.healBlockTimer > 0) debuffs.push({ name: '禁疗', time: this.player.healBlockTimer });
     if (this.player.poisonTimer > 0) debuffs.push({ name: '中毒', time: this.player.poisonTimer });
-    if (this.player.burnTimer > 0) debuffs.push({ name: '燃烧', time: this.player.burnTimer });
+    // 燃烧可叠 3 层、撕裂可叠 5 层：层数写进名字，时间取最晚到期的一层
+    if (this.player.burnTimer > 0) {
+      const stacks = this.player.burnStackCount;
+      debuffs.push({ name: stacks > 1 ? `燃烧×${stacks}` : '燃烧', time: this.player.burnTimer });
+    }
     if (this.player.slowTimer > 0) debuffs.push({ name: '减速', time: this.player.slowTimer });
     // 锈蚀debuff单独显示
     if (this.player.rustTimer !== undefined && this.player.rustTimer > 0) {
       debuffs.push({ name: `锈蚀${this.player.rustStacks ?? 0}`, time: this.player.rustTimer });
     }
     if (DebuffSystem.hasDebuff(this.player.debuffContainer, 'tear')) {
-      const db = this.player.debuffContainer.debuffs.find(d => d.type === 'tear');
-      if (db) debuffs.push({ name: '撕裂', time: db.remaining });
+      const tears = this.player.debuffContainer.debuffs.filter(d => d.type === 'tear');
+      const longest = tears.reduce((m, d) => Math.max(m, d.remaining), 0);
+      debuffs.push({ name: tears.length > 1 ? `撕裂×${tears.length}` : '撕裂', time: longest });
     }
     if (DebuffSystem.hasDebuff(this.player.debuffContainer, 'stun')) {
       const db = this.player.debuffContainer.debuffs.find(d => d.type === 'stun');
@@ -6509,9 +6548,9 @@ export class GameScene extends Phaser.Scene {
     // 先天灵宝更新（复用本帧已算好的最近目标与目标列表，不再重复扫描）
     this.updateSpiritTreasures(dt, nearest, allTargets);
 
-    // 木行游龙更新
-    if ((this as any).woodDragons) {
-      const dragons = (this as any).woodDragons as WoodDragon[];
+    // 龙形召唤物更新（木行游龙 / 水行蛟龙共用同一个数组与同一套逻辑）
+    if (this.woodDragons.length > 0) {
+      const dragons = this.woodDragons;
       for (let i = dragons.length - 1; i >= 0; i--) {
         const d = dragons[i];
         if (d.isDead) {
@@ -6523,11 +6562,16 @@ export class GameScene extends Phaser.Scene {
         d.update(dt, this.player.x, this.player.y);
         // 生锈debuff倒计时
         this.tickRustDebuff(d, dt);
-        // 冲撞碰撞（施加2秒撕裂+基础伤害+5）
+        // 冲撞碰撞：伤害 +5 是「冲撞」本身的固定值，附加状态按变体分流 ——
+        // 木行游龙挂 2 秒撕裂，水行蛟龙挂 1 层锈蚀（护甲越打越薄，与它主人同一条线）
         const dist = Phaser.Math.Distance.Between(d.x, d.y, this.player.x, this.player.y);
         if (dist < 20 && !d.hitPlayer) {
           this.player.takeDamage(d.damage + 5, { x: d.x, y: d.y });
-          DebuffSystem.applyDebuff(this.player.debuffContainer, 'tear', 2);
+          if (d.variant === 'water') {
+            this.player.applyRust(1);
+          } else {
+            DebuffSystem.applyDebuff(this.player.debuffContainer, 'tear', 2);
+          }
           d.hitPlayer = true;
         }
         // 玩家投射物 vs 游龙（复用同一帧缓冲，原实现在每条游龙内重建一次数组）
@@ -6537,12 +6581,12 @@ export class GameScene extends Phaser.Scene {
           const pd = Phaser.Math.Distance.Between(p.x, p.y, d.x, d.y);
           if (pd < 16) {
             if (p instanceof SpellProjectile) {
-              // 木行和土行免疫
-              if (p.element === 'wood' || p.element === 'earth') continue;
+              // 免疫本行与土行（木行游龙 = 木/土，水行蛟龙 = 水/土）
+              if (p.element === d.element || p.element === 'earth') continue;
               const projDmg = p.damage;  // 先保存伤害值
               const projDead = p.onHit(d as any);
-              const mul = elementMultiplier(p.element, 'wood');
-              const dead = d.takeDamage(projDmg * mul);
+              const mul = elementMultiplier(p.element, d.element);
+              const dead = d.takeDamage(projDmg * mul, p.element);
               if (dead) { d.isDead = true; break; }
               if (projDead) continue;  // 投射物已销毁，跳过后续
             } else {
