@@ -123,6 +123,12 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /** 视觉：旋转的三叶刀轮 */
   public isBouncingSword = false;
   /**
+   * 首次反弹后剩余寿命（秒）。
+   * `-1` = 还没反弹过（按 `life` 计时）；`>=0` = 已进入「反弹后」阶段，到 0 即销毁。
+   * 每次反弹**不重置** —— 见 `BOUNCE_SWORD.postBounceLife` 的注释。
+   */
+  private postBounceLife = -1;
+  /**
    * 按目标计时的重复命中冷却。
    * 普通弹体用 `hitSet` 做**永久**去重（同一发打不到同一只第二次），
    * 但回旋炎波的整个机制就是「不同时刻重复命中」，因此两条路径必须分开。
@@ -227,29 +233,63 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     body.setVelocity(vx, vy);
     this.angle2 = Math.atan2(vy, vx);
     this.bouncesLeft--;
+    this.armPostBounceLife();
     // 接触点 ≈ 本体沿法线往回退一个判定半径（14 px 的圈，取 10 读起来正好贴着目标）
     this.bounceBurst(this.x - nx * 10, this.y - ny * 10);
   }
 
-  /** 撞世界边界反弹（只对回旋炎波生效） */
+  /**
+   * 撞墙反弹。
+   *
+   * 边界取**当前物理世界边界**：平时是地图边界（0,0,WORLD_W,WORLD_H），
+   * 天劫降临期间 `GameScene.createTribulationWalls` 会把世界边界改成以玩家为中心的
+   * 800×800 封锁框 —— 于是同一个函数也负责「撞天劫封锁墙弹回」，不需要第二条判定。
+   *
+   * 顺便把弹体夹回界内（只在「一帧的越界量」内夹）：高速弹一帧能越过边界几十像素，
+   * 不夹的话下一帧速度已朝内、判定不再成立，它就会挂在墙外飞。
+   */
   private reflectOnBounds(): void {
     if (this.bouncesLeft <= 0) return;
     const body = this.body as Phaser.Physics.Arcade.Body | null;
     if (!body) return;
     const b = this.scene.physics.world.bounds;
     const m = BOUNCE_SWORD.wallMargin;
+    // 超过这个量说明是边界刚刚变了（天劫墙落下/解除），不要把它硬拖回来
+    const maxSnap = 40;
     let vx = body.velocity.x;
     let vy = body.velocity.y;
     let hit = false;
-    if (this.x <= b.x + m && vx < 0) { vx = -vx; hit = true; }
-    else if (this.x >= b.right - m && vx > 0) { vx = -vx; hit = true; }
-    if (this.y <= b.y + m && vy < 0) { vy = -vy; hit = true; }
-    else if (this.y >= b.bottom - m && vy > 0) { vy = -vy; hit = true; }
+    if (this.x <= b.x + m) {
+      if (b.x + m - this.x <= maxSnap) this.setX(b.x + m);
+      if (vx < 0) { vx = -vx; hit = true; }
+    } else if (this.x >= b.right - m) {
+      if (this.x - (b.right - m) <= maxSnap) this.setX(b.right - m);
+      if (vx > 0) { vx = -vx; hit = true; }
+    }
+    if (this.y <= b.y + m) {
+      if (b.y + m - this.y <= maxSnap) this.setY(b.y + m);
+      if (vy < 0) { vy = -vy; hit = true; }
+    } else if (this.y >= b.bottom - m) {
+      if (this.y - (b.bottom - m) <= maxSnap) this.setY(b.bottom - m);
+      if (vy > 0) { vy = -vy; hit = true; }
+    }
     if (!hit) return;
     body.setVelocity(vx, vy);
     this.angle2 = Math.atan2(vy, vx);
     this.bouncesLeft--;
+    this.armPostBounceLife();
     this.bounceBurst(this.x, this.y);
+  }
+
+  /**
+   * 首次反弹时启动 3 秒硬寿命（之后每次反弹都不重置）。
+   * 同时把剩余的 `life` 一起压到 3 秒以内 —— 否则会出现「反弹了，但还按 4.2 秒算」，
+   * 上限就不是真的上限。
+   */
+  private armPostBounceLife(): void {
+    if (this.postBounceLife >= 0) return;
+    this.postBounceLife = BOUNCE_SWORD.postBounceLife;
+    this.life = Math.min(this.life, BOUNCE_SWORD.postBounceLife);
   }
 
   /**
@@ -277,6 +317,18 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   update(dt: number): void {
     this.life -= dt;
     this.flightTime += dt;
+
+    // 反弹后的硬寿命：撞墙反弹一开，它会在两堵墙之间一直弹，
+    // 只看 `life` 会读成「无限反弹」。这条到点直接销毁（不重置、不续命）。
+    if (this.postBounceLife >= 0) {
+      this.postBounceLife -= dt;
+      if (this.postBounceLife <= 0) {
+        // 烧尽而不是凭空消失：同一圈余烬环，读作「这一发到头了」
+        this.bounceBurst(this.x, this.y);
+        this.destroy();
+        return;
+      }
+    }
 
     // 回旋炎波：先推进重复命中冷却，再处理边界反弹
     if (this.bouncesLeft > 0) {

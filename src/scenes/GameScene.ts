@@ -6727,7 +6727,11 @@ export class GameScene extends Phaser.Scene {
         (p as any).playerPos = { x: this.player.x, y: this.player.y };
       }
       p.update(dt);
-      if (p.active && (p.x < outMinX || p.x > outMaxX || p.y < outMinY || p.y > outMaxY)) {
+      // 回旋炎波要能一直飞到地图墙 / 天劫封锁墙再弹回来 —— 「视野 + 60px」这条
+      // 会在地图墙之前把它销毁，于是「撞墙反弹」永远看不到。它有自己的硬寿命
+      // （首次反弹后 3 秒），不需要这条兜底。
+      if (!p.isBouncingSword
+        && p.active && (p.x < outMinX || p.x > outMaxX || p.y < outMinY || p.y > outMaxY)) {
         p.destroy();
       }
     }
