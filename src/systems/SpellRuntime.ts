@@ -146,6 +146,17 @@ export type WorldSpellEffect =
       slow?: { mul: number; duration: number };
       knockback?: number;
       rust?: boolean;
+      /**
+       * 进化（罡气反震）：命中时按印记层数追加伤害，并给目标叠一层罡气印记。
+       * 与 `slow` 这类附加状态同一层语义，但需要逐目标读取「命中前的层数」，
+       * 所以由场景走一条专用结算，而不是复用普通范围伤害。
+       */
+      counterEvolved?: boolean;
+      /**
+       * 进化（残影寒潭静止形态）：霜爆命中后对目标做一次「生命损失 10% 档」检查。
+       * 移动形态走 `frostPatch`，静止形态走这个 —— 同一件法术的两种形态都要吃到进化。
+       */
+      frostEvolved?: boolean;
     }
   | {
       kind: 'cone'; x: number; y: number; angle: number; halfAngle: number;
@@ -207,6 +218,8 @@ export type WorldSpellEffect =
   | {
       kind: 'mark'; x: number; y: number; radius: number;
       damage: number; element: Element;
+      /** 进化（巨门化暗）：本发击杀 → 按击杀数叠加魔免时间 */
+      evolved?: boolean;
     }
   | { kind: 'buffFx'; x: number; y: number; element: Element; heal: number }
   | { kind: 'shieldFx'; x: number; y: number; element: Element; ratio: number }
@@ -227,6 +240,11 @@ export type WorldSpellEffect =
        * 由施法者在扣血之后填进 `damage`（见 `Player.castSpell`）。
        */
       damagePlusPaidHp: true;
+      /**
+       * 进化（焚血符）：把本发**实际造成**的伤害按目标档位折成火焰护盾。
+       * 系数见 `EVOLVED.sacrificeShieldRatio`（小怪 5% / 精英 15% / 神使与神之手 50%）。
+       */
+      evolved?: boolean;
     }
   /**
    * 冰面（残影寒潭的移动形态）：贴地场域，零伤害、只减速。
@@ -236,6 +254,8 @@ export type WorldSpellEffect =
   | {
       kind: 'frostPatch'; x: number; y: number;
       element: Element; radius: number; duration: number; slowMul: number;
+      /** 进化（残影寒潭）：敌人每损失 10% 生命，额外结算一次已损失生命 ×0.8 的水行伤害 */
+      evolved?: boolean;
     }
   /**
    * 召唤（剑灵随行）：在施法者身边维持 `count` 只剑灵。
@@ -244,6 +264,10 @@ export type WorldSpellEffect =
   | {
       kind: 'summon'; x: number; y: number;
       count: number; damage: number; element: Element; duration: number;
+      /** 数量上限：未进化 3、进化 5（`SWORD_SPIRIT.maxCount` / `EVOLVED.spiritEvolvedMaxCount`） */
+      maxCount: number;
+      /** 进化（剑灵随行）：生命低于 10% 时献祭一只剑灵回血，15 秒后补回 */
+      evolved?: boolean;
     }
   /**
    * 聚引场（C3）：把敌人拉向场心，同时按 `dps` 每秒结算水行伤害。
@@ -515,6 +539,8 @@ export function planSpell(
         kind: 'mark',
         x: target.x, y: target.y, radius: range,
         damage, element,
+        // 进化：击杀 → 魔免（每杀 +0.2s，上限 10s）
+        evolved: spell.evolved === true,
       });
       break;
     }
@@ -528,6 +554,8 @@ export function planSpell(
         damage, element,
         // 定身用 slow.mul = 0（完全停住），与荆棘缠藤同一套判定
         slow: { mul: 0, duration: spell.value ?? 0.8 },
+        // 进化：命中按罡气印记层数追加金行伤害，并给目标叠一层印记
+        counterEvolved: spell.evolved === true,
       });
       break;
     }
@@ -549,6 +577,8 @@ export function planSpell(
         damage, element,
         healOnKillRatio: spell.healOnKillRatio ?? 0.02,
         damagePlusPaidHp: true,
+        // 进化：本发实际伤害按目标档位折成火焰护盾
+        evolved: spell.evolved === true,
       });
       break;
     }
@@ -563,6 +593,7 @@ export function planSpell(
           x: ctx.x, y: ctx.y, radius: range,
           damage, element,
           slow: { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration },
+          frostEvolved: spell.evolved === true,
         });
       } else {
         world.push({
@@ -571,6 +602,8 @@ export function planSpell(
           radius: FROST_TRAIL.patchRadius,
           duration: FROST_TRAIL.patchDuration,
           slowMul: FROST_TRAIL.patchSlowMul,
+          // 进化：敌人每损失 10% 生命，冰面额外打一次「已损失生命 ×0.8」
+          evolved: spell.evolved === true,
         });
       }
       break;
@@ -592,13 +625,16 @@ export function planSpell(
       break;
     }
     case 'summon': {
-      // 数量 = 叠加层数（上限 3）：成长方向是「更多输出点」，不是「更高数字」。
-      const count = Math.max(1, Math.min(SWORD_SPIRIT.maxCount, stats.spellStacks[spell.id] ?? 1));
+      // 数量 = 叠加层数（进化后上限 5）：成长方向是「更多输出点」，不是「更高数字」。
+      const maxCount = spell.evolved ? EVOLVED.spiritEvolvedMaxCount : SWORD_SPIRIT.maxCount;
+      const count = Math.max(1, Math.min(maxCount, stats.spellStacks[spell.id] ?? 1));
       world.push({
         kind: 'summon',
         x: ctx.x, y: ctx.y,
         count, damage, element,
         duration: SWORD_SPIRIT.duration,
+        maxCount,
+        evolved: spell.evolved === true,
       });
       break;
     }

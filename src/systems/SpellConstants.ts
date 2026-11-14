@@ -208,4 +208,38 @@ export const EVOLVED = {
   thunderMaxStacks: 12,
   /** 聚引场：进化后站在场内时，每隔多久驱散一层 debuff */
   pullDispelInterval: 1.5,
+  /**
+   * 焚血符：进化后把「实际造成的伤害」按目标档位折成火焰护盾。
+   * 分档是刻意的 —— 神使 / 神之手只有 1~2 个，单发焚血符打在它们身上的总量
+   * 远小于怪潮，统一比例会让「打 Boss 攒盾」形同不存在。
+   */
+  sacrificeShieldRatio: { minion: 0.05, elite: 0.15, envoy: 0.5 },
+  /** 火焰护盾持续秒数（每次获取刷新） */
+  sacrificeShieldDuration: 10,
+  /** 火焰护盾上限（× 最大生命） */
+  sacrificeShieldCap: 0.8,
+  /** 残影寒潭：每跨过多少比例的生命损失触发一次额外伤害 */
+  frostThresholdStep: 0.1,
+  /** 残影寒潭：额外伤害 = 已损失生命 × 该系数（水行） */
+  frostThresholdDamageMul: 0.8,
+  /** 巨门化暗：进化后每次击杀增加的魔免秒数 */
+  darkKillImmunity: 0.2,
+  /** 巨门化暗：魔免可叠加的上限（秒） */
+  darkKillImmunityCap: 10,
+  /** 剑灵随行：进化后的数量上限（未进化 3） */
+  spiritEvolvedMaxCount: 5,
+  /** 剑灵随行：生命低于该比例时献祭一只剑灵 */
+  spiritSacrificeHpRatio: 0.1,
+  /** 剑灵随行：献祭后回复最大生命的比例 */
+  spiritSacrificeHeal: 0.2,
+  /** 剑灵随行：被献祭的剑灵多久后重新召唤（秒） */
+  spiritRespawnDelay: 15,
+  /** 罡气反震：每损失多少比例的生命自动触发一次 */
+  counterHpLossStep: 0.05,
+  /** 罡气反震：罡气印记的持续时间（秒） */
+  counterMarkDuration: 5,
+  /** 罡气反震：罡气印记的层数上限 */
+  counterMarkMaxStacks: 10,
+  /** 罡气反震：每层印记带来的额外金行伤害 */
+  counterMarkDamagePerStack: 500,
 } as const;

@@ -18,7 +18,7 @@ import Phaser from 'phaser';
 import { Element } from '../systems/ElementSystem';
 import { WORLD_DEPTH } from '../utils/depth';
 import { addInkOutline, bakeArt } from '../utils/artCache';
-import { SWORD_SPIRIT } from '../systems/SpellConstants';
+import { SWORD_SPIRIT, EVOLVED } from '../systems/SpellConstants';
 
 /** 剑灵纹理画布边长 */
 const ART_SIZE = 96;
@@ -249,6 +249,17 @@ export class SwordSpirit {
 export class SwordSpiritGroup {
   private list: SwordSpirit[] = [];
   private readonly scene: Phaser.Scene;
+  /** 进化状态：由 summon 的 maxCount / evolved 参数下发，竞技场不传 → 保持未进化 */
+  private evolved = false;
+  private maxCount: number = SWORD_SPIRIT.maxCount;
+  /** 本轮施法希望维持的数量（献祭只减实际数量，不改它） */
+  private desired = 0;
+  /** 补回被献祭剑灵时用的施法参数（不需要玩家重新施法） */
+  private lastSpawn: { damage: number; element: Element; duration: number } | null = null;
+  /** 每只被献祭剑灵的补回倒计时 */
+  private respawnTimers: number[] = [];
+  /** 献祭内置节奏：与「15 秒补回」同步，避免低血时被连续抽干 */
+  private sacrificeCooldown = 0;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -258,20 +269,73 @@ export class SwordSpiritGroup {
   summon(
     px: number, py: number,
     count: number, damage: number, element: Element, duration: number,
+    maxCount: number = SWORD_SPIRIT.maxCount, evolved = false,
   ): void {
-    const want = Math.max(1, Math.min(SWORD_SPIRIT.maxCount, count));
+    this.evolved = evolved;
+    this.maxCount = Math.max(1, maxCount);
+    this.lastSpawn = { damage, element, duration };
+    const want = Math.max(1, Math.min(this.maxCount, count));
+    this.desired = want;
+    // 进化献祭中被抽走的槽位在 15 秒内不补 —— 否则「重复施法」会立刻把
+    // 刚献祭的剑灵变回来，15 秒代价形同不存在。
+    const effective = this.evolved
+      ? Math.max(1, want - this.respawnTimers.length)
+      : want;
     // 多余的淡出（不直接销毁，避免"凭空消失"）
-    while (this.list.length > want) {
+    while (this.list.length > effective) {
       this.list.pop()!.destroy();
     }
-    while (this.list.length < want) {
+    while (this.list.length < effective) {
       this.list.push(new SwordSpirit(
         this.scene, px, py, damage, element, duration, this.list.length, want,
       ));
     }
     for (const s of this.list) s.refresh(duration);
-    // 数量变化后重排相位
-    this.list.forEach((s, i) => s.setSlot(i, this.list.length));
+    // 数量变化后重排相位（总数按 desired 排，献祭期间空出的槽位留白）
+    this.list.forEach((s, i) => s.setSlot(i, this.desired));
+  }
+
+  /**
+   * 进化（剑灵随行）：老雷生命低于 10% 时销毁一只剑灵，回复 20% 最大生命，
+   * 被销毁的那只 15 秒后自动补回。
+   *
+   * 放在宿主而不是场景里：宿主才知道「实际有几只、应有几只、哪些在补回队列里」。
+   * 场景只提供血量比例与治疗回调，不碰剑灵内部状态。
+   *
+   * @returns 本帧是否发生献祭（供场景飘字）
+   */
+  tickEvolution(
+    dt: number, px: number, py: number,
+    hpRatio: number, maxHp: number, heal: (amount: number) => void,
+  ): boolean {
+    if (!this.evolved) return false;
+
+    // 补回：到点就按上次的施法参数重新生成一只，不需要玩家再按一次法术
+    for (let i = this.respawnTimers.length - 1; i >= 0; i--) {
+      this.respawnTimers[i] -= dt;
+      if (this.respawnTimers[i] > 0) continue;
+      this.respawnTimers.splice(i, 1);
+      if (this.lastSpawn && this.list.length < this.desired) {
+        this.list.push(new SwordSpirit(
+          this.scene, px, py,
+          this.lastSpawn.damage, this.lastSpawn.element, this.lastSpawn.duration,
+          this.list.length, this.desired,
+        ));
+      }
+    }
+
+    if (this.sacrificeCooldown > 0) {
+      this.sacrificeCooldown -= dt;
+      return false;
+    }
+    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio || this.list.length === 0) return false;
+
+    this.list.pop()!.destroy();
+    heal(maxHp * EVOLVED.spiritSacrificeHeal);
+    this.respawnTimers.push(EVOLVED.spiritRespawnDelay);
+    this.sacrificeCooldown = EVOLVED.spiritRespawnDelay;
+    this.list.forEach((s, i) => s.setSlot(i, this.desired));
+    return true;
   }
 
   update(dt: number, px: number, py: number, target: { x: number; y: number } | null): void {
@@ -287,5 +351,9 @@ export class SwordSpiritGroup {
   clear(): void {
     for (const s of this.list) s.destroy();
     this.list.length = 0;
+    this.respawnTimers.length = 0;
+    this.desired = 0;
+    this.sacrificeCooldown = 0;
+    this.lastSpawn = null;
   }
 }

@@ -18,7 +18,7 @@ import {
   findDeflectSpell,
   SelfSpellEffect, SpellPoint, SpellTrigger, WorldSpellEffect,
 } from '../systems/SpellRuntime';
-import { FROST_TRAIL } from '../systems/SpellConstants';
+import { FROST_TRAIL, EVOLVED } from '../systems/SpellConstants';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
@@ -78,6 +78,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private triggerCooldowns: Record<string, number> = {};
   /** 触发深度：防止事件型法术造成伤害后再次触发自己，形成无限连锁 */
   private triggerDepth = 0;
+  /** 进化（罡气反震）：累计的生命损失（每满 5% 最大生命自动反震一次） */
+  private counterHpLossAcc = 0;
+  /** 进化（罡气反震）：自动反震的重入守卫（反击的伤害结算里不该再攒一次） */
+  private counterBursting = false;
   /** 木行加速 buff 计时 */
   private woodBuffTimer = 0;
   /** 木行加速倍率 */
@@ -125,6 +129,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 土行护盾（商店法术）：抵消伤害+反弹 */
   public earthShield = 0;       // 当前护盾值
   public earthShieldMax = 0;    // 护盾上限
+  /**
+   * 火焰护盾（焚血符进化）：把焚血符造成的实际伤害折成的临时护盾。
+   * 上限是最大生命的 80%，10 秒内烧尽 —— 它是「这一发打出去多少」的即时回馈，
+   * 不是可以攒起来慢慢用的第二条命。
+   */
+  public fireShield = 0;
+  public fireShieldTimer = 0;
+  public fireShieldMax = 0;
+  /**
+   * 魔免（巨门化暗进化）：期间不接受任何**新**的 debuff。
+   * 只挡施加，不清已有的 —— 已经挂上的燃烧/撕裂照常跳完，否则它同时是净化。
+   */
+  public magicImmuneTimer = 0;
   /** 坚震甲胄进化后的额外防御（护盾存在期间才生效） */
   private shieldDefenseBonus = 0;
   private earthShieldCooldown = 0;  // 护盾破碎后冷却
@@ -239,7 +256,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 五行减伤对它同样生效 —— 燃烧是火行伤害，没有理由比「火行弹体」多穿一层减免；
     // 但**不吃防御**（防御是物理口径，DoT 一律不比直伤更痛）。
     {
-      const burn = tickBurnStacks(this.burnStacks, dt) * this.burnTakenMul;
+      // tickBurnStacks 必须照常推进 —— 魔免是「暂停效果」不是「清空 debuff」，
+      // 否则一开魔免，身上已挂的燃烧层就永远烧不完。
+      const burnRaw = tickBurnStacks(this.burnStacks, dt);
+      const burn = this.magicImmune ? 0 : burnRaw * this.burnTakenMul;
       if (burn > 0) {
         this.hp -= burn;
         if (this.hp <= 0) {
@@ -257,6 +277,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.scene.events.emit('player-hit', this.x, this.y);
       }
     }
+    // 火焰护盾（焚血符进化）：到点烧尽，盾值一起清零
+    if (this.fireShieldTimer > 0) {
+      this.fireShieldTimer -= dt;
+      if (this.fireShieldTimer <= 0) {
+        this.fireShieldTimer = 0;
+        this.fireShield = 0;
+      }
+    }
+    // 魔免（巨门化暗进化）
+    if (this.magicImmuneTimer > 0) {
+      this.magicImmuneTimer -= dt;
+      if (this.magicImmuneTimer < 0) this.magicImmuneTimer = 0;
+    }
     // 禁疗倒计时
     if (this.healBlockTimer > 0) {
       this.healBlockTimer -= dt;
@@ -264,7 +297,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 中毒（每秒最大生命3%）
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
-      this.hp -= this.stats.maxHp * this.poisonDpsRatio * dt;
+      if (!this.magicImmune) this.hp -= this.stats.maxHp * this.poisonDpsRatio * dt;
       if (this.hp <= 0) {
         this.hp = 0;
         this.scene.events.emit('player-dead');
@@ -280,7 +313,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     DefenseSystem.updateDefense(this.defense, dt);
     // Debuff 更新
     const debuffResult = DebuffSystem.updateDebuffs(this.debuffContainer, dt, this.x, this.y);
-    if (debuffResult.tearDamage > 0) {
+    if (debuffResult.tearDamage > 0 && !this.magicImmune) {
       this.hp -= debuffResult.tearDamage;  // 无视防御
       if (this.hp <= 0) {
         this.hp = 0;
@@ -289,7 +322,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 眩晕：无法移动/攻击/法术
-    const isStunned = DebuffSystem.hasDebuff(this.debuffContainer, 'stun');
+    const isStunned = !this.magicImmune && DebuffSystem.hasDebuff(this.debuffContainer, 'stun');
 
     // 移动（受木行加速、减速、法宝移速加成、眩晕影响）
     const len = Math.sqrt(moveX * moveX + moveY * moveY);
@@ -298,11 +331,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     } else if (len > 0.1) {
       const nx = moveX / (len > 1 ? len : 1);
       const ny = moveY / (len > 1 ? len : 1);
-      const rustSlow = this.rustSlowMul;  // 锈蚀减速
+      // 魔免期间已有减速 / 锈蚀减速都不生效（计时照走、状态不清）
+      const rustSlow = this.magicImmune ? 1 : this.rustSlowMul;
+      const slowMul = this.magicImmune ? 1 : this.slowMul;
       // 固定移速优先：绿日光阴期间钉在固定值，减速 / 加速一概不参与
       const spd = this.fixedSpeedTimer > 0
         ? this.fixedSpeedValue
-        : this.baseMoveSpeed * this.woodSpeedMul * this.slowMul * rustSlow;
+        : this.baseMoveSpeed * this.woodSpeedMul * slowMul * rustSlow;
       this.setVelocity(nx * spd, ny * spd);
     } else {
       this.setVelocity(0, 0);
@@ -321,7 +356,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
     // 生命再生（禁疗时无效）；基础回复与法宝加成合并为一次结算
     const hpRegen = this.effectiveHpRegen;
-    if (hpRegen > 0 && this.hp < this.stats.maxHp && this.healBlockTimer <= 0) {
+    if (hpRegen > 0 && this.hp < this.stats.maxHp && (this.healBlockTimer <= 0 || this.magicImmune)) {
       this.hp = Math.min(this.stats.maxHp, this.hp + hpRegen * dt);
     }
 
@@ -380,6 +415,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * @param stacks 本次叠加层数（默认 1）
    */
   public applyRust(stacks = 1): void {
+    // 魔免（巨门化暗进化）期间不接受任何新 debuff
+    if (this.magicImmune) return;
     if (this.rustStacks === undefined) {
       this.rustStacks = 0;
       // 记录锈蚀前的固定防御总量（基础 + 法宝/升级），临时防御不参与
@@ -598,7 +635,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.setEarthShield(effect.ratio, effect.duration, effect.defenseBonus ?? 0);
         return 0;
       case 'hpCost': {
-        // 直接改 hp：不经 takeDamage，因此不吃无敌帧、不吃土行护盾、不触发受击事件。
+        // 直接改 hp：不经 takeDamage，因此不吃无敌帧、不吃土行护盾/火焰护盾、不触发受击事件。
+        // 焚血符进化出的火盾只能挡「敌人打进来」的伤害，不能替法术付自己的代价 ——
+        // 否则一边扣血攒盾、一边用盾把扣血挡回去，等于零成本白嫖全屏伤害。
         // 「护盾替法术付代价」会让消耗类法术彻底失去意义，也会让 onDamaged 反击自我循环。
         // 保底 1 点：法术可以把自己逼到残血，但不该直接替玩家按下死亡。
         const cost = Math.min(this.hp * effect.ratio, Math.max(0, this.hp - 1));
@@ -914,6 +953,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     if (this.shieldActive) return false;
 
+    // 火焰护盾（焚血符进化）：先于土行护盾吸收。
+    // 它是 10 秒内会烧尽的临时资源，而土行护盾会自己恢复 —— 先烧临时那层，
+    // 土行护盾的「破碎反弹」才不会被白白消耗。
+    if (this.fireShield > 0) {
+      const absorbed = Math.min(this.fireShield, amount);
+      this.fireShield -= absorbed;
+      amount -= absorbed;
+      this.scene.events.emit('fire-shield-absorb', this.x, this.y, absorbed);
+      if (amount <= 0.001) return true;
+    }
+
     // 土行护盾（商店法术）：抵消伤害+反弹
     if (this.earthShield > 0) {
       if (amount >= this.earthShield) {
@@ -931,7 +981,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 衰弱增伤50%
-    if (DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
+    if (!this.magicImmune && DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
     // 五行减伤（升级提供，乘算叠加）
     if (this.stats.elementReduction > 0) amount *= (1 - this.stats.elementReduction);
     // 防御减免（基础+临时+法宝加成+升级加成 + 坚震甲胄进化的护盾防御）
@@ -947,6 +997,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 第三个参数为实际掉血量，仅供飘字系统；护盾恢复等其他 emit 不传，不会显示数字。
     // 第 4/5 个参数是攻击来源坐标，受击反击类法术据此决定反击方向。
     this.scene.events.emit('player-hit', this.x, this.y, amount, origin?.x, origin?.y);
+    // 进化（罡气反震）：按**实际掉血**累积，每满 5% 最大生命补一次反击
+    this.checkCounterEvolution(amount, origin);
     if (this.hp <= 0) {
       this.hp = 0;
       this.scene.events.emit('player-dead');
@@ -971,22 +1023,93 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    */
   getDefenseTotal(): number {
     const bonus = this.earthShield > 0 ? this.shieldDefenseBonus : 0;
-    return DefenseSystem.getEffectiveDefense(this.defense) + bonus;
+    const base = DefenseSystem.getEffectiveDefense(this.defense) + bonus;
+    // 锈蚀是直接改 defense.defense 落地的，没法「暂停」而不动原值。
+    // 魔免期间在这里把它扣掉的那部分补回来 —— 效果暂停，状态与计时都不清零。
+    const rustDef = (this.magicImmune && this.rustStacks !== undefined)
+      ? this.rustBaseDefense * RUST_DEBUFF.defensePerStack * this.rustStacks
+      : 0;
+    return base + rustDef;
+  }
+
+  /**
+   * 进化（焚血符）：把本发造成的实际伤害折成火焰护盾。
+   *
+   * 叠加而不是覆盖（同一发打中一群怪会调用很多次），上限是最大生命的 80%；
+   * 每次获取都**刷新** 10 秒计时 —— 它的含义是「刚打出去的那一发还在烧」。
+   */
+  public applyFireShield(amount: number): void {
+    if (amount <= 0) return;
+    this.fireShieldMax = this.stats.maxHp * EVOLVED.sacrificeShieldCap;
+    this.fireShield = Math.min(this.fireShieldMax, this.fireShield + amount);
+    this.fireShieldTimer = EVOLVED.sacrificeShieldDuration;
+  }
+
+  /**
+   * 魔免是否生效（巨门化暗进化）。
+   * 语义是「暂停已有 debuff 的效果 + 拒绝新的施加」：不清空状态、计时照走，
+   * 所以魔免结束时残余的燃烧 / 中毒 / 减速会接着生效，它不等于一键净化。
+   */
+  public get magicImmune(): boolean {
+    return this.magicImmuneTimer > 0;
+  }
+
+  /** 叠加魔免时间（每次击杀 +0.2s，上限 10s） */
+  public addMagicImmunity(seconds: number): void {
+    if (seconds <= 0) return;
+    this.magicImmuneTimer = Math.min(
+      EVOLVED.darkKillImmunityCap, this.magicImmuneTimer + seconds,
+    );
+  }
+
+  /**
+   * 进化（罡气反震）：每损失 5% 最大生命自动触发一次反震。
+   *
+   * 与「受击触发」的正牌反震是两条独立路径：这里**不受** `spell.interval` 的内置冷却
+   * 限制，否则高伤连击下「每 5% 一次」的节奏会被冷却整段吞掉。
+   *
+   * 一次受伤最多补 3 次：单发致命伤害不该同时刷出一屏反击；
+   * 超过 3 次的余量直接丢弃，而不是留到下一次受伤继续爆。
+   */
+  private checkCounterEvolution(loss: number, origin?: SpellPoint): void {
+    if (this.counterBursting) return;
+    if (this.hp <= 0) return;
+    const spell = this.stats.spells.find(s => s.type === 'counter' && s.evolved);
+    if (!spell) return;
+    const step = this.stats.maxHp * EVOLVED.counterHpLossStep;
+    if (step <= 0) return;
+    this.counterHpLossAcc += loss;
+    if (this.counterHpLossAcc < step) return;
+    this.counterBursting = true;
+    try {
+      let casts = 0;
+      while (this.counterHpLossAcc >= step && casts < 3) {
+        this.counterHpLossAcc -= step;
+        casts++;
+        this.castSpell(spell, this.lastNearest, 'onDamaged', origin);
+      }
+      if (casts >= 3) this.counterHpLossAcc = 0;
+    } finally {
+      this.counterBursting = false;
+    }
   }
 
   /** 治疗（禁疗状态下无效） */
   heal(amount: number): void {
-    if (this.healBlockTimer > 0) return;  // 禁疗
+    // 魔免期间连「已挂上的禁疗」也不生效 —— 与「不受 debuff 影响」同口径
+    if (this.healBlockTimer > 0 && !this.magicImmune) return;
     this.hp = Math.min(this.stats.maxHp, this.hp + amount);
   }
 
   /** 施加禁疗 */
   applyHealBlock(duration: number): void {
+    if (this.magicImmune) return;
     this.healBlockTimer = Math.max(this.healBlockTimer, duration);
   }
 
   /** 施加中毒（每秒扣除 ratio × maxHp） */
   applyPoison(ratio: number, duration: number): void {
+    if (this.magicImmune) return;
     this.poisonDpsRatio = Math.max(this.poisonDpsRatio, ratio);
     this.poisonTimer = Math.max(this.poisonTimer, duration);
   }
@@ -1014,6 +1137,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** Debuff 容器 */
   public debuffContainer: IDebuffable = DebuffSystem.createDebuffs();
   applySlow(mul: number, duration: number): void {
+    if (this.magicImmune) return;
     if (mul < this.slowMul) this.slowMul = mul;
     this.slowTimer = Math.max(this.slowTimer, duration);
   }
@@ -1027,6 +1151,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 新层连最弱的一层都不如时直接丢弃，避免廉价小火反复顶掉高伤层。
    */
   applyBurn(dps: number, duration: number): void {
+    if (this.magicImmune) return;
     addBurnStack(this.burnStacks, dps, duration);
   }
 

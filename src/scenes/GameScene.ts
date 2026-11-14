@@ -46,7 +46,7 @@ import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { spawnThornBurst } from '../systems/ThornBurst';
 import { checkSynthesizable, executeSynthesis, RECIPES, Recipe } from '../systems/SynthesisSystem';
-import { DebuffSystem, RUST_DEBUFF } from '../systems/DebuffSystem';
+import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
 import { levelAuraScale, xpNeededAtLevel } from '../systems/PlayerGrowth';
@@ -244,7 +244,7 @@ const CUSTOM_SCENE_EVENTS = [
   'spell-metal', 'spell-wood', 'spell-water', 'spell-fire', 'spell-earth',
   'spell-thunder', 'spell-vine',
   'spell-shop-metal', 'spell-shop-wood', 'spell-shop-water', 'spell-shop-fire', 'spell-shop-earth', 'spell-shop-earth2',
-  'earth-shield-reflect',
+  'earth-shield-reflect', 'fire-shield-absorb',
   'player-hit', 'player-dead',
   /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
   'player-hp-cost',
@@ -318,6 +318,17 @@ export class GameScene extends Phaser.Scene {
    * Phaser 重开一局复用同一场景实例，不清就会拿着已销毁的贴图。
    */
   private frostPatches: FrostPatch[] = [];
+  /**
+   * 进化（残影寒潭）：每个目标已结算到的「生命损失档位」。
+   * 用 WeakMap 而不是给四类敌人都加字段：目标销毁后自动回收，不需要清理循环。
+   * 每次 create 重建（Phaser 重开一局复用同一场景实例）。
+   */
+  private frostThresholdState = new WeakMap<object, number>();
+  /**
+   * 进化（罡气反震）：目标身上的罡气印记（层数 + 剩余秒数）。
+   * 只覆盖 damageInRadius 的四类主体目标；到期整条删除，create/shutdown 清空。
+   */
+  private counterMarks = new Map<object, { stacks: number; timer: number }>();
   /** 聚引场（零伤害场域） */
   private pullFields: PullField[] = [];
   /**
@@ -660,6 +671,8 @@ export class GameScene extends Phaser.Scene {
     this.pullFields.length = 0;
     this.pullDispelAcc = 0;
     this.evolvedDrainZones.length = 0;
+    this.frostThresholdState = new WeakMap<object, number>();
+    this.counterMarks.clear();
     this.swordSpirits = new SwordSpiritGroup(this);
 
     // 输入
@@ -686,6 +699,8 @@ export class GameScene extends Phaser.Scene {
       this.frostPatches.length = 0;
       for (const f of this.pullFields) f.destroy();
       this.pullFields.length = 0;
+      this.counterMarks.clear();
+      this.frostThresholdState = new WeakMap<object, number>();
       this.swordSpirits.clear();
       // 龙形召唤物（木行游龙 / 水行蛟龙）：与其它持续对象一致，主动销毁并清引用
       for (const d of this.woodDragons) d.destroy();
@@ -1162,7 +1177,7 @@ export class GameScene extends Phaser.Scene {
         p.applySlow(0.01, 0.6);
       } else if (e.kind === 'snake') {
         // 眩晕0.2秒
-        DebuffSystem.applyDebuff(p.debuffContainer, 'stun', 0.2);
+        this.applyPlayerDebuff(p, 'stun', 0.2);
       } else if (e.kind === 'wolf') {
         // 中毒：每秒3%最大生命金行伤害，5秒
         p.applyPoison(0.03, 5);
@@ -1178,7 +1193,7 @@ export class GameScene extends Phaser.Scene {
         p.applyRust(1);
       } else if (e.kind === 'owl') {
         // 雷羽枭：贴脸时用爪，0.15 秒僵直
-        DebuffSystem.applyDebuff(p.debuffContainer, 'stun', 0.15);
+        this.applyPlayerDebuff(p, 'stun', 0.15);
       } else if (e.kind === 'toad') {
         // 泥沼蟾：接触即沾毒，每秒 2% 最大生命，4 秒
         p.applyPoison(0.02, 4);
@@ -1203,7 +1218,7 @@ export class GameScene extends Phaser.Scene {
         const hit = p.takeDamage(e.crushDamage, { x: e.x, y: e.y });
         // 伤害被无敌帧 / 护盾吃掉时不再追加眩晕：无敌帧本来就该连控制一起挡掉，
         // 否则「挡下了伤害但被定住一秒」会让玩家觉得护盾是负收益。
-        if (hit) DebuffSystem.applyDebuff(p.debuffContainer, 'stun', ENVOY_EARTH_CRUSH.stunDuration);
+        if (hit) this.applyPlayerDebuff(p, 'stun', ENVOY_EARTH_CRUSH.stunDuration);
         this.cameras.main.shake(120, 0.007);
         return;
       }
@@ -1322,7 +1337,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 木行神使投射物附加撕裂
       if ((p as any).applyTear) {
-        DebuffSystem.applyDebuff(pl.debuffContainer, 'tear', (p as any).tearDuration ?? 3);
+        this.applyPlayerDebuff(pl, 'tear', (p as any).tearDuration ?? 3);
       }
       // 木行神使符箓击退玩家（随机方向50距离，平滑推着移动）
       if ((p as any).applyKnockback) {
@@ -1341,11 +1356,11 @@ export class GameScene extends Phaser.Scene {
       }
       // 土行神使石柱附加眩晕
       if ((p as any).applyStun) {
-        DebuffSystem.applyDebuff(pl.debuffContainer, 'stun', (p as any).stunDuration ?? 2);
+        this.applyPlayerDebuff(pl, 'stun', (p as any).stunDuration ?? 2);
       }
       // 金行神使飞剑附加衰弱
       if ((p as any).applyWeaken) {
-        DebuffSystem.applyDebuff(pl.debuffContainer, 'weaken', (p as any).weakenDuration ?? 5);
+        this.applyPlayerDebuff(pl, 'weaken', (p as any).weakenDuration ?? 5);
       }
       // 巨大冰晶击中玩家：生成蓝色漩涡
       if ((p as any).spawnVortexOnHit) {
@@ -1734,7 +1749,7 @@ export class GameScene extends Phaser.Scene {
       if (dist < 200) {  // 碎裂范围200
         this.player.takeDamage(dmg, { x, y });
         // 碎裂飞溅眩晕1秒
-        DebuffSystem.applyDebuff(this.player.debuffContainer, 'stun', 0.7);  // 碎裂眩晕0.7秒
+        this.applyPlayerDebuff(this.player, 'stun', 0.7);  // 碎裂眩晕0.7秒
       }
       this.cameras.main.shake(100, 0.008);
     });
@@ -1994,6 +2009,23 @@ export class GameScene extends Phaser.Scene {
         }
         this.shakeSpell(100, 0.008);
       });
+    });
+
+    // 火焰护盾吸收（焚血符进化）：盾是「这一发打出去换来的」，
+    // 吸收时给一个火色短环，否则玩家只会看到血没掉、不知道为什么。
+    this.events.on('fire-shield-absorb', (x: number, y: number, amount: number) => {
+      const ring = this.add.circle(x, y, 12, ELEMENT_COLORS.fire, 0)
+        .setStrokeStyle(3, ELEMENT_COLORS.fire, 0.9)
+        .setDepth(WORLD_DEPTH.FX_TOP);
+      this.tweens.add({
+        targets: ring, scale: 1.8, alpha: 0, duration: 240,
+        onComplete: () => ring.destroy(),
+      });
+      if (amount >= 1) {
+        this.emitFloatText(x, y - 34, `火盾 -${Math.round(amount)}`, ELEMENT_COLORS.fire, {
+          size: 12, life: 0.6, vy: -32,
+        });
+      }
     });
 
     // 土行护盾反弹伤害
@@ -2940,8 +2972,29 @@ export class GameScene extends Phaser.Scene {
             onComplete: () => ring.destroy(),
           });
         }
+        // 进化（残影寒潭静止形态）：霜爆命中**之前**先给范围内目标记一次档位基线。
+        // onHit 是在主伤害结算之后才跑的，不预建的话霜爆自己打掉的那一截血
+        // 会被当成基线，静止形态的追伤永远不会触发。
+        if (effect.frostEvolved) {
+          const preTargets: FrostTarget[] = [];
+          for (const group of [this.enemies, this.disciples, this.ancestors, this.envoys]) {
+            for (const e of group.getChildren()) {
+              const q = e as any;
+              if (!q.active) continue;
+              if (Phaser.Math.Distance.Between(effect.x, effect.y, q.x, q.y) >= effect.radius) continue;
+              preTargets.push(q as FrostTarget);
+            }
+          }
+          this.resolveFrostEvolution(preTargets);
+        }
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
+          // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
+          afterDamage: effect.counterEvolved ? (e) => this.resolveCounterMark(e) : undefined,
+          // 进化（残影寒潭）：静止霜爆命中后对每个目标做一次损失档检查
+          onHit: effect.frostEvolved
+            ? (e) => this.resolveFrostEvolution([e as unknown as FrostTarget])
+            : undefined,
         });
         // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
         if (effect.element === 'water') {
@@ -3198,10 +3251,20 @@ export class GameScene extends Phaser.Scene {
             targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
             onComplete: () => ring.destroy(),
           });
-          this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 10 秒）
+          let darkKills = 0;
+          this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+            onKill: () => { darkKills++; },
+          });
           this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
           this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
           this.shakeSpell(100, 0.008);
+          if (effect.evolved && darkKills > 0 && this.player?.active) {
+            this.player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
+            this.emitFloatText(this.player.x, this.player.y - 58, '魔免', COLORS.PLAYER, {
+              size: 13, life: 0.7, vy: -42,
+            });
+          }
         });
         break;
       }
@@ -3222,16 +3285,44 @@ export class GameScene extends Phaser.Scene {
         // 回血按「本次结算的击杀数」算，不走全局击杀计数：
         // 它必须是这一发焚血符的战果，否则余烬里的补刀也会给回血。
         let kills = 0;
+        // 进化：把**实际**造成的伤害按目标档位折成火焰护盾
+        let shieldGain = 0;
+        const shieldRatio = (t: unknown): number => {
+          if (t instanceof Envoy) return EVOLVED.sacrificeShieldRatio.envoy;
+          if (t instanceof Disciple || t instanceof Ancestor) {
+            return EVOLVED.sacrificeShieldRatio.elite;
+          }
+          return EVOLVED.sacrificeShieldRatio.minion;
+        };
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           onKill: () => { kills++; },
+          onDamage: (t, dealt) => { shieldGain += dealt * shieldRatio(t); },
         });
-        this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-        this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+        const godHandDealt = this.damageGodHandIfInRange(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+        );
+        shieldGain += godHandDealt * EVOLVED.sacrificeShieldRatio.envoy;
+        const dragonDealt = this.damageWoodDragons(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+        );
+        shieldGain += dragonDealt * EVOLVED.sacrificeShieldRatio.minion;
         if (kills > 0 && this.player?.active) {
           const before = this.player.hp;
           this.player.heal(this.player.stats.maxHp * effect.healOnKillRatio * kills);
           const healed = this.player.hp - before;
           if (healed >= 1) this.showHealFloat(this.player.x, this.player.y, healed);
+        }
+        if (effect.evolved && shieldGain >= 1 && this.player?.active) {
+          const beforeShield = this.player.fireShield;
+          this.player.applyFireShield(shieldGain);
+          const gained = Math.round(this.player.fireShield - beforeShield);
+          if (gained >= 1) {
+            this.emitFloatText(
+              this.player.x, this.player.y - 62, `火盾 +${gained}`,
+              ELEMENT_COLORS.fire, { size: 13, life: 0.7, vy: -40 },
+            );
+          }
+          playElementCast(this, this.emitParticle, 'fire', this.player.x, this.player.y, 90);
         }
         break;
       }
@@ -3240,6 +3331,8 @@ export class GameScene extends Phaser.Scene {
         // 因此这里不需要额外判断 —— 超过上限时最老的一块会立刻融化。
         this.pushFrostPatch(new FrostPatch(
           this, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
+          effect.evolved === true,
+          effect.evolved ? (targets) => this.resolveFrostEvolution(targets) : null,
         ));
         break;
       }
@@ -3247,6 +3340,7 @@ export class GameScene extends Phaser.Scene {
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 110);
         this.swordSpirits.summon(
           effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
+          effect.maxCount, effect.evolved === true,
         );
         break;
       }
@@ -3298,6 +3392,16 @@ export class GameScene extends Phaser.Scene {
       onHit?: (e: SpiritTarget) => void;
       /** 本次结算造成的击杀（供「按击杀回血」这类效果使用） */
       onKill?: () => void;
+      /**
+       * 每个目标**实际**承受的伤害（取 `lastHitDamage`，已过防御 / 减伤 / 护盾）。
+       * 焚血符进化按它折火焰护盾 —— 用面板值会把「被护盾挡掉的部分」也算成输出。
+       */
+      onDamage?: (e: SpiritTarget, dealt: number) => void;
+      /**
+       * 主伤害结算后、判定死亡前的额外结算（罡气反震进化）。
+       * 返回「该目标是否因此死亡」，让击杀回调只走一次。
+       */
+      afterDamage?: (e: SpiritTarget) => boolean;
     } = {},
   ): number {
     const all: SpiritTarget[] = [
@@ -3316,8 +3420,16 @@ export class GameScene extends Phaser.Scene {
       const mul = elementMultiplier(element, targetEl);
       // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
       if (e instanceof Envoy) e.setAttackElement(element);
-      const dead = e.takeDamage(damage * mul);
+      const mainDead = e.takeDamage(damage * mul);
       this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
+      if (opts.onDamage) {
+        const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
+        opts.onDamage(e, dealt);
+      }
+      // 追加伤害是独立乘区、不二次挂印记（不调 onEnemyHit）；但击杀必须合并，
+      // 否则「被 500×N 补刀打死」的目标不会走 onEnemyDeath，玩家拿不到经验。
+      const bonusDead = opts.afterDamage?.(e) ?? false;
+      const dead = mainDead || bonusDead;
       if (opts.rust) this.applyRust(e);
       if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
       if (opts.knockback) {
@@ -3341,15 +3453,16 @@ export class GameScene extends Phaser.Scene {
   private damageGodHandIfInRange(
     x: number, y: number, radius: number, damage: number, element: Element,
     opts: { slow?: { mul: number; duration: number } } = {},
-  ): void {
+  ): number {
     const gh = this.godHand;
-    if (!gh || !gh.active || gh.isDead) return;
-    if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return;
+    if (!gh || !gh.active || gh.isDead) return 0;
+    if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return 0;
     gh.takeDamage(damage * elementMultiplier(element, 'none'));
     // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
     // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
     if (opts.slow) gh.applySlow(opts.slow.mul, opts.slow.duration);
     this.onEnemyHit(gh as unknown as Enemy, ELEMENT_COLORS[element], 1.0, element);
+    return gh.lastHitDamage ?? 0;
   }
 
   /**
@@ -3526,6 +3639,94 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 进化（罡气反震）：先按**命中前**的印记层数追加金行伤害，再叠一层印记。
+   *
+   * 顺序不能反：先叠的话本发自己挂的那层会被算进追伤，等于每层白送 500。
+   * 追伤是独立乘区，不二次挂五行印记，也不叠罡气印记。
+   */
+  private resolveCounterMark(e: SpiritTarget): boolean {
+    if ((e as unknown as { isDead?: boolean }).isDead) return false;
+    const prev = this.counterMarks.get(e)?.stacks ?? 0;
+    if (prev > 0) {
+      const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
+      if (e instanceof Envoy) e.setAttackElement('metal');
+      const dead = e.takeDamage(prev * EVOLVED.counterMarkDamagePerStack * mul);
+      if (dead) {
+        this.counterMarks.delete(e);
+        return true;
+      }
+    }
+    // 层数上限 10，每次命中刷新 5 秒（不是每层单独计时，否则永远叠不满）
+    this.counterMarks.set(e, {
+      stacks: Math.min(EVOLVED.counterMarkMaxStacks, prev + 1),
+      timer: EVOLVED.counterMarkDuration,
+    });
+    return false;
+  }
+
+  /**
+   * 进化（残影寒潭）：冰面里的敌人每跨过一个 10% 生命损失档，
+   * 额外结算一次「已损失生命 ×0.8」的水行伤害。
+   *
+   * 两条护栏：
+   * 1. 首次进场以**当前**档位为基线 —— 一只已经掉了 30% 血的怪走进冰面
+   *    不会立刻连吃三发，否则冰面变成处决场；
+   * 2. 追加伤害自己造成的掉血**不再开新档**（把档位直接推进到结算之后），
+   *    否则缺 30% 打 24%、缺 54% 再打 43%…一跳之内就能滚雪球。
+   *
+   * 多块冰面同一跳命中同一目标时，WeakMap 里的档位天然去重。
+   * 场域触发的伤害不挂五行印记（同聚引场 DoT），但击杀要回调给经验 / 掉落。
+   */
+  private resolveFrostEvolution(targets: readonly FrostTarget[]): void {
+    const stepRatio = EVOLVED.frostThresholdStep;
+    for (const t of targets) {
+      const e = t as unknown as SpiritTarget & {
+        hp: number; maxHp: number; isDead?: boolean; active?: boolean; element?: Element;
+      };
+      if (e.active === false || e.isDead) continue;
+      const maxHp = e.maxHp;
+      if (!(maxHp > 0)) continue;
+      const hp = Math.max(0, e.hp);
+      const stepHp = maxHp * stepRatio;
+      const lostStep = Math.floor(Math.max(0, maxHp - hp) / stepHp + 1e-6);
+      const stored = this.frostThresholdState.get(t);
+      if (stored === undefined) {
+        // 首次进场：把当前档位**写进** WeakMap，后面跨档才有比较基准。
+        // 只算不写会让「第一次真正跨档」又被当成新基线，进化整场都不触发。
+        this.frostThresholdState.set(t, lostStep);
+        continue;
+      }
+      if (lostStep <= stored) continue;
+
+      // 快照缺失血量：追加伤害本身就按「已损失生命」算，不能用结算后的新血量反算
+      const missing = Math.max(0, maxHp - hp);
+      this.frostThresholdState.set(t, lostStep);
+      const mul = elementMultiplier('water', e.element ?? 'none');
+      if (e instanceof Envoy) e.setAttackElement('water');
+      const dead = e.takeDamage(missing * EVOLVED.frostThresholdDamageMul * mul);
+      const afterStep = Math.floor(Math.max(0, maxHp - Math.max(0, e.hp)) / stepHp + 1e-6);
+      this.frostThresholdState.set(t, Math.max(lostStep, afterStep));
+      if (dead) {
+        if (e instanceof Enemy) this.onEnemyDeath(e);
+        else if (e instanceof Disciple) this.onDiscipleDeath(e);
+        else if (e instanceof Ancestor) this.onAncestorDeath(e);
+        else if (e instanceof Envoy) this.onEnvoyDeath();
+      }
+    }
+  }
+
+  /**
+   * 给玩家挂 debuff 的**唯一入口**（stun / tear / weaken / grievous）。
+   *
+   * 魔免（巨门化暗进化）只挡「新施加」，不清已有的 —— 已经挂上的燃烧 / 撕裂
+   * 照常跳完，否则它同时是一键净化，和「不受 debuff 影响」是两回事。
+   */
+  private applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
+    if (p.magicImmune) return;
+    DebuffSystem.applyDebuff(p.debuffContainer, type, duration);
+  }
+
+  /**
    * 进化（聚引场）：老雷站在**自己的**聚引场里时，每 1.5 秒随机驱散一层 debuff。
    *
    * 判定是布尔量（「是否站在任意一个进化场里」）而不是按场累加计时器 ——
@@ -3558,16 +3759,22 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次 */  private damageWoodDragons(
+  /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次（返回实际伤害总和） */
+  private damageWoodDragons(
     x: number, y: number, radius: number, damage: number, element: Element,
     opts: { slow?: { mul: number; duration: number }; knockback?: number } = {},
-  ): void {
+  ): number {
     const dragons = this.woodDragons;
-    if (dragons.length === 0) return;
+    if (dragons.length === 0) return 0;
+    let dealt = 0;
     for (const d of [...dragons]) {
       if (!d.active) continue;
       if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
+      const hpBefore = d.hp;
       d.takeDamage(damage, element);
+      // WoodDragon 没有 lastHitDamage：用血量差取实际伤害。
+      // 免疫本行 / 土行时 takeDamage 直接返回，差值为 0，与「没打中」同义。
+      dealt += Math.max(0, hpBefore - d.hp);
       if (opts.slow) {
         (d as unknown as { applySlow?: (m: number, dur: number) => void })
           .applySlow?.(opts.slow.mul, opts.slow.duration);
@@ -3578,6 +3785,7 @@ export class GameScene extends Phaser.Scene {
           .applyKnockback?.(Math.cos(a) * opts.knockback, Math.sin(a) * opts.knockback);
       }
     }
+    return dealt;
   }
 
   private onEnemyHit(e: Enemy, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element): void {
@@ -6755,6 +6963,13 @@ export class GameScene extends Phaser.Scene {
     const dt = delta / 1000;
     this.elapsed += dt;
 
+    // 罡气印记（罡气反震进化）：5 秒不到就过期，到期整条删除。
+    // 层数不随时间衰减 —— 断档就得从 1 层重新叠，这是「连续命中」的奖励。
+    for (const [k, m] of this.counterMarks) {
+      m.timer -= dt;
+      if (m.timer <= 0) this.counterMarks.delete(k);
+    }
+
     // 过期领域索引：只影响「闪避是否生效」，到点就丢，不让数组无限长
     if (this.evolvedDrainZones.length > 0) {
       for (let i = this.evolvedDrainZones.length - 1; i >= 0; i--) {
@@ -6834,6 +7049,18 @@ export class GameScene extends Phaser.Scene {
     // 剑灵随行：绕玩家转 + 自动索敌开火。
     // 放在玩家更新之后，是为了让剑灵跟的是**这一帧**的位置而不是上一帧的。
     this.swordSpirits.update(dt, this.player.x, this.player.y, nearest);
+    // 进化（剑灵随行）：低于 10% 生命时献祭一只回 20%，15 秒后宿主自动补回
+    const sacrificed = this.swordSpirits.tickEvolution(
+      dt, this.player.x, this.player.y,
+      this.player.hp / Math.max(1, this.player.stats.maxHp),
+      this.player.stats.maxHp,
+      (amount) => this.player.heal(amount),
+    );
+    if (sacrificed) {
+      this.emitFloatText(this.player.x, this.player.y - 68, '剑灵献祭', ELEMENT_COLORS.wood, {
+        size: 13, life: 0.8, vy: -42,
+      });
+    }
 
     // 氪命爆种计时
     if (this.player.magneticBoostTimer > 0) {
@@ -6985,7 +7212,7 @@ export class GameScene extends Phaser.Scene {
           if (d.variant === 'water') {
             this.player.applyRust(1);
           } else {
-            DebuffSystem.applyDebuff(this.player.debuffContainer, 'tear', 2);
+            this.applyPlayerDebuff(this.player, 'tear', 2);
           }
           d.hitPlayer = true;
         }

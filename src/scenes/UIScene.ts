@@ -814,6 +814,10 @@ export class UIScene extends Phaser.Scene {
     const curHp = Math.ceil(player ? player.hp : 0);
     const maxHp = Math.ceil(stats.maxHp);
     const shield = player ? Math.round(player.earthShield ?? 0) : 0;
+    const fireShield = player ? Math.round(player.fireShield ?? 0) : 0;
+    const shieldParts = [];
+    if (shield > 0) shieldParts.push(`土+${shield}`);
+    if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
     const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
 
     // 高度按「实际要显示的行数」算：
@@ -859,7 +863,7 @@ export class UIScene extends Phaser.Scene {
     // ===== 八项核心数值：数值卡（原来是一整段多行文字）=====
     const chips = [
       { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
-      { label: '护盾', value: shield > 0 ? `+${shield}` : '—', color: COLORS.ELEMENT_EARTH },
+      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
       { label: '防御', value: String(defense), color: 0x90a4ae },
       { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
       { label: '攻速', value: `${stats.attackSpeed.toFixed(1)}/s`, color: COLORS.LIGHTNING },
