@@ -119,6 +119,13 @@ export type WorldSpellEffect =
       bounces?: number;
       /** 同一目标的重复命中冷却（秒）；仅 `bounces > 0` 时有意义 */
       rehitCooldown?: number;
+      /**
+       * 青玉飞剑外观（剑灵随行的弹体）。
+       * 默认宝剑是银白身 + 金剑格，与木行剑灵的青碧配色对不上；
+       * 不按 `element === 'wood'` 隐式判断，是因为「配色」是表现层的独立决定，
+       * 将来再加一个木行弹道法术时应当能自己选画成什么样。
+       */
+      jadeBlade?: boolean;
     }
   | {
       kind: 'aoe'; x: number; y: number; radius: number;
@@ -259,7 +266,7 @@ export function findDeflectSpell(
 }
 
 /**
- * 回旋飞剑的反弹次数 = 基础次数 + (叠加层数 − 1)。
+ * 回旋炎波的反弹次数 = 基础次数 + (叠加层数 − 1)。
  *
  * 单独抽出来是为了让**属性面板与施法取同一个数**：面板（`UIScene` 的
  * 「当前：反弹 N 次」）与 `planSpell` 都调它。面板写 3 次而实际弹 8 次，

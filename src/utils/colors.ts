@@ -22,6 +22,16 @@ export const COLORS = {
   LIGHTNING_CORE: 0xffffff,
   LIGHTNING_GLOW: 0xfff176,
 
+  /**
+   * 引雷印的青雷。
+   *
+   * 引雷印改木行后不能再用 `LIGHTNING`（亮黄）= 玩家的放电主色：
+   * 同屏出现两套黄雷时，「哪一道是引雷印炸的」就分不出来。
+   * 青碧色与木行主色（`ELEMENT_COLORS.wood` 的 #66bb6a）同族但更冷，
+   * 压在宣纸底 `#ded5c2` 上仍然读得出，也不会和玩家的青蓝系撞色。
+   */
+  JADE_LIGHTNING: 0x3fd8c8,
+
   // 磁场领域
   MAGNETIC: 0x7c4dff,
   MAGNETIC_GLOW: 0xb388ff,

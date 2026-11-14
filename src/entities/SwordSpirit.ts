@@ -25,11 +25,17 @@ const ART_SIZE = 96;
 /** 剑体朝向：画布内向右 */
 const ART_HALF = ART_SIZE / 2;
 
-/** 剑灵配色：剑身银白、剑格金、灵尾淡青 —— 与庚金剑气（纯银）区分开 */
-const SPIRIT_BLADE = 0xf2f7ff;
-const SPIRIT_EDGE = 0xb9c7d6;
-const SPIRIT_GOLD = 0xd9b45a;
-const SPIRIT_WISP = 0xbfe6ff;
+/**
+ * 剑灵配色：木行青碧。
+ *
+ * 初版是金行（银白剑身 + 金色剑格），与庚金剑气、弟子御剑同色系，
+ * 三者在怪潮里读成一批；改木行后统一换成青碧：剑身淡青白、剑格青玉、
+ * 灵尾翠青。低饱和是刻意的 —— 它常驻在玩家身边 10 秒，太艳会盖住血条。
+ */
+const SPIRIT_BLADE = 0xdff3c6;
+const SPIRIT_EDGE = 0x7fb069;
+const SPIRIT_JADE = 0x8fd694;
+const SPIRIT_WISP = 0x8ef0b8;
 
 /**
  * 绘制一把「灵体飞剑」：剑尖朝右。
@@ -73,8 +79,8 @@ function drawSpirit(g: Phaser.GameObjects.Graphics, cx: number, cy: number): voi
   g.lineStyle(1.4, SPIRIT_EDGE, 0.9);
   g.lineBetween(guardX, cy, tipX - 3, cy);
 
-  // 剑格：斜置的短金条（正面看是菱形）
-  g.fillStyle(SPIRIT_GOLD, 1);
+  // 剑格：斜置的短玉条（正面看是菱形）
+  g.fillStyle(SPIRIT_JADE, 1);
   g.fillPoints([
     { x: guardX + 2, y: cy - 9 },
     { x: guardX + 6, y: cy },
@@ -85,12 +91,12 @@ function drawSpirit(g: Phaser.GameObjects.Graphics, cx: number, cy: number): voi
   // 剑柄 + 剑首
   g.fillStyle(SPIRIT_EDGE, 1);
   g.fillRect(tailX, cy - 2, guardX - tailX - 1, 4);
-  g.fillStyle(SPIRIT_GOLD, 1);
+  g.fillStyle(SPIRIT_JADE, 1);
   g.fillCircle(tailX - 1, cy, 3.2);
 }
 
 function spiritTexture(scene: Phaser.Scene): string {
-  const base = bakeArt(scene, 'metal/swordSpirit', ART_SIZE, (g, cx, cy) => {
+  const base = bakeArt(scene, 'wood/swordSpirit', ART_SIZE, (g, cx, cy) => {
     drawSpirit(g, cx, cy);
   });
   return addInkOutline(scene, base);
@@ -205,6 +211,9 @@ export class SwordSpirit {
       damage: this.damage,
       element: this.element,
       hitRadius: SWORD_SPIRIT.boltHitRadius,
+      // 青玉飞剑：剑灵的青碧配色必须跟着弹体走，否则「绿色的剑灵射出银白飞剑」
+      // 会读成两件不相干的东西（默认宝剑绘制是银白身 + 金剑格）。
+      jadeBlade: true,
     }]);
   }
 

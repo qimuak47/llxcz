@@ -408,13 +408,15 @@ export class ArenaScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.vx, effect.vy, effect.damage, element,
         );
         if (element === 'metal') proj.maxPierceOverride = 3;
-        // 回旋飞剑：两场景同一份实现（反弹次数 / 重复命中冷却都在弹体上）
+        // 回旋炎波：两场景同一份实现（反弹次数 / 重复命中冷却都在弹体上）
         if (effect.bounces && effect.bounces > 0) {
           proj.setHitRadius(BOUNCE_SWORD.hitRadius);
           proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
         } else if (effect.hitRadius) {
           proj.setHitRadius(effect.hitRadius);
         }
+        // 青玉飞剑（剑灵随行的弹体）：配色跟着剑灵走，与主线同一条规则
+        if (effect.jadeBlade) proj.isJadeBlade = true;
         this.addProjectile(proj, effect.vx, effect.vy);
         break;
       }
@@ -684,9 +686,12 @@ export class ArenaScene extends Phaser.Scene {
     const spell = this.player.getThunderMarkSpell();
     if (!spell) return;
 
-    e.takeDamage(this.player.stats.damage * (spell.damageMul ?? 0.4) * stacks);
-    this.drawHitFx(e.x, e.y, COLORS.LIGHTNING);
-    this.showFloatText(e.x, e.y - 40, `引雷 ×${stacks}`, '#ffd54f');
+    // 引雷印是木行伤害：吃五行相克（与主线同口径，取 spell.element 而不是写死）
+    const mul = elementMultiplier(spell.element, e.element as Element);
+    e.takeDamage(this.player.stats.damage * (spell.damageMul ?? 0.4) * stacks * mul);
+    // 青雷：与玩家放电的亮黄区分开
+    this.drawHitFx(e.x, e.y, COLORS.JADE_LIGHTNING);
+    this.showFloatText(e.x, e.y - 40, `引雷 ×${stacks}`, '#3fd8c8');
 
     const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
     const candidates: { e: ArenaEnemy; d2: number }[] = [];

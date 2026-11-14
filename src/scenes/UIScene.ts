@@ -1102,7 +1102,7 @@ export class UIScene extends Phaser.Scene {
     }
     if (sp.id === 'wood') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
     if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
-    // 回旋飞剑的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
+    // 回旋炎波的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
     // 千机飞刃同理：枚数 = 基础枚数 + 层数 − 1
     if (sp.type === 'volley') parts.push(`飞刃 ${volleyCountFor(sp, stats)} 枚`);

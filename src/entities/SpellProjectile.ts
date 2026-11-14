@@ -78,6 +78,12 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    * 挤在怪潮里时，细剑身会被小怪和粒子埋掉，玩家读不出「这一波飞出来几枚」。
    */
   public isVolleyBlade = false;
+  /**
+   * 青玉飞剑：剑灵随行发射的弹体。
+   * 与默认宝剑的区别只在配色 —— 木行剑灵是青碧的，弹体若还是银白 + 金格，
+   * 读起来像「绿色的鸟射出了铁剑」。
+   */
+  public isJadeBlade = false;
   /** 火焰漩涡弹：翻滚火球（原先是"没接绘制分支"，同样被画成宝剑） */
   public isFireballVisual = false;
   public swordColor?: number;
@@ -109,7 +115,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public playerPos?: { x: number; y: number };
   public retargetTimer = 0;
 
-  // --- 回旋飞剑（A3）---
+  // --- 回旋炎波（A3）---
   /** 剩余反弹次数；0 = 普通弹体（行为与既有法术完全一致） */
   public bouncesLeft = 0;
   /** 同一目标的重复命中冷却（秒）；仅 bouncesLeft > 0 时生效 */
@@ -119,7 +125,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /**
    * 按目标计时的重复命中冷却。
    * 普通弹体用 `hitSet` 做**永久**去重（同一发打不到同一只第二次），
-   * 但回旋飞剑的整个机制就是「不同时刻重复命中」，因此两条路径必须分开。
+   * 但回旋炎波的整个机制就是「不同时刻重复命中」，因此两条路径必须分开。
    */
   private rehitTimers: Map<Phaser.GameObjects.GameObject, number> = new Map();
 
@@ -179,7 +185,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
-   * 设为回旋飞剑：可反弹 `bounces` 次，同一目标每 `rehit` 秒最多命中一次。
+   * 设为回旋炎波：可反弹 `bounces` 次，同一目标每 `rehit` 秒最多命中一次。
    *
    * 寿命单独给（默认 2 秒太短，弹体还没来得及弹几次就消失了）。
    * 不设 `maxPierceOverride` 为 999 —— 反弹次数耗尽后它应当被一次命中正常消耗掉，
@@ -221,9 +227,11 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     body.setVelocity(vx, vy);
     this.angle2 = Math.atan2(vy, vx);
     this.bouncesLeft--;
+    // 接触点 ≈ 本体沿法线往回退一个判定半径（14 px 的圈，取 10 读起来正好贴着目标）
+    this.bounceBurst(this.x - nx * 10, this.y - ny * 10);
   }
 
-  /** 撞世界边界反弹（只对回旋飞剑生效） */
+  /** 撞世界边界反弹（只对回旋炎波生效） */
   private reflectOnBounds(): void {
     if (this.bouncesLeft <= 0) return;
     const body = this.body as Phaser.Physics.Arcade.Body | null;
@@ -241,13 +249,36 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     body.setVelocity(vx, vy);
     this.angle2 = Math.atan2(vy, vx);
     this.bouncesLeft--;
+    this.bounceBurst(this.x, this.y);
+  }
+
+  /**
+   * 反弹瞬间的火星炸开。
+   *
+   * 回旋炎波每 0.3 秒就可能无声地改一次方向，只靠弹体转向读不出「它弹了」。
+   * 这里在接触点放一圈快速扩散的余烬环 —— 它同时是「这一下反弹已消耗」的反馈。
+   * 用一次性 Arc + 补间（不是每帧绘制），反弹次数上限 10，开销可以忽略。
+   */
+  private bounceBurst(x: number, y: number): void {
+    const ring = this.scene.add
+      .circle(x, y, 7, ELEMENT_COLORS.fire, 0.22)
+      .setStrokeStyle(2, 0xffb74d, 0.85)
+      .setDepth(WORLD_DEPTH.PROJECTILE);
+    this.scene.tweens.add({
+      targets: ring,
+      scale: 2.6,
+      alpha: 0,
+      duration: 220,
+      ease: 'Sine.easeOut',
+      onComplete: () => ring.destroy(),
+    });
   }
 
   update(dt: number): void {
     this.life -= dt;
     this.flightTime += dt;
 
-    // 回旋飞剑：先推进重复命中冷却，再处理边界反弹
+    // 回旋炎波：先推进重复命中冷却，再处理边界反弹
     if (this.bouncesLeft > 0) {
       if (this.rehitTimers.size > 0) {
         for (const [k, v] of this.rehitTimers) {
@@ -377,7 +408,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   /** 命中敌人处理，返回 true 表示已命中过或已销毁（不应再造成伤害） */
   onHit(enemy: Phaser.GameObjects.GameObject): boolean {
-    // 回旋飞剑走独立的去重路径：命中即反弹，不用永久 hitSet。
+    // 回旋炎波走独立的去重路径：命中即反弹，不用永久 hitSet。
     // 冷却中的目标返回 true（让调用方跳过伤害），冷却结束可再次命中。
     if (this.bouncesLeft > 0) {
       const cd = this.rehitTimers.get(enemy) ?? 0;
@@ -634,26 +665,57 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       this.gfx.fillStyle(COLORS.WHITE, 1);
       this.gfx.fillCircle(this.x, this.y, r * 0.16);
     } else if (this.isBouncingSword) {
-      // 回旋飞剑：三叶旋转刀轮。用旋转而不是沿飞行方向画剑身 ——
-      // 它每 0.3 秒就可能改一次方向，画成"剑尖朝前"会读成抽搐。
+      // 回旋炎波：旋转的三瓣火轮 + 白热核 + 火星拖尾。
+      // 用旋转而不是沿飞行方向画剑身 —— 它每 0.3 秒就可能改一次方向，
+      // 画成"剑尖朝前"会读成抽搐。
       const rot = this.flightTime * 17;
-      this.gfx.fillStyle(ELEMENT_COLORS.metal, 0.16);
-      this.gfx.fillCircle(this.x, this.y, 19);
+      const cosA = Math.cos(this.angle2);
+      const sinA = Math.sin(this.angle2);
+      // 外焰：一圈低透明度的火光，把弹体从宣纸底上"烘"出来
+      this.gfx.fillStyle(ELEMENT_COLORS.fire, 0.14);
+      this.gfx.fillCircle(this.x, this.y, 22);
+      this.gfx.fillStyle(0xffb74d, 0.22);
+      this.gfx.fillCircle(this.x, this.y, 15);
+      // 火星拖尾：沿飞行反方向掉三粒，横向随旋转摆动（读得出"在烧"）
+      for (let i = 0; i < 3; i++) {
+        const t = 0.4 + i * 0.28;
+        const wob = Math.sin(this.flightTime * 14 + i * 2.1) * 4;
+        this.gfx.fillStyle(i === 0 ? 0xffd54f : ELEMENT_COLORS.fire, 0.5 - i * 0.12);
+        this.gfx.fillCircle(
+          this.x - cosA * 24 * t - sinA * wob,
+          this.y - sinA * 24 * t + cosA * wob,
+          3.2 - i * 0.7,
+        );
+      }
+      // 三瓣焰舌：外层暗红打厚度，内层亮橙提亮度（都走不透明填充）
+      // 长度做轻微脉动、根部加一个小圆把三瓣连成火盘 —— 三根等长三角形会读成「橙色三叉星」
+      this.gfx.fillStyle(0xd84315, 0.9);
+      this.gfx.fillCircle(this.x, this.y, 9);
       for (let i = 0; i < 3; i++) {
         const a = rot + (i / 3) * Math.PI * 2;
-        const bx = this.x + Math.cos(a) * 3.5;
-        const by = this.y + Math.sin(a) * 3.5;
-        const tx = this.x + Math.cos(a) * 15;
-        const ty = this.y + Math.sin(a) * 15;
-        const nx = -Math.sin(a) * 4;
-        const ny = Math.cos(a) * 4;
-        this.gfx.fillStyle(COLORS.WHITE, 0.95);
-        this.gfx.fillTriangle(tx, ty, bx + nx, by + ny, bx - nx, by - ny);
-        this.gfx.lineStyle(1, COLORS.ELEMENT_METAL, 0.85);
-        this.gfx.strokeTriangle(tx, ty, bx + nx, by + ny, bx - nx, by - ny);
+        const reach = 17 + Math.sin(this.flightTime * 10 + i * 2.1) * 2.5;
+        const bx = this.x + Math.cos(a) * 4;
+        const by = this.y + Math.sin(a) * 4;
+        const nx = -Math.sin(a) * 5;
+        const ny = Math.cos(a) * 5;
+        this.gfx.fillStyle(0xd84315, 0.95);
+        this.gfx.fillTriangle(
+          this.x + Math.cos(a) * reach, this.y + Math.sin(a) * reach,
+          bx + nx, by + ny, bx - nx, by - ny,
+        );
+        this.gfx.fillStyle(0xffa726, 0.95);
+        this.gfx.fillTriangle(
+          this.x + Math.cos(a) * (reach - 2), this.y + Math.sin(a) * (reach - 2),
+          bx + nx * 0.55, by + ny * 0.55, bx - nx * 0.55, by - ny * 0.55,
+        );
       }
-      this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
-      this.gfx.fillCircle(this.x, this.y, 3);
+      // 内焰 + 白热核
+      this.gfx.fillStyle(0xffb74d, 0.9);
+      this.gfx.fillCircle(this.x, this.y, 7);
+      this.gfx.fillStyle(0xfff3c4, 0.95);
+      this.gfx.fillCircle(this.x, this.y, 4.5);
+      this.gfx.fillStyle(COLORS.WHITE, 1);
+      this.gfx.fillCircle(this.x, this.y, 2.2);
     } else if (this.isVolleyBlade) {
       // 千机飞刃：双叶十字飞刃 + 金色中轴 + 风痕拖尾。
       // 为什么不复用默认宝剑：3 秒一轮、每轮 3~10 枚齐射，细剑身在怪潮里
@@ -725,6 +787,54 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       this.gfx.fillCircle(this.x, this.y, 3.2);
       this.gfx.fillStyle(COLORS.WHITE, 1);
       this.gfx.fillCircle(this.x + cosA * 1.2, this.y + sinA * 1.2, 1.4);
+    } else if (this.isJadeBlade) {
+      // 青玉飞剑（剑灵随行）：叶形淡青剑身 + 玉色剑格 + 叶脉拖尾。
+      // 默认宝剑是银白身 + 金剑格，与青碧剑灵对不上；这里连轮廓一起换成墨绿，
+      // 淡青主体压在宣纸底 `#ded5c2` 上才不会融进背景。
+      const cosA = Math.cos(this.angle2);
+      const sinA = Math.sin(this.angle2);
+      const nx = -sinA;
+      const ny = cosA;
+      const tipX = this.x + cosA * 20;
+      const tipY = this.y + sinA * 20;
+      const baseX = this.x - cosA * 11;
+      const baseY = this.y - sinA * 11;
+      const midX = this.x + cosA * 4;
+      const midY = this.y + sinA * 4;
+
+      // 叶脉拖尾
+      this.gfx.lineStyle(6, ELEMENT_COLORS.wood, 0.14);
+      this.gfx.lineBetween(
+        this.x - cosA * 34, this.y - sinA * 34,
+        this.x - cosA * 6, this.y - sinA * 6,
+      );
+      this.gfx.lineStyle(2.4, 0xb9f0a8, 0.5);
+      this.gfx.lineBetween(
+        this.x - cosA * 22, this.y - sinA * 22,
+        this.x - cosA * 6, this.y - sinA * 6,
+      );
+
+      // 剑身：叶形（中段最宽，向两端收成尖）。先墨绿打底当轮廓，再压淡青
+      for (const s of [1, -1]) {
+        this.gfx.fillStyle(0x2f6b3a, 0.9);
+        this.gfx.fillTriangle(tipX, tipY, midX + nx * 6 * s, midY + ny * 6 * s, baseX, baseY);
+      }
+      for (const s of [1, -1]) {
+        this.gfx.fillStyle(0xdff3c6, 1);
+        this.gfx.fillTriangle(tipX, tipY, midX + nx * 4.4 * s, midY + ny * 4.4 * s, baseX, baseY);
+      }
+      // 中脊
+      this.gfx.lineStyle(1.4, 0xf3ffe4, 0.95);
+      this.gfx.lineBetween(baseX, baseY, tipX, tipY);
+      // 剑格：青玉短条
+      this.gfx.lineStyle(3, 0x8fd694, 1);
+      this.gfx.lineBetween(
+        baseX + nx * 6, baseY + ny * 6,
+        baseX - nx * 6, baseY - ny * 6,
+      );
+      // 剑尖一点灵光
+      this.gfx.fillStyle(COLORS.WHITE, 0.9);
+      this.gfx.fillCircle(tipX - cosA * 2, tipY - sinA * 2, 1.8);
     } else if (isPillar) {
       // 石柱：旋转的岩石块（视觉大小与碰撞体48一致）
       const rot = this.flightTime * 8;

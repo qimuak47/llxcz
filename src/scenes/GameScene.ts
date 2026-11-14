@@ -2841,7 +2841,7 @@ export class GameScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.vx, effect.vy,
           effect.damage, effect.element, effect.poisonRatio ?? 0, effect.poisonDuration ?? 0,
         );
-        // 回旋飞剑：反弹次数 + 重复命中冷却。这两个字段缺省为 0，
+        // 回旋炎波：反弹次数 + 重复命中冷却。这两个字段缺省为 0，
         // 因此所有既有法术仍走原来的「永久去重 + 穿透数」路径。
         if (effect.bounces && effect.bounces > 0) {
           proj.setHitRadius(BOUNCE_SWORD.hitRadius);
@@ -2849,6 +2849,8 @@ export class GameScene extends Phaser.Scene {
         } else if (effect.hitRadius) {
           proj.setHitRadius(effect.hitRadius);
         }
+        // 青玉飞剑（剑灵随行的弹体）：配色跟着剑灵走，不跟 element 隐式绑定
+        if (effect.jadeBlade) proj.isJadeBlade = true;
         this.spellProjectiles.add(proj);
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
         break;
@@ -3478,10 +3480,15 @@ export class GameScene extends Phaser.Scene {
     if (!spell) return;
 
     const base = this.player?.stats.damage ?? 20;
-    const damage = base * (spell.damageMul ?? 0.4) * stacks;
+    // 引雷印是**木行**伤害：按五行相克结算（木克土 ×2 / 被金克 ×0.5），
+    // 与其它木行法术同一把尺子。取 `spell.element` 而不是写死 'wood'，
+    // 这样面板上标什么五行，落地就是什么五行。
+    const mul = elementMultiplier(spell.element, e.element);
+    const damage = base * (spell.damageMul ?? 0.4) * stacks * mul;
     const dead = e.takeDamage(damage);
-    this.onEnemyHit(e, COLORS.LIGHTNING);
-    this.emitFloatText(e.x, e.y - 44, `引雷 ×${stacks}`, COLORS.LIGHTNING, {
+    // 青雷：不用 `COLORS.LIGHTNING`（玩家放电的亮黄），否则同屏分不清哪道是引雷炸的
+    this.onEnemyHit(e, COLORS.JADE_LIGHTNING);
+    this.emitFloatText(e.x, e.y - 44, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
       size: 14, life: 0.8, vy: -40,
     });
     if (dead) this.onEnemyDeath(e);
