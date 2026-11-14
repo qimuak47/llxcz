@@ -1,13 +1,13 @@
 # 项目长期约定（llxcz / 老雷幸存者）
 
 ## 验证尺度（用户明确要求）
-小改动只跑 `tsc --noEmit` + 一条最小靶向脚本（`.verify-*.ts` → esbuild cjs → node → 删掉）；只有跨场景/生命周期改动、渲染管线、产物可用性、或用户明确要求才扩大验证。不要全量回归。用户要快速结果，有问题他自己会试出来反馈。
+小改动只跑 `tsc --noEmit` + 一条最小靶向脚本（`.verify-*.ts` → esbuild cjs → node → 删）；跨场景/生命周期、渲染、产物可用性或用户要求时才扩大。不要全量回归，用户要快。
 
 ## 交付
-出包统一 `npm run pack`（tsc && vite build → `dist/老雷幸存者-<版本>-<时间戳>.html`）。版本号唯一来源 `src/version.ts` 的 `GAME_VERSION`。产物要求单文件、双击可跑（singlefile + removeViteModuleLoader）。
+`npm run pack`（tsc && vite build → `dist/老雷幸存者-<版本>-<时间戳>.html`）；版本号唯一来源 `src/version.ts`；产物单文件、双击可跑。
 
 ## 架构
-- 场景间用事件总线，不直接 mutate 对方状态；场景持有的外部监听器（ScaleManager / window / 别的场景 events）与自己 launch 的场景必须在 `shutdown` 清理。
+- 场景间用事件总线；外部监听器（ScaleManager/window/别的场景 events）与自己 launch 的场景必须在 `shutdown` 清理。
 - 派生数值（移速 / 回血 / 法术伤害 / 血条胶囊）只有一份来源，UI 只读不算。血条走 `ui/HpBar`，胶囊走 `ui/StatChip`。
 - 逻辑时间一律用 `update(dt)` 的 dt，不用 `delayedCall` 链 + 固定步长（掉帧会让速度漂）。
 - 持续对象（投射物 / 特效 / 池）收进数组，`create()` 清空、`shutdown` 销毁。
@@ -24,23 +24,28 @@
 ## 陷阱清单（都踩过）
 - `player-hit` 是复用事件（护盾恢复也会 emit，不带 amount）→ 受击响应必须判 `amount > 0`。
 - 自损不走 `takeDamage`（会被护盾替付 + 触发反击循环）→ 走 `hpCost` + 独立事件 + 保底 1 血。
-- 偏转：先结算伤害与附加状态、再 `deflect()`；deflect 要清 `hitSet` / `ownerEnemy` / 敌方减益并重算 life，且不 destroy。先 `canDeflect()` 判断能不能做，再消费冷却。
+- 偏转：先结算伤害与附加状态再 `deflect()`（清 hitSet/ownerEnemy/敌方减益、重算 life、不 destroy）；先判能不能做再消费冷却。
 - debuff 的「层」必须是独立实例数组、伤害相加（撕裂 5 / 燃烧 3）；燃烧纯函数在 `DebuffSystem`，清理走 `clearBurn()`。
 - 场域 DoT 不挂印记；竞技场高频 DoT 走 `ArenaEnemy.tickDot`（`takeDamage` 有「每次至少 1 点」保底）。
 - 印记只挂妖兽；反应伤害是独立乘区、不二次挂印；引爆 / 传导由场景消费。
 - 地面场域按 tick 结算（不能生成时扫一次）；同一属性不要被补间和逐帧代码同时写。
-- 自定义实体方法名避开 Phaser 基类（`setBounce` → `setBouncing`）。
-- 无限召唤必须有上限（`maxAlive`）；初始属性只有 `createInitialStats` 一处（竞技场派生）。
+- 无限召唤要有 `maxAlive` 上限；初始属性只有 `createInitialStats` 一处。
 - `getSpellDamage` 没有「零伤害」返回值：不标 `damageMul` 会回退 ×1，面板会冒出非零伤害。
 
 ## 美术与配色
-- 有轮廓的对象一律加墨线（底色 `#ded5c2`，浅色主体不加会融）；妖兽美术在 `EnemyArt.SKIN` + `drawEnemyArt`，人形在 `EliteArt` / `EnvoyArt`，Canvas 工具统一放 `Art2D`。
-- 用不透明填充（`addInkOutline` 按 alpha>205 二值化剪影）。
+- 有轮廓的对象一律加墨线（底色 `#ded5c2`）；妖兽在 `EnemyArt.SKIN`，人形在 `EliteArt` / `EnvoyArt`，Canvas 工具统一 `Art2D`，一律不透明填充（`addInkOutline` 按 alpha>205 二值化）。
 - 静态大图烘焙一次 + `setRotation`；`fillGradientStyle` 是 WebGL-only，烘焙用 `bakeCanvasTexture`。
 - 预览按「可见内容包围盒」缩放（`CodexScene.artBox`）；带旋转附属层 = 独立纹理 + `xxxCodexTexture` 合成。
 - 同屏多种敌人主色按 WCAG 相对亮度排阶梯（两两 Y 差 ≥ 12%）。
-- 元素色单一来源 `ElementSystem.ELEMENT_COLORS`；专用表现色才另开常量（如青雷 `COLORS.JADE_LIGHTNING`）。
-- 表现层的配色不要按 element 隐式判断（如青玉飞剑用 `jadeBlade` 字段下发）。
+- 元素色单一来源 `ElementSystem.ELEMENT_COLORS`；专用表现色才另开常量（如青雷 `COLORS.JADE_LIGHTNING`）；配色不按 element 隐式判断（青玉飞剑用 `jadeBlade` 字段下发）。
+
+## 进化机制（两批之后）
+- 进化只改规则、不改 id：机制随 `WorldSpellEffect.evolved` 下发；常驻法术（deflect / thunderMark）没有 effect，场景读 `spell.evolved`。
+- 「减伤/免伤」是否越界看它**付出了什么**，不看百分比：偏转初版免伤=加强版护盾，进化后多付两把飞剑才成立。免伤要**跳过 takeDamage**（0 折会给无敌帧、player-hit、闪屏）。
+- 上限属于「玩家这局带的法术」，不属于状态：`addThunderMark(..., maxStacks)` 由施加点传，`MarkSystem` 不认识 SpellDef。
+- 净化按**层**（撕裂/燃烧/锈蚀摊平成候选池，一次取一个），不能按状态整条清。
+- `DamageOptions`（无视防御/五行减伤）是**攻击方**属性，放 `DefenseSystem` 当参数传；同属性吸收也要一起跳（否则飞刃给同属性神使回血）；末法魔化仍走 `pierceDesolation`。
+- 玩家当「反射体」要有内置冷却（0.25s），否则一帧能弹好几次把反弹次数烧光。
 
 ## 行尾（脚本改写前先看这条）
-CRLF 文件：`GameScene` / `ArenaScene` / `SpellProjectile` / `UpgradeSystem` / `Player` / `CodexScene` / `ArenaPlayer` / `UIScene` / `colors` —— 只能用 Edit，或 Python `newline=''`（`read_bytes/write_bytes` 最安全，完全不动行尾）。纯 LF：`SpellRuntime` / `SpellConstants` / `SwordSpirit` / `EnvoyTuning`。
+CRLF：`GameScene`/`ArenaScene`/`SpellProjectile`/`UpgradeSystem`/`Player`/`CodexScene`/`ArenaPlayer`/`UIScene`/`colors` —— 只用 Edit 或 Python `newline=''`（`read_bytes/write_bytes` 最安全）。纯 LF：`SpellRuntime`/`SpellConstants`/`SwordSpirit`/`EnvoyTuning`。
