@@ -134,6 +134,11 @@ export type WorldSpellEffect =
        * 将来再加一个木行弹道法术时应当能自己选画成什么样。
        */
       jadeBlade?: boolean;
+      /**
+       * 进化（回旋炎波）：玩家触碰到这道炎波时也能把它拍回去，
+       * 且**每次反弹**伤害 ×`BOUNCE_SWORD.evolvedDamageGrowth`。
+       */
+      bounceEvolved?: boolean;
     }
   | {
       kind: 'aoe'; x: number; y: number; radius: number;
@@ -167,6 +172,12 @@ export type WorldSpellEffect =
       element: Element; count: number; speed: number;
       /** 判定半径（`VOLLEY.hitRadius`，两场景共用） */
       hitRadius: number;
+      /**
+       * 进化（千机飞刃）：飞刃伤害无视敌方防御与五行减伤。
+       * 「末法魔化」的 95% 减伤**照旧生效** —— 那是世界规则级的压制，
+       * 不是目标身上的防御属性，被一发金属飞刃绕过去就说不通了。
+       */
+      evolved?: boolean;
     }
   | {
       kind: 'wall'; x: number; y: number; radius: number; duration: number;
@@ -244,6 +255,11 @@ export type WorldSpellEffect =
       pull: number; tangentMul: number;
       /** 每秒伤害（= SpellDef.damageMul × 玩家伤害 × 法宝加成） */
       dps: number;
+      /**
+       * 进化（聚引场）：站在自己场里时，每 `EVOLVED.pullDispelInterval` 秒
+       * 随机驱散一层 debuff（多层 debuff 也一次只拿走一层）。多个场不叠加。
+       */
+      evolved?: boolean;
     };
 
 export interface SpellPlan {
@@ -477,6 +493,8 @@ export function planSpell(
         count: volleyCountFor(spell, stats),
         speed: tuning.volleySpeed,
         hitRadius: VOLLEY.hitRadius,
+        // 进化：飞刃无视防御与五行减伤（末法魔化仍生效）
+        evolved: spell.evolved === true,
       });
       break;
     }
@@ -568,6 +586,8 @@ export function planSpell(
         damage, element,
         bounces: bounceCountFor(spell, stats),
         rehitCooldown: BOUNCE_SWORD.rehitCooldown,
+        // 进化：玩家触碰也能反弹，且每次反弹伤害 ×1.1
+        bounceEvolved: spell.evolved === true,
       });
       break;
     }
@@ -599,6 +619,8 @@ export function planSpell(
         pull: PULL_FIELD.pull,
         tangentMul: PULL_FIELD.tangentMul,
         dps: damage,
+        // 进化：站在场内周期驱散 debuff（多个场不叠加）
+        evolved: spell.evolved === true,
       });
       break;
     }

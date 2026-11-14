@@ -214,10 +214,20 @@ export function applyElementMark(
   return null;
 }
 
-/** 叠引雷印层数并刷新倒计时，返回叠加后的层数 */
-export function addThunderMark(state: MarkState, stacks = 1, duration?: number): number {
+/**
+ * 叠引雷印层数并刷新倒计时，返回叠加后的层数。
+ *
+ * `maxStacks` 由调用方给：进化（引雷印）会把上限从 5 提到 12，
+ * 但**上限不是印记本身的属性**，而是「这一局玩家持有的那个法术」的属性 ——
+ * 所以由施加点（`GameScene.applyHitMarks`）读 `spell.evolved` 后传进来，
+ * 这里不反向依赖 SpellDef。
+ */
+export function addThunderMark(
+  state: MarkState, stacks = 1, duration?: number,
+  maxStacks: number = MARK_TUNING.thunderMaxStacks,
+): number {
   const cur = state.thunder?.stacks ?? 0;
-  const next = Math.min(MARK_TUNING.thunderMaxStacks, cur + stacks);
+  const next = Math.min(maxStacks, cur + stacks);
   state.thunder = { stacks: next, timer: duration ?? MARK_TUNING.thunderDuration };
   return next;
 }

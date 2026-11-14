@@ -100,6 +100,11 @@ export class PullField {
   public readonly x: number;
   public readonly y: number;
   public readonly radius: number;
+  /**
+   * 进化（聚引场）：站在场内时周期驱散一层 debuff。
+   * 由场景读取 —— 场域自己不知道玩家在哪，也不该知道「debuff 是什么」。
+   */
+  public readonly evolved: boolean;
 
   private readonly scene: Phaser.Scene;
   private readonly disc: Phaser.GameObjects.Image;
@@ -124,11 +129,13 @@ export class PullField {
     radius: number, duration: number, pull: number, tangentMul: number,
     emit: EmitParticleFn | null,
     dps: number, onDamage: PullDamageFn,
+    evolved = false,
   ) {
     this.scene = scene;
     this.x = x;
     this.y = y;
     this.radius = radius;
+    this.evolved = evolved;
     this.life = duration;
     this.maxLife = duration;
     this.pull = pull;

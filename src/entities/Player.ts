@@ -419,6 +419,69 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 减一层锈蚀（聚引场的进化净化）。
+   *
+   * 与 `clearRust` 的分工：`clearRust` 是「驱散全部」，这里是「拿走一层」。
+   * 层数归零时必须回落到 `clearRust` —— 它负责把防御写回基准、
+   * 并把 `rustStacks/rustTimer` 置回 `undefined`，下次中锈蚀才会重新记录基准。
+   */
+  private removeRustStacks(count = 1): void {
+    const cur = this.rustStacks ?? 0;
+    const next = cur - count;
+    if (next <= 0) {
+      this.clearRust();
+      return;
+    }
+    this.rustStacks = next;
+    const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
+    this.defense.defense = Math.max(0, this.rustBaseDefense - defReduction);
+    this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
+    // 计时不刷新：净化是「少一层」，不是「重新中一次」
+  }
+
+  /**
+   * 随机驱散**一层**负面状态，返回是否真的驱散到了什么（飘字用）。
+   *
+   * 「一层」是字面意思：撕裂 / 燃烧 / 锈蚀都是独立实例或独立层数，
+   * 一次只拿走其中一层。直接 `clearRust()` / 清空 `burnStacks` 会把 5 层撕裂、
+   * 3 层燃烧一次全抹掉 —— 那不是「驱散一层」而是「一键净化」，
+   * 5 层撕裂的惩罚会在一个 tick 里归零，这个进化就变成了免疫。
+   *
+   * 候选池把「每种状态按层数摊平」：5 层撕裂 + 1 层锈蚀 → 6 个候选，
+   * 于是层数越多的状态越可能被抽到，读起来符合直觉。
+   */
+  public dispelOneDebuff(): boolean {
+    const slots: { remove: () => void }[] = [];
+
+    // 撕裂 / 眩晕 / 衰弱 / 重伤：每条实例就是一层
+    for (let i = 0; i < this.debuffContainer.debuffs.length; i++) {
+      slots.push({ remove: () => this.debuffContainer.debuffs.splice(i, 1) });
+    }
+    // 燃烧：每层独立（不同来源互不影响，所以每层都能单独被拿走）
+    for (let i = 0; i < this.burnStacks.length; i++) {
+      slots.push({ remove: () => this.burnStacks.splice(i, 1) });
+    }
+    // 锈蚀：只减一层
+    if ((this.rustStacks ?? 0) > 0) {
+      slots.push({ remove: () => this.removeRustStacks(1) });
+    }
+    // 中毒 / 禁疗 / 减速：单条状态，各自算一层
+    if (this.poisonTimer > 0) {
+      slots.push({ remove: () => { this.poisonTimer = 0; this.poisonDpsRatio = 0; } });
+    }
+    if (this.healBlockTimer > 0) {
+      slots.push({ remove: () => { this.healBlockTimer = 0; } });
+    }
+    if (this.slowTimer > 0) {
+      slots.push({ remove: () => { this.slowTimer = 0; this.slowMul = 1; } });
+    }
+
+    if (slots.length === 0) return false;
+    slots[Math.floor(Math.random() * slots.length)].remove();
+    return true;
+  }
+
+  /**
    * 基础实际移速 = 升级/初始移速 + 法宝加成。
    * 不含木行加速、减速等临时状态，属性面板展示的即为此值。
    */
@@ -557,7 +620,18 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 冷却口径只有一份。
    */
   public canDeflect(): boolean {
-    return findDeflectSpell(this.stats, this.triggerCooldowns) !== null;
+    return this.peekDeflectSpell() !== null;
+  }
+
+  /**
+   * 化镜为刃：返回当前可用的偏转法术（`null` = 没有该法术或还在冷却）。
+   *
+   * 与 `canDeflect` 的区别只在于「把那个法术本身也交出来」：进化后的偏转
+   * 是**免伤 + 一分为三**，场景需要读 `spell.evolved` 才知道这一发打几折、
+   * 弹几把回去。冷却口径仍然只有 `findDeflectSpell` 一处。
+   */
+  public peekDeflectSpell(): SpellDef | null {
+    return findDeflectSpell(this.stats, this.triggerCooldowns);
   }
 
   /**

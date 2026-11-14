@@ -321,6 +321,11 @@ export class GameScene extends Phaser.Scene {
   /** 聚引场（零伤害场域） */
   private pullFields: PullField[] = [];
   /**
+   * 进化（聚引场）的净化计时：站在自己的场里每 1.5 秒驱散一层 debuff。
+   * 只有一份 —— 多个场是「仍然只驱散一次」，不是按场数叠加。
+   */
+  private pullDispelAcc = 0;
+  /**
    * 进化后「草根汲取」的领域记录（只存几何 + 到期时间）。
    * 用来判断「老雷是否站在自己的领域里」→ 获得对敌方投射物的 50% 闪避。
    * 吸血/伤害那段仍走 `spawnWoodDrainField` + delayedCall，这里只是一份位置索引。
@@ -653,6 +658,7 @@ export class GameScene extends Phaser.Scene {
     // 持续对象：数组随场景重建，必须在这里清空
     this.frostPatches.length = 0;
     this.pullFields.length = 0;
+    this.pullDispelAcc = 0;
     this.evolvedDrainZones.length = 0;
     this.swordSpirits = new SwordSpiritGroup(this);
 
@@ -1044,6 +1050,8 @@ export class GameScene extends Phaser.Scene {
       // 造成伤害（普通攻击无五行，倍率1.0）
       const dead = e.takeDamage(p.damage);
       this.onEnemyHit(e, COLORS.LIGHTNING);
+      // 进化（引雷印）：普通攻击也叠一层引雷
+      this.applyBasicAttackThunderMark(e);
       if (dead) {
         this.onEnemyDeath(e);
         return;
@@ -1088,7 +1096,7 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
       e.setAttackElement(p.element);
-      const dead = e.takeDamage(p.damage * mul);
+      const dead = e.takeDamage(p.damage * mul, false, this.pierceOpts(p));
       if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
       this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onEnvoyDeath();
@@ -1106,7 +1114,7 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
       const finalDmg = p.damage * mul;
-      const dead = e.takeDamage(finalDmg);
+      const dead = e.takeDamage(finalDmg, false, false, this.pierceOpts(p));
       if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
       this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) {
@@ -1132,7 +1140,7 @@ export class GameScene extends Phaser.Scene {
       const consumed = p.onHit(d as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, d.element);
-      const dead = d.takeDamage(p.damage * mul);
+      const dead = d.takeDamage(p.damage * mul, false, false, this.pierceOpts(p));
       if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
       this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onDiscipleDeath(d);
@@ -1233,7 +1241,7 @@ export class GameScene extends Phaser.Scene {
       const consumed = p.onHit(a as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, a.element);
-      const dead = a.takeDamage(p.damage * mul);
+      const dead = a.takeDamage(p.damage * mul, false, false, this.pierceOpts(p));
       if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
       this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element);
       if (dead) this.onAncestorDeath(a);
@@ -1245,8 +1253,20 @@ export class GameScene extends Phaser.Scene {
     // 敌方五行投射物 vs 玩家（弟子/神使/神之手发射的）
     this.physics.add.overlap(this.spellProjectiles, this.player, (proj, player) => {
       const p = proj as SpellProjectile;
-      if (!(p as any).fromEnemy) return;
       const pl = player as Player;
+      if (!(p as any).fromEnemy) {
+        // 进化（回旋炎波）：自己的炎波也能被拍回去 —— 玩家成了第二面「墙」。
+        // 放在 fromEnemy 的分支里：这只对己方弹体成立，且未进化时 `bounceOffPlayer`
+        // 会直接返回 false，其它法术从玩家身上穿过时行为完全不变。
+        if (p.isBouncingSword && p.bounceEvolved) {
+          if (p.bounceOffPlayer(pl.x, pl.y)) {
+            this.emitFloatText(pl.x, pl.y - 46, '反弹', ELEMENT_COLORS.fire, {
+              size: 13, life: 0.5, vy: -46,
+            });
+          }
+        }
+        return;
+      }
       // 进化（草根汲取）：老雷站在自己的草藤领域里时，50% 概率直接闪掉敌方投射物。
       // 判定放在最前面 —— 闪避成功就连「偏转 / 燃烧 / 锈蚀」都不该发生（这次攻击没打中）。
       if (this.playerInEvolvedDrain()) {
@@ -1262,13 +1282,18 @@ export class GameScene extends Phaser.Scene {
       // 触发时这一发**伤害减半**（MIRROR_BLADE.damageTakenMul）。完全免伤会让它
       // 同时是减伤与输出（等于加强版护盾），一点不减又只是「白送一发」；
       // 减半才是「挡一下、再打回去」。
+      // **进化**改的正是这条取舍：它额外付出了「一分为三」的输出，于是免伤成立。
       // 打折必须在 takeDamage **之前**决定，所以这里先 peek 一次可用性
-      // （pl.canDeflect 只查询不消费冷却），真正的消费仍在下面的 tryDeflectProjectile。
-      const guarded = p.canDeflect() && pl.canDeflect();
-      pl.takeDamage(
-        p.damage * (guarded ? MIRROR_BLADE.damageTakenMul : 1),
-        { x: p.x, y: p.y },
-      );
+      // （pl.peekDeflectSpell 只查询不消费冷却），真正的消费仍在下面的 tryDeflectProjectile。
+      const deflectSpell = p.canDeflect() ? pl.peekDeflectSpell() : null;
+      const takenMul = deflectSpell
+        ? (deflectSpell.evolved ? MIRROR_BLADE.evolvedDamageTakenMul : MIRROR_BLADE.damageTakenMul)
+        : 1;
+      // 0 倍时干脆不进 takeDamage：那条路径会塞无敌帧、发 player-hit、闪屏，
+      // 「完全免伤」不该顺手给玩家 0.6 秒无敌和一次受击反击。
+      if (takenMul > 0) {
+        pl.takeDamage(p.damage * takenMul, { x: p.x, y: p.y });
+      }
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
         pl.applyBurn?.((p as any).burnDps, (p as any).burnDuration);
@@ -2892,6 +2917,8 @@ export class GameScene extends Phaser.Scene {
         if (effect.bounces && effect.bounces > 0) {
           proj.setHitRadius(BOUNCE_SWORD.hitRadius);
           proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
+          // 进化：玩家触碰也能拍回，且每次反弹伤害 ×1.1
+          proj.bounceEvolved = effect.bounceEvolved === true;
         } else if (effect.hitRadius) {
           proj.setHitRadius(effect.hitRadius);
         }
@@ -2979,6 +3006,8 @@ export class GameScene extends Phaser.Scene {
           // 判定半径由 effect 带下来（VOLLEY.hitRadius），两场景同一口径。
           proj.setHitRadius(effect.hitRadius);
           proj.isVolleyBlade = true;
+          // 进化：这一发无视防御与五行减伤（末法魔化仍生效，见各 takeDamage）
+          proj.pierceDefense = effect.evolved === true;
           this.spellProjectiles.add(proj);
         }
         break;
@@ -3227,6 +3256,7 @@ export class GameScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.radius, effect.duration,
           effect.pull, effect.tangentMul, this.emitParticle,
           effect.dps, this.pullFieldDamage,
+          effect.evolved === true,
         ));
         break;
       }
@@ -3495,6 +3525,39 @@ export class GameScene extends Phaser.Scene {
     return false;
   }
 
+  /**
+   * 进化（聚引场）：老雷站在**自己的**聚引场里时，每 1.5 秒随机驱散一层 debuff。
+   *
+   * 判定是布尔量（「是否站在任意一个进化场里」）而不是按场累加计时器 ——
+   * 两个场叠在一起仍然是 1.5 秒一次，否则连放两次就能把 debuff 瞬间清空。
+   * 离场时计时清零：再进去要重新等满 1.5 秒，不能靠进出刷驱散。
+   */
+  private updatePullFieldDispel(dt: number): void {
+    if (!this.player?.active || this.pullFields.length === 0) {
+      this.pullDispelAcc = 0;
+      return;
+    }
+    let inside = false;
+    const px = this.player.x;
+    const py = this.player.y;
+    for (const f of this.pullFields) {
+      if (!f.active || !f.evolved) continue;
+      if (Phaser.Math.Distance.Between(f.x, f.y, px, py) <= f.radius) { inside = true; break; }
+    }
+    if (!inside) {
+      this.pullDispelAcc = 0;
+      return;
+    }
+    this.pullDispelAcc += dt;
+    if (this.pullDispelAcc < EVOLVED.pullDispelInterval) return;
+    this.pullDispelAcc -= EVOLVED.pullDispelInterval;
+    if (this.player.dispelOneDebuff()) {
+      this.emitFloatText(px, py - 48, '净化', ELEMENT_COLORS.water, {
+        size: 13, life: 0.6, vy: -44,
+      });
+    }
+  }
+
   /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次 */  private damageWoodDragons(
     x: number, y: number, radius: number, damage: number, element: Element,
     opts: { slow?: { mul: number; duration: number }; knockback?: number } = {},
@@ -3571,7 +3634,44 @@ export class GameScene extends Phaser.Scene {
     if (reaction) this.resolveReaction(e, reaction);
 
     // 引雷印：玩家持有该常驻法术时，任意命中都会叠一层
-    if (this.player?.getThunderMarkSpell()) addThunderMark(host.marks);
+    const thunder = this.player?.getThunderMarkSpell();
+    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder));
+  }
+
+  /**
+   * 引雷印的层数上限：进化后 5 → 12。
+   * 上限属于「玩家持有的那个法术」，不属于印记本身 —— 所以由施加点算好再传给
+   * `addThunderMark`，`MarkSystem` 不反向依赖 `SpellDef`。
+   */
+  private thunderStackCap(spell: { evolved?: boolean }): number {
+    return spell.evolved ? EVOLVED.thunderMaxStacks : MARK_TUNING.thunderMaxStacks;
+  }
+
+  /**
+   * 进化（引雷印）：老雷的**普通攻击**也叠一层引雷。
+   *
+   * 普通攻击没有五行，所以它不走 `applyHitMarks`（那里第一行就 `element === 'none'`
+   * 返回）—— 印记系统是「五行命中」的产物，而这是升格后的特权。
+   * 只对妖兽生效：人形单位本来就不参与印记（见设计边界）。
+   */
+  private applyBasicAttackThunderMark(e: Enemy): void {
+    const spell = this.player?.getThunderMarkSpell();
+    if (!spell?.evolved) return;
+    const host = e as unknown as { marks?: MarkState };
+    if (!host.marks) return;
+    addThunderMark(host.marks, 1, undefined, EVOLVED.thunderMaxStacks);
+  }
+
+  /**
+   * 千机飞刃（进化）：这一发无视防御与五行减伤。
+   * 返回 `undefined` 时目标走原来的全额减免路径 —— 普通弹体零额外开销，
+   * 也不需要每个 takeDamage 内部认识「法术进化」这件事。
+   */
+  private pierceOpts(
+    p: SpellProjectile,
+  ): { ignoreDefense: boolean; ignoreElementReduction: boolean } | undefined {
+    if (!p.pierceDefense) return undefined;
+    return { ignoreDefense: true, ignoreElementReduction: true };
   }
 
   /**
@@ -3747,11 +3847,15 @@ export class GameScene extends Phaser.Scene {
    * 弹体类型不支持偏转时（石柱 / 火球 / 冰晶）返回 false，调用方继续走原有逻辑。
    */
   private tryDeflectProjectile(p: SpellProjectile, pl: Player): boolean {
-    // 先判断能否偏转，再消费冷却 —— 否则一发石柱会把这次机会白白吃掉
+    // 先判断能否偏转，再消费冷却 —— 否则一发石柱会把这次机会白白吃掉。
+    // peek 在消费之前取：消费之后冷却已写回，就查不到「这一发是哪个形态」了。
+    const spell = pl.peekDeflectSpell();
     if (!p.canDeflect()) return false;
     const damage = pl.consumeDeflectCharge();
     if (damage === null) return false;
     if (!p.deflect(damage)) return false;
+    // 进化：反弹的飞剑一分为三（本体居中 + 两侧并排）
+    if (spell?.evolved) this.spawnMirrorShards(p, damage);
     // 偏转反馈：土黄色冲击环 + 弹体被「推」回去的方向感
     const fx = this.add.circle(p.x, p.y, 8, COLORS.ELEMENT_EARTH, 0)
       .setStrokeStyle(3, COLORS.ELEMENT_EARTH, 0.95)
@@ -3762,6 +3866,39 @@ export class GameScene extends Phaser.Scene {
     });
     playElementCast(this, this.emitParticle, 'earth', p.x, p.y, 60, 'muzzle');
     return true;
+  }
+
+  /**
+   * 化镜为刃（进化）：把偏转出的飞剑补成**并排三把**。
+   *
+   * 本体已经在 `deflect()` 里飞回去了，这里只在它两侧各加一把「同速同伤」的
+   * 平行飞剑 —— 所以计数是 `evolvedBladeCount - 1`，不是三把全新建。
+   * 偏移沿**垂直于飞行方向**取：并排读起来是「镜面裂成三道」，
+   * 沿飞行方向错开就会读成「一发接一发」，反而像射速变快。
+   *
+   * 生成的是普通玩家弹体（`fromEnemy = false`，空 hitSet），
+   * 因此它们和偏转本体一样能吃到五行相克、穿透与暴击判定。
+   */
+  private spawnMirrorShards(src: SpellProjectile, damage: number): void {
+    const body = src.body as Phaser.Physics.Arcade.Body | null;
+    const vx = body?.velocity.x ?? 0;
+    const vy = body?.velocity.y ?? 0;
+    const speed = Math.hypot(vx, vy);
+    if (speed < 1) return;
+    const nx = -vy / speed;
+    const ny = vx / speed;
+    const gap = MIRROR_BLADE.evolvedBladeGap;
+    const extra = Math.max(0, MIRROR_BLADE.evolvedBladeCount - 1);
+    for (let i = 0; i < extra; i++) {
+      // 2 把时取 ±1；将来若改成 4 把则自动摊成 -1.5 / -0.5 / +0.5 / +1.5
+      const off = (i - (extra - 1) / 2) * gap * 2;
+      const shard = new SpellProjectile(
+        this, src.x + nx * off, src.y + ny * off,
+        vx, vy, damage, src.element, 0, 0,
+      );
+      shard.setHitRadius(14);
+      this.spellProjectiles.add(shard);
+    }
   }
 
   /**
@@ -6984,6 +7121,8 @@ export class GameScene extends Phaser.Scene {
     for (let i = this.pullFields.length - 1; i >= 0; i--) {
       if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
+    // 进化（聚引场）：站在场内周期驱散一层 debuff
+    this.updatePullFieldDispel(dt);
 
     // 更新灵石
     const gems = this.gems.getChildren() as XPGem[];

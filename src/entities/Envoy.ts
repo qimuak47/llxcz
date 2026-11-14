@@ -10,7 +10,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, ElementReductionSystem } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions } from '../systems/DefenseSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
 
@@ -577,23 +577,24 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return true;
   }
 
-  takeDamage(amount: number, skipFlash = false): boolean {
+  takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
     // 末法魔化减伤
     if (this.magicDesolation) amount *= 0.05;
-    // 同属性吸收：不掉血且按比例回血
-    if (ElementReductionSystem.isSameElementAbsorb(this.lastAttackElement, this.element)) {
+    // 同属性吸收：不掉血且按比例回血（进化飞刃连这条一起无视，见 DamageOptions）
+    if (!opts?.ignoreElementReduction
+      && ElementReductionSystem.isSameElementAbsorb(this.lastAttackElement, this.element)) {
       this.hp = Math.min(this.maxHp, this.hp + amount * ENVOY_ABSORB_HEAL_RATIO);
       this.lastAttackElement = 'none';
       this.lastHitDamage = 0;   // 未掉血，飘字系统不应显示数字
       return false;
     }
-    // 五行减伤（仅对五行攻击生效，普通攻击不减伤）
-    if (this.lastAttackElement !== 'none') {
+    // 五行减伤（仅对五行攻击生效，普通攻击不减伤；进化飞刃无视）
+    if (this.lastAttackElement !== 'none' && !opts?.ignoreElementReduction) {
       amount = ElementReductionSystem.applyReduction(amount, this.elementReduction);
     }
-    // 防御减免
-    amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 防御减免（进化飞刃直接跳过这一步）
+    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
     this.lastAttackElement = 'none';
 
     // 同生共死：这具身体的血条已经空了，伤害全部转嫁给同门与神之手。

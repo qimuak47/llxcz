@@ -15,7 +15,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, DamageOptions } from '../systems/DefenseSystem';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { drawEnemyArt, enemyArtSize } from './EnemyArt';
@@ -417,12 +417,17 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
    * @param pierceDesolation 是否无视末法魔化 —— 按「最大生命百分比」结算的法宝特效
    *        （雷劫符 / 灭世雷劫）走 true，否则末法时代 80% 会被压成 4%，与描述不符
    */
-  takeDamage(amount: number, skipFlash = false, pierceDesolation = false): boolean {
+  /**
+   * @param opts.ignoreDefense 无视防御（千机飞刃进化）；末法魔化与五行相克照旧
+   */
+  takeDamage(
+    amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
+  ): boolean {
     if (this.isDead) return true;
     // 末法魔化减伤95%（按百分比结算的特效除外）
     if (this.magicDesolation && !pierceDesolation) amount *= 0.05;
-    // 防御减免
-    amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 防御减免（进化飞刃直接跳过这一步）
+    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash) this.hitFlash = 0.08;

@@ -130,11 +130,23 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /** 视觉：旋转的三叶刀轮 */
   public isBouncingSword = false;
   /**
+   * 进化（回旋炎波）：玩家触碰也能把它拍回去，且每次反弹伤害 ×1.1。
+   * 未进化时这两个字段都不生效，玩家从自己法术中间穿过去不会被弹。
+   */
+  public bounceEvolved = false;
+  /**
+   * 进化（千机飞刃）：本次命中无视目标防御与五行减伤。
+   * 只是「把意图带过去」——真正的减免发生在目标的 takeDamage 里。
+   */
+  public pierceDefense = false;
+  /**
    * 首次反弹后剩余寿命（秒）。
    * `-1` = 还没反弹过（按 `life` 计时）；`>=0` = 已进入「反弹后」阶段，到 0 即销毁。
    * 每次反弹**不重置** —— 见 `BOUNCE_SWORD.postBounceLife` 的注释。
    */
   private postBounceLife = -1;
+  /** 被玩家拍回的内置冷却（秒）：重叠会持续几帧，不设冷却会一帧弹好几次 */
+  private playerBounceCd = 0;
   /**
    * 按目标计时的重复命中冷却。
    * 普通弹体用 `hitSet` 做**永久**去重（同一发打不到同一只第二次），
@@ -216,10 +228,10 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    * 只在该方向确实"撞上去"（v·n < 0）时才翻，否则会出现
    * 「刚弹开又被翻回来」的抖动，弹体会粘在敌人身上。
    */
-  private reflectOff(p: { x: number; y: number }): void {
-    if (this.bouncesLeft <= 0) return;
+  private reflectOff(p: { x: number; y: number }): boolean {
+    if (this.bouncesLeft <= 0) return false;
     const body = this.body as Phaser.Physics.Arcade.Body | null;
-    if (!body) return;
+    if (!body) return false;
     let vx = body.velocity.x;
     let vy = body.velocity.y;
     let nx = this.x - p.x;
@@ -234,15 +246,45 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       ny /= nl;
     }
     const dot = vx * nx + vy * ny;
-    if (dot >= 0) return;
+    if (dot >= 0) return false;
     vx -= 2 * dot * nx;
     vy -= 2 * dot * ny;
     body.setVelocity(vx, vy);
     this.angle2 = Math.atan2(vy, vx);
     this.bouncesLeft--;
     this.armPostBounceLife();
+    this.growBounceDamage();
     // 接触点 ≈ 本体沿法线往回退一个判定半径（14 px 的圈，取 10 读起来正好贴着目标）
     this.bounceBurst(this.x - nx * 10, this.y - ny * 10);
+    return true;
+  }
+
+  /**
+   * 进化（回旋炎波）：每次反弹（敌人 / 墙 / 被玩家拍回）伤害 ×1.1。
+   *
+   * 增长写在**反射**里而不是命中里：反弹是「同一发活得更久」，伤害复利是
+   * 这条路径唯一的收益曲线 —— 否则玩家主动去拍它只是帮它续命，读不出正反馈。
+   */
+  private growBounceDamage(): void {
+    if (!this.bounceEvolved) return;
+    this.damage *= BOUNCE_SWORD.evolvedDamageGrowth;
+  }
+
+  /**
+   * 进化（回旋炎波）：玩家碰到炎波时把它拍回去。
+   *
+   * 方向就是「从玩家指向弹体」的法线反射（与撞敌人同一个公式），
+   * 所以贴脸时它一定是往外飞的。加 0.25 秒冷却：玩家与弹体重叠会持续几帧，
+   * 不设冷却的话同一帧内能被弹三四次，反弹次数瞬间烧光。
+   *
+   * @returns 是否真的拍到了（false = 反弹次数已耗尽 / 正在冷却 / 本来就在往外飞）
+   */
+  public bounceOffPlayer(px: number, py: number): boolean {
+    if (!this.bounceEvolved) return false;
+    if (this.bouncesLeft <= 0 || this.playerBounceCd > 0) return false;
+    if (!this.reflectOff({ x: px, y: py })) return false;
+    this.playerBounceCd = 0.25;
+    return true;
   }
 
   /**
@@ -285,6 +327,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.angle2 = Math.atan2(vy, vx);
     this.bouncesLeft--;
     this.armPostBounceLife();
+    this.growBounceDamage();
     this.bounceBurst(this.x, this.y);
   }
 
@@ -324,6 +367,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   update(dt: number): void {
     this.life -= dt;
     this.flightTime += dt;
+    if (this.playerBounceCd > 0) this.playerBounceCd = Math.max(0, this.playerBounceCd - dt);
 
     // 反弹后的硬寿命：撞墙反弹一开，它会在两堵墙之间一直弹，
     // 只看 `life` 会读成「无限反弹」。这条到点直接销毁（不重置、不续命）。

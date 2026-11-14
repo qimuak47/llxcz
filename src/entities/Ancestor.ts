@@ -6,7 +6,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, DamageOptions } from '../systems/DefenseSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
 
@@ -242,7 +242,9 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
   /** 最近一次实际承受的伤害（含减伤），供飘字系统读取 */
   public lastHitDamage = 0;
 
-  takeDamage(amount: number, skipFlash = false, pierceDesolation = false): boolean {
+  takeDamage(
+    amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
+  ): boolean {
     if (this.isDead) return true;
     // 末法魔化减伤95%（按最大生命百分比结算的法宝特效除外）
     if (this.magicDesolation && !pierceDesolation) amount *= 0.05;
@@ -256,8 +258,8 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
         return false;
       }
     }
-    // 防御减免
-    amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 防御减免（进化飞刃直接跳过这一步）
+    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash) this.hitFlash = 0.08;

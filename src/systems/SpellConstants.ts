@@ -77,6 +77,18 @@ export const FROST_TRAIL = {
 export const MIRROR_BLADE = {
   /** 触发偏转时，本次命中伤害的倍率（0.5 = 减半） */
   damageTakenMul: 0.5,
+  /**
+   * 进化后，触发偏转的这一发伤害倍率（0 = 完全免伤）。
+   *
+   * 这是唯一一处「免伤 = 正解」的地方：未进化时免伤会把它变成加强版护盾，
+   * 因为那时它还只是「挡一下、弹一下」；进化后它多付出了「一分为三」的输出，
+   * 免伤是这次升级的另一半。
+   */
+  evolvedDamageTakenMul: 0,
+  /** 进化后反弹出的飞剑总数（本体居中，其余并排） */
+  evolvedBladeCount: 3,
+  /** 并排飞剑之间的横向间距（像素） */
+  evolvedBladeGap: 16,
 } as const;
 
 /**
@@ -110,6 +122,14 @@ export const BOUNCE_SWORD = {
   hitRadius: 14,
   /** 撞边界后的回弹内缩量（像素），避免贴着边界反复翻转 */
   wallMargin: 6,
+  /**
+   * 进化后，**每次反弹**（撞敌人 / 撞墙 / 被玩家拍回）伤害的乘数。
+   *
+   * 它的成长方向从「活得更久」变成「越弹越痛」：一发炎波在墙角与玩家之间
+   * 来回几次，伤害是复利增长的。这也是「玩家触碰也能反弹」这个改动的前提 ——
+   * 没有增伤的话，玩家主动拍回去只是替它续命，读不出收益。
+   */
+  evolvedDamageGrowth: 1.1,
 } as const;
 
 /**
@@ -180,4 +200,12 @@ export const EVOLVED = {
   vortexBasicAttackMul: 1,
   /** 坚震甲胄：护盾存在期间每法术等级的额外防御 */
   shieldDefensePerLevel: 3,
+  /**
+   * 引雷印：进化后的层数上限（未进化 5 层）。
+   * 12 层 = 4.8× 基础伤害，配上「普通攻击也叠层」才够快 ——
+   * 只提上限不提叠加速度的话，5 层→12 层在一场对局里根本攒不满。
+   */
+  thunderMaxStacks: 12,
+  /** 聚引场：进化后站在场内时，每隔多久驱散一层 debuff */
+  pullDispelInterval: 1.5,
 } as const;

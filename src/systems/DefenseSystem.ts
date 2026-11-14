@@ -6,6 +6,27 @@
  * 伤害 = max(1, 原始伤害 - 防御值)
  */
 
+/**
+ * 单次伤害的可选项。由**攻击方**带来（不是目标的属性），
+ * 因此作为参数传给 `takeDamage`，而不是塞进实体字段等下一次命中来读。
+ */
+export interface DamageOptions {
+  /**
+   * 无视防御（千机飞刃进化）。
+   * 只跳过「减去防御」这一步：末法魔化、五行减伤、同属性吸收都不在这里，
+   * 它们分别由目标的 `pierceDesolation` / `lastAttackElement` 控制。
+   */
+  ignoreDefense?: boolean;
+  /**
+   * 无视五行减伤与**同属性吸收**（千机飞刃进化）。
+   *
+   * 吸收也算「五行防御」：如果只跳过减伤、保留吸收，进化飞刃打在同属性的
+   * 神使身上反而会给他回血 —— 玩家看到的是「我的进化伤害变成了治疗」。
+   * 末法魔化不在这里（那由 `pierceDesolation` 单独控制）。
+   */
+  ignoreElementReduction?: boolean;
+}
+
 /** 防御属性持有者接口 */
 export interface IDefensible {
   /** 当前防御值 */
