@@ -12,7 +12,7 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
-import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE } from '../systems/SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import {
@@ -320,6 +320,12 @@ export class GameScene extends Phaser.Scene {
   private frostPatches: FrostPatch[] = [];
   /** 聚引场（零伤害场域） */
   private pullFields: PullField[] = [];
+  /**
+   * 进化后「草根汲取」的领域记录（只存几何 + 到期时间）。
+   * 用来判断「老雷是否站在自己的领域里」→ 获得对敌方投射物的 50% 闪避。
+   * 吸血/伤害那段仍走 `spawnWoodDrainField` + delayedCall，这里只是一份位置索引。
+   */
+  private evolvedDrainZones: { x: number; y: number; radius: number; until: number }[] = [];
   /** 剑灵随行：数量 / 相位 / 清理由宿主类统一管（与竞技场共用同一份实现） */
   private swordSpirits!: SwordSpiritGroup;
   /** 在飞的火行符箓（dt 驱动，见 updateFireTalismans） */
@@ -647,6 +653,7 @@ export class GameScene extends Phaser.Scene {
     // 持续对象：数组随场景重建，必须在这里清空
     this.frostPatches.length = 0;
     this.pullFields.length = 0;
+    this.evolvedDrainZones.length = 0;
     this.swordSpirits = new SwordSpiritGroup(this);
 
     // 输入
@@ -1039,7 +1046,10 @@ export class GameScene extends Phaser.Scene {
       this.onEnemyHit(e, COLORS.LIGHTNING);
       if (dead) {
         this.onEnemyDeath(e);
+        return;
       }
+      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+      this.applyVortexBasicBonus(e);
     });
 
     // 投射物 vs 弟子（精英怪）
@@ -1050,7 +1060,9 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;  // 已命中过，不再造成伤害
       const dead = d.takeDamage(p.damage);
       this.onEnemyHit(d as any, COLORS.LIGHTNING);
-      if (dead) this.onDiscipleDeath(d);
+      if (dead) { this.onDiscipleDeath(d); return; }
+      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+      this.applyVortexBasicBonus(d);
     });
 
     // 投射物 vs 神使
@@ -1062,7 +1074,9 @@ export class GameScene extends Phaser.Scene {
       e.setAttackElement('none');
       const dead = e.takeDamage(p.damage);
       this.onEnemyHit(e as any, COLORS.LIGHTNING);
-      if (dead) this.onEnvoyDeath();
+      if (dead) { this.onEnvoyDeath(); return; }
+      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+      this.applyVortexBasicBonus(e);
     });
 
     // 五行法术投射物 vs 神使
@@ -1085,6 +1099,9 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if ((p as any).fromEnemy) return;
       const e = enemy as Enemy;
+      // 定身判定必须在 `onHit` **之前**：onHit 会施加本发的定身，
+      // 之后再看就永远是「已定身」，进化追伤会变成每发必触发。
+      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(e);
       const consumed = p.onHit(e);
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
@@ -1092,7 +1109,19 @@ export class GameScene extends Phaser.Scene {
       const dead = e.takeDamage(finalDmg);
       if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
       this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
-      if (dead) this.onEnemyDeath(e);
+      if (dead) {
+        this.onEnemyDeath(e);
+        return;
+      }
+      // 进化（定身寒针）：打已经定身的目标，追加一次同额寒针伤害
+      if (wasRooted) {
+        const extraDead = e.takeDamage(finalDmg);
+        this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
+        this.emitFloatText(e.x, e.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
+          size: 12, life: 0.6, vy: -42,
+        });
+        if (extraDead) this.onEnemyDeath(e);
+      }
     });
 
     // 五行法术投射物 vs 弟子（跳过敌方投射物）
@@ -1191,7 +1220,9 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;
       const dead = a.takeDamage(p.damage);
       this.onEnemyHit(a as any, COLORS.LIGHTNING);
-      if (dead) this.onAncestorDeath(a);
+      if (dead) { this.onAncestorDeath(a); return; }
+      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+      this.applyVortexBasicBonus(a);
     });
 
     // 五行法术投射物 vs 老祖
@@ -1216,6 +1247,17 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if (!(p as any).fromEnemy) return;
       const pl = player as Player;
+      // 进化（草根汲取）：老雷站在自己的草藤领域里时，50% 概率直接闪掉敌方投射物。
+      // 判定放在最前面 —— 闪避成功就连「偏转 / 燃烧 / 锈蚀」都不该发生（这次攻击没打中）。
+      if (this.playerInEvolvedDrain()) {
+        if (Math.random() < EVOLVED.drainProjectileDodge) {
+          this.emitFloatText(pl.x, pl.y - 46, '闪避', ELEMENT_COLORS.wood, {
+            size: 13, life: 0.55, vy: -46,
+          });
+          p.destroy();
+          return;
+        }
+      }
       // 化镜为刃：结算动词是「偏转」——弹体变成己方的飞回去反打。
       // 触发时这一发**伤害减半**（MIRROR_BLADE.damageTakenMul）。完全免伤会让它
       // 同时是减伤与输出（等于加强版护盾），一点不减又只是「白送一发」；
@@ -1963,9 +2005,13 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 生成火焰漩涡
-    this.events.on('spawn-fire-vortex', (x: number, y: number, range: number, duration: number, dps: number) => {
+    this.events.on('spawn-fire-vortex', (
+      x: number, y: number, range: number, duration: number, dps: number, evolved?: boolean,
+    ) => {
       // range 已包含法宝范围加成，漩涡的作用半径与视觉都按它生成
       const vortex = new FireVortex(this, x, y, duration, dps, 'fire', this.emitParticle, range);
+      // 进化标记跟着「这一次施法」走：普攻追加火伤只对进化后生成的漩涡生效
+      vortex.evolved = evolved === true;
       this.fireVortices.add(vortex);
       // 起手：爆闪 + 冲击环 + 抛射余烬（原先只是一个描边圆硬扩散）
       spawnVortexBurst(this, this.emitParticle, x, y, range, 'fire');
@@ -2889,7 +2935,7 @@ export class GameScene extends Phaser.Scene {
         });
         this.damageCone(
           effect.x, effect.y, effect.angle, effect.halfAngle, effect.radius,
-          effect.damage, effect.element,
+          effect.damage, effect.element, effect.evolved === true,
         );
         this.shakeSpell(100, 0.008);
         break;
@@ -2905,6 +2951,8 @@ export class GameScene extends Phaser.Scene {
           proj.freezeOnHit = true;
           proj.freezeDuration = effect.freezeDuration;
           proj.isIceNeedle = true;
+          // 进化：对「命中前就已定身」的目标追加一次伤害（判定在 onHit 之前取，见弹体侧注释）
+          proj.bonusVsRooted = effect.bonusVsRooted === true;
           proj.setHitRadius(effect.hitRadius);
           proj.maxPierceOverride = 999;
           this.spellProjectiles.add(proj);
@@ -2967,6 +3015,8 @@ export class GameScene extends Phaser.Scene {
         proj.vortexRange = effect.radius;
         proj.vortexDuration = effect.duration;
         proj.vortexDps = effect.damage * effect.dpsRatio;
+        // 进化标记随弹体带到落地的漩涡上（普攻追加火行伤害只认这个）
+        proj.vortexEvolved = effect.evolved === true;
         proj.setHitRadius(effect.hitRadius);
         this.spellProjectiles.add(proj);
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 80, 'muzzle');
@@ -2978,6 +3028,13 @@ export class GameScene extends Phaser.Scene {
           this, this.emitParticle, effect.x, effect.y, effect.radius, effect.duration,
           () => (this.player?.active ? this.player : null),
         );
+        // 进化：登记这块领域的位置，用来判断「老雷是否站在自己的领域里」→ 投射物闪避
+        if (effect.evolved) {
+          this.evolvedDrainZones.push({
+            x: effect.x, y: effect.y, radius: effect.radius,
+            until: this.elapsed + effect.duration,
+          });
+        }
         // 持续伤害 + 吸血：沿用既有每秒 tick 实现（TODO：后续改为 update(dt) 驱动的场域实体）
         const tickCount = Math.floor(effect.duration);
         for (let i = 0; i < tickCount; i++) {
@@ -3291,7 +3348,7 @@ export class GameScene extends Phaser.Scene {
   /** 扇形范围伤害（杀伐之斧）：含神之手，命中判定与视觉共用同一半角 */
   private damageCone(
     x: number, y: number, angle: number, halfAngle: number, radius: number,
-    damage: number, element: Element,
+    damage: number, element: Element, evolved = false,
   ): void {
     const all = [
       ...this.enemies.getChildren() as Enemy[],
@@ -3301,13 +3358,24 @@ export class GameScene extends Phaser.Scene {
     ];
     for (const e of all) {
       if (!e.active) continue;
+      // 溢出溅射可能在这一轮里提前打死后面的目标，已死的不再结算（否则会二次计击杀）
+      if ((e as unknown as { isDead?: boolean }).isDead) continue;
       if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) continue;
       const ang = Phaser.Math.Angle.Between(x, y, e.x, e.y);
       if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) > halfAngle) continue;
       const mul = elementMultiplier(element, (e as unknown as { element?: Element }).element ?? 'none');
+      const hpBefore = Math.max(0, (e as unknown as { hp: number }).hp);
       const dead = e.takeDamage(damage * mul);
       this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
       if (dead) {
+        // 进化（杀伐之斧）：溢出伤害溅射 400 范围。
+        // 溢出量 = 实际打进去的伤害 − 击杀前剩余生命；`lastHitDamage` 已经过防御，
+        // 用它算才不会把「被防御削掉的那部分」也当成溢出。
+        if (evolved) {
+          const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
+          const overkill = dealt - hpBefore;
+          if (overkill > 0.5) this.splashOverflow(e.x, e.y, overkill, element);
+        }
         if (e instanceof Enemy) this.onEnemyDeath(e);
         else if (e instanceof Disciple) this.onDiscipleDeath(e);
         else if (e instanceof Ancestor) this.onAncestorDeath(e);
@@ -3325,8 +3393,109 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次 */
-  private damageWoodDragons(
+  /**
+   * 杀伐之斧 · 进化：溢出伤害溅射。
+   *
+   * 只在「本技能击杀」时被调用一次，且**不递归** —— 这里打死的目标不会再触发溅射，
+   * 对应文档里的「溢出伤害击杀不再溅射」。所以它是一个独立函数而不是把
+   * `damageInRadius` 再调一遍：后者会带上相克乘区与二次溅射的可能。
+   *
+   * 溅射量直接用溢出值（已经过防御的实际伤害），不再乘五行相克 ——
+   * 再乘一次等于对同一份伤害做两次相克结算。
+   */
+  private splashOverflow(x: number, y: number, amount: number, element: Element): void {
+    const r = EVOLVED.axeOverflowRadius;
+    const color = ELEMENT_COLORS[element];
+    // 表现：一圈快速扩散的冲击环 + 中心飘字（400 半径接近半个屏幕，必须给反馈）
+    const ring = this.add.circle(x, y, 12, color, 0)
+      .setStrokeStyle(5, color, 0.85)
+      .setDepth(WORLD_DEPTH.FX);
+    this.tweens.add({
+      targets: ring, scale: r / 12, alpha: 0, duration: 320,
+      onComplete: () => ring.destroy(),
+    });
+    this.emitFloatText(x, y - 30, `溢出 ${Math.round(amount)}`, color, {
+      size: 13, life: 0.7, vy: -44,
+    });
+
+    const all = [
+      ...this.enemies.getChildren() as Enemy[],
+      ...this.disciples.getChildren() as Disciple[],
+      ...this.envoys.getChildren() as Envoy[],
+      ...this.ancestors.getChildren() as Ancestor[],
+    ];
+    for (const e of this.snapshotOf(all)) {
+      if (!e.active) continue;
+      if ((e as unknown as { isDead?: boolean }).isDead) continue;
+      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+      const dead = e.takeDamage(amount);
+      this.onEnemyHit(e as unknown as Enemy, color, 1, element);
+      if (dead) {
+        if (e instanceof Enemy) this.onEnemyDeath(e);
+        else if (e instanceof Disciple) this.onDiscipleDeath(e);
+        else if (e instanceof Ancestor) this.onAncestorDeath(e);
+        else if (e instanceof Envoy) this.onEnvoyDeath();
+      }
+    }
+    if (this.godHand && this.godHand.active && !this.godHand.isDead
+      && Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y) < r) {
+      this.godHand.takeDamage(amount);
+    }
+  }
+
+  /**
+   * 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害。
+   *
+   * 「多个漩涡不叠加」= 这里只判「是否在**任意一个**进化漩涡内」，命中一次加一次；
+   * 不是按漩涡数量乘倍率。普攻的火弧那一段（`applyArcDamage`）不重复加 ——
+   * 那是对同一次攻击的另一种结算，两边都加等于一次普攻吃两倍。
+   */
+  private applyVortexBasicBonus(e: SpiritTarget): void {
+    let inside = false;
+    for (const v of this.fireVortices.getChildren() as FireVortex[]) {
+      if (!v.active || v.kind !== 'fire' || !v.evolved) continue;
+      if (Phaser.Math.Distance.Between(v.x, v.y, e.x, e.y) <= v.radius) {
+        inside = true;
+        break;
+      }
+    }
+    if (!inside) return;
+
+    const base = this.player.stats.damage * EVOLVED.vortexBasicAttackMul;
+    const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
+    const mul = elementMultiplier('fire', targetEl);
+    const dead = e.takeDamage(base * mul);
+    this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.fire, mul, 'fire');
+    if (dead) {
+      if (e instanceof Enemy) this.onEnemyDeath(e);
+      else if (e instanceof Disciple) this.onDiscipleDeath(e);
+      else if (e instanceof Ancestor) this.onAncestorDeath(e);
+      else if (e instanceof Envoy) this.onEnvoyDeath();
+    }
+  }
+
+  /**
+   * 「已处于定身状态」的唯一判定。
+   * 本项目两种定身写法都落在减速倍率上：`applySlow(0, …)`（完全停住）与
+   * `applySlow(0.01, …)`（定身寒针 / 99% 减速，玩法上等价），所以统一按 ≤0.02 判。
+   */
+  private isRooted(e: { slowMul?: number }): boolean {
+    return (e.slowMul ?? 1) <= 0.02;
+  }
+
+  /** 老雷是否站在自己（进化后）的草根汲取领域里 —— 决定投射物闪避是否生效 */
+  private playerInEvolvedDrain(): boolean {
+    if (this.evolvedDrainZones.length === 0) return false;
+    const px = this.player.x;
+    const py = this.player.y;
+    for (const z of this.evolvedDrainZones) {
+      if (this.elapsed > z.until) continue;
+      if (Phaser.Math.Distance.Between(z.x, z.y, px, py) <= z.radius) return true;
+    }
+    return false;
+  }
+
+  /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次 */  private damageWoodDragons(
     x: number, y: number, radius: number, damage: number, element: Element,
     opts: { slow?: { mul: number; duration: number }; knockback?: number } = {},
   ): void {
@@ -6448,6 +6617,13 @@ export class GameScene extends Phaser.Scene {
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;
+
+    // 过期领域索引：只影响「闪避是否生效」，到点就丢，不让数组无限长
+    if (this.evolvedDrainZones.length > 0) {
+      for (let i = this.evolvedDrainZones.length - 1; i >= 0; i--) {
+        if (this.elapsed > this.evolvedDrainZones[i].until) this.evolvedDrainZones.splice(i, 1);
+      }
+    }
 
     // 输入
     let mx = 0, my = 0;

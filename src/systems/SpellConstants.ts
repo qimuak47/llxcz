@@ -161,3 +161,23 @@ export const PULL_FIELD = {
   /** 伤害结算间隔（秒）：按 tick 而不是按帧，5 Hz 足够平滑且不会触发竞技场保底伤害 */
   damageTick: 0.2,
 } as const;
+
+/**
+ * 进化（5 次叠加）后新增机制的数值。
+ *
+ * 进化本身在 `UpgradeSystem.applyUpgrade` 里只做数值放大（伤害 ×2 / 范围 ×1.2 /
+ * 间隔 ×2/3 / 持续 ×1.3 / value ×1.5），**机制**一律通过 `WorldSpellEffect`
+ * 上的 `evolved` 标记下发，由场景按 kind 落地 —— 场景不查 `SpellDef`、不认 id。
+ */
+export const EVOLVED = {
+  /** 杀伐之斧：溢出伤害的溅射半径（以被击杀目标为圆心） */
+  axeOverflowRadius: 400,
+  /** 草根汲取：站在领域内时，对敌方投射物的闪避概率 */
+  drainProjectileDodge: 0.5,
+  /** 定身寒针：进化后的射击方向数（未进化为 4） */
+  iceNeedleDirections: 8,
+  /** 火焰漩涡：普攻命中漩涡内敌人的额外伤害系数（× 玩家基础伤害，火行） */
+  vortexBasicAttackMul: 1,
+  /** 坚震甲胄：护盾存在期间每法术等级的额外防御 */
+  shieldDefensePerLevel: 3,
+} as const;

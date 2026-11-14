@@ -8,7 +8,6 @@ import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { GRADE_NAMES, GRADE_COLORS } from '../systems/TreasureSystem';
 import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
-import { DefenseSystem } from '../systems/DefenseSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
@@ -807,7 +806,9 @@ export class UIScene extends Phaser.Scene {
     const level = game.level ?? 1;
     const kills = game.kills ?? 0;
     const elapsed = game.elapsed ?? 0;
-    const defense = player ? Math.round(DefenseSystem.getEffectiveDefense(player.defense)) : 0;
+    // 防御取 Player.getDefenseTotal：把「坚震甲胄进化 · 护盾存在期间的额外防御」算进去，
+    // 否则面板会比实际结算少一截（结算已经在用它了）
+    const defense = player ? Math.round(player.getDefenseTotal()) : 0;
     const moveSpeed = Math.round(player ? player.baseMoveSpeed : stats.moveSpeed);
     const hpRegen = (player ? player.effectiveHpRegen : stats.hpRegen).toFixed(1);
     const curHp = Math.ceil(player ? player.hp : 0);

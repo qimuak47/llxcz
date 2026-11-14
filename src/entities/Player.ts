@@ -125,6 +125,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 土行护盾（商店法术）：抵消伤害+反弹 */
   public earthShield = 0;       // 当前护盾值
   public earthShieldMax = 0;    // 护盾上限
+  /** 坚震甲胄进化后的额外防御（护盾存在期间才生效） */
+  private shieldDefenseBonus = 0;
   private earthShieldCooldown = 0;  // 护盾破碎后冷却
   /** 护盾破碎后恢复所需秒数：取自 spell.duration，不再写死 5 秒 */
   private earthShieldRecoverTime = 5;
@@ -530,7 +532,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         return 0;
       }
       case 'shield':
-        this.setEarthShield(effect.ratio, effect.duration);
+        this.setEarthShield(effect.ratio, effect.duration, effect.defenseBonus ?? 0);
         return 0;
       case 'hpCost': {
         // 直接改 hp：不经 takeDamage，因此不吃无敌帧、不吃土行护盾、不触发受击事件。
@@ -858,8 +860,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
     // 五行减伤（升级提供，乘算叠加）
     if (this.stats.elementReduction > 0) amount *= (1 - this.stats.elementReduction);
-    // 防御减免（基础+临时+法宝加成+升级加成，统一交由 DefenseSystem 计算）
-    amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 防御减免（基础+临时+法宝加成+升级加成 + 坚震甲胄进化的护盾防御）
+    amount = Math.max(1, amount - this.getDefenseTotal());
 
     this.hp -= amount;
     this.invuln = 0.6;  // 0.6秒无敌帧，防止被围攻瞬秒
@@ -879,11 +881,23 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /** 设置土行护盾（商店法术）；recoverTime 为破碎后的恢复秒数，取自 spell.duration */
-  setEarthShield(ratio: number, recoverTime = 5): void {
+  setEarthShield(ratio: number, recoverTime = 5, defenseBonus = 0): void {
     this.earthShieldMax = Math.round(this.stats.maxHp * ratio);
     this.earthShield = this.earthShieldMax;
     this.earthShieldCooldown = 0;
     this.earthShieldRecoverTime = recoverTime;
+    // 进化（坚震甲胄）：护盾存在期间额外防御，见 getDefenseTotal
+    this.shieldDefenseBonus = Math.max(0, defenseBonus);
+  }
+
+  /**
+   * 当前有效防御（面板与结算共用）。
+   * 坚震甲胄进化后的加成只在护盾**存在**期间生效 —— 护盾碎了就一起消失，
+   * 但数值本身留在 `shieldDefenseBonus` 上，护盾自动恢复时不需要重新施法。
+   */
+  getDefenseTotal(): number {
+    const bonus = this.earthShield > 0 ? this.shieldDefenseBonus : 0;
+    return DefenseSystem.getEffectiveDefense(this.defense) + bonus;
   }
 
   /** 治疗（禁疗状态下无效） */

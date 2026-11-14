@@ -94,6 +94,11 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public slowDuration?: number;
   public freezeOnHit = false;
   public freezeDuration?: number;
+  /**
+   * 进化（定身寒针）：命中**已处于定身状态**的目标时追加一次同额伤害。
+   * 注意判定由场景在 `onHit` **之前**取 —— 这个字段只负责传递意图。
+   */
+  public bonusVsRooted = false;
   public applyPoisonOnHit = false;
   public poisonRatio?: number;
   public maxPierceOverride?: number;
@@ -103,6 +108,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public vortexRange?: number;
   public vortexDuration?: number;
   public vortexDps?: number;
+  /** 这一次施法是否是进化后的火焰漩涡（落地时透传给 FireVortex） */
+  public vortexEvolved = false;
   public spawnVortexOnHit = false;
   public vortexSize?: number;
 
@@ -497,7 +504,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     // 火球：命中生成漩涡
     if (this.isFireball) {
       this.scene.events.emit('spawn-fire-vortex', this.x, this.y,
-        this.vortexRange ?? 100, this.vortexDuration ?? 4, this.vortexDps ?? 10);
+        this.vortexRange ?? 100, this.vortexDuration ?? 4, this.vortexDps ?? 10,
+        this.vortexEvolved);
       this.destroy();
       return true;
     }

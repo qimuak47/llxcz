@@ -217,9 +217,17 @@ export class ArenaScene extends Phaser.Scene {
       const e = enemy as ArenaEnemy;
       if (p.fromEnemy) return;
       if (!e.active || e.isDead) return;
+      // 定身判定先于 onHit：onHit 会施加本发的定身，之后再看就永远是「已定身」
+      const wasRooted = p.freezeOnHit && p.bonusVsRooted && e.slowMul <= 0.02;
       // onHit 内部按 hitSet 去重，并施加减速/定身/中毒等命中效果
       if (p.onHit(e)) return;
-      e.takeDamage(p.damage * elementMultiplier(p.element, e.element as Element));
+      const dmg = p.damage * elementMultiplier(p.element, e.element as Element);
+      e.takeDamage(dmg);
+      // 进化（定身寒针）：打已定身的目标追加一次同额伤害（死亡由 resolveDeaths 统一结算）
+      if (wasRooted && !e.isDead) {
+        e.takeDamage(dmg);
+        this.showFloatText(e.x, e.y - 34, '寒针追伤', '#4fc3f7');
+      }
       this.drawHitFx(e.x, e.y, ELEMENT_COLORS[p.element]);
       this.applyHitMarks(e, p.element);
       p.destroy();  // 竞技场维持原行为：命中即消失（不穿透）
@@ -460,6 +468,7 @@ export class ArenaScene extends Phaser.Scene {
           proj.freezeOnHit = true;
           proj.freezeDuration = effect.freezeDuration;
           proj.isIceNeedle = true;
+          proj.bonusVsRooted = effect.bonusVsRooted === true;
           proj.setHitRadius(effect.hitRadius);
           proj.maxPierceOverride = 99;
           this.addProjectile(proj, Math.cos(a) * effect.speed, Math.sin(a) * effect.speed);

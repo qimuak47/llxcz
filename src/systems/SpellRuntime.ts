@@ -24,7 +24,7 @@ import {
 } from './UpgradeSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import {
-  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY,
+  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED,
 } from './SpellConstants';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
@@ -98,7 +98,15 @@ export const ARENA_SPELL_TUNING: SpellTuning = {
 /** 由施法者自身结算的效果（治疗 / 加速 / 护盾 / 自损） */
 export type SelfSpellEffect =
   | { kind: 'buff'; heal: number; speedMul: number; duration: number }
-  | { kind: 'shield'; ratio: number; duration: number }
+  | {
+      kind: 'shield'; ratio: number; duration: number;
+      /**
+       * 进化（坚震甲胄）后的额外防御：护盾存在期间生效。
+       * 数值在 `planSpell` 里按「法术等级 × 3」算好再下发 ——
+       * 施法者只负责「有没有护盾」，不该自己反查 UpgradeSystem 的等级表。
+       */
+      defenseBonus?: number;
+    }
   /**
    * 自损：按**当前生命**比例扣血。
    * 必须绕过 invuln 与土行护盾 —— 否则护盾会替法术付代价，而「付代价」正是这个法术的机制本身。
@@ -137,11 +145,22 @@ export type WorldSpellEffect =
   | {
       kind: 'cone'; x: number; y: number; angle: number; halfAngle: number;
       radius: number; damage: number; element: Element;
+      /**
+       * 进化（杀伐之斧）：本技能**击杀**目标时，把溢出伤害溅射给
+       * 400 范围内所有敌人；溅射造成的击杀不再溅射（不递归）。
+       */
+      evolved?: boolean;
     }
   | {
       kind: 'freeze'; x: number; y: number; speed: number;
       damage: number; element: Element;
       freezeDuration: number; hitRadius: number; directions: number;
+      /**
+       * 进化（定身寒针）：命中**已处于定身状态**的目标时，追加一次同额寒针伤害。
+       * 判定必须在 `onHit`（施加本次定身）之前取，否则「本次挂上的定身」会
+       * 被当成「已经定身」，每一发都无条件追伤。
+       */
+      bonusVsRooted?: boolean;
     }
   | {
       kind: 'volley'; x: number; y: number; damage: number;
@@ -157,10 +176,14 @@ export type WorldSpellEffect =
       kind: 'vortex'; x: number; y: number; vx: number; vy: number;
       damage: number; element: Element;
       radius: number; duration: number; hitRadius: number; dpsRatio: number;
+      /** 进化（火焰漩涡）：普攻命中漩涡内的敌人时额外结算一次火行伤害 */
+      evolved?: boolean;
     }
   | {
       kind: 'drain'; x: number; y: number; radius: number;
       damage: number; element: Element; ratio: number; duration: number;
+      /** 进化（草根汲取）：站在领域内时对敌方投射物有 50% 闪避 */
+      evolved?: boolean;
     }
   | {
       kind: 'strike'; x: number; y: number; tx: number; ty: number;
@@ -401,6 +424,8 @@ export function planSpell(
         x: ctx.x, y: ctx.y, angle,
         halfAngle: tuning.coneHalfAngle,
         radius: range, damage, element,
+        // 进化后才开启「溢出溅射」；未进化时字段缺省，场景零分支
+        evolved: spell.evolved === true,
       });
       break;
     }
@@ -411,6 +436,7 @@ export function planSpell(
         damage, element,
         ratio: spell.value ?? 0.4,
         duration: spell.duration ?? 4,
+        evolved: spell.evolved === true,
       });
       break;
     }
@@ -422,7 +448,9 @@ export function planSpell(
         damage, element,
         freezeDuration: spell.value ?? 2.5,
         hitRadius: ICE_NEEDLE_HIT_RADIUS,
-        directions: 4,
+        // 进化：四向 → 八向（45° 间隔），并追加对已定身目标的伤害
+        directions: spell.evolved ? EVOLVED.iceNeedleDirections : 4,
+        bonusVsRooted: spell.evolved === true,
       });
       break;
     }
@@ -437,6 +465,7 @@ export function planSpell(
         duration: spell.duration ?? 4,
         hitRadius: 30,
         dpsRatio: tuning.vortexDpsRatio,
+        evolved: spell.evolved === true,
       });
       break;
     }
@@ -453,7 +482,13 @@ export function planSpell(
     }
     case 'shield': {
       const ratio = (spell.value ?? 0.2) * (tuning.shieldScalesWithBonus ? bonus.damageMul : 1);
-      self.push({ kind: 'shield', ratio, duration: spell.duration ?? 5 });
+      // 进化（坚震甲胄）：护盾存在期间额外防御 = 法术等级 × 3。
+      // 等级取 `spellStacks[spell.id]`（进化时至少 5，最高 8），在这里算好随效果下发。
+      const level = stats.spellStacks[spell.id] ?? 1;
+      self.push({
+        kind: 'shield', ratio, duration: spell.duration ?? 5,
+        defenseBonus: spell.evolved ? level * EVOLVED.shieldDefensePerLevel : 0,
+      });
       world.push({ kind: 'shieldFx', x: ctx.x, y: ctx.y, element, ratio });
       break;
     }

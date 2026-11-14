@@ -634,15 +634,17 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
       // 已有：叠加增强
       const stacks = (stats.spellStacks[spell.id] ?? 1) + 1;
       stats.spellStacks[spell.id] = stacks;
-      // 进化判定：5次后进化为彩色技能（大幅提升）
+      // 进化判定：5次后进化为彩色技能（机制 + 数值同时抬一档）
       if (stacks === 5 && !existing.evolved) {
         existing.evolved = true;
-        // 进化：伤害×3，范围×1.3，数值按语义方向放大，间隔减半
-        if (existing.damageMul) existing.damageMul *= 3;
-        if (existing.range) existing.range *= 1.3;
-        scaleSpellValue(existing, 2);
-        if (existing.interval) existing.interval = Math.max(0.5, existing.interval * 0.5);
-        if (existing.duration) existing.duration *= 1.5;
+        // 进化数值（第十二轮削弱）：伤害 ×2、范围 ×1.2、value ×1.5、
+        // 间隔 ×2/3（「减少三分之一」）、持续 ×1.3。
+        // 原先 ×3 / ×1.3 / ×2 / 减半 / ×1.5 叠上新增机制后过强。
+        if (existing.damageMul) existing.damageMul *= 2;
+        if (existing.range) existing.range *= 1.2;
+        scaleSpellValue(existing, 1.5);
+        if (existing.interval) existing.interval = Math.max(0.5, existing.interval * (2 / 3));
+        if (existing.duration) existing.duration *= 1.3;
       } else if (stacks > 5) {
         // 进化后继续叠加（小幅增长）
         if (existing.damageMul) existing.damageMul *= 1.2;

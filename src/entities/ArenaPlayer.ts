@@ -50,6 +50,8 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
   /** 护盾值（坚震甲胄等提供），优先于生命吸收伤害 */
   public shield = 0;
   private shieldTimer = 0;
+  /** 坚震甲胄进化后的护盾期防御（护盾存在时才生效） */
+  private shieldDefenseBonus = 0;
 
   /** 法宝常驻加成（由 refreshTreasureBonuses 幂等重算） */
   private treasureBonus: TreasurePassiveBonus = {
@@ -177,10 +179,17 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
     this.spirit = Math.min(this.maxSpirit, this.spirit + amount);
   }
 
-  /** 设置护盾（吸收伤害，不反弹） */
-  setShield(amount: number, duration: number): void {
+  /** 设置护盾（吸收伤害，不反弹）；defenseBonus 为坚震甲胄进化后的护盾期防御 */
+  setShield(amount: number, duration: number, defenseBonus = 0): void {
     this.shield = Math.max(this.shield, amount);
     this.shieldTimer = Math.max(this.shieldTimer, duration);
+    this.shieldDefenseBonus = Math.max(0, defenseBonus);
+  }
+
+  /** 当前有效防御（护盾存在期间计入坚震甲胄进化的额外防御） */
+  getDefenseTotal(): number {
+    const bonus = this.shield > 0 ? this.shieldDefenseBonus : 0;
+    return DefenseSystem.getEffectiveDefense(this.defense) + bonus;
   }
 
   update(dt: number, moveX: number, moveY: number, nearestEnemy: Phaser.Math.Vector2 | null): void {
@@ -364,7 +373,9 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
         this.applySpeedBuff(effect.speedMul, effect.duration);
         return 0;
       case 'shield':
-        this.setShield(this.effectiveMaxHp * effect.ratio, effect.duration);
+        this.setShield(
+          this.effectiveMaxHp * effect.ratio, effect.duration, effect.defenseBonus ?? 0,
+        );
         return 0;
       case 'hpCost': {
         // 与主线同一口径：绕过护盾、绕过无敌帧、保底 1 点
@@ -436,7 +447,7 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
       if (this.shield <= 0) this.shieldTimer = 0;
     }
     if (remain > 0) {
-      const reduced = DefenseSystem.applyDefense(this.defense, remain);
+      const reduced = Math.max(1, remain - this.getDefenseTotal());
       this.hp -= reduced;
       if (this.hp <= 0) {
         this.hp = 0;

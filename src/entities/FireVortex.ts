@@ -285,6 +285,13 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
   private flare = 0;
   /** 类型对外只读：GameScene 需要按「火打敌人 / 水打玩家」分流结算 */
   public readonly kind: VortexKind;
+  /**
+   * 是否由**进化后**的火焰漩涡生成。
+   * 进化机制「普攻命中漩涡内敌人追加火行伤害」只认这个标记：
+   * 场景不去查玩家的 `spell.id`（那会让「同一个漩涡」的有效性随法术列表漂移），
+   * 漩涡自己记住它出生的那一次施法是不是进化的。
+   */
+  public evolved = false;
   private pal: Palette;
   private fx?: EmitParticleFn;
   /** 余烬 / 水沫的发射计时 */
