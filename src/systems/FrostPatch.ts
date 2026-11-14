@@ -94,16 +94,6 @@ export class FrostPatch {
   public readonly y: number;
   public readonly radius: number;
   public active = true;
-  /**
-   * 进化（残影寒潭）：每一跳（5 Hz）把「此刻站在冰面里的目标」交给场景，
-   * 由场景结算「敌人每跨过一个 10% 生命损失档 → 已损失生命 ×0.8」的水行伤害。
-   *
-   * 冰面自己只负责「什么时候该检查、检查哪些目标」：那段伤害要过五行相克、
-   * 要走各单位的 takeDamage、还可能触发击杀回调，只有场景知道怎么落地。
-   */
-  public readonly evolved: boolean;
-  private readonly onEvolvedTick: ((targets: readonly FrostTarget[]) => void) | null;
-
   private readonly slowMul: number;
   private readonly img: Phaser.GameObjects.Image;
   private life: number;
@@ -114,8 +104,6 @@ export class FrostPatch {
   constructor(
     scene: Phaser.Scene, x: number, y: number,
     radius: number, duration: number, slowMul: number,
-    evolved = false,
-    onEvolvedTick: ((targets: readonly FrostTarget[]) => void) | null = null,
   ) {
     this.x = x;
     this.y = y;
@@ -123,8 +111,6 @@ export class FrostPatch {
     this.slowMul = slowMul;
     this.life = duration;
     this.maxLife = duration;
-    this.evolved = evolved;
-    this.onEvolvedTick = evolved ? onEvolvedTick : null;
 
     const scale = (radius * 2) / (ART_R * 2);
     this.img = scene.add.image(x, y, frostTexture(scene))
@@ -169,17 +155,12 @@ export class FrostPatch {
     const r2 = this.radius * this.radius;
     // 减速时长写 tick 的 1.2 倍：留一点余量，避免 5Hz 结算产生"一顿一顿"的减速
     const dur = FROST_TRAIL.patchTick * 1.2;
-    const inside: FrostTarget[] = [];
     for (const t of targets) {
       const dx = t.x - this.x;
       const dy = t.y - this.y;
       if (dx * dx + dy * dy > r2) continue;
       t.applySlow?.(this.slowMul, dur);
-      inside.push(t);
     }
-    // 进化追伤只落在「此刻站在冰面内」的目标上，交给同一跳统一结算。
-    // 多块冰面同帧命中同一个目标时，场景侧的「已结算档位」会去重。
-    if (this.onEvolvedTick && inside.length > 0) this.onEvolvedTick(inside);
   }
 
   private fadeOut(): void {

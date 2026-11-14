@@ -153,10 +153,11 @@ export type WorldSpellEffect =
        */
       counterEvolved?: boolean;
       /**
-       * 进化（残影寒潭静止形态）：霜爆命中后对目标做一次「生命损失 10% 档」检查。
-       * 移动形态走 `frostPatch`，静止形态走这个 —— 同一件法术的两种形态都要吃到进化。
+       * 进化（残影寒潭）：本次 aoe **造成伤害时**对每个命中目标附加一次
+       * 「命中前缺失血量 × EVOLVED.frostBurstMissingHpMul」的水行伤害。
+       * 只有静止霜爆会下发（移动冰面是零伤害场域，触发不了「造成伤害」）。
        */
-      frostEvolved?: boolean;
+      frostBurstBonus?: boolean;
     }
   | {
       kind: 'cone'; x: number; y: number; angle: number; halfAngle: number;
@@ -254,8 +255,6 @@ export type WorldSpellEffect =
   | {
       kind: 'frostPatch'; x: number; y: number;
       element: Element; radius: number; duration: number; slowMul: number;
-      /** 进化（残影寒潭）：敌人每损失 10% 生命，额外结算一次已损失生命 ×0.8 的水行伤害 */
-      evolved?: boolean;
     }
   /**
    * 召唤（剑灵随行）：在施法者身边维持 `count` 只剑灵。
@@ -593,7 +592,8 @@ export function planSpell(
           x: ctx.x, y: ctx.y, radius: range,
           damage, element,
           slow: { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration },
-          frostEvolved: spell.evolved === true,
+          // 进化：静止霜爆造成伤害时附加一次「缺失血量 ×0.8」的水行伤害
+          frostBurstBonus: spell.evolved === true,
         });
       } else {
         world.push({
@@ -602,8 +602,6 @@ export function planSpell(
           radius: FROST_TRAIL.patchRadius,
           duration: FROST_TRAIL.patchDuration,
           slowMul: FROST_TRAIL.patchSlowMul,
-          // 进化：敌人每损失 10% 生命，冰面额外打一次「已损失生命 ×0.8」
-          evolved: spell.evolved === true,
         });
       }
       break;

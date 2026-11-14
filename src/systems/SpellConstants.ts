@@ -218,10 +218,11 @@ export const EVOLVED = {
   sacrificeShieldDuration: 10,
   /** 火焰护盾上限（× 最大生命） */
   sacrificeShieldCap: 0.8,
-  /** 残影寒潭：每跨过多少比例的生命损失触发一次额外伤害 */
-  frostThresholdStep: 0.1,
-  /** 残影寒潭：额外伤害 = 已损失生命 × 该系数（水行） */
-  frostThresholdDamageMul: 0.8,
+  /**
+   * 残影寒潭（进化）：造成伤害时附加一次水行伤害 = 命中前缺失血量 × 该系数。
+   * 不设「每 10% 生命损失」阈值 —— 触发点是寒潭自己造成伤害的那一刻。
+   */
+  frostBurstMissingHpMul: 0.8,
   /** 巨门化暗：进化后每次击杀增加的魔免秒数 */
   darkKillImmunity: 0.2,
   /** 巨门化暗：魔免可叠加的上限（秒） */

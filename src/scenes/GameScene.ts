@@ -319,12 +319,6 @@ export class GameScene extends Phaser.Scene {
    */
   private frostPatches: FrostPatch[] = [];
   /**
-   * 进化（残影寒潭）：每个目标已结算到的「生命损失档位」。
-   * 用 WeakMap 而不是给四类敌人都加字段：目标销毁后自动回收，不需要清理循环。
-   * 每次 create 重建（Phaser 重开一局复用同一场景实例）。
-   */
-  private frostThresholdState = new WeakMap<object, number>();
-  /**
    * 进化（罡气反震）：目标身上的罡气印记（层数 + 剩余秒数）。
    * 只覆盖 damageInRadius 的四类主体目标；到期整条删除，create/shutdown 清空。
    */
@@ -671,7 +665,6 @@ export class GameScene extends Phaser.Scene {
     this.pullFields.length = 0;
     this.pullDispelAcc = 0;
     this.evolvedDrainZones.length = 0;
-    this.frostThresholdState = new WeakMap<object, number>();
     this.counterMarks.clear();
     this.swordSpirits = new SwordSpiritGroup(this);
 
@@ -700,7 +693,6 @@ export class GameScene extends Phaser.Scene {
       for (const f of this.pullFields) f.destroy();
       this.pullFields.length = 0;
       this.counterMarks.clear();
-      this.frostThresholdState = new WeakMap<object, number>();
       this.swordSpirits.clear();
       // 龙形召唤物（木行游龙 / 水行蛟龙）：与其它持续对象一致，主动销毁并清引用
       for (const d of this.woodDragons) d.destroy();
@@ -2972,38 +2964,26 @@ export class GameScene extends Phaser.Scene {
             onComplete: () => ring.destroy(),
           });
         }
-        // 进化（残影寒潭静止形态）：霜爆命中**之前**先给范围内目标记一次档位基线。
-        // onHit 是在主伤害结算之后才跑的，不预建的话霜爆自己打掉的那一截血
-        // 会被当成基线，静止形态的追伤永远不会触发。
-        if (effect.frostEvolved) {
-          const preTargets: FrostTarget[] = [];
-          for (const group of [this.enemies, this.disciples, this.ancestors, this.envoys]) {
-            for (const e of group.getChildren()) {
-              const q = e as any;
-              if (!q.active) continue;
-              if (Phaser.Math.Distance.Between(effect.x, effect.y, q.x, q.y) >= effect.radius) continue;
-              preTargets.push(q as FrostTarget);
-            }
-          }
-          this.resolveFrostEvolution(preTargets);
-        }
+        // 进化（残影寒潭）：霜爆**造成伤害时**对每个命中目标附加一次
+        // 「命中前缺失血量 ×0.8」的水行伤害。冰面（移动形态）零伤害，不参与进化。
+        // 三类落点共用同一份算法，避免神之手 / 游龙出现「同一次霜爆两种规则」。
+        const frostBonus = effect.frostBurstBonus
+          ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
+          : undefined;
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
           // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
           afterDamage: effect.counterEvolved ? (e) => this.resolveCounterMark(e) : undefined,
-          // 进化（残影寒潭）：静止霜爆命中后对每个目标做一次损失档检查
-          onHit: effect.frostEvolved
-            ? (e) => this.resolveFrostEvolution([e as unknown as FrostTarget])
-            : undefined,
+          bonusDamage: frostBonus,
         });
         // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
         if (effect.element === 'water') {
           this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-            slow: effect.slow,
+            slow: effect.slow, bonusDamage: frostBonus,
           });
         }
         this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: effect.slow, knockback: effect.knockback,
+          slow: effect.slow, knockback: effect.knockback, bonusDamage: frostBonus,
         });
         break;
       }
@@ -3331,8 +3311,6 @@ export class GameScene extends Phaser.Scene {
         // 因此这里不需要额外判断 —— 超过上限时最老的一块会立刻融化。
         this.pushFrostPatch(new FrostPatch(
           this, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
-          effect.evolved === true,
-          effect.evolved ? (targets) => this.resolveFrostEvolution(targets) : null,
         ));
         break;
       }
@@ -3402,6 +3380,13 @@ export class GameScene extends Phaser.Scene {
        * 返回「该目标是否因此死亡」，让击杀回调只走一次。
        */
       afterDamage?: (e: SpiritTarget) => boolean;
+      /**
+       * 主伤害结算后的**额外伤害数值**（残影寒潭进化）。
+       * 传入命中前的 hp，回调据此用「缺失血量」快照算数；返回 0 表示不追加。
+       * 落地（takeDamage）与击杀合并统一由本函数做，回调只负责算数 ——
+       * 三个伤害落点因此可以共用同一份算法，不会出现两套「附加多少」的规则。
+       */
+      bonusDamage?: (e: SpiritTarget, hpBefore: number) => number;
     } = {},
   ): number {
     const all: SpiritTarget[] = [
@@ -3420,16 +3405,24 @@ export class GameScene extends Phaser.Scene {
       const mul = elementMultiplier(element, targetEl);
       // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
       if (e instanceof Envoy) e.setAttackElement(element);
+      // 命中前血量快照：附加伤害按「当前缺失血量」算，不能把这一发主伤害
+      // 刚打掉的血也算进去，否则附加伤害会跟着主伤害一起变大（隐含二次加成）。
+      const hpBefore = (e as unknown as { hp?: number }).hp ?? 0;
       const mainDead = e.takeDamage(damage * mul);
       this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
       if (opts.onDamage) {
         const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
         opts.onDamage(e, dealt);
       }
-      // 追加伤害是独立乘区、不二次挂印记（不调 onEnemyHit）；但击杀必须合并，
-      // 否则「被 500×N 补刀打死」的目标不会走 onEnemyDeath，玩家拿不到经验。
-      const bonusDead = opts.afterDamage?.(e) ?? false;
-      const dead = mainDead || bonusDead;
+      // 附加伤害是独立乘区、不二次挂印记（不调 onEnemyHit）；但击杀必须合并，
+      // 否则「被补刀打死」的目标不会走 onEnemyDeath，玩家拿不到经验。
+      let bonusDead = false;
+      if (opts.bonusDamage && !(e as unknown as { isDead?: boolean }).isDead) {
+        const bonus = opts.bonusDamage(e, hpBefore);
+        if (bonus > 0) bonusDead = e.takeDamage(bonus);
+      }
+      const extraDead = opts.afterDamage?.(e) ?? false;
+      const dead = mainDead || bonusDead || extraDead;
       if (opts.rust) this.applyRust(e);
       if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
       if (opts.knockback) {
@@ -3452,17 +3445,29 @@ export class GameScene extends Phaser.Scene {
   /** 神之手单独吃一发范围伤害（它不在 SpiritTarget 联合里，也不吃击退/减速） */
   private damageGodHandIfInRange(
     x: number, y: number, radius: number, damage: number, element: Element,
-    opts: { slow?: { mul: number; duration: number } } = {},
+    opts: {
+      slow?: { mul: number; duration: number };
+      bonusDamage?: (e: unknown, hpBefore: number) => number;
+    } = {},
   ): number {
     const gh = this.godHand;
     if (!gh || !gh.active || gh.isDead) return 0;
     if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return 0;
+    const hpBefore = (gh as unknown as { hp?: number }).hp ?? 0;
     gh.takeDamage(damage * elementMultiplier(element, 'none'));
+    let dealt = gh.lastHitDamage ?? 0;
+    if (opts.bonusDamage && !gh.isDead) {
+      const bonus = opts.bonusDamage(gh, hpBefore);
+      if (bonus > 0) {
+        gh.takeDamage(bonus);
+        dealt += gh.lastHitDamage ?? 0;
+      }
+    }
     // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
     // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
     if (opts.slow) gh.applySlow(opts.slow.mul, opts.slow.duration);
     this.onEnemyHit(gh as unknown as Enemy, ELEMENT_COLORS[element], 1.0, element);
-    return gh.lastHitDamage ?? 0;
+    return dealt;
   }
 
   /**
@@ -3665,54 +3670,29 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 进化（残影寒潭）：冰面里的敌人每跨过一个 10% 生命损失档，
-   * 额外结算一次「已损失生命 ×0.8」的水行伤害。
+   * 进化（残影寒潭）：**寒潭造成伤害时**，按「命中前缺失血量 ×0.8」算一次附加水行伤害。
    *
-   * 两条护栏：
-   * 1. 首次进场以**当前**档位为基线 —— 一只已经掉了 30% 血的怪走进冰面
-   *    不会立刻连吃三发，否则冰面变成处决场；
-   * 2. 追加伤害自己造成的掉血**不再开新档**（把档位直接推进到结算之后），
-   *    否则缺 30% 打 24%、缺 54% 再打 43%…一跳之内就能滚雪球。
+   * 触发点是寒潭自己的伤害命中，不是「敌人掉了多少血」——所以不需要记档位、
+   * 不需要 WeakMap、也不需要防滚雪球：一发霜爆对每个目标只附加一次。
+   * 移动形态的冰面是零伤害场域，自然触发不了「造成伤害」，不参与进化。
    *
-   * 多块冰面同一跳命中同一目标时，WeakMap 里的档位天然去重。
-   * 场域触发的伤害不挂五行印记（同聚引场 DoT），但击杀要回调给经验 / 掉落。
+   * 缺失血量取**命中前**快照：否则这一发主伤害刚打掉的血会被算进「当前缺失」，
+   * 附加伤害会跟着主伤害一起变大，变成隐含的二次加成（同项目「先读后写」的口径）。
+   *
+   * 只返回数值；落地（takeDamage）与击杀合并由 damageInRadius /
+   * damageGodHandIfInRange / damageWoodDragons 统一做，三个落点共用这一份算法。
    */
-  private resolveFrostEvolution(targets: readonly FrostTarget[]): void {
-    const stepRatio = EVOLVED.frostThresholdStep;
-    for (const t of targets) {
-      const e = t as unknown as SpiritTarget & {
-        hp: number; maxHp: number; isDead?: boolean; active?: boolean; element?: Element;
-      };
-      if (e.active === false || e.isDead) continue;
-      const maxHp = e.maxHp;
-      if (!(maxHp > 0)) continue;
-      const hp = Math.max(0, e.hp);
-      const stepHp = maxHp * stepRatio;
-      const lostStep = Math.floor(Math.max(0, maxHp - hp) / stepHp + 1e-6);
-      const stored = this.frostThresholdState.get(t);
-      if (stored === undefined) {
-        // 首次进场：把当前档位**写进** WeakMap，后面跨档才有比较基准。
-        // 只算不写会让「第一次真正跨档」又被当成新基线，进化整场都不触发。
-        this.frostThresholdState.set(t, lostStep);
-        continue;
-      }
-      if (lostStep <= stored) continue;
-
-      // 快照缺失血量：追加伤害本身就按「已损失生命」算，不能用结算后的新血量反算
-      const missing = Math.max(0, maxHp - hp);
-      this.frostThresholdState.set(t, lostStep);
-      const mul = elementMultiplier('water', e.element ?? 'none');
-      if (e instanceof Envoy) e.setAttackElement('water');
-      const dead = e.takeDamage(missing * EVOLVED.frostThresholdDamageMul * mul);
-      const afterStep = Math.floor(Math.max(0, maxHp - Math.max(0, e.hp)) / stepHp + 1e-6);
-      this.frostThresholdState.set(t, Math.max(lostStep, afterStep));
-      if (dead) {
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
-      }
-    }
+  private frostBurstBonus(e: unknown, hpBefore: number): number {
+    const q = e as {
+      maxHp?: number; hp?: number; element?: Element; isDead?: boolean;
+    };
+    const maxHp = q.maxHp ?? 0;
+    if (!(maxHp > 0) || q.isDead) return 0;
+    const missing = Math.max(0, maxHp - Math.max(0, hpBefore));
+    if (missing <= 0) return 0;
+    // 附加的是水行伤害，与其它水行伤害一样吃五行相克
+    return missing * EVOLVED.frostBurstMissingHpMul
+      * elementMultiplier('water', q.element ?? 'none');
   }
 
   /**
@@ -3762,7 +3742,10 @@ export class GameScene extends Phaser.Scene {
   /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次（返回实际伤害总和） */
   private damageWoodDragons(
     x: number, y: number, radius: number, damage: number, element: Element,
-    opts: { slow?: { mul: number; duration: number }; knockback?: number } = {},
+    opts: {
+      slow?: { mul: number; duration: number }; knockback?: number;
+      bonusDamage?: (e: unknown, hpBefore: number) => number;
+    } = {},
   ): number {
     const dragons = this.woodDragons;
     if (dragons.length === 0) return 0;
@@ -3775,6 +3758,15 @@ export class GameScene extends Phaser.Scene {
       // WoodDragon 没有 lastHitDamage：用血量差取实际伤害。
       // 免疫本行 / 土行时 takeDamage 直接返回，差值为 0，与「没打中」同义。
       dealt += Math.max(0, hpBefore - d.hp);
+      if (opts.bonusDamage && !d.isDead) {
+        const bonus = opts.bonusDamage(d, hpBefore);
+        if (bonus > 0) {
+          const hp2 = d.hp;
+          // 附加伤害是水行：水行蛟龙免疫水行，这里会和主伤害一样被正确挡下
+          d.takeDamage(bonus, 'water');
+          dealt += Math.max(0, hp2 - d.hp);
+        }
+      }
       if (opts.slow) {
         (d as unknown as { applySlow?: (m: number, dur: number) => void })
           .applySlow?.(opts.slow.mul, opts.slow.duration);
