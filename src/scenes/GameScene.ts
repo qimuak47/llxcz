@@ -34,7 +34,7 @@ import {
 } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
-import { WorldSpellEffect } from '../systems/SpellRuntime';
+import { WorldSpellEffect, planVolleyShots } from '../systems/SpellRuntime';
 import {
   MARK_TUNING, MarkState, ReactionDef,
   addThunderMark, applyElementMark,
@@ -243,7 +243,6 @@ const CUSTOM_SCENE_EVENTS = [
   'spell-effects',
   'spell-metal', 'spell-wood', 'spell-water', 'spell-fire', 'spell-earth',
   'spell-thunder', 'spell-vine',
-  'spell-shop-metal2',
   'spell-shop-metal', 'spell-shop-wood', 'spell-shop-water', 'spell-shop-fire', 'spell-shop-earth', 'spell-shop-earth2',
   'earth-shield-reflect',
   'player-hit', 'player-dead',
@@ -2219,22 +2218,9 @@ export class GameScene extends Phaser.Scene {
       });
     });
 
-    // 金·千机飞刃：向最近的多个目标各射一枚
-    this.events.on('spell-shop-metal2', (x: number, y: number, dmg: number, count: number) => {
-      const targets = this.nearestTargets(x, y, count, VOLLEY_SEARCH_RADIUS);
-      if (targets.length === 0) return;
-      playElementCast(this, this.emitParticle, 'metal', x, y, 70, 'muzzle');
-      for (const t of targets) {
-        const a = Phaser.Math.Angle.Between(x, y, t.x, t.y);
-        const speed = 1100;
-        const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, 'metal', 0, 0);
-        // 不覆写穿透：默认 3（可补掉后排，但不会一条线清空）。
-        // 注意 onHit 的判定是 `hitSet.size >= maxPierce` 才算耗尽，写 1 会导致第一下就被判"用尽"、
-        // 回来 true 让调用方跳过伤害 —— 表现就是"飞刃穿过去但零伤害"。
-        proj.setHitRadius(14);
-        this.spellProjectiles.add(proj);
-      }
-    });
+    // 千机飞刃的落地在 `applySpellEffect('volley')` 里（SpellRuntime 统一派发）。
+    // 旧的 `spell-shop-metal2` 监听器已随第 0 步审计失去发出方，本轮删除 ——
+    // 留着它就是第二份「飞刃怎么瞄」的实现，迟早与本轮改的分配规则打架。
 
     this.events.on('spell-metal', (x: number, y: number, vx: number, vy: number, dmg: number, poisonDps: number, poisonDur: number) => {
       const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'metal', poisonDps, poisonDur);
@@ -2925,18 +2911,24 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'volley': {
+        // 分配规则见 SpellRuntime.planVolleyShots：先一名一发，**目标不够时
+        // 剩下的全部压给最近那名**。原实现只取 `count` 名目标各射一枚，
+        // 场上只有 boss 时叠到 8 层也只飞出一枚 —— 层数在单体战里等于消失。
         const targets = this.nearestTargets(effect.x, effect.y, effect.count, VOLLEY_SEARCH_RADIUS);
         if (targets.length === 0) break;
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
-        for (const t of targets) {
-          const a = Phaser.Math.Angle.Between(effect.x, effect.y, t.x, t.y);
+        for (const shot of planVolleyShots(targets.length, effect.count)) {
+          const t = targets[shot.targetIndex];
+          const a = Phaser.Math.Angle.Between(effect.x, effect.y, t.x, t.y) + shot.angleOffset;
           const proj = new SpellProjectile(
             this, effect.x, effect.y,
             Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
             effect.damage, effect.element, 0, 0,
           );
-          // 默认穿透 3；不要写 1（见 SpellProjectile.onHit 的 hitSet 判定）
-          proj.setHitRadius(14);
+          // 默认穿透 3；不要写 1（见 SpellProjectile.onHit 的 hitSet 判定）。
+          // 判定半径由 effect 带下来（VOLLEY.hitRadius），两场景同一口径。
+          proj.setHitRadius(effect.hitRadius);
+          proj.isVolleyBlade = true;
           this.spellProjectiles.add(proj);
         }
         break;

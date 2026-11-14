@@ -24,7 +24,7 @@ import {
 } from './UpgradeSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import {
-  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD,
+  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY,
 } from './SpellConstants';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
@@ -139,6 +139,8 @@ export type WorldSpellEffect =
   | {
       kind: 'volley'; x: number; y: number; damage: number;
       element: Element; count: number; speed: number;
+      /** 判定半径（`VOLLEY.hitRadius`，两场景共用） */
+      hitRadius: number;
     }
   | {
       kind: 'wall'; x: number; y: number; radius: number; duration: number;
@@ -177,6 +179,13 @@ export type WorldSpellEffect =
       damage: number; element: Element;
       /** 每击杀 1 名敌人回复的最大生命比例 */
       healOnKillRatio: number;
+      /**
+       * 施法实际扣除的生命会**叠加进伤害**。
+       * 焚血符的语义是「烧掉多少血，就打出去多少」——
+       * 1.5 倍基础伤害只是底子，真正随血量滚动的是这一部分。
+       * 由施法者在扣血之后填进 `damage`（见 `Player.castSpell`）。
+       */
+      damagePlusPaidHp: true;
     }
   /**
    * 冰面（残影寒潭的移动形态）：贴地场域，零伤害、只减速。
@@ -259,6 +268,45 @@ export function findDeflectSpell(
 export function bounceCountFor(spell: SpellDef, stats: PlayerStats): number {
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
   return BOUNCE_SWORD.bounces + (stacks - 1);
+}
+
+/**
+ * 千机飞刃的飞刃枚数 = 基础枚数 + (叠加层数 − 1)。
+ *
+ * 与 `bounceCountFor` 同一条规矩：面板（「当前：飞刃 N 枚」）与 `planSpell` 共用。
+ * 基础枚数取 `spell.value`（`valueScale: 'fixed'`，叠加不会改它）。
+ */
+export function volleyCountFor(spell: SpellDef, stats: PlayerStats): number {
+  const base = Math.max(1, Math.round(spell.value ?? 3));
+  const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
+  return base + (stacks - 1);
+}
+
+/**
+ * 把 `shots` 发飞刃分给 `targetCount` 个目标（目标已按距离升序）。
+ *
+ * 规则：**先一名一发，剩下的全部压给最近那名**，同一目标上的多发按
+ * `VOLLEY.fanSpread` 做**对称**小扇形。
+ *
+ * 为什么需要这条规则：原实现是 `slice(0, count)`，场上只有一个 boss 时
+ * 只射一枚 —— 叠到 8 层也还是那一枚，飞刃的全部层数在单体战里等于消失。
+ * 扇形是为了「读得出多枚」而不是「散到打不中」：1.3° 在 200 px 处只错开 4 px。
+ */
+export function planVolleyShots(
+  targetCount: number, shots: number, fanSpread = VOLLEY.fanSpread,
+): { targetIndex: number; angleOffset: number }[] {
+  if (targetCount <= 0 || shots <= 0) return [];
+  const used = Math.min(targetCount, shots);
+  const counts = new Array<number>(used).fill(1);
+  for (let i = used; i < shots; i++) counts[0]++;
+  const out: { targetIndex: number; angleOffset: number }[] = [];
+  for (let t = 0; t < used; t++) {
+    const c = counts[t];
+    for (let j = 0; j < c; j++) {
+      out.push({ targetIndex: t, angleOffset: (j - (c - 1) / 2) * fanSpread });
+    }
+  }
+  return out;
 }
 
 /** 按法术类型产出施法计划；伤害 / 治疗 / 间隔全部走 UpgradeSystem 的单一公式 */
@@ -390,8 +438,9 @@ export function planSpell(
         kind: 'volley',
         x: ctx.x, y: ctx.y,
         damage, element,
-        count: Math.max(1, Math.round(spell.value ?? 3)),
+        count: volleyCountFor(spell, stats),
         speed: tuning.volleySpeed,
+        hitRadius: VOLLEY.hitRadius,
       });
       break;
     }
@@ -439,6 +488,7 @@ export function planSpell(
         x: ctx.x, y: ctx.y, radius: range,
         damage, element,
         healOnKillRatio: spell.healOnKillRatio ?? 0.02,
+        damagePlusPaidHp: true,
       });
       break;
     }

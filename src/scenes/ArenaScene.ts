@@ -29,7 +29,7 @@ import { getArenaCharacter, ArenaCharacterDef } from '../systems/ArenaCharacters
 import { rollBrawlEnemies, rollDuelEnemy, ArenaEnemyDef } from '../systems/ArenaEnemies';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import { Element, ELEMENT_COLORS, elementMultiplier } from '../systems/ElementSystem';
-import { WorldSpellEffect } from '../systems/SpellRuntime';
+import { WorldSpellEffect, planVolleyShots } from '../systems/SpellRuntime';
 import {
   MARK_TUNING, ReactionDef,
   addThunderMark, applyElementMark,
@@ -465,17 +465,23 @@ export class ArenaScene extends Phaser.Scene {
         break;
       }
       case 'volley': {
+        // 与主线同一套分配规则（planVolleyShots）：先一名一发，
+        // 目标不够时剩下的全部压给最近那名 —— 单体战里层数才真正兑现。
         const targets = this.livingEnemies()
           .map(e => ({ e, d: Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y) }))
           .sort((a, b) => a.d - b.d)
           .slice(0, effect.count);
-        for (const { e } of targets) {
-          const angle = Phaser.Math.Angle.Between(effect.x, effect.y, e.x, e.y);
+        if (targets.length === 0) break;
+        for (const shot of planVolleyShots(targets.length, effect.count)) {
+          const e = targets[shot.targetIndex].e;
+          const angle = Phaser.Math.Angle.Between(effect.x, effect.y, e.x, e.y) + shot.angleOffset;
           const proj = new SpellProjectile(
             this, effect.x, effect.y,
             Math.cos(angle) * effect.speed, Math.sin(angle) * effect.speed,
             effect.damage, element,
           );
+          proj.setHitRadius(effect.hitRadius);
+          proj.isVolleyBlade = true;
           this.addProjectile(proj, Math.cos(angle) * effect.speed, Math.sin(angle) * effect.speed);
         }
         break;

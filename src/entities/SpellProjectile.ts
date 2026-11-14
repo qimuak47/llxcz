@@ -72,6 +72,12 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public isIceNeedle = false;
   /** 雷羽枭的冷羽：细长羽矢（区别于弟子御剑与冰针） */
   public isFeather = false;
+  /**
+   * 千机飞刃：**双叶十字飞刃**。
+   * 与默认的「中式宝剑」分开画，是因为它 3 秒一轮、每轮 3~10 枚齐射 ——
+   * 挤在怪潮里时，细剑身会被小怪和粒子埋掉，玩家读不出「这一波飞出来几枚」。
+   */
+  public isVolleyBlade = false;
   /** 火焰漩涡弹：翻滚火球（原先是"没接绘制分支"，同样被画成宝剑） */
   public isFireballVisual = false;
   public swordColor?: number;
@@ -437,6 +443,9 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     if (this.isBigIce) return 1.4;
     if (this.isIceNeedle) return 0.7;
     if (this.isBouncingSword) return 1.15;
+    // 飞刃每轮 3~10 枚齐射：光晕再放大就是一片黄雾（10 枚 = 十万像素级的面），
+    // 所以「显眼」交给刃体本身（三倍宽的十字轮廓 + 金心），光晕只比普通飞剑略大
+    if (this.isVolleyBlade) return 1.0;
     if (this.isFireball || this.isFireballVisual) return 1.35;
     return 0.85;
   }
@@ -645,6 +654,77 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       }
       this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
       this.gfx.fillCircle(this.x, this.y, 3);
+    } else if (this.isVolleyBlade) {
+      // 千机飞刃：双叶十字飞刃 + 金色中轴 + 风痕拖尾。
+      // 为什么不复用默认宝剑：3 秒一轮、每轮 3~10 枚齐射，细剑身在怪潮里
+      // 会和庚金剑气糊成一片，玩家读不出「这一波飞出来几枚」。这里给它
+      // **更宽的中段（±5）+ 两片横翼（±13）**，横向投影是普通飞剑的三倍。
+      const cosA = Math.cos(this.angle2);
+      const sinA = Math.sin(this.angle2);
+      const nx = -sinA;
+      const ny = cosA;
+
+      // 风痕：远端更淡更宽，近端收窄（1100 px/s 的弹体靠它读速度）
+      this.gfx.lineStyle(7, COLORS.ELEMENT_METAL, 0.12);
+      this.gfx.lineBetween(
+        this.x - cosA * 46, this.y - sinA * 46,
+        this.x - cosA * 10, this.y - sinA * 10,
+      );
+      this.gfx.lineStyle(2.5, COLORS.ELEMENT_METAL, 0.32);
+      this.gfx.lineBetween(
+        this.x - cosA * 30, this.y - sinA * 30,
+        this.x - cosA * 8, this.y - sinA * 8,
+      );
+
+      // 剑身：先描墨线再填亮色（浅色主体必须有一条墨线，否则在宣纸底上融掉）
+      const tipX = this.x + cosA * 22;
+      const tipY = this.y + sinA * 22;
+      const baseX = this.x - cosA * 13;
+      const baseY = this.y - sinA * 13;
+      const shoulderX = this.x + cosA * 3;
+      const shoulderY = this.y + sinA * 3;
+      for (const s of [1, -1]) {
+        this.gfx.fillStyle(COLORS.BLACK, 0.85);
+        this.gfx.fillTriangle(
+          tipX, tipY,
+          shoulderX + nx * 6.5 * s, shoulderY + ny * 6.5 * s,
+          baseX, baseY,
+        );
+        this.gfx.fillStyle(COLORS.ENEMY_RABBIT, 1);
+        this.gfx.fillTriangle(
+          tipX, tipY,
+          shoulderX + nx * 5 * s, shoulderY + ny * 5 * s,
+          baseX + cosA * 1.5, baseY + sinA * 1.5,
+        );
+      }
+      // 中脊高光
+      this.gfx.lineStyle(1.6, COLORS.WHITE, 0.92);
+      this.gfx.lineBetween(baseX, baseY, tipX, tipY);
+
+      // 横翼：左右各一片短刃，飞行中轻微开合（读的是「十字」而不是「一根」）
+      const flap = Math.sin(this.flightTime * 26) * 1.2;
+      for (const s of [1, -1]) {
+        const outX = this.x + nx * s * (13 + flap);
+        const outY = this.y + ny * s * (13 + flap);
+        this.gfx.fillStyle(COLORS.BLACK, 0.8);
+        this.gfx.fillTriangle(
+          this.x + cosA * 5, this.y + sinA * 5,
+          this.x - cosA * 6, this.y - sinA * 6,
+          outX + nx * s * 1.5, outY + ny * s * 1.5,
+        );
+        this.gfx.fillStyle(COLORS.ENEMY_RABBIT, 0.95);
+        this.gfx.fillTriangle(
+          this.x + cosA * 4, this.y + sinA * 4,
+          this.x - cosA * 5, this.y - sinA * 5,
+          outX, outY,
+        );
+      }
+
+      // 金心 + 高光：整枚飞刃的视觉重心
+      this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
+      this.gfx.fillCircle(this.x, this.y, 3.2);
+      this.gfx.fillStyle(COLORS.WHITE, 1);
+      this.gfx.fillCircle(this.x + cosA * 1.2, this.y + sinA * 1.2, 1.4);
     } else if (isPillar) {
       // 石柱：旋转的岩石块（视觉大小与碰撞体48一致）
       const rot = this.flightTime * 8;

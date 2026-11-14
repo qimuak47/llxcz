@@ -309,7 +309,14 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
       nearest, source, origin, moving: opts?.moving,
     }, ARENA_SPELL_TUNING);
 
-    for (const effect of plan.self) this.applySelfSpellEffect(effect);
+    // 与主线同一口径：自损类先扣血，扣掉多少就追加多少伤害（焚血符）
+    let paidHp = 0;
+    for (const effect of plan.self) paidHp += this.applySelfSpellEffect(effect);
+    if (paidHp > 0) {
+      for (const w of plan.world) {
+        if (w.kind === 'sacrifice' && w.damagePlusPaidHp) w.damage += paidHp;
+      }
+    }
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
   }
 
@@ -346,25 +353,29 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
     });
   }
 
-  /** 自身类法术效果：与主线同一套语义，只是落地到 ArenaPlayer 的 API */
-  private applySelfSpellEffect(effect: SelfSpellEffect): void {
+  /**
+   * 自身类法术效果：与主线同一套语义，只是落地到 ArenaPlayer 的 API。
+   * @returns 本次实际扣掉的生命（焚血符把它原样加进伤害）
+   */
+  private applySelfSpellEffect(effect: SelfSpellEffect): number {
     switch (effect.kind) {
       case 'buff':
         this.heal(effect.heal);
         this.applySpeedBuff(effect.speedMul, effect.duration);
-        break;
+        return 0;
       case 'shield':
         this.setShield(this.effectiveMaxHp * effect.ratio, effect.duration);
-        break;
+        return 0;
       case 'hpCost': {
         // 与主线同一口径：绕过护盾、绕过无敌帧、保底 1 点
         const cost = Math.min(this.hp * effect.ratio, Math.max(0, this.hp - 1));
-        if (cost <= 0) break;
+        if (cost <= 0) return 0;
         this.hp -= cost;
         this.scene.events.emit('arena-hp-cost', this.x, this.y, cost);
-        break;
+        return cost;
       }
     }
+    return 0;
   }
 
   /**

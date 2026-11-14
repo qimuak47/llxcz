@@ -461,7 +461,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       nearest, source, origin, moving: opts?.moving,
     }, MAIN_SPELL_TUNING);
 
-    for (const effect of plan.self) this.applySelfSpellEffect(effect);
+    // 自身效果先结算：自损类（焚血符）必须在世界效果之前扣血，
+    // 扣掉多少就追加多少伤害 —— 「烧掉多少血，就打出去多少」。
+    let paidHp = 0;
+    for (const effect of plan.self) paidHp += this.applySelfSpellEffect(effect);
+    if (paidHp > 0) {
+      for (const w of plan.world) {
+        if (w.kind === 'sacrifice' && w.damagePlusPaidHp) w.damage += paidHp;
+      }
+    }
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
   }
 
@@ -503,8 +511,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     });
   }
 
-  /** 自身类法术效果（治疗 / 加速 / 护盾 / 自损）由施法者结算，场景只负责表现 */
-  private applySelfSpellEffect(effect: SelfSpellEffect): void {
+  /**
+   * 自身类法术效果（治疗 / 加速 / 护盾 / 自损）由施法者结算，场景只负责表现。
+   *
+   * @returns 本次实际扣掉的生命（其它效果返回 0）。
+   * 焚血符要把这份代价原样加进伤害，所以这里必须回传**实际值**而不是比例 ——
+   * 保底 1 点、残血时扣不满，都会让「按比例反算」得到错误的数字。
+   */
+  private applySelfSpellEffect(effect: SelfSpellEffect): number {
     switch (effect.kind) {
       case 'buff': {
         const before = this.hp;
@@ -513,22 +527,23 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.woodBuffTimer = effect.duration;
         // 治疗数字由场景的 buffFx 分支统一显示（effect.heal 为实际治疗量口径）
         void before;
-        break;
+        return 0;
       }
       case 'shield':
         this.setEarthShield(effect.ratio, effect.duration);
-        break;
+        return 0;
       case 'hpCost': {
         // 直接改 hp：不经 takeDamage，因此不吃无敌帧、不吃土行护盾、不触发受击事件。
         // 「护盾替法术付代价」会让消耗类法术彻底失去意义，也会让 onDamaged 反击自我循环。
         // 保底 1 点：法术可以把自己逼到残血，但不该直接替玩家按下死亡。
         const cost = Math.min(this.hp * effect.ratio, Math.max(0, this.hp - 1));
-        if (cost <= 0) break;
+        if (cost <= 0) return 0;
         this.hp -= cost;
         this.scene.events.emit('player-hp-cost', this.x, this.y, cost);
-        break;
+        return cost;
       }
     }
+    return 0;
   }
 
   /**

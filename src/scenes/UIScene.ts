@@ -12,7 +12,7 @@ import { DefenseSystem } from '../systems/DefenseSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
-import { bounceCountFor } from '../systems/SpellRuntime';
+import { bounceCountFor, volleyCountFor } from '../systems/SpellRuntime';
 import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
@@ -1093,11 +1093,19 @@ export class UIScene extends Phaser.Scene {
   private spellLiveLine(sp: any, stats: PlayerStats): string {
     const parts: string[] = [];
     const dmg = getSpellDamage(sp, stats);
-    if (dmg !== null) parts.push(`伤害 ${Math.round(dmg)}`);
+    if (dmg !== null) {
+      // 焚血符的伤害 = 1.5 倍基础 + **本次实际自损的生命**（随当前血量浮动），
+      // 这里只能写死前一半，后一半用文字说明，否则面板会给出一个永远偏低的数字。
+      parts.push(sp.type === 'sacrifice'
+        ? `伤害 ${Math.round(dmg)} + 本次自损生命`
+        : `伤害 ${Math.round(dmg)}`);
+    }
     if (sp.id === 'wood') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
     if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
     // 回旋飞剑的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
+    // 千机飞刃同理：枚数 = 基础枚数 + 层数 − 1
+    if (sp.type === 'volley') parts.push(`飞刃 ${volleyCountFor(sp, stats)} 枚`);
     if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
     if (sp.duration) parts.push(`持续 ${fmtNum(sp.duration)} 秒`);
     return parts.length ? `当前：${parts.join(' · ')}` : '';
