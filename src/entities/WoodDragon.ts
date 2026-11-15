@@ -18,7 +18,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { damageStats } from '../systems/DamageStats';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
 
@@ -330,8 +331,10 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
       return false;
     }
     // 末法魔化减伤
-    if (this.magicDesolation) amount *= 0.05;
+    if (this.magicDesolation) amount *= DESOLATION_DAMAGE_MUL;
     amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 伤害统计：本行/土行免疫已在上面返回，这里记录的是实际扣血
+    damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     if (!skipFlash) this.hitFlash = 0.08;
     if (this.hp <= 0) {

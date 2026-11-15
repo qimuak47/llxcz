@@ -110,8 +110,8 @@ export const TREASURE_POOL: Treasure[] = [
   // 人品稀有特效
   {
     id: 'h8', name: '斩妖符', grade: 'human', element: 'none',
-    desc: '稀有：每10秒秒杀600范围内的小怪',
-    effect: { special: 'kill_minions', specialValue: 600, specialCooldown: 10 },
+    desc: '稀有：每12秒秒杀600范围内的小怪',
+    effect: { special: 'kill_minions', specialValue: 600, specialCooldown: 12 },
   },
   // 人品·击杀回复：清怪流派的核心续航，越到后期小怪越密、收益越高
   {
@@ -154,8 +154,8 @@ export const TREASURE_POOL: Treasure[] = [
   // 地品稀有特效
   {
     id: 'e7', name: '停云风波锁', grade: 'earth', element: 'water',
-    desc: '稀有：每8秒冻住中等范围敌人3秒',
-    effect: { special: 'freeze_area', specialValue: 3, specialCooldown: 8 },
+    desc: '稀有：每7秒冻住中等范围敌人3秒',
+    effect: { special: 'freeze_area', specialValue: 3, specialCooldown: 7 },
   },
   {
     id: 'e8', name: '雷劫符', grade: 'earth', element: 'none',
@@ -208,8 +208,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每5秒对全屏敌人发射彩色飞剑，造成50倍伤害。所有法术伤害+65%，生命上限+200，每秒生命恢复+9，防御+12，移速+40',
-    effect: { special: 'sword_circle', specialValue: 50, specialCooldown: 5, spellDamageMul: 1.65, maxHpAdd: 200, hpRegenAdd: 9, defenseAdd: 12, moveSpeedAdd: 40 },
+    desc: '稀有：每5秒对全屏敌人发射彩色飞剑，造成33倍伤害。所有法术伤害+65%，生命上限+200，每秒生命恢复+9，防御+12，移速+40',
+    effect: { special: 'sword_circle', specialValue: 33, specialCooldown: 5, spellDamageMul: 1.65, maxHpAdd: 200, hpRegenAdd: 9, defenseAdd: 12, moveSpeedAdd: 40 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',

@@ -6,7 +6,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, ElementReductionSystem } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, ElementReductionSystem, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 
 import { WORLD_DEPTH } from '../utils/depth';
 
@@ -158,7 +159,12 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     }
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
-      this.takeDamage(this.poisonDps * dt, true);
+      const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
+      try {
+        this.takeDamage(this.poisonDps * dt, true);
+      } finally {
+        damageStats.restoreTag(prevDot);
+      }
       if (this.poisonTimer <= 0) this.poisonDps = 0;
       // 中毒可能把血打空
       if (this.isDead) return;
@@ -422,7 +428,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   takeDamage(amount: number, skipFlash = false): boolean {
     if (this.isDead) return true;
     // 末法魔化减伤
-    if (this.magicDesolation) amount *= 0.05;
+    if (this.magicDesolation) amount *= DESOLATION_DAMAGE_MUL;
     // 五行减伤
     if (this.lastAttackElement !== 'none') {
       amount = ElementReductionSystem.applyReduction(amount, this.elementReduction);
@@ -441,6 +447,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.damageThisSecond += amount;
     // 防御减免
     amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 伤害统计：不屈 / 五行减伤 / 防御都已结算完，记录实际扣血
+    damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
     this.lastAttackElement = 'none';

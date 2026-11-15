@@ -6,7 +6,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, DamageOptions } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
 
@@ -117,7 +118,12 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     }
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
-      this.takeDamage(this.poisonDps * dt, true);
+      const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
+      try {
+        this.takeDamage(this.poisonDps * dt, true);
+      } finally {
+        damageStats.restoreTag(prevDot);
+      }
       if (this.poisonTimer <= 0) this.poisonDps = 0;
     }
     if (Math.abs(this.knockbackVx) > 1 || Math.abs(this.knockbackVy) > 1) {
@@ -246,8 +252,8 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
   ): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤95%（按最大生命百分比结算的法宝特效除外）
-    if (this.magicDesolation && !pierceDesolation) amount *= 0.05;
+    // 末法魔化减伤88%（按最大生命百分比结算的法宝特效除外）
+    if (this.magicDesolation && !pierceDesolation) amount *= DESOLATION_DAMAGE_MUL;
     if (this.earthShield > 0) {
       if (amount >= this.earthShield) {
         amount -= this.earthShield;
@@ -260,6 +266,8 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     }
     // 防御减免（进化飞刃直接跳过这一步）
     if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 护盾 / 防御）
+    damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash) this.hitFlash = 0.08;

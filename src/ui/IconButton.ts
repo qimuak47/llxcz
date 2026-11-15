@@ -17,7 +17,7 @@ import { COLORS } from '../utils/colors';
 import { bakeArt } from '../utils/artCache';
 import { UI_DEPTH } from '../utils/depth';
 
-export type IconKind = 'spirit' | 'treasure' | 'stats' | 'bolt' | 'clock' | 'talisman';
+export type IconKind = 'spirit' | 'treasure' | 'stats' | 'chart' | 'bolt' | 'clock' | 'talisman';
 
 /** 图标画布边长：按 2 倍尺寸烘焙，显示时缩小，边缘更干净 */
 const ICON_CANVAS = 44;
@@ -91,6 +91,26 @@ function drawIcon(g: Phaser.GameObjects.Graphics, kind: IconKind, cx: number, cy
       g.beginPath();
       g.moveTo(cx - 4.6, cy + 1.6);
       g.lineTo(cx + 2.6, cy + 1.6);
+      g.strokePath();
+      break;
+    }
+    case 'chart': {
+      // 柱状图：三根递高的柱子 + 底线，17px 下读作「统计」
+      // 柱宽 4.2 / 间隙 2.6：再细会在缩放采样后糊成一片
+      g.fillStyle(W, 0.9);
+      const bars: number[][] = [
+        [cx - 9.4, cy + 9.4, 9.4],   // [左边缘, 底部, 高度]
+        [cx - 2.6, cy + 9.4, 15.2],
+        [cx + 4.2, cy + 9.4, 20.6],
+      ];
+      for (const [bx, by, bh] of bars) {
+        g.fillRoundedRect(bx, by - bh, 4.2, bh, 1.1);
+      }
+      // 底线：把三根柱子收在同一个基座上
+      g.lineStyle(1.8, W, 0.7);
+      g.beginPath();
+      g.moveTo(cx - 12.2, cy + 11);
+      g.lineTo(cx + 12.2, cy + 11);
       g.strokePath();
       break;
     }

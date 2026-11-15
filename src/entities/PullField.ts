@@ -41,7 +41,7 @@ export interface PullTarget {
  * 单次 tick 的伤害落地，由场景提供：两场景的敌人类型、五行乘算与击杀回调不同。
  * 场域只决定「谁在范围内 / 该扣多少」，不碰实体内部状态。
  */
-export type PullDamageFn = (target: PullTarget, amount: number) => void;
+export type PullDamageFn = (target: PullTarget, amount: number, field: PullField) => void;
 
 function fieldTexture(scene: Phaser.Scene): string {
   return bakeArt(scene, 'water/pull/field', ART_SIZE, (g, cx, cy) => {
@@ -105,6 +105,9 @@ export class PullField {
    * 由场景读取 —— 场域自己不知道玩家在哪，也不该知道「debuff 是什么」。
    */
   public readonly evolved: boolean;
+  /** 法术身份：每秒伤害归到「聚引场」名下，由生成方赋值 */
+  public sourceKey: string | null = null;
+  public sourceLabel: string | null = null;
 
   private readonly scene: Phaser.Scene;
   private readonly disc: Phaser.GameObjects.Image;
@@ -252,7 +255,8 @@ export class PullField {
       const dx = e.x - this.x;
       const dy = e.y - this.y;
       if (dx * dx + dy * dy > r2) continue;
-      this.onDamage(e, amount);
+      // 把场域自己传回去：伤害落账要读它携带的法术身份（明细归项）
+      this.onDamage(e, amount, this);
     }
   }
 

@@ -292,6 +292,12 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
    * 漩涡自己记住它出生的那一次施法是不是进化的。
    */
   public evolved = false;
+  /**
+   * 法术身份（源弹体带过来）。持续伤害记在具体法术名下而不是「未分类」；
+   * `null` 表示来源不明（敌方水漩涡等）。
+   */
+  public sourceKey: string | null = null;
+  public sourceLabel: string | null = null;
   private pal: Palette;
   private fx?: EmitParticleFn;
   /** 余烬 / 水沫的发射计时 */

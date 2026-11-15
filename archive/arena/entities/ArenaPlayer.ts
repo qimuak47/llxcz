@@ -318,12 +318,14 @@ export class ArenaPlayer extends Phaser.Physics.Arcade.Sprite {
       nearest, source, origin, moving: opts?.moving,
     }, ARENA_SPELL_TUNING);
 
-    // 与主线同一口径：自损类先扣血，扣掉多少就追加多少伤害（焚血符）
+    // 与主线同一口径：自损类先扣血，实际代价乘法宝伤害加成后追加进本发伤害
     let paidHp = 0;
     for (const effect of plan.self) paidHp += this.applySelfSpellEffect(effect);
     if (paidHp > 0) {
       for (const w of plan.world) {
-        if (w.kind === 'sacrifice' && w.damagePlusPaidHp) w.damage += paidHp;
+        if (w.kind === 'sacrifice' && w.damagePlusPaidHp) {
+          w.damage += paidHp * w.paidHpDamageMul;
+        }
       }
     }
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);

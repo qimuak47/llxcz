@@ -95,10 +95,24 @@ export class CodexScene extends Phaser.Scene {
   private dragStartY = 0;
   private dragStartScroll = 0;
   private isDragging = false;
+  /** 当前拖拽的是列表还是移动端详情正文 */
+  private draggingDetail = false;
+  /** 移动端详情正文的可滚动范围与滚动位置 */
+  private detailScrollOffset = 0;
+  private detailScrollMax = 0;
   /** 列表区域（屏幕坐标），滚动判定用；每次 drawList 更新 */
   private listRect = { x: 0, y: 0, w: 0, h: 0, cols: 1, visibleRows: 1 };
+  /** 详情正文可视窗口（屏幕坐标），用于区分滚轮 / 拖拽目标 */
+  private detailRect = { x: 0, y: 0, w: 0, h: 0 };
   /** 防止重复注册全局 input 监听 */
   private inputRegistered = false;
+  /** 横竖屏切换 / 窗口缩放时重算移动端布局 */
+  private onViewportResize = (): void => {
+    applyRenderScale(this);
+    this.scrollOffset = 0;
+    this.detailScrollOffset = 0;
+    this.drawList();
+  };
 
   constructor() {
     super('Codex');
@@ -110,6 +124,11 @@ export class CodexScene extends Phaser.Scene {
     this.applyFilter('enemy');
     this.registerInput();
     this.drawList();
+    this.scale.on('resize', this.onViewportResize);
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', this.onViewportResize);
+      this.inputRegistered = false;
+    });
   }
 
   private buildEntries(): void {
@@ -397,6 +416,7 @@ export class CodexScene extends Phaser.Scene {
     this.filtered = this.entries.filter(e => e.category === cat);
     this.selectedIndex = 0;
     this.scrollOffset = 0;
+    this.detailScrollOffset = 0;
   }
 
   // ================= 绘制 =================
@@ -460,7 +480,11 @@ export class CodexScene extends Phaser.Scene {
     const panelTop = isMobile ? 88 : 92;
     const panelBottom = H - 48;
     if (isMobile) {
-      const listH = Math.min(H * 0.4, 250);
+      // 旧版列表固定吃 250px，详情只剩约 400px，却要把预览、六项数值、
+      // 数行特性、成长与出没信息全塞进去。列表改成约四分之一屏，
+      // 剩余高度让给可滚动的详情区，文字不再互相压叠。
+      const listRatio = H < 700 ? 0.22 : 0.26;
+      const listH = Math.round(Math.min(210, Math.max(136, H * listRatio)));
       this.drawListPanel(10, panelTop, W - 20, listH, 2);
       this.drawDetailPanel(10, panelTop + listH + 10, W - 20, panelBottom - (panelTop + listH + 10));
     } else {
@@ -612,6 +636,7 @@ export class CodexScene extends Phaser.Scene {
         .setDepth(UI_DEPTH.CONTENT_3).setInteractive({ useHandCursor: true });
       hit.on('pointerdown', () => {
         this.selectedIndex = i;
+        this.detailScrollOffset = 0;
         this.drawList();
       });
       this.elements.push(hit);
@@ -657,16 +682,24 @@ export class CodexScene extends Phaser.Scene {
 
     const accent = this.entryColor(entry);
     const isWide = w > 420;
-    const padX = 20;
-    const padY = 20;
-    const previewSize = Math.min(isWide ? 160 : 132, h - 40);
+    const padX = isWide ? 20 : 14;
+    const padY = isWide ? 20 : 12;
+    // 矮屏再把预览压到 76：多出的约 20px 给正文首屏，不缩列表可读性。
+    const compact = !isWide && h < 380;
+    const previewSize = Math.min(isWide ? 160 : (compact ? 76 : 96), h - 40);
 
-    // 右下「出没 / 掉落」预留高度（水印要避开它，所以先算）
-    const footRows: string[] = [];
-    if (entry.spawn) footRows.push(`出没：${entry.spawn}`);
-    if (entry.drop) footRows.push(`掉落：${entry.drop}`);
-    const footH = footRows.length > 0 ? footRows.length * 17 + 12 : 0;
-    // 成长说明单独占一条，压在「出没 / 掉落」上方：正文再长也不会把它挤掉
+    // 右下「出没 / 掉落」预留高度。移动端按实际折行数计算并左对齐，
+    // 不再让长掉落文案一行顶到面板外或压住正文。
+    const rawFootRows: string[] = [];
+    if (entry.spawn) rawFootRows.push(`出没：${entry.spawn}`);
+    if (entry.drop) rawFootRows.push(`掉落：${entry.drop}`);
+    const footCols = Math.max(14, Math.floor((w - padX * 2) / (11 * 1.08)));
+    const footRows = isWide
+      ? rawFootRows
+      : rawFootRows.flatMap(row => wrapByChars(row, footCols).split('\n'));
+    const footLineH = isWide ? 17 : 14;
+    const footH = footRows.length > 0 ? footRows.length * footLineH + 12 : 0;
+    // 桌面端成长说明单独占一条；移动端并入可滚动正文，避免底部信息堆两层。
     const growthCols = Math.max(12, Math.floor((w - padX * 2) / (10 * 1.08)));
     let growthLines: string[] = [];
     if (isWide && entry.growth) {
@@ -718,7 +751,7 @@ export class CodexScene extends Phaser.Scene {
     const textX = pvX + previewSize + 18;
     const name = this.add.text(textX, pvY + 2, entry.name, {
       fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: isWide ? '24px' : '22px',
+      fontSize: isWide ? '24px' : (compact ? '18px' : '22px'),
       color: '#ffd54f',
       fontStyle: 'bold',
     }).setDepth(UI_DEPTH.CONTENT_2);
@@ -741,7 +774,7 @@ export class CodexScene extends Phaser.Scene {
     }
 
     let tagX = textX;
-    const tagY = pvY + 40;
+    const tagY = pvY + (compact ? 34 : 40);
     for (const tag of tags) {
       if (!tag.text) continue;
       const tw = tag.text.length * 13 + 16;
@@ -782,6 +815,7 @@ export class CodexScene extends Phaser.Scene {
     const bodyLines = kept
       .filter(p => !gridItems.includes(p))
       .map(p => (p.key ? `${p.key}：${p.value}` : p.value));
+    if (!isWide && entry.growth) bodyLines.push(`※ 成长：${entry.growth}`);
 
     const fontSize = isWide ? 14 : 12;
     const lineSpacing = isWide ? 8 : 6;
@@ -791,7 +825,8 @@ export class CodexScene extends Phaser.Scene {
     const wrapped: string[] = [];
     for (const t of bodyLines) wrapped.push(...wrapByChars(t, wrapCols).split('\n'));
 
-    const divY = pvY + previewSize + 14;
+    const headerGap = compact ? 10 : 14;
+    const divY = pvY + previewSize + headerGap;
     const dv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
     dv.lineStyle(1, accent, 0.28);
     dv.beginPath();
@@ -801,27 +836,34 @@ export class CodexScene extends Phaser.Scene {
     this.elements.push(dv);
 
     // 右下「出没 / 掉落」预留高度（上面已算好 footRows / footH / footTop）
-    const contentTop = divY + 14;
-    // 网格：
-    //   - 默认 3 列（2 行），窄到 380 以下才退 2 列 —— 屏宽 400 时 3 列每格 120px，
-    //     「标签 54 + 值」刚好放得下，比 2 列 3 行省一整行（30px），窄屏上多留一行正文；
-    //   - 行内「标签 + 值」同一行，比「标签一行、值一行」省一半高度，也不会两行字贴在一起；
-    //   - 行间加一条极淡的横线，读成表格而不是一堆散字。
-    const cols = w >= 380 ? 3 : 2;
+    const contentTop = divY + headerGap;
+    // 移动端始终把详情正文装进带裁剪窗口的容器，独立滚动；
+    // 桌面端格子和文字仍直接按固定面板排布，不改动原来的视觉层次。
+    const detailContent = isWide ? null : this.add.container(0, 0).setDepth(UI_DEPTH.CONTENT);
+    const addContent = (obj: Phaser.GameObjects.GameObject): void => {
+      if (detailContent) detailContent.add(obj);
+      else this.elements.push(obj);
+    };
+
+    // 网格：桌面 3 列，窄屏 2 列（每格约 160px，标签 + 数值不再互相挤压）。
+    const cols = isWide ? (w >= 380 ? 3 : 2) : 2;
     const cellW = (w - padX * 2) / cols;
-    const rowH = isWide ? 32 : 28;
+    const rowH = isWide ? 32 : (compact ? 26 : 28);
     const gridRows = Math.ceil(gridItems.length / cols);
     const gridH = gridRows > 0 ? gridRows * rowH : 0;
     const availH = footTop - contentTop;
-    // 正文放不进「网格 + 至少 1 行」时退回纯文本列表（长条目在窄屏上会挤爆）
-    const useGrid = gridItems.length >= 2 && (gridH + 10 + lineH <= availH || wrapped.length <= 2);
+    // 桌面正文放不下时退回纯文本；移动端有独立滚动，保留表格结构。
+    const useGrid = gridItems.length >= 2
+      && (!isWide || gridH + 10 + lineH <= availH || wrapped.length <= 2);
 
     // 退回纯文本时必须把网格字段并回正文 —— 否则生命 / 伤害等数值会整块消失
     if (!useGrid) {
       wrapped.length = 0;
-      for (const t of kept.map(p => (p.key ? `${p.key}：${p.value}` : p.value))) {
-        wrapped.push(...wrapByChars(t, wrapCols).split('\n'));
-      }
+      const lines = [
+        ...gridItems.map(p => (p.key ? `${p.key}：${p.value}` : p.value)),
+        ...bodyLines,
+      ];
+      for (const t of lines) wrapped.push(...wrapByChars(t, wrapCols).split('\n'));
     }
 
     let bodyTop = contentTop;
@@ -835,7 +877,7 @@ export class CodexScene extends Phaser.Scene {
         gridGfx.lineTo(x + w - padX, ly);
         gridGfx.strokePath();
       }
-      this.elements.push(gridGfx);
+      addContent(gridGfx);
 
       gridItems.forEach((item, i) => {
         const col = i % cols;
@@ -844,12 +886,12 @@ export class CodexScene extends Phaser.Scene {
         const cyy = contentTop + row * rowH;
         const labelDy = rowH >= 32 ? 8 : 6;
         const valueDy = rowH >= 32 ? 4 : 2;
-        this.elements.push(this.add.text(cxx, cyy + labelDy, item.key, {
+        addContent(this.add.text(cxx, cyy + labelDy, item.key, {
           fontFamily: 'Microsoft YaHei, sans-serif',
           fontSize: '10px',
           color: '#8095ad',
         }).setDepth(UI_DEPTH.CONTENT));
-        this.elements.push(this.add.text(cxx + 54, cyy + valueDy, item.value, {
+        addContent(this.add.text(cxx + 54, cyy + valueDy, item.value, {
           fontFamily: 'Microsoft YaHei, sans-serif',
           fontSize: isWide ? '16px' : '14px',
           color: '#e8eef5',
@@ -860,21 +902,67 @@ export class CodexScene extends Phaser.Scene {
     }
 
     // ---- 正文（特性 / 描述 / 配方…）----
+    let contentBottom = bodyTop;
     if (wrapped.length > 0) {
-      const maxLines = Math.max(1, Math.floor((footTop - 6 - bodyTop) / lineH));
-      const shown = wrapped.slice(0, Math.max(1, maxLines));
-      if (wrapped.length > shown.length) {
-        shown[shown.length - 1] = shown[shown.length - 1].replace(/。?$/, '') + '…';
+      let shown = wrapped;
+      if (isWide) {
+        const maxLines = Math.max(1, Math.floor((footTop - 6 - bodyTop) / lineH));
+        shown = wrapped.slice(0, Math.max(1, maxLines));
+        if (wrapped.length > shown.length) {
+          shown = [...shown];
+          shown[shown.length - 1] = shown[shown.length - 1].replace(/。?$/, '') + '…';
+        }
       }
-      this.elements.push(this.add.text(x + padX, bodyTop, shown.join('\n'), {
+      addContent(this.add.text(x + padX, bodyTop, shown.join('\n'), {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: `${fontSize}px`,
         color: '#dbe4ee',
         lineSpacing,
       }).setDepth(UI_DEPTH.CONTENT));
+      contentBottom = bodyTop + shown.length * lineH;
     }
 
-    // ---- 左下：成长曲线（独立一条，正文被截断也不影响）----
+    if (detailContent) {
+      const viewportTop = contentTop - 4;
+      const viewportH = Math.max(60, footTop - 10 - viewportTop);
+      const totalH = contentBottom - contentTop + 10;
+      this.detailScrollMax = Math.max(0, totalH - viewportH);
+      this.detailScrollOffset = Phaser.Math.Clamp(this.detailScrollOffset, 0, this.detailScrollMax);
+      detailContent.y = -this.detailScrollOffset;
+
+      const maskShape = this.make.graphics({}, false);
+      maskShape.fillStyle(0xffffff, 1);
+      maskShape.fillRect(x + padX - 6, viewportTop, w - padX * 2 + 12, viewportH);
+      detailContent.setMask(maskShape.createGeometryMask());
+      this.elements.push(detailContent, maskShape);
+      this.detailRect = {
+        x: x + padX - 6, y: viewportTop, w: w - padX * 2 + 12, h: viewportH,
+      };
+
+      if (this.detailScrollMax > 0) {
+        this.elements.push(this.add.text(x + w - padX, divY - 10, '↕ 滑动', {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '10px',
+          color: '#8095ad',
+        }).setOrigin(1, 0.5).setDepth(UI_DEPTH.CONTENT_2));
+        const sb = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+        const trackX = x + w - 5;
+        sb.fillStyle(COLORS.BLACK, 0.35);
+        sb.fillRoundedRect(trackX - 1.5, viewportTop, 3, viewportH, 1.5);
+        const thumbH = Math.max(24, viewportH * (viewportH / totalH));
+        const thumbY = viewportTop + (viewportH - thumbH)
+          * (this.detailScrollOffset / this.detailScrollMax);
+        sb.fillStyle(accent, 0.65);
+        sb.fillRoundedRect(trackX - 2, thumbY, 4, thumbH, 2);
+        this.elements.push(sb);
+      }
+    } else {
+      this.detailScrollMax = 0;
+      this.detailScrollOffset = 0;
+      this.detailRect = { x: 0, y: 0, w: 0, h: 0 };
+    }
+
+    // ---- 左下：成长曲线（桌面端独立一条，正文被截断也不影响）----
     if (growthLines.length > 0) {
       this.elements.push(this.add.text(x + padX, footTop + 6, growthLines.join('\n'), {
         fontFamily: 'Microsoft YaHei, sans-serif',
@@ -884,7 +972,7 @@ export class CodexScene extends Phaser.Scene {
       }).setDepth(UI_DEPTH.CONTENT));
     }
 
-    // ---- 右下：出没 / 掉落（两行右对齐）----
+    // ---- 底部：出没 / 掉落（桌面右对齐；移动端折行后左对齐）----
     if (footRows.length > 0) {
       const fl = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
       fl.lineStyle(1, accent, 0.16);
@@ -893,13 +981,18 @@ export class CodexScene extends Phaser.Scene {
       fl.lineTo(x + w - padX, footTop + 2);
       fl.strokePath();
       this.elements.push(fl);
-      this.elements.push(this.add.text(x + w - padX, y + h - 12, footRows.join('\n'), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '11px',
-        color: '#9fb3c8',
-        align: 'right',
-        lineSpacing: 6,
-      }).setOrigin(1, 1).setDepth(UI_DEPTH.CONTENT));
+      const footText = this.add.text(
+        isWide ? x + w - padX : x + padX,
+        y + h - 12,
+        footRows.join('\n'), {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: isWide ? '11px' : '10px',
+          color: '#9fb3c8',
+          align: isWide ? 'right' : 'left',
+          lineSpacing: isWide ? 6 : 2,
+        },
+      ).setOrigin(isWide ? 1 : 0, 1).setDepth(UI_DEPTH.CONTENT);
+      this.elements.push(footText);
     }
 
   }
@@ -1007,19 +1100,54 @@ export class CodexScene extends Phaser.Scene {
     if (this.inputRegistered) return;
     this.inputRegistered = true;
 
-    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+    const inRect = (px: number, py: number, r: { x: number; y: number; w: number; h: number }): boolean => (
+      px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h
+    );
+
+    this.input.on('wheel', (pointer: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      // 移动端：鼠标停在可滚动详情区时滚详情，其余位置仍滚列表。
+      if (this.detailScrollMax > 0 && inRect(pointer.worldX, pointer.worldY, this.detailRect)) {
+        const next = Phaser.Math.Clamp(
+          this.detailScrollOffset + (dy > 0 ? 24 : -24), 0, this.detailScrollMax,
+        );
+        if (next !== this.detailScrollOffset) {
+          this.detailScrollOffset = next;
+          this.drawList();
+        }
+        return;
+      }
       this.scrollBy(dy > 0 ? 1 : -1);
     });
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      const r = this.listRect;
-      if (pointer.worldX < r.x || pointer.worldX > r.x + r.w || pointer.worldY < r.y || pointer.worldY > r.y + r.h) return;
-      this.dragStartY = pointer.worldY;
-      this.dragStartScroll = this.scrollOffset;
-      this.isDragging = true;
+      this.draggingDetail = false;
+      if (inRect(pointer.worldX, pointer.worldY, this.listRect)) {
+        this.dragStartY = pointer.worldY;
+        this.dragStartScroll = this.scrollOffset;
+        this.isDragging = true;
+        return;
+      }
+      if (this.detailScrollMax > 0 && inRect(pointer.worldX, pointer.worldY, this.detailRect)) {
+        this.dragStartY = pointer.worldY;
+        this.dragStartScroll = this.detailScrollOffset;
+        this.isDragging = true;
+        this.draggingDetail = true;
+      }
     });
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       if (!this.isDragging) return;
+      if (this.draggingDetail) {
+        // 按 8px 量化，避免每移动一像素就重建整页对象。
+        const next = Phaser.Math.Clamp(
+          Math.round((this.dragStartScroll - (pointer.worldY - this.dragStartY)) / 8) * 8,
+          0, this.detailScrollMax,
+        );
+        if (next !== this.detailScrollOffset) {
+          this.detailScrollOffset = next;
+          this.drawList();
+        }
+        return;
+      }
       const deltaRows = Math.round(-(pointer.worldY - this.dragStartY) / ROW_H);
       const next = this.dragStartScroll + deltaRows;
       if (next !== this.scrollOffset) {
@@ -1027,7 +1155,9 @@ export class CodexScene extends Phaser.Scene {
         this.drawList();
       }
     });
-    this.input.on('pointerup', () => { this.isDragging = false; });
+    const endDrag = (): void => { this.isDragging = false; this.draggingDetail = false; };
+    this.input.on('pointerup', endDrag);
+    this.input.on('pointerupoutside', endDrag);
 
     // 键盘：用 on 而不是 once，否则第一次按键后导航就永久失效
     this.input.keyboard?.on('keydown-UP', () => this.moveSelection(-1));
@@ -1052,6 +1182,7 @@ export class CodexScene extends Phaser.Scene {
     const next = Phaser.Math.Clamp(this.selectedIndex + delta, 0, max);
     if (next === this.selectedIndex) return;
     this.selectedIndex = next;
+    this.detailScrollOffset = 0;
     // 选中项滚出可视区时跟随
     const rows = Math.ceil(this.filtered.length / this.listRect.cols);
     const row = Math.floor(next / this.listRect.cols);

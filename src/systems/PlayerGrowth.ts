@@ -113,3 +113,14 @@ export function chainDamageOf(mainDamage: number, level: number): number {
 export function arcDamageOf(mainDamage: number, level: number): number {
   return mainDamage * ARC_DAMAGE_RATIO + Math.max(0, level - 1) * ARC_LEVEL_FLAT_DAMAGE;
 }
+
+/**
+ * 氪命爆种的时长与冷却（秒）。
+ *
+ * 放在 Phaser-free 的玩家数值模块，而不是 GameScene：
+ * GameScene 会导入 main.ts 的地图常量，UIScene 若再从 GameScene 导入这两个值，
+ * 就会串成 `main → GameScene → main → UIScene → GameScene` 的初始化环。
+ * 战斗状态与 HUD 冷却环都从这里取同一份定义。
+ */
+export const MAGNETIC_BURST_DURATION = 15;
+export const MAGNETIC_BURST_COOLDOWN = 45;

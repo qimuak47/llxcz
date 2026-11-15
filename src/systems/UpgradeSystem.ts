@@ -5,6 +5,7 @@
  */
 import { Element } from './ElementSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
+import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE } from './SpellConstants';
 
 export type UpgradeRarity = 'common' | 'rare' | 'epic';
 
@@ -117,7 +118,7 @@ valueScale?: 'up' | 'down' | 'fixed';
   /** 命中中毒：每秒按目标最大生命的比例扣血（0.03 = 3%/秒），时长复用 duration */
   poisonRatio?: number;
   /**
-   * 施法消耗自身**当前**生命的比例（0.08 = 8%）。
+   * 施法消耗自身**当前**生命的比例（0.15 = 15%）。
    * 该扣血绕过无敌帧与土行护盾 —— 护盾不为法术付代价，且不会把玩家扣死（保底 1 点）。
    * 仅 `type: 'sacrifice'` 使用。
    */
@@ -209,9 +210,9 @@ export const UPGRADE_POOL: Upgrade[] = [
 
   // ===== 史诗新能力 =====
   {
-    id: 'elem_reduction', name: '五行护身', desc: '五行减伤 +40%（乘算叠加）',
-    rarity: 'epic', maxStacks: 5,
-    effect: { elementReductionAdd: 0.4 },
+    id: 'elem_reduction', name: '五行护身', desc: '五行减伤 +30%（乘算叠加）',
+    rarity: 'epic', maxStacks: 3,
+    effect: { elementReductionAdd: 0.3 },
   },
   {
     id: 'unlock_shield', name: '磁场护体', desc: '解锁：受伤时生成磁场护盾',
@@ -410,9 +411,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth3', element: 'earth', name: '化镜为刃',
-      trigger: 'passive', interval: 2.4, type: 'deflect',
+      trigger: 'passive', interval: 3, type: 'deflect',
       damageMul: 1.6,
-      desc: '敌方弹体命中时本次伤害减半，弹体化为己方飞剑反向飞回（每2.4秒一次）',
+      desc: '敌方弹体命中时本次伤害减半，弹体化为己方飞剑反向飞回（每3秒一次）；每升一级反弹飞剑伤害系数 +0.6',
     } },
   },
   // 火：焚血符 —— 打破「法术不花资源」这个公约数：
@@ -427,8 +428,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_fire3', element: 'fire', name: '焚血符',
       trigger: 'auto', interval: 8, type: 'sacrifice',
       range: 9999,  // 全屏：战场 2880×1620，取一个远大于对角线的半径
-      damageMul: 1.5, hpCostRatio: 0.08, healOnKillRatio: 0.02,
-      desc: '每8秒燃血成符，消耗当前生命8%，对全场敌人造成1.5倍火行伤害+本次消耗的生命；每击杀1名敌人回复2%最大生命',
+      damageMul: 1.5, hpCostRatio: SACRIFICE_HP_COST_RATIO, healOnKillRatio: 0.02,
+      desc: `每8秒燃血成符，消耗当前生命${SACRIFICE_HP_COST_RATIO * 100}%，对全场敌人造成1.5倍火行伤害+本次消耗的生命（吃法宝伤害加成）；每击杀1名敌人回复2%最大生命`,
     } },
   },
   // 木：引雷印 —— 不是新的伤害圈，而是给**现有伤害装引信**：
@@ -679,6 +680,12 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
       return null;
     case 'shop_earth2':   // 巨门化暗：固定 70×法术等级 + damageMul 倍伤害（damageMul 即面板写的 1.3）
       return 70 * (stats.spellStacks['shop_earth2'] ?? 1) + stats.damage * dmgMul;
+    case 'shop_earth3': { // 化镜为刃：每叠一层，反弹飞剑伤害系数额外 +0.6
+      const stacks = Math.max(1, Math.floor(stats.spellStacks['shop_earth3'] ?? 1));
+      const mirrorMul = (spell.damageMul ?? 1.6) + (stacks - 1) * MIRROR_BLADE.stackDamageBonus;
+      // 单独乘法宝加成，不要复用上面的 `dmgMul`（会二次乘算）
+      return stats.damage * mirrorMul * treasureBonus.damageMul;
+    }
     default:
       return base;
   }

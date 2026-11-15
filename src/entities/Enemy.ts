@@ -15,7 +15,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, DamageOptions } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { drawEnemyArt, enemyArtSize } from './EnemyArt';
@@ -236,7 +237,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     }
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
-      this.takeDamage(this.poisonDps * dt, true);  // 中毒伤害不触发五行
+      const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
+      try {
+        this.takeDamage(this.poisonDps * dt, true);  // 中毒伤害不触发五行
+      } finally {
+        damageStats.restoreTag(prevDot);
+      }
       if (this.poisonTimer <= 0) { this.poisonDps = 0; }
     }
 
@@ -424,10 +430,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
   ): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤95%（按百分比结算的特效除外）
-    if (this.magicDesolation && !pierceDesolation) amount *= 0.05;
+    // 末法魔化减伤88%（按百分比结算的特效除外）
+    if (this.magicDesolation && !pierceDesolation) amount *= DESOLATION_DAMAGE_MUL;
     // 防御减免（进化飞刃直接跳过这一步）
     if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 防御 / 护盾）
+    damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash) this.hitFlash = 0.08;

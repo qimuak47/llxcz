@@ -4,14 +4,18 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
  * 显示：血条、经验条、等级、计时、击杀数、boss 血条、五行法术、天劫倒计时、神使血条
  */
 import Phaser from 'phaser';
+import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION } from '../systems/PlayerGrowth';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
-import { GRADE_NAMES, GRADE_COLORS } from '../systems/TreasureSystem';
+import { GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
 import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
 import { bounceCountFor, volleyCountFor } from '../systems/SpellRuntime';
+import { damageStats } from '../systems/DamageStats';
+import { layoutDamagePanel, DamagePanelLayout } from '../ui/DamageBreakdown';
+import { DamagePanelView } from '../ui/DamagePanelView';
 import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
@@ -29,8 +33,6 @@ const HUD_XP_H = 8;
 const HUD_XP_GAP = 4;
 /** 经验条顶部 Y（相对血条容器） */
 const HUD_XP_Y = HUD_BAR_H + HUD_XP_GAP;
-/** 爆种冷却总时长（秒）：仅用于绘制冷却圆环的满量程 */
-const BURST_COOLDOWN = 45;
 /**
  * 法宝面板底部「详情块」占用的总高度（含与网格之间的 8px 间距）。
  * 高度写在这里而不是各算一处：面板定高、网格容量、块本身位置三处必须同源，
@@ -196,6 +198,8 @@ export class UIScene extends Phaser.Scene {
   private magneticActiveTimer = 0;
   // 依赖视口尺寸、需在 resize 时重排的 HUD 元素
   private panelButtons: IconButtonHandle[] = [];
+  /** 当前按钮宽度；resize 后若宽度档位变化，需要整组重建（底板尺寸在创建时烘焙） */
+  private panelButtonW = 0;
   private elementGuideText!: Phaser.GameObjects.Text;
   // 天劫 UI
   private tribulationTimerText!: Phaser.GameObjects.Text;
@@ -231,6 +235,10 @@ export class UIScene extends Phaser.Scene {
     this.treasureSelected = null;
     this.treasureDetailShown = null;
     this.spiritFrame = null;
+    this.damageFrame = null;
+    // 场景实例是复用的：钻取控制器必须丢弃，否则重开一局会引用上一局的
+    // 面板容器与输入监听（那两个对象已经随 PanelFrame 一起销毁）。
+    this.damageView = null;
 
     const view = getSafeViewport(this.scale);
     const top = view.y;
@@ -288,7 +296,7 @@ export class UIScene extends Phaser.Scene {
     this.debuffGroup.setVisible(false);
 
     // 属性按钮（右下角）
-    this.createStatsButton();
+    this.createPanelButtons();
 
     // 磁场转动按钮（右侧正中，跟随相机）
     this.createMagneticButton();
@@ -318,6 +326,9 @@ export class UIScene extends Phaser.Scene {
       game.events.off('ui-update', onUiUpdate);
       game.events.off('boss-spawn', onBossSpawn);
       game.events.off('boss-dead', onBossDead);
+      // 明细页的滚轮/拖拽监听挂在场景 input 上：场景常驻，不显式解绑会累积
+      this.damageView?.dispose();
+      this.damageView = null;
       for (const l of this.domListeners) l.target.removeEventListener(l.type, l.fn);
       this.domListeners = [];
     });
@@ -696,8 +707,8 @@ export class UIScene extends Phaser.Scene {
       if (!gameScene || !gameScene.scene.isActive()) return;
       gameScene.events.emit('magnetic-burst');
       this.magneticActive = true;
-      this.magneticActiveTimer = 15;
-      this.magneticCooldown = BURST_COOLDOWN;
+      this.magneticActiveTimer = MAGNETIC_BURST_DURATION;
+      this.magneticCooldown = MAGNETIC_BURST_COOLDOWN;
       // 按钮变金色
       this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.TEXT_GOLD, 1.15);
       this.magneticBtnText.setText('爆发中');
@@ -717,7 +728,7 @@ export class UIScene extends Phaser.Scene {
     const g = this.magneticCdGfx;
     g.clear();
     if (this.magneticCooldown <= 0) return;
-    const remain = Phaser.Math.Clamp(this.magneticCooldown / BURST_COOLDOWN, 0, 1);
+    const remain = Phaser.Math.Clamp(this.magneticCooldown / MAGNETIC_BURST_COOLDOWN, 0, 1);
     const start = -Math.PI / 2;
     const end = start + Math.PI * 2 * remain;
     // 剩余时间扇形（顺时针收缩，像表盘在倒走）
@@ -746,34 +757,75 @@ export class UIScene extends Phaser.Scene {
     this.magneticCdLabel = -1;
   }
 
-  private createStatsButton(): void {
+  /**
+   * 右下角面板按钮的几何。
+   *
+   * 4 个按钮在窄屏上必须一起收缩：旧版三按钮固定 76 宽、步长 80，
+   * 直接在最左侧再插一个会让 320 宽设备越界。
+   * 约束：leftMargin + 4×宽 + 3×间隙 +（右按钮右缘到屏幕边）≤ 安全区宽度。
+   * 960 / 390 / 360 宽下都取默认 76，偏移按「从左到右」返回 [291, 211, 131, 51]；
+   * 只有 <341 的安全区才会缩到 56~70。
+   */
+  private panelButtonLayout(): { width: number; offsets: number[] } {
+    const view = getSafeViewport(this.scale);
+    const RIGHT_MARGIN = 51;   // 最右按钮中心到右边缘（76 宽时离边 13px）
+    const LEFT_MARGIN = 12;    // 最左按钮左缘到左边缘
+    const GAP = 4;
+    // 3.5×宽：4 个宽度 + 3 个间隙，再减去最右按钮半宽（含在 RIGHT_MARGIN 里）
+    const width = Phaser.Math.Clamp(
+      Math.floor((view.width - LEFT_MARGIN - RIGHT_MARGIN - GAP * 3) / 3.5),
+      56, 76,
+    );
+    const step = width + GAP;
+    return {
+      width,
+      // 与 panelButtons 同序：[统计, 灵宝, 法宝, 属性] 对应 [291, 211, 131, 51]（默认宽度下）。
+      // 偏移递减 = 视觉从左到右；两处（create / resize）共用这一份，顺序不会反转。
+      offsets: [3, 2, 1, 0].map(i => RIGHT_MARGIN + i * step),
+    };
+  }
+
+  private createPanelButtons(): void {
     const view = getSafeViewport(this.scale);
     const right = view.x + view.width;
     const bottom = view.y + view.height;
+    const { width, offsets } = this.panelButtonLayout();
 
-    // 三个面板入口统一走 IconButton：烘焙矢量图标替代 emoji，
+    // 四个面板入口统一走 IconButton：烘焙矢量图标替代 emoji，
     // 圆角底板 + 角饰与主菜单按钮同一套视觉语言。
+    // 视觉从左到右：统计 / 灵宝 / 法宝 / 属性（offsets 递减 = 越来越靠右）
     const y = bottom - 54;
-    const opts = { width: 76, height: 30 };
-    const spiritBtn = createIconButton(this, right - 211, y, {
+    const opts = { width, height: 30 };
+    const damageBtn = createIconButton(this, right - offsets[0], y, {
+      ...opts, icon: 'chart', label: '统计', color: COLORS.LIGHTNING,
+      onClick: () => this.showDamagePanel(),
+    });
+    const spiritBtn = createIconButton(this, right - offsets[1], y, {
       ...opts, icon: 'spirit', label: '灵宝', color: COLORS.DANGER,
       onClick: () => this.showSpiritTreasurePanel(),
     });
-    const treasureBtn = createIconButton(this, right - 131, y, {
+    const treasureBtn = createIconButton(this, right - offsets[2], y, {
       ...opts, icon: 'treasure', label: '法宝', color: COLORS.TEXT_GOLD,
       onClick: () => this.showTreasurePanel(),
     });
-    const btn = createIconButton(this, right - 51, y, {
+    const statsBtn = createIconButton(this, right - offsets[3], y, {
       ...opts, icon: 'stats', label: '属性', color: COLORS.PLAYER,
       onClick: () => this.showStatsPanel(),
     });
 
-    // 记录下来供 resize 时重排
-    this.panelButtons = [spiritBtn, treasureBtn, btn];
+    // 顺序必须与 relayoutForViewport 的 offsets 下标严格对应
+    this.panelButtons = [damageBtn, spiritBtn, treasureBtn, statsBtn];
+    this.panelButtonW = width;
   }
 
   // ===== 弹窗（框体统一交给 PanelFrame，ESC / 遮罩关闭都在组件内）=====
   private statsFrame: PanelFrame | null = null;
+  private damageFrame: PanelFrame | null = null;
+  /**
+   * 明细钻取控制器：管「总览 ↔ 明细」切页、滚动与遮罩。
+   * 与战后明细面板共用同一份实现（`ui/DamagePanelView`），不各写一套。
+   */
+  private damageView: DamagePanelView | null = null;
   private treasureFrame: PanelFrame | null = null;
   private treasureSlots: Phaser.GameObjects.GameObject[] = [];
   private treasureSelected: { type: 'equip' | 'bag'; index: number } | null = null;
@@ -1089,6 +1141,55 @@ export class UIScene extends Phaser.Scene {
   }
 
   /**
+   * 伤害统计面板（局内二级菜单）。
+   *
+   * 数据只读 `DamageStats` 单例：PanelFrame 打开时会 `pause('Game')`，
+   * 面板存活期间不会产生新伤害，所以**打开瞬间取一次快照**即可，
+   * 不需要挂 `ui-update` 实时刷新（那会变成每帧重绘一块面板）。
+   *
+   * 六类互斥且之和等于总量，因此占比直接 `value / total`；
+   * `total = 0` 时一律显示 0%，不做除法。
+   */
+  /**
+   * 伤害统计面板（局内二级菜单）。
+   *
+   * 数据只读 `DamageStats` 单例：PanelFrame 打开时会 `pause('Game')`，
+   * 面板存活期间不会产生新伤害，所以**打开瞬间取一次快照**即可，
+   * 不需要挂 `ui-update` 实时刷新（那会变成每帧重绘一块面板）。
+   *
+   * 明细的排版与绘制统一在 `ui/DamageBreakdown`：战后明细面板用的是同一份实现，
+   * 两处不能各写一套，否则颜色、顺序与紧凑档规则会慢慢分叉。
+   */
+  private showDamagePanel(): void {
+    // 已开则关（按钮即开关）
+    if (this.damageFrame) { this.damageFrame.close(); return; }
+
+    // 56 = PanelFrame 宽屏下的上下边距（28×2）：先扣掉，面板高度才不会被二次裁剪
+    const layout = layoutDamagePanel(viewH(this) - 56);
+
+    const frame = new PanelFrame(this, {
+      title: '伤害统计',
+      subtitle: '本局累计 · 六类互斥，合计等于总伤害',
+      color: COLORS.LIGHTNING,
+      width: Math.min(460, viewW(this) - 40),
+      height: layout.height,
+      pauseScene: 'Game',
+      hint: '统计实际落地伤害 · 点击空白处或 ESC 关闭',
+      onClose: () => {
+        if (this.damageFrame !== frame) return;
+        // 遮罩与场景级输入监听不随框体销毁，必须显式释放
+        this.damageView?.dispose();
+        this.damageView = null;
+        this.damageFrame = null;
+      },
+    });
+    this.damageFrame = frame;
+    // 打开瞬间冻结一份快照：Game 已被 pause，切页都读同一份
+    this.damageView = new DamagePanelView(this, frame, damageStats.snapshot(), layout);
+    this.damageView.render();
+  }
+
+  /**
    * 法术详情里的「当前」一行。
    *
    * 池子里的 `desc` 是**初始**文案（例如「每5秒恢复30生命」），叠加/进化之后
@@ -1099,10 +1200,13 @@ export class UIScene extends Phaser.Scene {
     const parts: string[] = [];
     const dmg = getSpellDamage(sp, stats);
     if (dmg !== null) {
-      // 焚血符的伤害 = 1.5 倍基础 + **本次实际自损的生命**（随当前血量浮动），
-      // 这里只能写死前一半，后一半用文字说明，否则面板会给出一个永远偏低的数字。
+      // 焚血符的伤害 = 1.5 倍基础 + **本次实际自损的生命 × 法宝伤害加成**。
+      // 自损部分随当前血量浮动，所以面板写出实时加成系数，不能只写「+ 自损生命」。
+      const paidHpMul = sp.type === 'sacrifice'
+        ? getTreasureSpellBonus(stats.equippedTreasures, sp.element).damageMul
+        : 1;
       parts.push(sp.type === 'sacrifice'
-        ? `伤害 ${Math.round(dmg)} + 本次自损生命`
+        ? `伤害 ${Math.round(dmg)} + 自损 ×${fmtNum(paidHpMul)}`
         : `伤害 ${Math.round(dmg)}`);
     }
     if (sp.id === 'wood') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
@@ -1742,9 +1846,16 @@ export class UIScene extends Phaser.Scene {
     this.killsText.setPosition(right - 20, top + 50);
     this.coinText.setPosition(right - 20, top + 74);
 
-    // 右下角三按钮（顺序对应 panelButtons），避开底部横条
-    const btnOffsets = [211, 131, 51];
-    this.panelButtons.forEach((btn, i) => btn.setPosition(right - btnOffsets[i], bottom - 54));
+    // 右下角四个面板按钮（顺序对应 panelButtons），避开底部横条。
+    // 宽度档位随安全区变化：变窄到需要收缩时整组重建（仅在跨档位时发生）。
+    const layout = this.panelButtonLayout();
+    if (this.panelButtons.length > 0 && this.panelButtonW !== layout.width) {
+      for (const btn of this.panelButtons) btn.destroy();
+      this.panelButtons = [];
+      this.createPanelButtons();
+    }
+    this.panelButtonW = layout.width;
+    this.panelButtons.forEach((btn, i) => btn.setPosition(right - layout.offsets[i], bottom - 54));
 
     // 右下角五行说明（压在按钮下方的角上）
     this.elementGuideText.setPosition(right - 12, bottom - 4);
@@ -2117,6 +2228,12 @@ export class UIScene extends Phaser.Scene {
     // 限制单帧步长：切后台回来后 delta 可能是几秒，会把冷却/缓冲一次跳完
     const dt = Math.min(delta, 100) / 1000;
 
+    // UIScene 在三选一 / 坊市 / 暂停 / 属性面板期间依旧运行：
+    // 冷却按这里的时间照常倒数，爆发效果也用同一份 dt 推进，避免战斗状态被冻结。
+    // GameScene 可能已被 PanelFrame 直接 pause，所以调用公开方法而不是等它自己的 update。
+    const game = this.scene.get('Game') as { tickMagneticBurst?: (dt: number) => void } | null;
+    game?.tickMagneticBurst?.(dt);
+
     // 磁场转动冷却：扇形按 100ms 节流重绘，秒数变化时才改文字
     if (this.magneticCooldown > 0) {
       this.magneticCooldown -= dt;
@@ -2144,7 +2261,7 @@ export class UIScene extends Phaser.Scene {
       if (this.magneticActiveTimer <= 0) {
         this.magneticActive = false;
         // 爆发结束但冷却仍在：按钮回到红色，文字切回剩余秒数
-        // （战斗状态由 GameScene 自行计时并关闭 magneticBoost，UI 不直接写战斗状态）
+        // （战斗状态由 GameScene.tickMagneticBurst() 用同一份 dt 关闭，UI 不直接写战斗状态）
         this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
         this.magneticIcon.setTint(COLORS.WHITE);
         this.magneticCdLabel = -1;

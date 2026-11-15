@@ -10,7 +10,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
 
@@ -211,7 +212,12 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     }
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
-      this.takeDamage(this.poisonDps * dt, true);
+      const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
+      try {
+        this.takeDamage(this.poisonDps * dt, true);
+      } finally {
+        damageStats.restoreTag(prevDot);
+      }
       if (this.poisonTimer <= 0) this.poisonDps = 0;
     }
     // 土行神使每3秒自动驱散自身debuff+黄色闪光
@@ -580,7 +586,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
     // 末法魔化减伤
-    if (this.magicDesolation) amount *= 0.05;
+    if (this.magicDesolation) amount *= DESOLATION_DAMAGE_MUL;
     // 同属性吸收：不掉血且按比例回血（进化飞刃连这条一起无视，见 DamageOptions）
     if (!opts?.ignoreElementReduction
       && ElementReductionSystem.isSameElementAbsorb(this.lastAttackElement, this.element)) {
@@ -606,6 +612,9 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       return false;
     }
 
+    // 伤害统计：同生共死分支已在上面返回，本体不掉血时不会记录；
+    // 转嫁由受让方自己的 takeDamage 记录，不需要在这里补记。
+    damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash) this.hitFlash = 0.08;

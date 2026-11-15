@@ -7,6 +7,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { bakeArt } from '../utils/artCache';
 import { CHAIN_DAMAGE_RATIO } from '../systems/PlayerGrowth';
+import type { DamageSource } from '../systems/DamageStats';
 
 /** 光弹画布边长（弹体半径 10 + 拖尾 14） */
 const BOLT_ART_SIZE = 48;
@@ -54,6 +55,21 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
   public damage: number;
   public pierce: number;
   public hasChain: boolean;
+  /**
+   * 伤害统计的来源分类，随弹体对象走。
+   *
+   * 普攻弹体一律是 `basic`，本来也可以由碰撞回调写死；但让它随对象携带，
+   * 「这一发是什么」就只有一个答案，碰撞回调不必各自知道自己的语境
+   * （见 `SpellProjectile.sourceTag` 的同类说明）。
+   * 注意：`onHit` 里打出的雷链要另行标 `chain`，不能继承这个值。
+   */
+  public sourceTag: DamageSource = 'basic';
+  /**
+   * 明细 key / 显示名。普攻固定是「雷电弹体」，所以直接写常量；
+   * 开火电弧走 `applyArcDamage`，是另一个明细项（见 `GameScene`）。
+   */
+  public sourceKey = 'bolt';
+  public sourceLabel = '雷电弹体';
   /**
    * 雷链跳跃那一发的伤害。
    * 由 Player 按「主弹 × 60% + 等级固定加成」算好后传入；

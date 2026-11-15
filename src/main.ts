@@ -10,17 +10,9 @@ import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { CodexScene } from './scenes/CodexScene';
-import { ArenaScene } from './scenes/ArenaScene';
-import { ArenaShopScene } from './scenes/ArenaShopScene';
-import { ArenaVictoryScene } from './scenes/ArenaVictoryScene';
-import { ArenaDefeatScene } from './scenes/ArenaDefeatScene';
-import { ArenaCharSelectScene } from './scenes/ArenaCharSelectScene';
 import { RENDER_SCALE } from './utils/render';
 
-/** 世界尺寸（大地图，9倍于视口） */
-export const WORLD_W = 2880;
-export const WORLD_H = 1620;
-/** 视口尺寸（横屏基准） */
+/** 视口尺寸（横屏基准；主线地图常量在 GameScene 内） */
 export const VIEW_W = 960;
 export const VIEW_H = 540;
 
@@ -77,7 +69,7 @@ const config: Phaser.Types.Core.GameConfig = {
     antialias: true,
     pixelArt: false,
   },
-  scene: [BootScene, MenuScene, CodexScene, GameScene, UIScene, GameOverScene, ArenaCharSelectScene, ArenaScene, ArenaShopScene, ArenaVictoryScene, ArenaDefeatScene],
+  scene: [BootScene, MenuScene, CodexScene, GameScene, UIScene, GameOverScene],
 };
 
 const game = new Phaser.Game(config);

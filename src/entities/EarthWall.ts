@@ -101,6 +101,9 @@ export class EarthWall extends Phaser.Physics.Arcade.Sprite {
   public damage: number;
   /** 接触伤害计时（秒）；生成那一下已有落地伤害，所以首跳从 1 秒后开始 */
   public damageTimer = 1;
+  /** 法术身份：接触伤害归到「厚土壁垒」名下，由生成方赋值 */
+  public sourceKey: string | null = null;
+  public sourceLabel: string | null = null;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, duration: number,

@@ -9,6 +9,9 @@
 /** 投射物默认判定半径（纹理 1×1，半径即判定圈） */
 export const BASE_PROJECTILE_HIT_RADIUS = 8;
 
+/** 焚血符施法消耗：当前生命的 15%（原 8%），卡面与 planSpell 兜底共用 */
+export const SACRIFICE_HP_COST_RATIO = 0.15;
+
 /**
  * 定身寒针的伤害判定半径：基础 8 → 14.4（+80%）→ **18.72（再 +30%）**。
  * 冰针本体只有几像素宽、飞行速度 1500，判定过小会直接从怪身上"穿过去"。
@@ -77,6 +80,12 @@ export const FROST_TRAIL = {
 export const MIRROR_BLADE = {
   /** 触发偏转时，本次命中伤害的倍率（0.5 = 减半） */
   damageTakenMul: 0.5,
+  /**
+   * 化镜为刃每叠一层，反弹飞剑的伤害系数额外增加量。
+   * Lv.1 仍是卡面 `damageMul`（1.6），Lv.n 为 `1.6 + (n-1) × 0.6`。
+   * 叠加对 `getSpellDamage` 生效，面板与实伤共用这一处。
+   */
+  stackDamageBonus: 0.6,
   /**
    * 进化后，触发偏转的这一发伤害倍率（0 = 完全免伤）。
    *

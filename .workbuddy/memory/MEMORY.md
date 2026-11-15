@@ -49,3 +49,23 @@
 
 ## 行尾（脚本改写前先看这条）
 CRLF：`GameScene`/`ArenaScene`/`SpellProjectile`/`UpgradeSystem`/`Player`/`CodexScene`/`ArenaPlayer`/`UIScene`/`colors` —— 只用 Edit 或 Python `newline=''`（`read_bytes/write_bytes` 最安全）。纯 LF：`SpellRuntime`/`SpellConstants`/`SwordSpirit`/`EnvoyTuning`。
+
+## 伤害统计（2026-11-15 完成；方案与验收见 docs/老雷幸存者-伤害统计实现方案.md）
+- 六类互斥，之和 = 总伤害：普通攻击 / 雷链 / 五行法术 / 法宝 / 先天灵宝 / 其他·派生。
+- 「法宝伤害」只指能直接造成伤害的稀有特效（斩妖符、雷劫符、灭世雷劫、万剑游匣等），**不记录法宝 damageMul 加成贡献**。
+- 「普通攻击」只指弹体直击 + 开火电弧；磁暴、磁场光环、雷链都不算。
+- 口径取**实际造成的伤害**（过完相克/防御/减伤后，`min(amount, hpBefore)` 裁剪过量击杀）；秒杀按剩余 hp 折算，直伤与削上限按实际血量变化记。
+- 按**发射通道**判类；来源随对象/回调携带（`Projectile`/`SpellProjectile.sourceTag`、场域、土墙、delayedCall），派生入口各自显式恢复 `spell`。
+- **阶段 6（明细钻取，待施工）口径**：五行反应改判到 `other/reaction`（**不再算 `spell`**）；派生归父法术（溅射→杀伐之斧、漩涡追伤→火焰漩涡、反震→罡气反震、引雷引爆→引雷印、寒针追伤→定身寒针、寒潭附加→残影寒潭、飞剑→化镜为刃、土墙→厚土壁垒、聚引场/草根汲取/巨门化暗各归自身）；进化按 `SpellDef.id` 天然合并；DoT 合并为「持续伤害」一项；UI 是二层钻取不是手风琴。
+- 阶段 6 数据层：明细槽位用 `Float64Array(96)`，`setTag` 返回 `TagSnapshot`（number 编码 tag+槽位），`recordRaw` 仍只做数组索引+浮点加；中毒 DoT（5 实体每帧）走 `registerDetail` 预注册槽位 + `setTagSlot`，禁止在高频路径做字符串 `Map` 查找。不变量从 1 条变 2 条：六类之和 = total，且**每类 = 该类明细之和**（未带 key 落 `unknown`）。
+- 埋点唯一入口 `DamageStats.recordRaw`（实体 `hp -=` 前）；六类明细绘制唯一入口 `ui/DamageBreakdown`，局内与战后面板共用，不得各写一套。
+- **明细钻取的 UI 入口唯一**：`ui/DamagePanelView` 管「总览 ↔ 明细」切页、几何遮罩滚动与监听清理；宿主（UIScene / GameOverScene）只负责建/关 `PanelFrame` 并在关闭时 `dispose()`。不要在场景里各写一套切页逻辑。
+- 明细 key：法术用 `SpellDef.id`、法宝用 `Treasure.id`、灵宝用 `SpiritTreasureId`、派生用固定 key（`reaction`/`dot`/`storm`/`aura`/`shield_reflect`），兜底 `unknown`。**不要按显示名做 key**，改文案会把统计拆成两项。
+- 生命周期：`GameScene.create()` reset + enable、`shutdown` disable；竞技场不接入；重开一局必须归零。
+- 已知坑：`ScenePlugin.pause/resume` 排队到下一次 `SceneManager.update`，无头测试需 `scene.processQueue()`；静默战场要同时设 `attackSpeed=0` 与 `player.attackTimer=1e9`。
+
+## 论星武会已归档（2026-11-15）
+`archive/arena/{scenes,entities,systems}` 存 11 个 Arena 专属文件，不在 `src/`、不参与编译与打包；
+`main.ts` 只注册 6 个主线场景，`MenuScene` 地图卡只保留「东南山脉」。共享层仍保留
+`SaveSystem` 的 arena 字段、`SpellRuntime.ARENA_SPELL_TUNING`（无引用）与菜单武会战绩行，
+以兼容旧存档并支持原样恢复。改这些共享模块前先看 `archive/arena` 里的对应实现。

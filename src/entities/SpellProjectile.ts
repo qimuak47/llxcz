@@ -12,6 +12,7 @@ import { WORLD_DEPTH } from '../utils/depth';
 import { boltAuraTexture } from '../systems/SpellFx';
 
 import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS, BOUNCE_SWORD } from '../systems/SpellConstants';
+import type { DamageSource } from '../systems/DamageStats';
 
 /** 投射物默认的圆形判定半径（纹理 1×1，半径即判定半径） */
 const BASE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS;
@@ -50,6 +51,24 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public fromEnemy = false;
   /** 发射者。混战中用于避免命中自己 */
   public ownerEnemy: object | null = null;
+  /**
+   * 伤害统计的来源分类，随弹体对象走。
+   *
+   * 必须随对象携带而不是在命中时读「当前上下文」：弹体在生成后若干帧才结算，
+   * 那时发射栈早已出栈。默认 `spell`（五行法术），法宝特效生成的飞剑
+   * （万剑游匣，见 `GameScene.triggerTreasureSpecial`）由生成方改成 `treasure`；
+   * 偏转/镜像分裂出来的己方弹体回到 `spell`（见 `deflect`）。
+   */
+  public sourceTag: DamageSource = 'spell';
+  /**
+   * 明细 key / 显示名，随对象走。
+   *
+   * `null` = 不细分，命中时落该类「未分类」——敌方弹体与死代码通道保持 null；
+   * 玩家法术弹体由 `applySpellEffect` 从 `effect.spellId/spellName` 赋值，
+   * 万剑游匣用 `t.id/t.name`，化镜为刃在 `deflect` 时重写。
+   */
+  public sourceKey: string | null = null;
+  public sourceLabel: string | null = null;
 
   // --- 视觉类型 ---
   public isFlame = false;
@@ -491,6 +510,9 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.canceled = false;
     this.life = 2.0;
     this.damage = damage;
+    // 偏转是「化镜为刃」这个法术在打出去：伤害来源改成玩家法术，
+    // 不保留敌方弹体原本的归属（否则这一发的战果既不算玩家的，也没人认领）。
+    this.sourceTag = 'spell';
 
     // 敌方弹体自带的减益不再有意义（这些字段是「命中玩家时挂什么」，飞回去打敌人时会打到同类身上）
     this.applyPoisonOnHit = false;
@@ -547,9 +569,10 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     }
     // 火球：命中生成漩涡
     if (this.isFireball) {
+      // 身份随弹体传给漩涡：火球与漩涡是两个对象，但伤害都算「火焰漩涡」的。
       this.scene.events.emit('spawn-fire-vortex', this.x, this.y,
         this.vortexRange ?? 100, this.vortexDuration ?? 4, this.vortexDps ?? 10,
-        this.vortexEvolved);
+        this.vortexEvolved, this.sourceKey, this.sourceLabel);
       this.destroy();
       return true;
     }

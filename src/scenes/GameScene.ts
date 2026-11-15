@@ -49,7 +49,10 @@ import { checkSynthesizable, executeSynthesis, RECIPES, Recipe } from '../system
 import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
-import { levelAuraScale, xpNeededAtLevel } from '../systems/PlayerGrowth';
+import { damageStats } from '../systems/DamageStats';
+import {
+  levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION,
+} from '../systems/PlayerGrowth';
 import {
   enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale,
   tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp,
@@ -72,7 +75,10 @@ import {
 import { createShopPanel, createSectionTitle, createShopButton } from '../ui/ShopPanel';
 import { glyphTexture } from '../ui/Glyphs';
 import { wrapByChars, COIN_NAME } from '../utils/format';
-import { WORLD_W, WORLD_H } from '../main';
+
+/** 主线地图尺寸：放在使用侧，避免入口 main.ts 与 GameScene 互相导入 */
+const WORLD_W = 2880;
+const WORLD_H = 1620;
 
 /** 商店初始价格（灵钱） */
 const SHOP_COST_INIT = 8;
@@ -86,10 +92,6 @@ const SHOP_SPAWN_INTERVAL = 25;
 const SHOP_SPAWN_INTERVAL_MAX = 60;
 /** 每在普通坊市消费一次，后续刷新间隔增加（秒） */
 const SHOP_BUY_INTERVAL_PENALTY = 1;
-/** 氪命爆种持续时间（秒） */
-const MAGNETIC_BURST_DURATION = 15;
-/** 氪命爆种冷却时间（秒） */
-const MAGNETIC_BURST_COOLDOWN = 45;
 /** 氪命爆种扣除的生命比例 */
 const MAGNETIC_BURST_COST_RATIO = 0.5;
 /**
@@ -550,6 +552,10 @@ export class GameScene extends Phaser.Scene {
     const H = WORLD_H;
 
     // 重置状态
+    // 伤害统计：每局独立。必须先清零再启用 —— 上一局结算快照已随 scene.start 传走，
+    // 这里清的是模块级单例；竞技场不会走到 create，enabled 保持关闭。
+    damageStats.reset();
+    damageStats.setEnabled(true);
     this.stats = createInitialStats();
     this.takenUpgrades = {};
     this.level = 1;
@@ -676,6 +682,9 @@ export class GameScene extends Phaser.Scene {
     // 且该异常会中断同一 resize 事件里其它监听器（例如菜单的重排）。
     this.scale.on('resize', this.onViewportResize);
     this.events.once('shutdown', () => {
+      // 统计只属于当前主线局：场景关闭后立即停写，避免结算页 / 菜单期间
+      // 仍有残留回调或其它场景误写到这份单例。数值本身保留到下一局 create 再清零。
+      damageStats.setEnabled(false);
       this.scale.off('resize', this.onViewportResize);
       // 卸载本场景注册的自定义事件，避免场景已关闭仍被外部 emit 唤起
       for (const evt of CUSTOM_SCENE_EVENTS) {
@@ -1055,16 +1064,23 @@ export class GameScene extends Phaser.Scene {
       const consumed = p.onHit(e, allEnemies);
       if (consumed) return;  // 已命中过，不再造成伤害
       // 造成伤害（普通攻击无五行，倍率1.0）
-      const dead = e.takeDamage(p.damage);
-      this.onEnemyHit(e, COLORS.LIGHTNING);
-      // 进化（引雷印）：普通攻击也叠一层引雷
-      this.applyBasicAttackThunderMark(e);
-      if (dead) {
-        this.onEnemyDeath(e);
-        return;
+      // 来源分类随弹体走；退出时恢复进入前的标签，避免污染紧随其后的 DoT / 光环结算。
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        const dead = e.takeDamage(p.damage);
+        this.onEnemyHit(e, COLORS.LIGHTNING);
+        // 进化（引雷印）：普通攻击也叠一层引雷
+        this.applyBasicAttackThunderMark(e);
+        if (dead) {
+          this.onEnemyDeath(e);
+        } else {
+          // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+          // （它内部会自行改回 `spell`，所以必须留在本段标签作用域内）
+          this.applyVortexBasicBonus(e);
+        }
+      } finally {
+        damageStats.restoreTag(prevTag);
       }
-      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-      this.applyVortexBasicBonus(e);
     });
 
     // 投射物 vs 弟子（精英怪）
@@ -1073,11 +1089,16 @@ export class GameScene extends Phaser.Scene {
       const d = disc as Disciple;
       const consumed = p.onHit(d as any, []);
       if (consumed) return;  // 已命中过，不再造成伤害
-      const dead = d.takeDamage(p.damage);
-      this.onEnemyHit(d as any, COLORS.LIGHTNING);
-      if (dead) { this.onDiscipleDeath(d); return; }
-      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-      this.applyVortexBasicBonus(d);
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        const dead = d.takeDamage(p.damage);
+        this.onEnemyHit(d as any, COLORS.LIGHTNING);
+        if (dead) this.onDiscipleDeath(d);
+        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+        else this.applyVortexBasicBonus(d);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 投射物 vs 神使
@@ -1086,12 +1107,17 @@ export class GameScene extends Phaser.Scene {
       const e = env as Envoy;
       const consumed = p.onHit(e as any, []);
       if (consumed) return;
-      e.setAttackElement('none');
-      const dead = e.takeDamage(p.damage);
-      this.onEnemyHit(e as any, COLORS.LIGHTNING);
-      if (dead) { this.onEnvoyDeath(); return; }
-      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-      this.applyVortexBasicBonus(e);
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        e.setAttackElement('none');
+        const dead = e.takeDamage(p.damage);
+        this.onEnemyHit(e as any, COLORS.LIGHTNING);
+        if (dead) this.onEnvoyDeath();
+        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+        else this.applyVortexBasicBonus(e);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 五行法术投射物 vs 神使
@@ -1102,11 +1128,16 @@ export class GameScene extends Phaser.Scene {
       const consumed = p.onHit(e as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
-      e.setAttackElement(p.element);
-      const dead = e.takeDamage(p.damage * mul, false, this.pierceOpts(p));
-      if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element);
-      if (dead) this.onEnvoyDeath();
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        e.setAttackElement(p.element);
+        const dead = e.takeDamage(p.damage * mul, false, this.pierceOpts(p));
+        if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
+        this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element);
+        if (dead) this.onEnvoyDeath();
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 五行法术投射物 vs 敌人（跳过敌方投射物）
@@ -1121,21 +1152,25 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
       const finalDmg = p.damage * mul;
-      const dead = e.takeDamage(finalDmg, false, false, this.pierceOpts(p));
-      if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
-      if (dead) {
-        this.onEnemyDeath(e);
-        return;
-      }
-      // 进化（定身寒针）：打已经定身的目标，追加一次同额寒针伤害
-      if (wasRooted) {
-        const extraDead = e.takeDamage(finalDmg);
+      // 法术弹体默认 `spell`；万剑游匣的飞剑带着 `treasure` 生成，命中时照它自己的分类记。
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        const dead = e.takeDamage(finalDmg, false, false, this.pierceOpts(p));
+        if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
         this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
-        this.emitFloatText(e.x, e.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
-          size: 12, life: 0.6, vy: -42,
-        });
-        if (extraDead) this.onEnemyDeath(e);
+        if (dead) {
+          this.onEnemyDeath(e);
+        } else if (wasRooted) {
+          // 进化（定身寒针）：打已经定身的目标，追加一次同额寒针伤害
+          const extraDead = e.takeDamage(finalDmg);
+          this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
+          this.emitFloatText(e.x, e.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
+            size: 12, life: 0.6, vy: -42,
+          });
+          if (extraDead) this.onEnemyDeath(e);
+        }
+      } finally {
+        damageStats.restoreTag(prevTag);
       }
     });
 
@@ -1147,10 +1182,15 @@ export class GameScene extends Phaser.Scene {
       const consumed = p.onHit(d as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, d.element);
-      const dead = d.takeDamage(p.damage * mul, false, false, this.pierceOpts(p));
-      if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element);
-      if (dead) this.onDiscipleDeath(d);
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        const dead = d.takeDamage(p.damage * mul, false, false, this.pierceOpts(p));
+        if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
+        this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element);
+        if (dead) this.onDiscipleDeath(d);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 敌人 vs 玩家（接触伤害 - 修复版）
@@ -1233,11 +1273,16 @@ export class GameScene extends Phaser.Scene {
       const a = anc as Ancestor;
       const consumed = p.onHit(a as any, []);
       if (consumed) return;
-      const dead = a.takeDamage(p.damage);
-      this.onEnemyHit(a as any, COLORS.LIGHTNING);
-      if (dead) { this.onAncestorDeath(a); return; }
-      // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-      this.applyVortexBasicBonus(a);
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        const dead = a.takeDamage(p.damage);
+        this.onEnemyHit(a as any, COLORS.LIGHTNING);
+        if (dead) this.onAncestorDeath(a);
+        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
+        else this.applyVortexBasicBonus(a);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 五行法术投射物 vs 老祖
@@ -1248,10 +1293,15 @@ export class GameScene extends Phaser.Scene {
       const consumed = p.onHit(a as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, a.element);
-      const dead = a.takeDamage(p.damage * mul, false, false, this.pierceOpts(p));
-      if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
-      this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element);
-      if (dead) this.onAncestorDeath(a);
+      const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+      try {
+        const dead = a.takeDamage(p.damage * mul, false, false, this.pierceOpts(p));
+        if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
+        this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element);
+        if (dead) this.onAncestorDeath(a);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 神之手 vs 玩家投射物（动态检测，神之手不是 group）
@@ -1416,11 +1466,18 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 雷链伤害
+    // 注意：本事件是在 `Projectile.onHit` 里同步 emit 的，此刻外层正处在普攻的
+    // `basic` 标签内 —— 必须显式改成 `chain`，否则雷链会被算成普通攻击。
     this.events.on('chain-damage', (target: Enemy, dmg: number) => {
       if (!target.active) return;
-      const dead = target.takeDamage(dmg);
-      this.onEnemyHit(target);
-      if (dead) this.onEnemyDeath(target);
+      const prevTag = damageStats.setTag('chain', 'chain', '雷链');
+      try {
+        const dead = target.takeDamage(dmg);
+        this.onEnemyHit(target);
+        if (dead) this.onEnemyDeath(target);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // 磁暴
@@ -1748,8 +1805,22 @@ export class GameScene extends Phaser.Scene {
 
     // ===== 法术世界效果（SpellRuntime → 场景落地）=====
     // 审计后：法术分发统一在 SpellRuntime.planSpell（按 type），场景只按 effect.kind 落地。
+    //
+    // 伤害统计的 `spell` 边界就在这里：一次 events 同步落地的一整批效果（含范围伤害、
+    // 神之手、游龙、印记反应）都算五行法术。脱离这条同步栈的伤害 —— 法术生成的弹体、
+    // 土墙、火焰漩涡、聚引场、延迟落雷、引雷引爆 —— 各自在结算处恢复 `spell`。
+    // 法宝 / 灵宝的同步特效走它们自己的边界，不继承这里。
     this.events.on('spell-effects', (effects: WorldSpellEffect[]) => {
-      this.applySpellEffects(effects);
+      // 同一批发出的效果必然属于同一发法术，取批首身份即可（剑灵在 emit 时
+      // 也把身份补进了 payload）。缺身份时落该类「未分类」，不会破坏
+      // 「每类 = 该类明细之和」这条不变量。
+      const head = effects[0];
+      const prevTag = damageStats.setTag('spell', head?.spellId, head?.spellName);
+      try {
+        this.applySpellEffects(effects);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     });
 
     // ===== 商店五行法术事件 =====
@@ -2028,17 +2099,24 @@ export class GameScene extends Phaser.Scene {
         ...this.disciples.getChildren() as Disciple[],
         ...this.envoys.getChildren() as Envoy[],
       ];
-      for (const e of allEnemies) {
-        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-        if (dist < 80) {
-          const dead = e.takeDamage(dmg);
-          this.onEnemyHit(e as any, ELEMENT_COLORS.earth, 1.0, 'earth');
-          if (dead) {
-            if (e instanceof Enemy) this.onEnemyDeath(e);
-            else if (e instanceof Disciple) this.onDiscipleDeath(e);
-            else if (e instanceof Envoy) this.onEnvoyDeath();
+      // 口径：护盾反弹属于「其他·派生」（它不是玩家主动打出的法术）。
+      // 显式设置 —— 反弹由 Player.takeDamage 触发，可能发生在某段带标签的调用栈里。
+      const prevTag = damageStats.setTag('other', 'shield_reflect', '护盾反弹');
+      try {
+        for (const e of allEnemies) {
+          const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
+          if (dist < 80) {
+            const dead = e.takeDamage(dmg);
+            this.onEnemyHit(e as any, ELEMENT_COLORS.earth, 1.0, 'earth');
+            if (dead) {
+              if (e instanceof Enemy) this.onEnemyDeath(e);
+              else if (e instanceof Disciple) this.onDiscipleDeath(e);
+              else if (e instanceof Envoy) this.onEnvoyDeath();
+            }
           }
         }
+      } finally {
+        damageStats.restoreTag(prevTag);
       }
       // 反弹特效
       const ring = this.add.circle(x, y, 80, ELEMENT_COLORS.earth, 0.3)
@@ -2056,11 +2134,15 @@ export class GameScene extends Phaser.Scene {
     // 生成火焰漩涡
     this.events.on('spawn-fire-vortex', (
       x: number, y: number, range: number, duration: number, dps: number, evolved?: boolean,
+      sourceKey?: string | null, sourceLabel?: string | null,
     ) => {
       // range 已包含法宝范围加成，漩涡的作用半径与视觉都按它生成
       const vortex = new FireVortex(this, x, y, duration, dps, 'fire', this.emitParticle, range);
       // 进化标记跟着「这一次施法」走：普攻追加火伤只对进化后生成的漩涡生效
       vortex.evolved = evolved === true;
+      // 漩涡的持续伤害记在「火焰漩涡」这个法术名下，身份由火球弹体带过来
+      vortex.sourceKey = sourceKey ?? null;
+      vortex.sourceLabel = sourceLabel ?? null;
       this.fireVortices.add(vortex);
       // 起手：爆闪 + 冲击环 + 抛射余烬（原先只是一个描边圆硬扩散）
       spawnVortexBurst(this, this.emitParticle, x, y, range, 'fire');
@@ -2854,14 +2936,21 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 范围伤害
-    // 遍历快照：命中致死会 destroy 并从组里移除（见 snapshotOf 注释）
-    for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-      const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-      if (dist < range) {
-        const dead = e.takeDamage(dmg);
-        this.onEnemyHit(e);
-        if (dead) this.onEnemyDeath(e);
+    // 口径：磁暴既不是普攻弹体也不是雷链，归「其他·派生」。显式设置而不是依赖
+    // 默认值 —— `player-storm` 可能在某段已带标签的调用栈里被 Player emit。
+    const prevTag = damageStats.setTag('other', 'storm', '磁暴');
+    try {
+      // 遍历快照：命中致死会 destroy 并从组里移除（见 snapshotOf 注释）
+      for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
+        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
+        if (dist < range) {
+          const dead = e.takeDamage(dmg);
+          this.onEnemyHit(e);
+          if (dead) this.onEnemyDeath(e);
+        }
       }
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
     this.shakeSpell(120, 0.008);
   }
@@ -2936,6 +3025,9 @@ export class GameScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.vx, effect.vy,
           effect.damage, effect.element, effect.poisonRatio ?? 0, effect.poisonDuration ?? 0,
         );
+        // 法术身份随弹体走：命中在若干帧之后，那时 emit 栈早已出栈
+        proj.sourceKey = effect.spellId ?? null;
+        proj.sourceLabel = effect.spellName ?? null;
         // 回旋炎波：反弹次数 + 重复命中冷却。这两个字段缺省为 0，
         // 因此所有既有法术仍走原来的「永久去重 + 穿透数」路径。
         if (effect.bounces && effect.bounces > 0) {
@@ -2973,7 +3065,9 @@ export class GameScene extends Phaser.Scene {
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
           // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
-          afterDamage: effect.counterEvolved ? (e) => this.resolveCounterMark(e) : undefined,
+          afterDamage: effect.counterEvolved
+            ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
+            : undefined,
           bonusDamage: frostBonus,
         });
         // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
@@ -2996,6 +3090,7 @@ export class GameScene extends Phaser.Scene {
         this.damageCone(
           effect.x, effect.y, effect.angle, effect.halfAngle, effect.radius,
           effect.damage, effect.element, effect.evolved === true,
+          effect.spellId, effect.spellName,
         );
         this.shakeSpell(100, 0.008);
         break;
@@ -3008,6 +3103,8 @@ export class GameScene extends Phaser.Scene {
             Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
             effect.damage, effect.element, 0, 0,
           );
+          proj.sourceKey = effect.spellId ?? null;
+          proj.sourceLabel = effect.spellName ?? null;
           proj.freezeOnHit = true;
           proj.freezeDuration = effect.freezeDuration;
           proj.isIceNeedle = true;
@@ -3035,6 +3132,8 @@ export class GameScene extends Phaser.Scene {
             Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
             effect.damage, effect.element, 0, 0,
           );
+          proj.sourceKey = effect.spellId ?? null;
+          proj.sourceLabel = effect.spellName ?? null;
           // 默认穿透 3；不要写 1（见 SpellProjectile.onHit 的 hitSet 判定）。
           // 判定半径由 effect 带下来（VOLLEY.hitRadius），两场景同一口径。
           proj.setHitRadius(effect.hitRadius);
@@ -3053,6 +3152,9 @@ export class GameScene extends Phaser.Scene {
           const wall = new EarthWall(
             this, wx, wy, effect.duration, effect.charges, effect.damage, this.emitParticle,
           );
+          // 接触伤害在后续帧结算，身份随墙携带（归「厚土壁垒」）
+          wall.sourceKey = effect.spellId ?? null;
+          wall.sourceLabel = effect.spellName ?? null;
           this.earthWalls.add(wall);
           for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
             const dist = Phaser.Math.Distance.Between(wx, wy, e.x, e.y);
@@ -3072,6 +3174,8 @@ export class GameScene extends Phaser.Scene {
           this, effect.x, effect.y, effect.vx, effect.vy,
           effect.damage, effect.element, 0, 0,
         );
+        proj.sourceKey = effect.spellId ?? null;
+        proj.sourceLabel = effect.spellName ?? null;
         proj.isFireball = true;
         proj.isFireballVisual = true;
         proj.vortexRange = effect.radius;
@@ -3106,19 +3210,26 @@ export class GameScene extends Phaser.Scene {
               ...this.disciples.getChildren() as Disciple[],
               ...this.envoys.getChildren() as Envoy[],
             ];
+            // 草根汲取的每秒 tick 走计时器，不属于 spell-effects 的同步栈：
+            // 在回调边界恢复 `spell`，否则整段持续伤害会落进「其他·派生」。
+            const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
             let totalDmg = 0;
-            for (const e of allEnemies) {
-              const dist = Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y);
-              if (dist >= effect.radius) continue;
-              const mul = elementMultiplier(effect.element, e.element);
-              const hpBefore = e.hp;
-              const dead = e.takeDamage(effect.damage * mul);
-              totalDmg += Math.max(0, hpBefore - e.hp);
-              if (dead) {
-                if (e instanceof Enemy) this.onEnemyDeath(e);
-                else if (e instanceof Disciple) this.onDiscipleDeath(e);
-                else if (e instanceof Envoy) this.onEnvoyDeath();
+            try {
+              for (const e of allEnemies) {
+                const dist = Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y);
+                if (dist >= effect.radius) continue;
+                const mul = elementMultiplier(effect.element, e.element);
+                const hpBefore = e.hp;
+                const dead = e.takeDamage(effect.damage * mul);
+                totalDmg += Math.max(0, hpBefore - e.hp);
+                if (dead) {
+                  if (e instanceof Enemy) this.onEnemyDeath(e);
+                  else if (e instanceof Disciple) this.onDiscipleDeath(e);
+                  else if (e instanceof Envoy) this.onEnvoyDeath();
+                }
               }
+            } finally {
+              damageStats.restoreTag(prevTag);
             }
             if (totalDmg > 0) {
               const hpBefore = this.player.hp;
@@ -3232,12 +3343,18 @@ export class GameScene extends Phaser.Scene {
             onComplete: () => ring.destroy(),
           });
           // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 10 秒）
+          // 落雷延迟 1 秒执行，已不在 spell-effects 的同步栈内 —— 在回调边界恢复 `spell`。
           let darkKills = 0;
-          this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-            onKill: () => { darkKills++; },
-          });
-          this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-          this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
+          try {
+            this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+              onKill: () => { darkKills++; },
+            });
+            this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+            this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          } finally {
+            damageStats.restoreTag(prevTag);
+          }
           this.shakeSpell(100, 0.008);
           if (effect.evolved && darkKills > 0 && this.player?.active) {
             this.player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
@@ -3319,17 +3436,23 @@ export class GameScene extends Phaser.Scene {
         this.swordSpirits.summon(
           effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
           effect.maxCount, effect.evolved === true,
+          // 剑灵飞剑不经 planSpell，身份在这里随对象下发（供伤害明细归项）
+          effect.spellId ?? '', effect.spellName ?? '',
         );
         break;
       }
       case 'pullField': {
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
-        this.pullFields.push(new PullField(
+        const field = new PullField(
           this, effect.x, effect.y, effect.radius, effect.duration,
           effect.pull, effect.tangentMul, this.emitParticle,
           effect.dps, this.pullFieldDamage,
           effect.evolved === true,
-        ));
+        );
+        // 5 Hz tick 在后续帧结算，身份随场域携带（归「聚引场」）
+        field.sourceKey = effect.spellId ?? null;
+        field.sourceLabel = effect.spellName ?? null;
+        this.pullFields.push(field);
         break;
       }
     }
@@ -3340,18 +3463,25 @@ export class GameScene extends Phaser.Scene {
    * 场域是 5 Hz 的持续伤害，若每次 tick 都算一次「显式五行命中」，
    * 玩家只要站进场里就能白嫖满屏五行反应（见 `applyHitMarks` 的语义约束）。
    */
-  private pullFieldDamage = (t: PullTarget, amount: number): void => {
+  private pullFieldDamage = (t: PullTarget, amount: number, field: PullField): void => {
     const e = t as unknown as SpiritTarget & { isDead?: boolean; element?: Element };
     if (!e.active || e.isDead) return;
     const mul = elementMultiplier('water', e.element ?? 'none');
-    // 神使同属性吸收 / 五行减伤要读本次攻击的五行
-    if (e instanceof Envoy) e.setAttackElement('water');
-    const dead = e.takeDamage(amount * mul);
-    if (dead) {
-      if (e instanceof Enemy) this.onEnemyDeath(e);
-      else if (e instanceof Disciple) this.onDiscipleDeath(e);
-      else if (e instanceof Ancestor) this.onAncestorDeath(e);
-      else if (e instanceof Envoy) this.onEnvoyDeath();
+    // 聚引场的 5 Hz tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
+    // 所以来源要在这里恢复。它虽然是「场域」，但确实是聚引场这个法术在持续输出。
+    const prevTag = damageStats.setTag('spell', field.sourceKey ?? undefined, field.sourceLabel ?? undefined);
+    try {
+      // 神使同属性吸收 / 五行减伤要读本次攻击的五行
+      if (e instanceof Envoy) e.setAttackElement('water');
+      const dead = e.takeDamage(amount * mul);
+      if (dead) {
+        if (e instanceof Enemy) this.onEnemyDeath(e);
+        else if (e instanceof Disciple) this.onDiscipleDeath(e);
+        else if (e instanceof Ancestor) this.onAncestorDeath(e);
+        else if (e instanceof Envoy) this.onEnvoyDeath();
+      }
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
   };
 
@@ -3497,6 +3627,7 @@ export class GameScene extends Phaser.Scene {
   private damageCone(
     x: number, y: number, angle: number, halfAngle: number, radius: number,
     damage: number, element: Element, evolved = false,
+    sourceKey?: string, sourceLabel?: string,
   ): void {
     const all = [
       ...this.enemies.getChildren() as Enemy[],
@@ -3522,7 +3653,7 @@ export class GameScene extends Phaser.Scene {
         if (evolved) {
           const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
           const overkill = dealt - hpBefore;
-          if (overkill > 0.5) this.splashOverflow(e.x, e.y, overkill, element);
+          if (overkill > 0.5) this.splashOverflow(e.x, e.y, overkill, element, sourceKey, sourceLabel);
         }
         if (e instanceof Enemy) this.onEnemyDeath(e);
         else if (e instanceof Disciple) this.onDiscipleDeath(e);
@@ -3551,7 +3682,10 @@ export class GameScene extends Phaser.Scene {
    * 溅射量直接用溢出值（已经过防御的实际伤害），不再乘五行相克 ——
    * 再乘一次等于对同一份伤害做两次相克结算。
    */
-  private splashOverflow(x: number, y: number, amount: number, element: Element): void {
+  private splashOverflow(
+    x: number, y: number, amount: number, element: Element,
+    sourceKey?: string, sourceLabel?: string,
+  ): void {
     const r = EVOLVED.axeOverflowRadius;
     const color = ELEMENT_COLORS[element];
     // 表现：一圈快速扩散的冲击环 + 中心飘字（400 半径接近半个屏幕，必须给反馈）
@@ -3572,22 +3706,29 @@ export class GameScene extends Phaser.Scene {
       ...this.envoys.getChildren() as Envoy[],
       ...this.ancestors.getChildren() as Ancestor[],
     ];
-    for (const e of this.snapshotOf(all)) {
-      if (!e.active) continue;
-      if ((e as unknown as { isDead?: boolean }).isDead) continue;
-      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
-      const dead = e.takeDamage(amount);
-      this.onEnemyHit(e as unknown as Enemy, color, 1, element);
-      if (dead) {
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
+    // 溢出溅射由杀伐之斧派生，即便调用栈已回到别的标签，也必须记 `spell`。
+    // 明细归父法术，身份沿 damageCone 透传下来。
+    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
+    try {
+      for (const e of this.snapshotOf(all)) {
+        if (!e.active) continue;
+        if ((e as unknown as { isDead?: boolean }).isDead) continue;
+        if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+        const dead = e.takeDamage(amount);
+        this.onEnemyHit(e as unknown as Enemy, color, 1, element);
+        if (dead) {
+          if (e instanceof Enemy) this.onEnemyDeath(e);
+          else if (e instanceof Disciple) this.onDiscipleDeath(e);
+          else if (e instanceof Ancestor) this.onAncestorDeath(e);
+          else if (e instanceof Envoy) this.onEnvoyDeath();
+        }
       }
-    }
-    if (this.godHand && this.godHand.active && !this.godHand.isDead
-      && Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y) < r) {
-      this.godHand.takeDamage(amount);
+      if (this.godHand && this.godHand.active && !this.godHand.isDead
+        && Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y) < r) {
+        this.godHand.takeDamage(amount);
+      }
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
   }
 
@@ -3599,11 +3740,13 @@ export class GameScene extends Phaser.Scene {
    * 那是对同一次攻击的另一种结算，两边都加等于一次普攻吃两倍。
    */
   private applyVortexBasicBonus(e: SpiritTarget): void {
-    let inside = false;
+    // 命中多个漩涡时只归一个明细项 —— 它们都属于「火焰漩涡」这个法术，
+    // key 相同，取任意一个都不影响统计；这里取第一个命中的，避免多一次遍历。
+    let inside: FireVortex | null = null;
     for (const v of this.fireVortices.getChildren() as FireVortex[]) {
       if (!v.active || v.kind !== 'fire' || !v.evolved) continue;
       if (Phaser.Math.Distance.Between(v.x, v.y, e.x, e.y) <= v.radius) {
-        inside = true;
+        inside = v;
         break;
       }
     }
@@ -3612,13 +3755,20 @@ export class GameScene extends Phaser.Scene {
     const base = this.player.stats.damage * EVOLVED.vortexBasicAttackMul;
     const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
     const mul = elementMultiplier('fire', targetEl);
-    const dead = e.takeDamage(base * mul);
-    this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.fire, mul, 'fire');
-    if (dead) {
-      if (e instanceof Enemy) this.onEnemyDeath(e);
-      else if (e instanceof Disciple) this.onDiscipleDeath(e);
-      else if (e instanceof Ancestor) this.onAncestorDeath(e);
-      else if (e instanceof Envoy) this.onEnvoyDeath();
+    // 这一发是「漩涡进化追加的火行伤害」，不是弹体本体：调用点在普攻的 `basic`
+    // 标签内，必须显式改成 `spell`，否则会被算成普通攻击。明细归「火焰漩涡」。
+    const prevTag = damageStats.setTag('spell', inside.sourceKey ?? undefined, inside.sourceLabel ?? undefined);
+    try {
+      const dead = e.takeDamage(base * mul);
+      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.fire, mul, 'fire');
+      if (dead) {
+        if (e instanceof Enemy) this.onEnemyDeath(e);
+        else if (e instanceof Disciple) this.onDiscipleDeath(e);
+        else if (e instanceof Ancestor) this.onAncestorDeath(e);
+        else if (e instanceof Envoy) this.onEnvoyDeath();
+      }
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
   }
 
@@ -3649,24 +3799,34 @@ export class GameScene extends Phaser.Scene {
    * 顺序不能反：先叠的话本发自己挂的那层会被算进追伤，等于每层白送 500。
    * 追伤是独立乘区，不二次挂五行印记，也不叠罡气印记。
    */
-  private resolveCounterMark(e: SpiritTarget): boolean {
+  private resolveCounterMark(
+    e: SpiritTarget, sourceKey?: string, sourceLabel?: string,
+  ): boolean {
     if ((e as unknown as { isDead?: boolean }).isDead) return false;
     const prev = this.counterMarks.get(e)?.stacks ?? 0;
-    if (prev > 0) {
-      const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
-      if (e instanceof Envoy) e.setAttackElement('metal');
-      const dead = e.takeDamage(prev * EVOLVED.counterMarkDamagePerStack * mul);
-      if (dead) {
-        this.counterMarks.delete(e);
-        return true;
+    // 追伤由法术命中派生（`damageInRadius` 的 afterDamage 回调），归五行法术；
+    // 显式恢复标签，避免"法术的追伤被记到触发它的那一发法宝/普攻上"。
+    // 明细归父法术（罡气反震），身份由 aoe 效果带下来。
+    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
+    try {
+      if (prev > 0) {
+        const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
+        if (e instanceof Envoy) e.setAttackElement('metal');
+        const dead = e.takeDamage(prev * EVOLVED.counterMarkDamagePerStack * mul);
+        if (dead) {
+          this.counterMarks.delete(e);
+          return true;
+        }
       }
+      // 层数上限 10，每次命中刷新 5 秒（不是每层单独计时，否则永远叠不满）
+      this.counterMarks.set(e, {
+        stacks: Math.min(EVOLVED.counterMarkMaxStacks, prev + 1),
+        timer: EVOLVED.counterMarkDuration,
+      });
+      return false;
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
-    // 层数上限 10，每次命中刷新 5 秒（不是每层单独计时，否则永远叠不满）
-    this.counterMarks.set(e, {
-      stacks: Math.min(EVOLVED.counterMarkMaxStacks, prev + 1),
-      timer: EVOLVED.counterMarkDuration,
-    });
-    return false;
   }
 
   /**
@@ -3911,22 +4071,31 @@ export class GameScene extends Phaser.Scene {
       picked = others;
     }
 
-    for (const v of [target, ...picked]) {
-      if (!v.active || v.isDead) continue;
-      let dead = false;
-      if (damage > 0) {
-        dead = v.takeDamage(damage);
-        this.onEnemyHit(v, color, 1.0);
+    // 五行反应是「命中派生」的独立乘区，归「其他·派生」并单列一项（阶段 6 口径）。
+    // 即使触发它的是一发法宝飞剑，反应也不挂在法宝名下 —— 它既不是法宝特效本身，
+    // 也不属于某一个具体法术（普攻、法术、法宝都可能触发），单列最透明。
+    // 整段一次 set/restore，不在逐目标循环内设标签。
+    const prevTag = damageStats.setTag('other', 'reaction', '五行反应');
+    try {
+      for (const v of [target, ...picked]) {
+        if (!v.active || v.isDead) continue;
+        let dead = false;
+        if (damage > 0) {
+          dead = v.takeDamage(damage);
+          this.onEnemyHit(v, color, 1.0);
+        }
+        if (def.rootDuration !== undefined) v.applySlow(0, def.rootDuration);
+        else if (def.slow) v.applySlow(def.slow.mul, def.slow.duration);
+        if (def.knockback) {
+          const a = Phaser.Math.Angle.Between(cx, cy, v.x, v.y);
+          v.applyKnockback(Math.cos(a) * def.knockback, Math.sin(a) * def.knockback);
+        }
+        if (def.burnRatio) v.applyPoison(v.maxHp * def.burnRatio, def.burnDuration ?? 3);
+        if (def.rust) this.applyRust(v);
+        if (dead) this.onEnemyDeath(v);
       }
-      if (def.rootDuration !== undefined) v.applySlow(0, def.rootDuration);
-      else if (def.slow) v.applySlow(def.slow.mul, def.slow.duration);
-      if (def.knockback) {
-        const a = Phaser.Math.Angle.Between(cx, cy, v.x, v.y);
-        v.applyKnockback(Math.cos(a) * def.knockback, Math.sin(a) * def.knockback);
-      }
-      if (def.burnRatio) v.applyPoison(v.maxHp * def.burnRatio, def.burnDuration ?? 3);
-      if (def.rust) this.applyRust(v);
-      if (dead) this.onEnemyDeath(v);
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
 
     this.emitFloatText(cx, cy - 40, def.name, color, { size: 14, life: 0.9, vy: -38 });
@@ -3954,13 +4123,21 @@ export class GameScene extends Phaser.Scene {
     // 这样面板上标什么五行，落地就是什么五行。
     const mul = elementMultiplier(spell.element, e.element);
     const damage = base * (spell.damageMul ?? 0.4) * stacks * mul;
-    const dead = e.takeDamage(damage);
-    // 青雷：不用 `COLORS.LIGHTNING`（玩家放电的亮黄），否则同屏分不清哪道是引雷炸的
-    this.onEnemyHit(e, COLORS.JADE_LIGHTNING);
-    this.emitFloatText(e.x, e.y - 44, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
-      size: 14, life: 0.8, vy: -40,
-    });
-    if (dead) this.onEnemyDeath(e);
+    // 引爆发生在每帧的敌人更新循环里（见 update 的 consumeThunderMark 调用点），
+    // 早已脱离 spell-effects 的同步栈 —— 必须在这里恢复 `spell`。
+    // 明细归「引雷印」本身（spell 就是查出来的那个法术定义）。
+    const prevTag = damageStats.setTag('spell', spell.id, spell.name);
+    try {
+      const dead = e.takeDamage(damage);
+      // 青雷：不用 `COLORS.LIGHTNING`（玩家放电的亮黄），否则同屏分不清哪道是引雷炸的
+      this.onEnemyHit(e, COLORS.JADE_LIGHTNING);
+      this.emitFloatText(e.x, e.y - 44, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
+        size: 14, life: 0.8, vy: -40,
+      });
+      if (dead) this.onEnemyDeath(e);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
 
     // 传导：向 160 px 内最近的若干个「尚未挂引雷印」的妖兽各传 1 层。
     // 跳过「已挂印」的目标是为了保证链条一定收敛（否则 A→B→A 会无限来回）。
@@ -4023,18 +4200,25 @@ export class GameScene extends Phaser.Scene {
     if (!picked.target) return;
 
     const target = picked.target;
-    // 神之手自带不屈与减伤，死亡由它自己接管，这里不接死亡回调（与其它伤害点一致）
-    if (target instanceof GodHand) {
-      target.takeDamage(dmg);
-      return;
+    // 口径：开火电弧属于普通攻击（方案 3.3）。显式设置 —— 它由 Player 在
+    // `player-attack-fx` 里 emit，而那次 emit 可能发生在某段带标签的调用栈内。
+    const prevTag = damageStats.setTag('basic', 'arc', '开火电弧');
+    try {
+      // 神之手自带不屈与减伤，死亡由它自己接管，这里不接死亡回调（与其它伤害点一致）
+      if (target instanceof GodHand) {
+        target.takeDamage(dmg);
+        return;
+      }
+      const dead = target.takeDamage(dmg);
+      this.onEnemyHit(target as unknown as Enemy, COLORS.LIGHTNING);
+      if (!dead) return;
+      if (target instanceof Disciple) this.onDiscipleDeath(target);
+      else if (target instanceof Ancestor) this.onAncestorDeath(target);
+      else if (target instanceof Envoy) this.onEnvoyDeath();
+      else this.onEnemyDeath(target as Enemy);
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
-    const dead = target.takeDamage(dmg);
-    this.onEnemyHit(target as unknown as Enemy, COLORS.LIGHTNING);
-    if (!dead) return;
-    if (target instanceof Disciple) this.onDiscipleDeath(target);
-    else if (target instanceof Ancestor) this.onAncestorDeath(target);
-    else if (target instanceof Envoy) this.onEnvoyDeath();
-    else this.onEnemyDeath(target as Enemy);
   }
 
   /**
@@ -4054,8 +4238,14 @@ export class GameScene extends Phaser.Scene {
     const damage = pl.consumeDeflectCharge();
     if (damage === null) return false;
     if (!p.deflect(damage)) return false;
+    // 偏转后的本体记在「化镜为刃」名下：身份从发起偏转的法术取，
+    // 不在场景里写死 id（法术 id 的单一来源在 UpgradeSystem）。
+    // 敌方弹体自己不带 key，若在这里不重写，这一发会落进「未分类」。
+    p.sourceTag = 'spell';
+    p.sourceKey = spell?.id ?? null;
+    p.sourceLabel = spell?.name ?? null;
     // 进化：反弹的飞剑一分为三（本体居中 + 两侧并排）
-    if (spell?.evolved) this.spawnMirrorShards(p, damage);
+    if (spell?.evolved) this.spawnMirrorShards(p, damage, spell.id, spell.name);
     // 偏转反馈：土黄色冲击环 + 弹体被「推」回去的方向感
     const fx = this.add.circle(p.x, p.y, 8, COLORS.ELEMENT_EARTH, 0)
       .setStrokeStyle(3, COLORS.ELEMENT_EARTH, 0.95)
@@ -4079,7 +4269,10 @@ export class GameScene extends Phaser.Scene {
    * 生成的是普通玩家弹体（`fromEnemy = false`，空 hitSet），
    * 因此它们和偏转本体一样能吃到五行相克、穿透与暴击判定。
    */
-  private spawnMirrorShards(src: SpellProjectile, damage: number): void {
+  private spawnMirrorShards(
+    src: SpellProjectile, damage: number,
+    sourceKey: string | null, sourceLabel: string | null,
+  ): void {
     const body = src.body as Phaser.Physics.Arcade.Body | null;
     const vx = body?.velocity.x ?? 0;
     const vy = body?.velocity.y ?? 0;
@@ -4096,6 +4289,9 @@ export class GameScene extends Phaser.Scene {
         this, src.x + nx * off, src.y + ny * off,
         vx, vy, damage, src.element, 0, 0,
       );
+      // 分剑与本体同属「化镜为刃」，身份由调用方传下来
+      shard.sourceKey = sourceKey;
+      shard.sourceLabel = sourceLabel;
       shard.setHitRadius(14);
       this.spellProjectiles.add(shard);
     }
@@ -4106,19 +4302,26 @@ export class GameScene extends Phaser.Scene {
    * 只打被墙真正拦住的三个组（妖兽 / 弟子 / 神使），与 collider 接线保持一致。
    */
   private dealEarthWallDamage(w: EarthWall): void {
-    const hit = (list: Phaser.GameObjects.GameObject[], onDeath: (e: any) => void): void => {
-      for (const item of this.snapshotOf(list)) {
-        const e = item as any;
-        if (!e.active) continue;
-        if (Phaser.Math.Distance.Between(w.x, w.y, e.x, e.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
-        const dead = e.takeDamage(w.damage);
-        this.onEnemyHit(e, COLORS.ELEMENT_EARTH);
-        if (dead) onDeath(e);
-      }
-    };
-    hit(this.enemies.getChildren(), (e) => this.onEnemyDeath(e));
-    hit(this.disciples.getChildren(), (e) => this.onDiscipleDeath(e));
-    hit(this.envoys.getChildren(), () => this.onEnvoyDeath());
+    // 土墙是法术生成的持续实体，接触伤害在 update 循环里结算 —— 不在 spell-effects
+    // 的同步栈内，因此在这里恢复 `spell`。整段一次 set/restore，不在逐目标循环内设标签。
+    const prevTag = damageStats.setTag('spell', w.sourceKey ?? undefined, w.sourceLabel ?? undefined);
+    try {
+      const hit = (list: Phaser.GameObjects.GameObject[], onDeath: (e: any) => void): void => {
+        for (const item of this.snapshotOf(list)) {
+          const e = item as any;
+          if (!e.active) continue;
+          if (Phaser.Math.Distance.Between(w.x, w.y, e.x, e.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
+          const dead = e.takeDamage(w.damage);
+          this.onEnemyHit(e, COLORS.ELEMENT_EARTH);
+          if (dead) onDeath(e);
+        }
+      };
+      hit(this.enemies.getChildren(), (e) => this.onEnemyDeath(e));
+      hit(this.disciples.getChildren(), (e) => this.onDiscipleDeath(e));
+      hit(this.envoys.getChildren(), () => this.onEnvoyDeath());
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
   }
 
   /**
@@ -4673,6 +4876,8 @@ export class GameScene extends Phaser.Scene {
     this.pauseForOverlay();
     SaveSystem.addStats({ totalKills: this.kills, totalRuns: 1, totalGems: this.gemsCollected });
     SaveSystem.updateBest(this.level, this.elapsed);
+    // 快照在停场景之前取：scene.start 会 shutdown GameScene，单例随后被禁用
+    const damage = damageStats.snapshot();
     this.time.delayedCall(1500, () => {
       this.scene.stop('UI');
       this.scene.start('GameOver', {
@@ -4681,6 +4886,7 @@ export class GameScene extends Phaser.Scene {
         time: this.elapsed,
         gems: this.gemsCollected,
         victory: true,
+        damage,
       });
     });
   }
@@ -4872,7 +5078,7 @@ export class GameScene extends Phaser.Scene {
       { id: 'trib_regen', name: '造化回春', desc: '每秒恢复 15 点生命', rarity: 'epic', maxStacks: 3, effect: { hpRegenAdd: 15 } },
       { id: 'trib_proj', name: '万剑归宗', desc: '同时多发射 4 道雷电', rarity: 'epic', maxStacks: 2, effect: { projectileAdd: 4 } },
       { id: 'trib_move', name: '御风神行', desc: '移动速度 +40%', rarity: 'epic', maxStacks: 3, effect: { moveSpeedMul: 1.4 } },
-      { id: 'trib_elem', name: '五行护身', desc: '五行减伤 +40%（乘算叠加）', rarity: 'epic', maxStacks: 5, effect: { elementReductionAdd: 0.4 } },
+      { id: 'trib_elem', name: '五行护身', desc: '五行减伤 +30%（乘算叠加）', rarity: 'epic', maxStacks: 3, effect: { elementReductionAdd: 0.3 } },
     ];
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, 3);
@@ -4894,13 +5100,31 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 触发法宝稀有特效 */
+  /**
+   * 触发法宝稀有特效。
+   *
+   * 这里是伤害统计的 `treasure` 边界：斩妖符 / 雷劫符 / 灭世雷劫 / 万剑游匣的
+   * 伤害本体都算「法宝」。万剑游匣的飞剑要飞若干帧才命中，所以它另外随弹体
+   * 携带 `sourceTag = 'treasure'`；本边界只覆盖同步结算的那部分。
+   * 法宝 `damageMul` 加成照旧融在对应法术/普攻里，不在这里另记一份。
+   */
   private triggerTreasureSpecial(t: Treasure): void {
     const x = this.player.x;
     const y = this.player.y;
     // 触发提示文字
     this.showTreasureTriggerTip(t.name + '发动');
 
+    // 明细归具体法宝：`t.id` 是稳定的明细 key，显示名用 `t.name`。
+    const prevTag = damageStats.setTag('treasure', t.id, t.name);
+    try {
+      this.runTreasureSpecial(t, x, y);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  }
+
+  /** 法宝特效的实际落地；调用方已把来源标签设为 `treasure`。 */
+  private runTreasureSpecial(t: Treasure, x: number, y: number): void {
     switch (t.effect.special) {
       case 'kill_minions': {
         // 斩妖符：秒杀600范围内小怪
@@ -4909,6 +5133,9 @@ export class GameScene extends Phaser.Scene {
         for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range && e.kind !== 'boss') {
+            // 秒杀没有数值伤害：按**剩余血量**折算成法宝输出（口径 5）。
+            // 必须在置 isDead 之前取 —— 之后实体可能被 destroy，hp 不再可信。
+            damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
             e.isDead = true;
             this.onEnemyDeath(e);
           }
@@ -4927,6 +5154,8 @@ export class GameScene extends Phaser.Scene {
           if (d < range && e.kind !== 'boss') {
             // 蓝色闪电特效
             this.drawLightningArc(x, y - 200, e.x, e.y, COLORS.INFO, 0.9, 200);
+            // 秒杀按剩余血量折算（口径 5），取值必须在 isDead / destroy 之前
+            damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
             e.isDead = true;
             this.onEnemyDeath(e);
           }
@@ -4971,6 +5200,8 @@ export class GameScene extends Phaser.Scene {
             if (dead) this.onEnemyDeath(e);
             continue;
           }
+          // 秒杀按剩余血量折算（口径 5）
+          damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
           e.isDead = true;
           this.onEnemyDeath(e);
         }
@@ -5009,12 +5240,18 @@ export class GameScene extends Phaser.Scene {
           if (d < range) {
             this.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
             // 直接扣血，绕过减伤
+            const hpBefore = e.hp;
             e.hp -= e.maxHp * 0.12;
             (e as any).hitFlash = 0.08;
             if (e.hp <= 0) {
               e.hp = 0;
+              // 直伤不经 takeDamage：按实际血量变化折算（口径 5）。
+              // 紧随其后的 enterSharedFate() 只接管死亡流程，不会放大这一段。
+              damageStats.recordDealt(hpBefore, 'treasure', t.id, t.name);
               // 最终战的神使即使被绕过减伤的直伤打空，也只转入同生共死
               if (!e.enterSharedFate()) { e.isDead = true; this.onEnvoyDeath(); }
+            } else {
+              damageStats.recordDealt(hpBefore - e.hp, 'treasure', t.id, t.name);
             }
           }
         }
@@ -5024,9 +5261,13 @@ export class GameScene extends Phaser.Scene {
           if (d < range) {
             this.drawLightningArc(x, y - 300, this.godHand.x, this.godHand.y, COLORS.DANGER, 1, 250);
             // 直接扣血，绕过不屈限制
+            const hpBefore = this.godHand.hp;
             this.godHand.hp -= this.godHand.maxHp * 0.12;
             (this.godHand as any).hitFlash = 0.08;
-            if (this.godHand.hp <= 0) { this.godHand.hp = 0; this.godHand.isDead = true; this.onGodHandDeath(); }
+            if (this.godHand.hp <= 0) this.godHand.hp = 0;
+            // 同神使：直伤按实际血量变化折算（口径 5）
+            damageStats.recordDealt(hpBefore - this.godHand.hp, 'treasure', t.id, t.name);
+            if (this.godHand.hp <= 0) { this.godHand.isDead = true; this.onGodHandDeath(); }
           }
         }
         // 只保留震屏效果，去掉火焰爆炸
@@ -5085,7 +5326,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'sword_circle': {
-        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑，50倍伤害
+        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑，33倍伤害
         const dmgMul = t.effect.specialValue ?? 50;
         const dmg = this.stats.damage * dmgMul;
         const colors = [COLORS.DANGER, COLORS.LIGHTNING, COLORS.GREEN, COLORS.INFO, COLORS.MAGNETIC_GLOW, 0xff80ab, COLORS.PLAYER, COLORS.TEXT_GOLD];
@@ -5108,6 +5349,11 @@ export class GameScene extends Phaser.Scene {
           const speed = 500;
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
           (proj as any).swordColor = colors[Math.floor(Math.random() * colors.length)];
+          // 飞剑要飞若干帧才命中，那时早已离开 triggerTreasureSpecial 的调用栈 ——
+          // 来源随弹体携带，否则这 50 倍伤害会被误记成五行法术。
+          proj.sourceTag = 'treasure';
+          proj.sourceKey = t.id;
+          proj.sourceLabel = t.name;
           this.spellProjectiles.add(proj);
         }
         break;
@@ -5253,6 +5499,22 @@ export class GameScene extends Phaser.Scene {
     nearest: { x: number; y: number } | null,
     allEnemies: SpiritTarget[],
   ): void {
+    // 先天灵宝的伤害单独一类（口径 1：只算「能直接造成伤害」的灵宝本体）。
+    // 缚苍龙扫击与斩阎罗刀光都在本帧的 update 里结算，整段一次 set/restore。
+    const prevTag = damageStats.setTag('spirit');
+    try {
+      this.runSpiritTreasures(dt, nearest, allEnemies);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  }
+
+  /** 灵宝逐帧落地的实现；调用方已把来源标签设为 `spirit`。 */
+  private runSpiritTreasures(
+    dt: number,
+    nearest: { x: number; y: number } | null,
+    allEnemies: SpiritTarget[],
+  ): void {
 
     for (const entity of this.spiritTreasureEntities) {
       // 缚苍龙：螺旋线碰撞检测抵消投射物
@@ -5276,14 +5538,20 @@ export class GameScene extends Phaser.Scene {
       // 原先只在每秒那一帧采样：金索 2 秒转一圈，采样点一旦错过，整秒就白扫
       // （半径 200 处一次扫过只占约 0.05 秒，命中率约 5%），看起来像"完全没有伤害"。
       if (entity.id === 'fu_cang_long') {
-        for (const e of this.snapshotOf(allEnemies)) {
-          if (entity.dpsHitSet.has(e)) continue;
-          if (!entity.isPointNearScanLine(e.x, e.y, 15)) continue;
-          entity.dpsHitSet.add(e);
-          const dead = e.takeDamage(this.stats.damage * 45);
-          (e as any).grievousTimer = 5;
-          this.onEnemyHit(e as any, COLORS.DANGER);
-          if (dead) { if (e instanceof Enemy) this.onEnemyDeath(e); else if (e instanceof Disciple) this.onDiscipleDeath(e); else if (e instanceof Ancestor) this.onAncestorDeath(e); else if (e instanceof Envoy) this.onEnvoyDeath(); }
+        // 明细归「缚苍龙」：外层只兜底 `spirit`，这里指定到具体灵宝。
+        const prev = damageStats.setTag('spirit', entity.id, entity.name);
+        try {
+          for (const e of this.snapshotOf(allEnemies)) {
+            if (entity.dpsHitSet.has(e)) continue;
+            if (!entity.isPointNearScanLine(e.x, e.y, 15)) continue;
+            entity.dpsHitSet.add(e);
+            const dead = e.takeDamage(this.stats.damage * 45);
+            (e as any).grievousTimer = 5;
+            this.onEnemyHit(e as any, COLORS.DANGER);
+            if (dead) { if (e instanceof Enemy) this.onEnemyDeath(e); else if (e instanceof Disciple) this.onDiscipleDeath(e); else if (e instanceof Ancestor) this.onAncestorDeath(e); else if (e instanceof Envoy) this.onEnvoyDeath(); }
+          }
+        } finally {
+          damageStats.restoreTag(prev);
         }
       }
 
@@ -5343,11 +5611,21 @@ export class GameScene extends Phaser.Scene {
           if (d < range) {
             const ang = Phaser.Math.Angle.Between(entity.x, entity.y, e.x, e.y);
             if (Math.abs(Phaser.Math.Angle.Wrap(ang - slashAngle)) <= halfAngle) {
-              e.maxHp -= e.maxHp * 0.07;
-              if (e.hp > e.maxHp) e.hp = e.maxHp;
-              const dead = e.takeDamage(this.stats.damage * 60);  // 60倍无属性伤害
-              this.onEnemyHit(e as any, COLORS.DANGER);
-              if (dead) { if (e instanceof Enemy) this.onEnemyDeath(e); else if (e instanceof Disciple) this.onDiscipleDeath(e); else if (e instanceof Ancestor) this.onAncestorDeath(e); else if (e instanceof Envoy) this.onEnvoyDeath(); }
+              // 明细归「斩阎罗」：削上限与刀光都记在它名下
+              const prevSpirit = damageStats.setTag('spirit', entity.id, entity.name);
+              try {
+                // 削上限本身不是伤害：只有「当前血量被上限压下来」的那一段才算输出。
+                // 取值必须在改 maxHp **之前**，否则算出来永远是 0。
+                const hpBeforeCut = e.hp;
+                e.maxHp -= e.maxHp * 0.07;
+                if (e.hp > e.maxHp) e.hp = e.maxHp;
+                damageStats.recordDealt(hpBeforeCut - e.hp, 'spirit', entity.id, entity.name);
+                const dead = e.takeDamage(this.stats.damage * 60);  // 60倍无属性伤害
+                this.onEnemyHit(e as any, COLORS.DANGER);
+                if (dead) { if (e instanceof Enemy) this.onEnemyDeath(e); else if (e instanceof Disciple) this.onDiscipleDeath(e); else if (e instanceof Ancestor) this.onAncestorDeath(e); else if (e instanceof Envoy) this.onEnvoyDeath(); }
+              } finally {
+                damageStats.restoreTag(prevSpirit);
+              }
             }
           }
         }
@@ -5830,8 +6108,8 @@ export class GameScene extends Phaser.Scene {
     // 三选一期间不需要血条/道具入口（与坊市弹窗同一套处理）
     this.setHudVisible(false);
 
-    const choices = rollUpgrades(this.takenUpgrades, 3);
-    if (choices.length === 0) {
+    const initialChoices = rollUpgrades(this.takenUpgrades, 3);
+    if (initialChoices.length === 0) {
       // 没有可选升级，直接恢复
       this.pendingLevelUps--;
       this.resumeGame();
@@ -5842,10 +6120,11 @@ export class GameScene extends Phaser.Scene {
 
     const { cx, cy, w, h } = this.getCameraCenter();
 
-    // 整块（标题 + 副标题 + 三张卡）垂直居中；旧版用 h*0.32 定位，
+    // 整块（标题 + 副标题 + 三张卡 + 免费刷新）垂直居中；旧版用 h*0.32 定位，
     // 竖屏 800 高时卡片下方会空掉两百多 px，HUD 收起来之后尤其明显。
     const { cardW, cardH, gap } = this.calcCardSize();
-    const blockH = 36 + 44 + 52 + cardH;
+    // 卡下再给「每次升级一次」的免费刷新按钮留 52px。
+    const blockH = 36 + 44 + 52 + cardH + 52;
     const blockTop = cy - blockH / 2;
 
     // 半透明遮罩（覆盖相机视野）
@@ -5871,23 +6150,53 @@ export class GameScene extends Phaser.Scene {
     const totalW = cardW * 3 + gap * 2;
     const startX = cx - totalW / 2 + cardW / 2;
     const cardY = blockTop + 132 + cardH / 2;
+    const cards: UpgradeChoice[] = [];
+    let freeRefreshAvailable = true;
 
-    const cards: UpgradeChoice[] = choices.map((upg, i) => {
-      const x = startX + i * (cardW + gap);
-      const card = this.createUpgradeCard(x, cardY, cardW, cardH, upg, i);
-      card.setDepth(UI_DEPTH.OVERLAY_2);
-      return { upgrade: upg, card };
-    });
-
-    this.upgradeOverlay = this.add.container(0, 0, [mask, title, subtitle, ...cards.map(c => c.card)]);
-    this.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
-
-    // 卡片点击
-    for (const choice of cards) {
+    const bindCardClick = (choice: UpgradeChoice): void => {
       choice.card.on('pointerdown', () => {
         this.confirmUpgradeCard(choice.card, () => this.selectUpgrade(choice.upgrade));
       });
-    }
+    };
+    const rebuildCards = (upgrades: Upgrade[]): void => {
+      for (const old of cards) old.card.destroy(true);
+      cards.length = 0;
+      upgrades.forEach((upg, i) => {
+        const x = startX + i * (cardW + gap);
+        const card = this.createUpgradeCard(x, cardY, cardW, cardH, upg, i);
+        card.setDepth(UI_DEPTH.OVERLAY_2);
+        const choice: UpgradeChoice = { upgrade: upg, card };
+        cards.push(choice);
+        this.upgradeOverlay?.add(card);
+        bindCardClick(choice);
+      });
+    };
+
+    // 每次升级只给一次免费刷新：用掉后按钮直接消失，不叠加到下一轮奖励。
+    const refreshBtn = createShopButton(this, cx, blockTop + 132 + cardH + 26, {
+      label: '↻ 免费刷新 (1)',
+      width: Math.min(220, w - 40),
+      color: COLORS.INFO,
+      primary: true,
+      fontSize: w < 500 ? 14 : 16,
+      onClick: () => {
+        if (!freeRefreshAvailable || !this.upgradeOverlay) return;
+        const next = rollUpgrades(this.takenUpgrades, initialChoices.length);
+        if (next.length === 0) return;
+        freeRefreshAvailable = false;
+        rebuildCards(next);
+        this.tweens.add({
+          targets: refreshBtn.container,
+          alpha: 0,
+          duration: 180,
+          onComplete: () => refreshBtn.container.destroy(true),
+        });
+      },
+    });
+
+    this.upgradeOverlay = this.add.container(0, 0, [mask, title, subtitle, refreshBtn.container]);
+    this.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
+    rebuildCards(initialChoices);
   }
 
   /** 创建升级卡（竖版；竖屏坊市改用横版行卡，见 openShop） */
@@ -6021,6 +6330,23 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 推进氪命爆种的战斗持续时间。
+   *
+   * 由 UIScene.update(dt) 每帧调用，而不是挂在 GameScene.update() 里：
+   * 三选一 / 坊市 / 暂停 / 属性面板都会冻结战斗循环，但按钮冷却按真实界面时间继续走，
+   * 爆发时长也必须走同一份 dt，否则按钮显示「冷却中」时 `magneticBoost` 仍可能残留。
+   * 这里只改战斗状态，冷却与按钮外观仍由 UIScene 管理。
+   */
+  public tickMagneticBurst(dt: number): void {
+    if (!this.player || this.gameOver || this.player.magneticBoostTimer <= 0) return;
+    this.player.magneticBoostTimer -= dt;
+    if (this.player.magneticBoostTimer <= 0) {
+      this.player.magneticBoostTimer = 0;
+      this.player.magneticBoost = false;
+    }
+  }
+
+  /**
    * 推进单个实体的生锈（rust）debuff 计时，到期后恢复防御与层数。
    * 各实体类未正式声明这些字段，故按约定以 any 访问。
    */
@@ -6150,6 +6476,9 @@ export class GameScene extends Phaser.Scene {
     SaveSystem.addStats({ totalKills: this.kills, totalRuns: 1, totalGems: this.gemsCollected });
     SaveSystem.updateBest(this.level, this.elapsed);
 
+    // 快照在停场景之前取：scene.start 会 shutdown GameScene，单例随后被禁用
+    const damage = damageStats.snapshot();
+
     // 延迟跳转结算
     this.time.delayedCall(1200, () => {
       this.scene.stop('UI');
@@ -6158,6 +6487,7 @@ export class GameScene extends Phaser.Scene {
         kills: this.kills,
         time: this.elapsed,
         gems: this.gemsCollected,
+        damage,
       });
     });
   }
@@ -6594,28 +6924,37 @@ export class GameScene extends Phaser.Scene {
     for (const upg of rollChoices()) addCard(upg, cards.length);
 
     // ===== 页脚按钮 =====
-    // 刷新只换货不涨价：收「当前售价的三分之一」。
+    // 每次进入普通坊市先给一次免费刷新；用完后同一按钮切换为收费刷新。
+    // 收费刷新只换货不涨价：收「当前售价的三分之一」。
     // 与购买同价（旧值）会让"刷三次"等于"买两次"，刷新几乎没有性价比；
     // 三分之一让玩家愿意为「等一张想要的卡」付出小代价。
     const refreshCost = Math.ceil(this.shopCost / 3);
     const bw = portrait ? (contentW - 12) / 2 : 200;
     const gapB = 12;
+    let freeShopRefreshAvailable = true;
     const refreshBtn = createShopButton(this, cx - (bw + gapB) / 2, panel.footerY, {
-      label: `↻ 刷新 (${refreshCost})`,
+      label: '↻ 免费刷新 (1)',
       width: bw,
       color: COLORS.INFO,
       primary: true,
       onClick: () => {
-        if (this.coin < refreshCost) {
+        const freeRefresh = freeShopRefreshAvailable;
+        if (!freeRefresh && this.coin < refreshCost) {
           panel.tip(this, `刷新需要 ${refreshCost} ${COIN_NAME}，当前 ${this.coin}`);
           return;
         }
-        this.coin -= refreshCost;
-        this.addShopIntervalPenalty();
-        panel.setCurrency(`${COIN_NAME} ${this.coin}`);
+        const next = rollChoices();
+        if (next.length === 0) return;
+        if (freeRefresh) {
+          freeShopRefreshAvailable = false;
+          refreshBtn.setLabel(`↻ 刷新 (${refreshCost})`);
+        } else {
+          this.coin -= refreshCost;
+          this.addShopIntervalPenalty();
+          panel.setCurrency(`${COIN_NAME} ${this.coin}`);
+        }
         for (const c of cards) c.card.destroy(true);
         cards.length = 0;
-        const next = rollChoices();
         for (const upg of next) addCard(upg, cards.length);
         refreshBtn.container.setAlpha(0.6);
         this.tweens.add({ targets: refreshBtn.container, alpha: 1, duration: 220 });
@@ -6913,16 +7252,23 @@ export class GameScene extends Phaser.Scene {
       ...this.disciples.getChildren() as Disciple[],
       ...this.ancestors.getChildren() as Ancestor[],
     ];
-    for (const e of allEnemies) {
-      const d = Phaser.Math.Distance.Between(t.x, t.y, e.x, e.y);
-      if (d < FIRE_BLAST_RANGE) {
-        const dead = e.takeDamage(t.dmg);
-        if (dead) {
-          if (e instanceof Enemy) this.onEnemyDeath(e);
-          else if (e instanceof Disciple) this.onDiscipleDeath(e);
-          else if (e instanceof Ancestor) this.onAncestorDeath(e);
+    // 敌方符箓误伤自己人：不是玩家造成的伤害，整段排除（标 `none` 而不是靠默认
+    // 的 `other` —— 默认值只负责兜底，不能替敌方伤害顶包）。
+    const prevTag = damageStats.setTag('none');
+    try {
+      for (const e of allEnemies) {
+        const d = Phaser.Math.Distance.Between(t.x, t.y, e.x, e.y);
+        if (d < FIRE_BLAST_RANGE) {
+          const dead = e.takeDamage(t.dmg);
+          if (dead) {
+            if (e instanceof Enemy) this.onEnemyDeath(e);
+            else if (e instanceof Disciple) this.onDiscipleDeath(e);
+            else if (e instanceof Ancestor) this.onAncestorDeath(e);
+          }
         }
       }
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
   }
 
@@ -7054,14 +7400,7 @@ export class GameScene extends Phaser.Scene {
       });
     }
 
-    // 氪命爆种计时
-    if (this.player.magneticBoostTimer > 0) {
-      this.player.magneticBoostTimer -= dt;
-      if (this.player.magneticBoostTimer <= 0) {
-        this.player.magneticBoostTimer = 0;
-        this.player.magneticBoost = false;
-      }
-    }
+    // 氪命爆种的战斗持续时间由 UIScene 按界面 dt 推进（暂停 / 弹窗期间也不脱钩）。
 
     // 火行符箓（飞行 / 爆炸 / 命中窗口）—— 与帧率无关
     this.updateFireTalismans(dt);
@@ -7147,16 +7486,28 @@ export class GameScene extends Phaser.Scene {
           if ((p as any).fromEnemy) continue;
           const d = Phaser.Math.Distance.Between(p.x, p.y, gh.x, gh.y);
           if (d < gh.radius) {
+            // 神之手的命中在 update 里手动检测，早已脱离弹体发射时的调用栈 ——
+            // 来源按弹体自带分类（普攻 / 法术 / 万剑游匣飞剑）。
             if (p instanceof SpellProjectile) {
-              p.onHit(gh as any);
-              gh.setAttackElement(p.element);
-              gh.takeDamage(p.damage);
-              this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
+              const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+              try {
+                p.onHit(gh as any);
+                gh.setAttackElement(p.element);
+                gh.takeDamage(p.damage);
+                this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
+              } finally {
+                damageStats.restoreTag(prevTag);
+              }
             } else {
-              (p as Projectile).onHit(gh as any, []);
-              gh.setAttackElement('none');
-              gh.takeDamage((p as Projectile).damage);
-              this.onEnemyHit(gh as any, COLORS.LIGHTNING);
+              const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+              try {
+                (p as Projectile).onHit(gh as any, []);
+                gh.setAttackElement('none');
+                gh.takeDamage((p as Projectile).damage);
+                this.onEnemyHit(gh as any, COLORS.LIGHTNING);
+              } finally {
+                damageStats.restoreTag(prevTag);
+              }
             }
           }
         }
@@ -7214,19 +7565,32 @@ export class GameScene extends Phaser.Scene {
           if ((p as any).fromEnemy) continue;
           const pd = Phaser.Math.Distance.Between(p.x, p.y, d.x, d.y);
           if (pd < 16) {
+            // 同神之手：命中判定在 update 里，来源取弹体自带分类
             if (p instanceof SpellProjectile) {
               // 免疫本行与土行（木行游龙 = 木/土，水行蛟龙 = 水/土）
               if (p.element === d.element || p.element === 'earth') continue;
               const projDmg = p.damage;  // 先保存伤害值
               const projDead = p.onHit(d as any);
               const mul = elementMultiplier(p.element, d.element);
-              const dead = d.takeDamage(projDmg * mul, p.element);
+              const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+              let dead = false;
+              try {
+                dead = d.takeDamage(projDmg * mul, p.element);
+              } finally {
+                damageStats.restoreTag(prevTag);
+              }
               if (dead) { d.isDead = true; break; }
               if (projDead) continue;  // 投射物已销毁，跳过后续
             } else {
               const projDmg = (p as Projectile).damage;
               (p as Projectile).onHit(d as any, []);
-              const dead = d.takeDamage(projDmg);
+              const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+              let dead = false;
+              try {
+                dead = d.takeDamage(projDmg);
+              } finally {
+                damageStats.restoreTag(prevTag);
+              }
               if (dead) { d.isDead = true; break; }
             }
           }
@@ -7322,10 +7686,17 @@ export class GameScene extends Phaser.Scene {
     for (const v of vortices) {
       v.update(dt);
       if (v.kind === 'water') {
-        // 水行漩涡是神之手留下的场地危险：打玩家、拖玩家
+        // 水行漩涡是神之手留下的场地危险：打玩家、拖玩家（玩家没有统计 sink）
         v.applyEffectToPlayer(this.player, dt);
       } else {
-        v.applyEffect(allEnemiesForVortex, dt);
+        // 火焰漩涡是法术落地后的持续场域，逐帧在 update 里结算，不在 spell-effects
+        // 的同步栈内 —— 每个漩涡每帧设一次标签，退出即恢复。
+        const prevTag = damageStats.setTag('spell', v.sourceKey ?? undefined, v.sourceLabel ?? undefined);
+        try {
+          v.applyEffect(allEnemiesForVortex, dt);
+        } finally {
+          damageStats.restoreTag(prevTag);
+        }
       }
     }
 
@@ -7384,10 +7755,17 @@ export class GameScene extends Phaser.Scene {
           if (dead) onDeath(item as never);
         }
       };
-      applyAura(enemies, auraDmg, (e) => this.onEnemyDeath(e));
-      applyAura(disciples, auraDmg, (d) => this.onDiscipleDeath(d));
-      // 神使的 takeDamage 第二参数表示无视减伤
-      applyAura(envoys, auraDmg, () => this.onEnvoyDeath(), true);
+      // 口径：磁场领域光环是每帧的被动光环，归「其他·派生」（不是普攻弹体，
+      // 也不是雷链）。整段一次 set/restore，上界 200 敌 × 60Hz 也不产生额外闭包。
+      const prevTag = damageStats.setTag('other', 'aura', '磁场光环');
+      try {
+        applyAura(enemies, auraDmg, (e) => this.onEnemyDeath(e));
+        applyAura(disciples, auraDmg, (d) => this.onDiscipleDeath(d));
+        // 神使的 takeDamage 第二参数表示无视减伤
+        applyAura(envoys, auraDmg, () => this.onEnvoyDeath(), true);
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
     }
 
     // ===== 敌人生成（天劫期间/最终阶段停止普通生成） =====

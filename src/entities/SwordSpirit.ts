@@ -110,6 +110,14 @@ export class SwordSpirit {
   private readonly img: Phaser.GameObjects.Image;
   private readonly damage: number;
   private readonly element: Element;
+  /**
+   * 法术身份（剑灵随行的 id / 显示名）。
+   * 飞剑走 `spell-effects` 通道发射，场景据此把伤害记到具体法术的明细项；
+   * 由召唤方下发而不是在这里写死 `shop_metal6` —— 法术 id 的单一来源在
+   * `UpgradeSystem`，各写一份迟早对不上。
+   */
+  private readonly sourceId: string;
+  private readonly sourceName: string;
 
   private life: number;
   private readonly maxLife: number;
@@ -124,10 +132,13 @@ export class SwordSpirit {
   constructor(
     scene: Phaser.Scene, px: number, py: number,
     damage: number, element: Element, duration: number, slot: number, total: number,
+    sourceId = '', sourceName = '',
   ) {
     this.scene = scene;
     this.damage = damage;
     this.element = element;
+    this.sourceId = sourceId;
+    this.sourceName = sourceName;
     this.life = duration;
     this.maxLife = duration;
     // 槽位错开相位：三只剑灵齐刷刷叠在一个角度上会读成"一把大剑"
@@ -211,6 +222,10 @@ export class SwordSpirit {
       damage: this.damage,
       element: this.element,
       hitRadius: SWORD_SPIRIT.boltHitRadius,
+      // 剑灵不经 planSpell，身份由召唤方随对象下发后在这里补回；
+      // 缺省会落「未分类」，不会崩，但面板上就读不出是剑灵打的。
+      spellId: this.sourceId,
+      spellName: this.sourceName,
       // 青玉飞剑：剑灵的青碧配色必须跟着弹体走，否则「绿色的剑灵射出银白飞剑」
       // 会读成两件不相干的东西（默认宝剑绘制是银白身 + 金剑格）。
       jadeBlade: true,
@@ -255,7 +270,10 @@ export class SwordSpiritGroup {
   /** 本轮施法希望维持的数量（献祭只减实际数量，不改它） */
   private desired = 0;
   /** 补回被献祭剑灵时用的施法参数（不需要玩家重新施法） */
-  private lastSpawn: { damage: number; element: Element; duration: number } | null = null;
+  private lastSpawn: {
+    damage: number; element: Element; duration: number;
+    sourceId: string; sourceName: string;
+  } | null = null;
   /** 每只被献祭剑灵的补回倒计时 */
   private respawnTimers: number[] = [];
   /** 献祭内置节奏：与「15 秒补回」同步，避免低血时被连续抽干 */
@@ -270,10 +288,11 @@ export class SwordSpiritGroup {
     px: number, py: number,
     count: number, damage: number, element: Element, duration: number,
     maxCount: number = SWORD_SPIRIT.maxCount, evolved = false,
+    sourceId = '', sourceName = '',
   ): void {
     this.evolved = evolved;
     this.maxCount = Math.max(1, maxCount);
-    this.lastSpawn = { damage, element, duration };
+    this.lastSpawn = { damage, element, duration, sourceId, sourceName };
     const want = Math.max(1, Math.min(this.maxCount, count));
     this.desired = want;
     // 进化献祭中被抽走的槽位在 15 秒内不补 —— 否则「重复施法」会立刻把
@@ -288,6 +307,7 @@ export class SwordSpiritGroup {
     while (this.list.length < effective) {
       this.list.push(new SwordSpirit(
         this.scene, px, py, damage, element, duration, this.list.length, want,
+        sourceId, sourceName,
       ));
     }
     for (const s of this.list) s.refresh(duration);
@@ -320,6 +340,7 @@ export class SwordSpiritGroup {
           this.scene, px, py,
           this.lastSpawn.damage, this.lastSpawn.element, this.lastSpawn.duration,
           this.list.length, this.desired,
+          this.lastSpawn.sourceId, this.lastSpawn.sourceName,
         ));
       }
     }

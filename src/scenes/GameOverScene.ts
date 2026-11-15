@@ -12,11 +12,15 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { SaveSystem } from '../systems/SaveSystem';
-import { formatTime } from '../utils/format';
+import { formatTime, fmtNum } from '../utils/format';
 import { createResultPanel, ResultRow } from '../ui/ResultPanel';
 import { createActionButton } from '../ui/ActionButton';
 import { iconTexture } from '../ui/IconButton';
 import { glyphTexture } from '../ui/Glyphs';
+import { PanelFrame, colorToStr } from '../ui/PanelFrame';
+import { layoutDamagePanel } from '../ui/DamageBreakdown';
+import { DamagePanelView } from '../ui/DamagePanelView';
+import { createEmptyDamageSnapshot, DamageSnapshot } from '../systems/DamageStats';
 
 import { UI_DEPTH } from '../utils/depth';
 
@@ -26,6 +30,14 @@ interface GameOverData {
   time: number;
   gems: number;
   victory?: boolean;
+  /**
+   * 本局伤害快照（值拷贝）。
+   *
+   * 必须传值而不是引用单例：`scene.start` 会停止 GameScene，单例随后被
+   * `setEnabled(false)`；快照在 `GameScene` 里取好再传，结算页只读这一份。
+   * 缺省（旧调用 / 直接启动结算页）时使用全 0 快照。
+   */
+  damage?: DamageSnapshot;
 }
 
 /** 上升弹 */
@@ -54,6 +66,13 @@ export class GameOverScene extends Phaser.Scene {
   private fogGfx?: Phaser.GameObjects.Graphics;
   private fogT = 0;
 
+  /** 伤害明细面板（独立弹窗；本场景没有 Game 可暂停，不传 pauseScene） */
+  private damageFrame: PanelFrame | null = null;
+  /** 明细钻取控制器：与局内面板共用同一份切页/滚动实现 */
+  private damageView: DamagePanelView | null = null;
+  /** 本局伤害快照：由 GameScene 通过 data 传入，缺省全 0 */
+  private damageSnap: DamageSnapshot = createEmptyDamageSnapshot();
+
   constructor() {
     super('GameOver');
   }
@@ -71,6 +90,11 @@ export class GameOverScene extends Phaser.Scene {
     this.fwGfx = undefined;
     this.fogGfx = undefined;
     this.fogT = 0;
+    // 场景实例会复用：面板引用、钻取控制器与上一局的快照都必须先清掉
+    this.damageView?.dispose();
+    this.damageView = null;
+    this.damageFrame = null;
+    this.damageSnap = data.damage ?? createEmptyDamageSnapshot();
 
     // ---- 背景 ----
     const bg = this.add.graphics().setDepth(0);
@@ -120,6 +144,11 @@ export class GameOverScene extends Phaser.Scene {
       rowHeight: rowH,
     });
 
+    // ---- 右上：伤害摘要（独立小卡，不参与战绩卡与按钮的垂直排布）----
+    // 放在战绩卡之后创建：同层（OVERLAY）下后创建者绘制在上，
+    // 极矮屏落到右下时不会被卡面压住；打开明细面板时遮罩更晚创建，仍会盖住它。
+    this.createDamageSummary(W, H, this.damageSnap.total);
+
     // ---- 历史最佳 ----
     const isNewBestLevel = data.level >= save.bestLevel && save.bestLevel > 0;
     const isNewBestTime = data.time >= save.bestTime && save.bestTime > 0;
@@ -161,6 +190,121 @@ export class GameOverScene extends Phaser.Scene {
       fontSize: 18, depth: UI_DEPTH.OVERLAY_2,
       onClick: () => this.scene.start('Menu'),
     });
+  }
+
+  /**
+   * 右上角伤害摘要（总伤害 + 「明细 ›」入口）。
+   *
+   * 为什么不塞进战绩卡：`createResultPanel` 是定高（64 + rows×rowH + 14），
+   * 多一行会让「历史最佳」与底部按钮在 540 高横屏下被顶出屏幕。
+   * 这里做成独立小卡，只占右上角空白，既有元素坐标完全不动。
+   *
+   * 位置要避开标题的可见字形：标题居中且字号随屏宽收缩，本卡右对齐、
+   * 宽高按文本实测反算，320 宽下也不会压到「陨 落」。
+   *
+   * 极矮视口（H < 420，例如 568×320）里战绩卡本身就已经占满整屏（既有布局限制），
+   * 右上角会与卡面重叠；这时改贴右下：卡底与「历史最佳」之外仍有空白，
+   * 既不加一层遮挡，也不丢明细入口。
+   */
+  private createDamageSummary(W: number, H: number, total: number): void {
+    const margin = W < 520 ? 12 : 20;
+    const label = this.add.text(0, 0, '总伤害', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '10px',
+      color: '#90a4ae',
+    });
+    const value = this.add.text(0, 0, fmtNum(Math.round(total)), {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '20px',
+      color: COLOR_STR.GOLD,
+      fontStyle: 'bold',
+    });
+    const link = this.add.text(0, 0, '明细 ›', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '10px',
+      color: colorToStr(COLORS.PLAYER),
+    });
+
+    const padX = 10;
+    const padY = 6;
+    const rowGap = 2;
+    const topRowH = Math.max(label.height, link.height);
+    // 上排「总伤害 + 明细」与下排大数字都要放得下，取两者较宽者
+    const chipW = Math.max(
+      96,
+      Math.ceil(Math.max(label.width + link.width + 14, value.width) + padX * 2),
+    );
+    const chipH = padY + topRowH + rowGap + value.height + padY;
+
+    const chip = this.add.container(
+      W - margin - chipW / 2,
+      // 常规：贴右上；极矮屏：贴右下（见方法注释）
+      H < 420 ? H - margin - chipH / 2 : margin + chipH / 2,
+    ).setDepth(UI_DEPTH.OVERLAY).setName('damageSummary');
+
+    const g = this.add.graphics();
+    const paint = (hover: boolean): void => {
+      g.clear();
+      // 深色玻璃底 + 左侧主题色条，与 HUD 的 IconButton 同一套语言
+      g.fillStyle(COLORS.BLACK, hover ? 0.52 : 0.4);
+      g.fillRoundedRect(-chipW / 2, -chipH / 2, chipW, chipH, 9);
+      g.lineStyle(1.2, COLORS.LIGHTNING, hover ? 0.95 : 0.45);
+      g.strokeRoundedRect(-chipW / 2, -chipH / 2, chipW, chipH, 9);
+      g.fillStyle(COLORS.LIGHTNING, hover ? 1 : 0.7);
+      g.fillRoundedRect(-chipW / 2 + 1, -chipH / 2 + 8, 2, chipH - 16, 1);
+    };
+    paint(false);
+    chip.add(g);
+
+    label.setPosition(-chipW / 2 + padX, -chipH / 2 + padY);
+    link.setPosition(chipW / 2 - padX, -chipH / 2 + padY).setOrigin(1, 0);
+    value.setPosition(-chipW / 2 + padX, -chipH / 2 + padY + topRowH + rowGap);
+    chip.add([label, link, value]);
+
+    const hit = this.add.rectangle(0, 0, chipW, chipH, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+    chip.add(hit);
+    hit.on('pointerover', () => {
+      paint(true);
+      link.setColor('#ffffff');
+    });
+    hit.on('pointerout', () => {
+      paint(false);
+      link.setColor(colorToStr(COLORS.PLAYER));
+    });
+    hit.on('pointerdown', () => this.showDamageDetail());
+  }
+
+  /**
+   * 战后伤害明细面板。
+   *
+   * 本场景没有运行中的 GameScene，**不传 `pauseScene`**；只需要遮罩、
+   * 右上 X 与 ESC 关闭（三者都由 PanelFrame 负责，ESC 用同一函数引用注销）。
+   * 内容与局内面板共用 `drawDamageBreakdown`，两处口径与配色不会分叉。
+   */
+  private showDamageDetail(): void {
+    if (this.damageFrame) { this.damageFrame.close(); return; }
+
+    const layout = layoutDamagePanel(viewH(this) - 56);
+    const frame = new PanelFrame(this, {
+      title: '伤害明细',
+      subtitle: '本局累计 · 点击分类查看具体来源',
+      color: COLORS.LIGHTNING,
+      width: Math.min(460, viewW(this) - 40),
+      height: layout.height,
+      hint: '统计实际落地伤害 · 点击空白处或 ESC 关闭',
+      onClose: () => {
+        if (this.damageFrame !== frame) return;
+        // 遮罩与场景级输入监听不随框体销毁，必须显式释放
+        this.damageView?.dispose();
+        this.damageView = null;
+        this.damageFrame = null;
+      },
+    });
+    this.damageFrame = frame;
+    // 与局内面板共用同一个控制器：切页、滚动、遮罩只有一份实现
+    this.damageView = new DamagePanelView(this, frame, this.damageSnap, layout);
+    this.damageView.render();
   }
 
   /** 标题 + 副标题 + 光环 */

@@ -25,6 +25,7 @@ import {
 import { getTreasureSpellBonus } from './TreasureSystem';
 import {
   ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED,
+  SACRIFICE_HP_COST_RATIO,
 } from './SpellConstants';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
@@ -113,8 +114,8 @@ export type SelfSpellEffect =
    */
   | { kind: 'hpCost'; ratio: number };
 
-/** 交给场景落地的效果。场景只读这些字段，不再回查 SpellDef。 */
-export type WorldSpellEffect =
+/** 效果本体：场景按 `kind` 落地，不关心是哪个法术打出来的。 */
+type SpellEffectBody =
   | {
       kind: 'projectile'; x: number; y: number; vx: number; vy: number;
       damage: number; element: Element;
@@ -242,6 +243,11 @@ export type WorldSpellEffect =
        */
       damagePlusPaidHp: true;
       /**
+       * 自损附加段与基础伤害共用法宝的 damageMul（含全局与本法术五行的加成）。
+       * 在 planSpell 里下发，避免 Player / ArenaPlayer 各自再查装备、重复乘算。
+       */
+      paidHpDamageMul: number;
+      /**
        * 进化（焚血符）：把本发**实际造成**的伤害按目标档位折成火焰护盾。
        * 系数见 `EVOLVED.sacrificeShieldRatio`（小怪 5% / 精英 15% / 神使与神之手 50%）。
        */
@@ -285,6 +291,21 @@ export type WorldSpellEffect =
       evolved?: boolean;
     };
 
+/**
+ * 交给场景落地的效果。场景只读这些字段，不再回查 SpellDef。
+ *
+ * `spellId` / `spellName` 由 `planSpell` 在返回前统一附加（20 个分支一处不改），
+ * 剑灵这类手动 emit 的通道在 emit 时自行补上。两者都是**可选**：
+ * 缺省只会让伤害落到该类的「未分类」，不会崩，也不会破坏
+ * 「每类 = 该类明细之和」这条不变量。
+ */
+export type WorldSpellEffect = SpellEffectBody & {
+  /** 产生这一发效果的法术 id；与 `SpellDef.id` 一致，进化不改 id */
+  spellId?: string;
+  /** 法术显示名，直接用作明细项文案 */
+  spellName?: string;
+};
+
 export interface SpellPlan {
   spell: SpellDef;
   damage: number;
@@ -306,7 +327,7 @@ export function getTriggerCooldown(spell: SpellDef): number {
  * 「每 N 秒可偏转一次」，不再做 0.5 倍压缩 —— 面板文案与实际节奏必须一致。
  */
 export function getDeflectCooldown(spell: SpellDef): number {
-  return Math.max(0.3, spell.interval ?? 2.4);
+  return Math.max(0.3, spell.interval ?? 3);
 }
 
 /**
@@ -569,13 +590,14 @@ export function planSpell(
       break;
     }
     case 'sacrifice': {
-      self.push({ kind: 'hpCost', ratio: spell.hpCostRatio ?? 0.08 });
+      self.push({ kind: 'hpCost', ratio: spell.hpCostRatio ?? SACRIFICE_HP_COST_RATIO });
       world.push({
         kind: 'sacrifice',
         x: ctx.x, y: ctx.y, radius: range,
         damage, element,
         healOnKillRatio: spell.healOnKillRatio ?? 0.02,
         damagePlusPaidHp: true,
+        paidHpDamageMul: bonus.damageMul,
         // 进化：本发实际伤害按目标档位折成火焰护盾
         evolved: spell.evolved === true,
       });
@@ -658,6 +680,14 @@ export function planSpell(
       });
       break;
     }
+  }
+
+  // 统一把法术身份附到本批每个效果上：20 个分支一处不改，
+  // 且是原地改字段（不 map、不建新对象）。场景侧据此把伤害记到
+  // 具体法术的明细项，而不是笼统的「五行法术」。
+  for (const w of world) {
+    w.spellId = spell.id;
+    w.spellName = spell.name;
   }
 
   return {

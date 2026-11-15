@@ -4,12 +4,17 @@
  * 所有灵宝严格锁定在玩家坐标附近，不漂移
  */
 import Phaser from 'phaser';
-import { SpiritTreasureId, BU_GU_PO_FA_CLEANSE_INTERVAL } from '../systems/SpiritTreasureSystem';
+import { SpiritTreasureId, BU_GU_PO_FA_CLEANSE_INTERVAL, SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
 
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
   public id: SpiritTreasureId;
+  /**
+   * 显示名（从灵宝池查出）。
+   * 伤害明细要按「斩阎罗 / 缚苍龙」分项，池里已有中文名，不在这里另写一份。
+   */
+  public name: string;
   private gfx: Phaser.GameObjects.Graphics;
   private actionTimer = 0;
   private phase = 0;
@@ -27,6 +32,7 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
   constructor(scene: Phaser.Scene, x: number, y: number, id: SpiritTreasureId) {
     super(scene, x, y);
     this.id = id;
+    this.name = SPIRIT_TREASURE_POOL.find(p => p.id === id)?.name ?? id;
     this.gfx = scene.add.graphics();
     this.gfx.setDepth(WORLD_DEPTH.SPIRIT_TREASURE);
 

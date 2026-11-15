@@ -749,26 +749,15 @@ export class MenuScene extends Phaser.Scene {
       color: COLOR_STR.DIM,
     }).setOrigin(0.5).setAlpha(0.75));
 
-    // 两张地图卡
-    const entryTop = cardTop + 92 * k;
+    // 主线地图卡（论星武会已归档下线）
     const entryH = 76 * k;
-    const entryGap = 16 * k;
-    const entries = [
-      {
-        name: '东南山脉', color: ACCENT,
-        desc: '群山之中，妖兽环伺，灵石矿脉隐现',
-        action: () => this.scene.start('Game'),
-      },
-      {
-        name: '论星武会', color: 0xce93d8,
-        desc: '武会竞技，七波战斗，力压群雄夺魁首',
-        action: () => this.scene.start('ArenaCharSelect'),
-      },
-    ];
-    entries.forEach((entry, i) => {
-      const y = entryTop + i * (entryH + entryGap);
-      ov.add(this.createMapEntry(cx, y, cw - 40 * k, entryH, entry.name, entry.desc, entry.color, k, entry.action));
-    });
+    // 单卡在「标题下沿 ~ 返回按钮上沿」之间垂直居中
+    const entryY = cardTop + (92 * k + ch - 63 * k) / 2;
+    ov.add(this.createMapEntry(
+      cx, entryY, cw - 40 * k, entryH,
+      '东南山脉', '群山之中，妖兽环伺，灵石矿脉隐现', ACCENT, k,
+      () => this.scene.start('Game'),
+    ));
 
     // 返回
     const back = this.createButton(cx, cardTop + ch - 40 * k, '返  回', 0x607d8b, () => this.closeLevelSelect(), {

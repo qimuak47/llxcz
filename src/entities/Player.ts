@@ -564,12 +564,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }, MAIN_SPELL_TUNING);
 
     // 自身效果先结算：自损类（焚血符）必须在世界效果之前扣血，
-    // 扣掉多少就追加多少伤害 —— 「烧掉多少血，就打出去多少」。
+    // 实际扣掉的生命乘 planSpell 下发的法宝伤害加成后追加进本发伤害。
     let paidHp = 0;
     for (const effect of plan.self) paidHp += this.applySelfSpellEffect(effect);
     if (paidHp > 0) {
       for (const w of plan.world) {
-        if (w.kind === 'sacrifice' && w.damagePlusPaidHp) w.damage += paidHp;
+        if (w.kind === 'sacrifice' && w.damagePlusPaidHp) {
+          w.damage += paidHp * w.paidHpDamageMul;
+        }
       }
     }
     if (plan.world.length > 0) this.scene.events.emit('spell-effects', plan.world);
