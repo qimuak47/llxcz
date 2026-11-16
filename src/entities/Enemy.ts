@@ -421,7 +421,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
    * @param amount 伤害值（已含五行倍率）
    * @param skipFlash 是否跳过闪烁（中毒等持续伤害）
    * @param pierceDesolation 是否无视末法魔化 —— 按「最大生命百分比」结算的法宝特效
-   *        （雷劫符 / 灭世雷劫）走 true，否则末法时代 80% 会被压成 4%，与描述不符
+   *        （召雷符 / 灭世雷劫）走 true，否则末法时代 80% 会被压成 4%，与描述不符
    */
   /**
    * @param opts.ignoreDefense 无视防御（千机飞刃进化）；末法魔化与五行相克照旧

@@ -158,9 +158,9 @@ export const TREASURE_POOL: Treasure[] = [
     effect: { special: 'freeze_area', specialValue: 3, specialCooldown: 7 },
   },
   {
-    id: 'e8', name: '雷劫符', grade: 'earth', element: 'none',
-    desc: '稀有：每10秒秒杀1000范围内小怪，对弟子老祖造成40%最大生命伤害',
-    effect: { special: 'thunder_tribulation', specialValue: 1000, specialCooldown: 10 },
+    id: 'e8', name: '召雷符', grade: 'earth', element: 'none',
+    desc: '稀有：每10秒秒杀700范围内小怪，对弟子老祖造成40%最大生命伤害',
+    effect: { special: 'thunder_tribulation', specialValue: 700, specialCooldown: 10 },
   },
   // 地品·击杀回复：3 面噬魂幡合成而来，也作为老祖掉落的地品之一
   {

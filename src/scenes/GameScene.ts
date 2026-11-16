@@ -5365,7 +5365,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 触发法宝稀有特效。
    *
-   * 这里是伤害统计的 `treasure` 边界：斩妖符 / 雷劫符 / 灭世雷劫 / 万剑游匣的
+   * 这里是伤害统计的 `treasure` 边界：斩妖符 / 召雷符 / 灭世雷劫 / 万剑游匣的
    * 伤害本体都算「法宝」。万剑游匣的飞剑要飞若干帧才命中，所以它另外随弹体
    * 携带 `sourceTag = 'treasure'`；本边界只覆盖同步结算的那部分。
    * 法宝 `damageMul` 加成照旧融在对应法术/普攻里，不在这里另记一份。
@@ -5408,8 +5408,8 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'thunder_tribulation': {
-        // 雷劫符：秒杀1000范围内小怪+对弟子老祖造成40%最大生命伤害，蓝色闪电特效
-        const range = t.effect.specialValue ?? 1000;
+        // 召雷符：秒杀700范围内小怪+对弟子老祖造成40%最大生命伤害，蓝色闪电特效
+        const range = t.effect.specialValue ?? 700;
         // 遍历快照：秒杀会 destroy 并从组里移除（见 snapshotOf 注释）
         for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
@@ -7069,7 +7069,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 生成内门执事（弟子中的精英）。
    *
-   * 与弟子共用一个分组：这样普攻/法术/灵宝/雷劫符等所有既有链路都不用改，
+   * 与弟子共用一个分组：这样普攻/法术/灵宝/召雷符等所有既有链路都不用改，
    * 差异全部收敛在实体内部（三连御剑 / 罡气护盾 / 更大的体型与血条）。
    */
   private spawnInnerDisciple(): void {

@@ -574,7 +574,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   /**
    * 血量归零后的收尾：能进「同生共死」就转入该状态（不死），否则返回 false 让调用方照常判死。
-   * 除了 takeDamage，绕过减伤的直接扣血（雷劫符等）也要走这里，否则会绕过同生共死。
+   * 除了 takeDamage，绕过减伤的直接扣血（召雷符等）也要走这里，否则会绕过同生共死。
    */
   public enterSharedFate(): boolean {
     if (!this.canShareFate) return false;

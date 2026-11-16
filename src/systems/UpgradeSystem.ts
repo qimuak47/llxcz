@@ -203,9 +203,20 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { pickupRangeMul: 1.75 },
   },
   {
-    id: 'xp1', name: '悟道通明', desc: '经验获取 +40%',
+    // 经验倍率与「等级」的换算是**对数**关系：经验需求每级 ×1.35，
+    // 所以经验 ×1.35^k 只能多升 k 级 —— 不是「+40% 经验 = +40% 等级」。
+    //
+    // 这张卡自己要花掉 1 张卡（1 次升级机会），因此必须 k > 1 才有正收益：
+    //   ×1.40 → 1.12 级 → 净赚 0.12 张卡（约等于白拿，原值，实测形同虚设）
+    //   ×1.80 → 1.96 级 → 净赚 0.96 张卡（≈ 白送一张卡）
+    //   ×2.00 → 2.31 级 → 净赚 1.31 张卡（5 层 = 32 倍经验，节奏会被打崩）
+    // 1.35² = 1.8225 是「净赚正好 1 张卡」的精确值，取整到 1.80 只少 0.04 级。
+    //
+    // 为什么不是更高：5 层叠满仍是 1.8^5 = 18.9 倍经验，10 分钟局会从 27 级跳到 36 级；
+    // 再往上加会把前 10 级的经验表（EARLY_LEVEL_XP）压成一张纸，回到「一只弟子连跳四级」的碎节奏。
+    id: 'xp1', name: '悟道通明', desc: '经验获取 +80%',
     rarity: 'common', maxStacks: 5,
-    effect: { xpMul: 1.40 },
+    effect: { xpMul: 1.80 },
   },
 
   // ===== 史诗新能力 =====
@@ -743,18 +754,21 @@ export function spellStackCap(spellId: string): number {
 export const SPELL_UPGRADE_KARMA_STEP = 10;
 /** 4 → 5 是进化，额外收的业值 */
 export const SPELL_UPGRADE_EVOLVE_KARMA = 50;
+/** 蓝色坊市升阶统一加收的基础业值 */
+export const SPELL_UPGRADE_KARMA_BASE = 10;
 
 /**
  * 蓝色坊市里「把法术从 `fromLevel` 升到 `fromLevel + 1`」的业值消耗。
  *
- * 1→2 = 10、2→3 = 20、3→4 = 30、5→6 = 50……
- * 4→5 是进化档，额外 +50，所以是 40 + 50 = 90。
+ * 1→2 = 20、2→3 = 30、3→4 = 40、5→6 = 60……
+ * 4→5 是进化档，额外 +50，所以是 40 + 50 + 10 = 100。
  * 只认「当前等级」，不读 `spellStacks` —— 面板显示与实际扣费必须共用这一处。
  */
 export function spellUpgradeCost(fromLevel: number): number {
   if (fromLevel < 1) return 0;
   return fromLevel * SPELL_UPGRADE_KARMA_STEP
-    + (fromLevel === 4 ? SPELL_UPGRADE_EVOLVE_KARMA : 0);
+    + (fromLevel === 4 ? SPELL_UPGRADE_EVOLVE_KARMA : 0)
+    + SPELL_UPGRADE_KARMA_BASE;
 }
 
 /** 随机抽取 N 个升级（考虑稀有度和叠加次数） */
