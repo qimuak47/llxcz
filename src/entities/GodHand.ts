@@ -8,6 +8,7 @@ import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
 
@@ -69,6 +70,9 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public poisonDps = 0;
   /** 重伤剩余时间（回血被压制） */
   public grievousTimer = 0;
+  /** 引雷印状态；五行反应仍只挂妖兽 */
+  public marks: MarkState = createMarkState();
+  public thunderPopPending = 0;
   /** 自我驱散计时：与土行神使同为 3 秒节奏 */
   private cleanseTimer = 3;
 
@@ -170,6 +174,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       if (this.isDead) return;
     }
     if (this.grievousTimer > 0) this.grievousTimer -= dt;
+    const markTick = tickMarks(this.marks, dt);
+    if (markTick.thunderPop > 0) this.thunderPopPending += markTick.thunderPop;
 
     // 自我驱散：每 3 秒清空自身全部减益（土行神使同款）
     this.cleanseTimer -= dt;

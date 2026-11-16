@@ -51,7 +51,8 @@
 CRLF：`GameScene`/`ArenaScene`/`SpellProjectile`/`UpgradeSystem`/`Player`/`CodexScene`/`ArenaPlayer`/`UIScene`/`colors` —— 只用 Edit 或 Python `newline=''`（`read_bytes/write_bytes` 最安全）。纯 LF：`SpellRuntime`/`SpellConstants`/`SwordSpirit`/`EnvoyTuning`。
 
 ## 伤害统计（2026-11-15 完成；方案与验收见 docs/老雷幸存者-伤害统计实现方案.md）
-- 六类互斥，之和 = 总伤害：普通攻击 / 雷链 / 五行法术 / 法宝 / 先天灵宝 / 其他·派生。
+- **五类**互斥，之和 = 总伤害：普通攻击 / 五行法术 / 法宝 / 先天灵宝 / 其他·派生。
+  雷链 2026-11-16 起并入 `other`（明细 key `chain` 仍单列）；总览从六行变五行。
 - 「法宝伤害」只指能直接造成伤害的稀有特效（斩妖符、雷劫符、灭世雷劫、万剑游匣等），**不记录法宝 damageMul 加成贡献**。
 - 「普通攻击」只指弹体直击 + 开火电弧；磁暴、磁场光环、雷链都不算。
 - 口径取**实际造成的伤害**（过完相克/防御/减伤后，`min(amount, hpBefore)` 裁剪过量击杀）；秒杀按剩余 hp 折算，直伤与削上限按实际血量变化记。
@@ -69,3 +70,23 @@ CRLF：`GameScene`/`ArenaScene`/`SpellProjectile`/`UpgradeSystem`/`Player`/`Code
 `main.ts` 只注册 6 个主线场景，`MenuScene` 地图卡只保留「东南山脉」。共享层仍保留
 `SaveSystem` 的 arena 字段、`SpellRuntime.ARENA_SPELL_TUNING`（无引用）与菜单武会战绩行，
 以兼容旧存档并支持原样恢复。改这些共享模块前先看 `archive/arena` 里的对应实现。
+
+## 坊市三种入口（v0.7.7 之后）
+- 普通（金，25~60 秒随机）/ 红坊（`isSpecial`：灵宝 + 熔铸，30 秒）/ 蓝坊（`isBlue`：熔铸 + 法术升阶，180 秒、玩家 300 px 内、持续 60 秒）。
+  **`isSpecial` 不合并成枚举**：红坊的 30 秒与一次性是它的语义，蓝坊与普通坊市同寿命。
+- 蓝坊实体与箭头用 `COLORS.SHOP_BLUE`（宣纸底上浅蓝看不见），面板 accent 用 `COLORS.INFO`（深色底要亮蓝）。
+- 升阶费唯一来源 `UpgradeSystem.spellUpgradeCost`（10×当前等级，仅 4→5 额外 +50）；`maxStacks` 唯一反查 `findSpellUpgrade`，`spellStackCap` 复用它。
+- 升阶复用 `applyUpgrade`，但**必须同步 `takenUpgrades[upg.id]`**，否则普通坊市会把蓝坊升满的法术当「未满」再上架；**不要调 `player.onUpgrade()`**（那是境界突破的 +15 血 / +0.5 防 / +1 伤害 / +10 拾取）。
+- 熔铸区只有一份：`GameScene.createMeltSection`（红坊 / 蓝坊共用）；翻页器只有一份：`ui/ShopPanel.createPager`。
+- 层级坑：`UI_DEPTH.ANNOUNCE(150) > OVERLAY(100)`，世界提示还没淡出时开面板会压在标题上 —— 开面板前主动 killTweensOf + destroy。
+- 既有局限：568×320 超矮横屏下坊市面板被屏高夹住、内容压到页脚（红坊同样），竖屏与 960×540 正常。
+
+## 初始属性与回旋炎波（v0.7.8 之后）
+- 初始值唯一来源 `UpgradeSystem.createInitialStats`：伤害 18 / 生命 275 / `defenseAdd: 1`。
+  **初始防御走 `stats.defenseAdd`**（每帧 `applyTreasurePassiveStats` 写进 `defense.extraDefense`），
+  不要改 `Player` 构造里的 `defense.defense = 2` —— 那是基础值，两个加起来才是结算值 3。
+- 回旋炎波的土行余波在 `GameScene.bounceEarthBurst`：半径 150、比例 0.5 的唯一来源是
+  `BOUNCE_SWORD.earthBurstRadius / earthBurstRatio`。**只在命中目标时**从四处弹体回调调用，
+  撞墙 / 被玩家拍回不调用（墙角两帧一弹，墙也炸等于常驻 AoE）。**不乘相克**（与 `splashOverflow` 同口径），
+  撞击点取 `p.x/p.y` 而不是被打目标的坐标（目标可能已被主伤害销毁）。
+- 神使同属性吸收系数 `Envoy.ENVOY_ABSORB_HEAL_RATIO`（现 0.4）；图鉴文案读同一常量，改值即同步。

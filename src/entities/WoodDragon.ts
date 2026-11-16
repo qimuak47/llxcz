@@ -3,7 +3,8 @@
  *
  * 两者是同一个实体、同一套数值（`WOOD_DRAGON_STATS`），只有 `variant` 不同：
  * 配色换成对应五行，攻击五行跟着换，冲撞附加的状态由场景按 variant 落地
- * （木 = 2 秒撕裂，水 = 1 层锈蚀）。
+ * （木 = 2 秒撕裂，水 = 1 层锈蚀）；免疫项也按 variant 区分：
+ * 木行游龙免疫木/土，水行蛟龙只免疫水。
  * 快速朝主角冲撞，成功后返回巢点等待1秒继续。
  *
  * 渲染：
@@ -20,6 +21,7 @@ import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats } from '../systems/DamageStats';
+import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
 
@@ -207,6 +209,9 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
   /** 末法魔化 */
   public magicDesolation = false;
   public defense: IDefensible = DefenseSystem.createDefense();
+  /** 引雷印状态；五行反应仍只挂妖兽 */
+  public marks: MarkState = createMarkState();
+  public thunderPopPending = 0;
 
   private phase = 0;
   private hitFlash = 0;
@@ -269,6 +274,8 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
       this.slowTimer -= dt;
       if (this.slowTimer <= 0) this.slowMul = 1;
     }
+    const markTick = tickMarks(this.marks, dt);
+    if (markTick.thunderPop > 0) this.thunderPopPending += markTick.thunderPop;
 
     switch (this.state) {
       case 'waiting': {
@@ -324,10 +331,21 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
     return false;
   }
 
+  /**
+   * 是否免疫某种攻击五行。
+   *
+   * 木行游龙保留「木 / 土」免疫；水行蛟龙只免疫水 —— 土行伤害对它照常生效。
+   * 收拢在这里，避免 `takeDamage` 与场景的手动弹体判定各写一份、改一处漏一处。
+   */
+  public isImmuneTo(attackElement: Element): boolean {
+    return attackElement === this.element
+      || (this.variant === 'wood' && attackElement === 'earth');
+  }
+
   takeDamage(amount: number, attackElement: Element = 'none', skipFlash = false): boolean {
     if (this.isDead) return true;
-    // 免疫本行与土行伤害（木行游龙 → 木/土；水行蛟龙 → 水/土）
-    if (attackElement === this.element || attackElement === 'earth') {
+    // 免疫本行（木行游龙另免土行；水行蛟龙只免水）
+    if (this.isImmuneTo(attackElement)) {
       return false;
     }
     // 末法魔化减伤

@@ -26,7 +26,10 @@ export interface UpgradeIconRef {
   tint?: number;
 }
 
-/** 五行法术：spell_metal / shop_earth2 之类统一取元素 */
+/**
+ * id 前缀兜底：只在拿不到 `SpellDef` 时使用。
+ * 正常卡片路径由 `upgradeIcon` 优先读 `effect.unlockSpell.element`。
+ */
 function elementOf(id: string): Element | null {
   const m = id.match(/^(?:spell|shop)_(metal|wood|water|fire|earth)/);
   return m ? (m[1] as Element) : null;
@@ -298,9 +301,14 @@ function drawIcon(g: Phaser.GameObjects.Graphics, variant: Variant, cx: number, 
 /**
  * 取某条升级项对应的图标。
  * 五行法术 / 坊市法术直接复用纹样（白图 + 元素色 tint），其余按变体烘焙上色。
+ * 法术的五行必须读 `effect.unlockSpell.element`：id 前缀是历史命名，改过五行的
+ * 法术（引雷印 / 回旋炎波 / 剑灵随行）用它会把图标染回旧属性。
  */
-export function upgradeIcon(scene: Phaser.Scene, upg: { id: string }): UpgradeIconRef {
-  const el = elementOf(upg.id);
+export function upgradeIcon(
+  scene: Phaser.Scene,
+  upg: { id: string; effect?: { unlockSpell?: { element: Element } } },
+): UpgradeIconRef {
+  const el = upg.effect?.unlockSpell?.element ?? elementOf(upg.id);
   if (el) {
     return { tex: glyphTexture(scene, toGlyphKind(el)), tint: ELEMENT_COLORS[el] };
   }

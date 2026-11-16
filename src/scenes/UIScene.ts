@@ -1147,7 +1147,7 @@ export class UIScene extends Phaser.Scene {
    * 面板存活期间不会产生新伤害，所以**打开瞬间取一次快照**即可，
    * 不需要挂 `ui-update` 实时刷新（那会变成每帧重绘一块面板）。
    *
-   * 六类互斥且之和等于总量，因此占比直接 `value / total`；
+   * 五类互斥且之和等于总量，因此占比直接 `value / total`；
    * `total = 0` 时一律显示 0%，不做除法。
    */
   /**
@@ -1169,7 +1169,7 @@ export class UIScene extends Phaser.Scene {
 
     const frame = new PanelFrame(this, {
       title: '伤害统计',
-      subtitle: '本局累计 · 六类互斥，合计等于总伤害',
+      subtitle: '本局累计 · 五类互斥，合计等于总伤害',
       color: COLORS.LIGHTNING,
       width: Math.min(460, viewW(this) - 40),
       height: layout.height,

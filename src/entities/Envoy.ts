@@ -12,6 +12,7 @@ import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
 
@@ -33,7 +34,7 @@ export {
 export const ENVOY_ELEMENT_REDUCTION = 0.25;
 
 /** 同属性攻击被吸收时，按伤害的该比例回血 */
-export const ENVOY_ABSORB_HEAL_RATIO = 0.5;
+export const ENVOY_ABSORB_HEAL_RATIO = 0.4;
 
 /** 金行残血增伤：半血 ×1.5，1/3 血 ×2 */
 export const ENVOY_METAL_BERSERK = {
@@ -156,6 +157,9 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   private slowTimer = 0;
   public poisonDps = 0;
   private poisonTimer = 0;
+  /** 引雷印状态；五行反应仍只挂妖兽，引雷印对神使照常叠层 */
+  public marks: MarkState = createMarkState();
+  public thunderPopPending = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number, element: Element, hpScale = 1) {
     super(scene, x, y, 'enemy_body');
@@ -220,6 +224,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       }
       if (this.poisonTimer <= 0) this.poisonDps = 0;
     }
+    const markTick = tickMarks(this.marks, dt);
+    if (markTick.thunderPop > 0) this.thunderPopPending += markTick.thunderPop;
     // 土行神使每3秒自动驱散自身debuff+黄色闪光
     if (this.element === 'earth' && this.hp > 0) {
       this.cleanseTimer -= dt;

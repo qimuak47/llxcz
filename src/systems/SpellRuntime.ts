@@ -107,6 +107,12 @@ export type SelfSpellEffect =
        * 施法者只负责「有没有护盾」，不该自己反查 UpgradeSystem 的等级表。
        */
       defenseBonus?: number;
+      /**
+       * 进化（坚震甲胄）后的额外五行减伤：护盾**存在期间**生效，
+       * 与其他来源乘算叠加。与 `defenseBonus` 同一生命周期 ——
+       * 护盾碎了就一起失效，自动恢复时不需要重新施法。
+       */
+      elementReduction?: number;
     }
   /**
    * 自损：按**当前生命**比例扣血。
@@ -206,8 +212,14 @@ type SpellEffectBody =
   | {
       kind: 'drain'; x: number; y: number; radius: number;
       damage: number; element: Element; ratio: number; duration: number;
-      /** 进化（草根汲取）：站在领域内时对敌方投射物有 50% 闪避 */
+      /** 进化（草根汲取）：站在领域内时对敌方投射物有 65% 闪避 */
       evolved?: boolean;
+      /**
+       * 进化（草根汲取）：站在领域内时每秒回复的生命。
+       * 数值 = `4 × 堆叠等级`，在 `planSpell` 里算好随效果下发 ——
+       * 领域一旦落地就不该再回查 `spellStacks`（中途升级会让同一个场两套数值）。
+       */
+      regenPerSecond?: number;
     }
   | {
       kind: 'strike'; x: number; y: number; tx: number; ty: number;
@@ -254,13 +266,22 @@ type SpellEffectBody =
       evolved?: boolean;
     }
   /**
-   * 冰面（残影寒潭的移动形态）：贴地场域，零伤害、只减速。
+   * 冰面（残影寒潭的移动形态）：贴地场域，存活期零伤害、只减速；
+   * 到期融化时在原位结算一次霜爆伤害（由场景消费）。
    * 单独一种 kind 而不是复用 `aoe`，因为它是**持续 3 秒的地面**，
    * 而不是一次扩散结算 —— 套 aoe 会让「离开冰面就不再减速」这个关键手感丢失。
    */
   | {
       kind: 'frostPatch'; x: number; y: number;
       element: Element; radius: number; duration: number; slowMul: number;
+      /**
+       * 冰面融化时的霜爆伤害（× 玩家基础伤害）。
+       * 随效果下发、再随冰面对象保存 —— 冰面活 3 秒，期间玩家可能升级，
+       * 融化时回查当前法术会让伤害漂移。
+       */
+      damage: number;
+      /** 进化标记：融化霜爆同样带「缺失血量 ×0.8」的附加伤害 */
+      evolved?: boolean;
     }
   /**
    * 召唤（剑灵随行）：在施法者身边维持 `count` 只剑灵。
@@ -490,6 +511,8 @@ export function planSpell(
       break;
     }
     case 'drain': {
+      // 进化（草根汲取）：站场回血按「法术堆叠等级」缩放，与闪避同一条进化分支
+      const drainLevel = stats.spellStacks[spell.id] ?? 1;
       world.push({
         kind: 'drain',
         x: ctx.x, y: ctx.y, radius: range,
@@ -497,6 +520,7 @@ export function planSpell(
         ratio: spell.value ?? 0.4,
         duration: spell.duration ?? 4,
         evolved: spell.evolved === true,
+        regenPerSecond: spell.evolved ? drainLevel * EVOLVED.drainRegenPerStack : 0,
       });
       break;
     }
@@ -550,6 +574,7 @@ export function planSpell(
       self.push({
         kind: 'shield', ratio, duration: spell.duration ?? 5,
         defenseBonus: spell.evolved ? level * EVOLVED.shieldDefensePerLevel : 0,
+        elementReduction: spell.evolved ? EVOLVED.shieldElementReduction : 0,
       });
       world.push({ kind: 'shieldFx', x: ctx.x, y: ctx.y, element, ratio });
       break;
@@ -624,6 +649,9 @@ export function planSpell(
           radius: FROST_TRAIL.patchRadius,
           duration: FROST_TRAIL.patchDuration,
           slowMul: FROST_TRAIL.patchSlowMul,
+          // 融化伤害随对象走；范围仍用冰面半径，不用静止霜爆的 `range`
+          damage,
+          evolved: spell.evolved === true,
         });
       }
       break;

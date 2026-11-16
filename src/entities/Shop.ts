@@ -17,18 +17,29 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
   /** 是否为特殊坊市（红色外观） */
   public isSpecial = false;
   /**
+   * 是否为蓝色坊市。
+   *
+   * 与红色坊市并列的第三种入口：不卖灵宝，只做「熔铸法宝换业 + 业值升阶法术」。
+   * 用独立布尔而不是把 `isSpecial` 改成枚举：`isSpecial` 是红坊的语义标签
+   * （一次性 / 30 秒 / 红色），蓝坊在时长与生命周期上跟普通坊市一致，
+   * 只在颜色与打开的面板不同 —— 混进同一个字段反而会让两边都要判两次。
+   */
+  public isBlue = false;
+  /**
    * 是否已经被打开过。
    * 红色坊市是一次性的：开门即置位，避免玩家离开后原地站 2 秒冷却结束又被同一个坊市弹一次
    * （表现上就是"离开后坊市 UI 又冒出来"）。
    */
   public opened = false;
 
-  constructor(scene: Phaser.Scene, x: number, y: number, isSpecial = false) {
+  constructor(scene: Phaser.Scene, x: number, y: number, isSpecial = false, isBlue = false) {
     super(scene, x, y, 'proj_body');
     scene.add.existing(this);
     scene.physics.add.existing(this);
 
     this.isSpecial = isSpecial;
+    this.isBlue = isBlue;
+    // 红坊 30 秒（一波爆发窗口）；蓝坊 60 秒（每 3 分钟才来一次，太短会白跑）
     this.life = isSpecial ? 30 : 60;
     this.maxLife = this.life;
 
@@ -57,9 +68,11 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
     const pulse = 1 + Math.sin(this.phase) * 0.1;
     const r = 24 * pulse;
     const fadeRatio = this.life < 10 ? this.life / 10 : 1;
-    // 特殊坊市用红色，普通坊市用金色
-    const mainColor = this.isSpecial ? COLORS.DANGER : COLORS.TEXT_GOLD;
-    const glowColor = this.isSpecial ? COLORS.DANGER : COLORS.TEXT_GOLD;
+    // 特殊坊市用红色、蓝色坊市用深蓝，普通坊市用金色
+    const mainColor = this.isBlue
+      ? COLORS.SHOP_BLUE
+      : this.isSpecial ? COLORS.DANGER : COLORS.TEXT_GOLD;
+    const glowColor = mainColor;
 
     this.gfx.fillStyle(glowColor, 0.2 * fadeRatio);
     this.gfx.fillCircle(this.x, this.y, r + 12);
@@ -74,7 +87,7 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
       this.x - 22, this.y - 4,
       this.x + 22, this.y - 4,
     );
-    this.gfx.fillStyle(0xe53935, fadeRatio);
+    this.gfx.fillStyle(this.isBlue ? COLORS.SHOP_BLUE : 0xe53935, fadeRatio);
     this.gfx.fillRect(this.x - 1, this.y - r - 14, 2, 12);
     this.gfx.fillTriangle(
       this.x + 1, this.y - r - 14,

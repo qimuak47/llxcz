@@ -1,8 +1,8 @@
 /**
  * 伤害统计明细渲染（局内二级菜单 / 战后明细面板共用）。
  *
- * 为什么抽出来：两处展示的内容完全一致——总伤害、六类占比条、六行明细与行内分享条。
- * 如果各写一份，颜色、顺序、紧凑档规则迟早会分叉；而「六类互斥、之和等于总量」
+ * 为什么抽出来：两处展示的内容完全一致——总伤害、五类占比条、五行明细与行内分享条。
+ * 如果各写一份，颜色、顺序、紧凑档规则迟早会分叉；而「五类互斥、之和等于总量」
  * 这类口径又必须处处一致。这里只认 `DamageSnapshot`，不读场景状态：
  * 调用方各自负责「什么时候取快照」以及「框体打开/关闭」。
  *
@@ -17,10 +17,9 @@ import {
   DAMAGE_SOURCE_LABELS, DamageSnapshot, DamageSource, DamageDetailSnapshot,
 } from '../systems/DamageStats';
 
-/** 六类固定顺序与展示色（颜色取自各来源在战斗中的主色） */
+/** 五类固定顺序与展示色（颜色取自各来源在战斗中的主色） */
 const ROWS: { key: DamageSource; color: number }[] = [
   { key: 'basic', color: COLORS.LIGHTNING },
-  { key: 'chain', color: COLORS.INFO },
   { key: 'spell', color: COLORS.MAGNETIC },
   { key: 'treasure', color: COLORS.TEXT_GOLD },
   { key: 'spirit', color: COLORS.DANGER },
@@ -53,7 +52,14 @@ export interface DamagePanelLayout {
 
 /** 面板顶部固定留白：与属性/法宝面板一致的 78px */
 const HEADER_H = 78;
-const BOTTOM_PAD = 14;
+/**
+ * 底部留白。
+ *
+ * 不能只留 14：`PanelFrame` 的页脚提示画在 `halfH - 16`（11px 字形，顶边约
+ * `halfH - 21.5`），14px 会让最后一行**压到提示上** —— 紧凑档行高只有 23px 时
+ * 肉眼非常明显。28 让内容底边落在 `halfH - 28`，与提示留出约 6px 间隙。
+ */
+const BOTTOM_PAD = 28;
 
 /**
  * 依据可用高度算出面板高度与行高。
@@ -85,10 +91,10 @@ export function layoutDamagePanel(
 }
 
 /**
- * 把「总伤害 + 占比条 + 六行明细」画进 `frame.content`（坐标原点 = 面板中心）。
+ * 把「总伤害 + 占比条 + 五行明细」画进 `frame.content`（坐标原点 = 面板中心）。
  *
- * 只读快照：`total = 0` 时显示空态提示，六行占比强制 0%，不做除零。
- * 传入 `onPick` 时每行可点击（进入该类明细），并返回六行的命中区域；
+ * 只读快照：`total = 0` 时显示空态提示，五行占比强制 0%，不做除零。
+ * 传入 `onPick` 时每行可点击（进入该类明细），并返回五行的命中区域；
  * 不传时保持纯展示。
  */
 export function drawDamageBreakdown(
@@ -159,7 +165,7 @@ export function drawDamageBreakdown(
     frame.add(barG);
   }
 
-  // ---- 六行明细 ----
+  // ---- 五行明细 ----
   const listTop = barY + barH + (compact ? 8 : 14);
   const nameFont = compact ? 12 : 13;
   const valueFont = compact ? 13 : 14;
@@ -254,8 +260,8 @@ export function layoutDamageDetail(layout: DamagePanelLayout): DamageDetailLayou
   const compact = layout.compact;
   const totalBlockH = compact ? 62 : 68;
   const listTop = layout.headerH + totalBlockH;
-  // 面板底部留 22px：12px 内边距 + 约一行 hint
-  const viewportH = Math.max(40, layout.height - listTop - 22);
+  // 底部留 28px：与总览的 BOTTOM_PAD 同量级，正好让开 `halfH - 16` 的页脚提示
+  const viewportH = Math.max(40, layout.height - listTop - 28);
   const rowH = compact ? 22 : 28;
   return { rowH, viewportH, listTop, compact };
 }

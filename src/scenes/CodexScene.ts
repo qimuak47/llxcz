@@ -347,7 +347,7 @@ export class CodexScene extends Phaser.Scene {
         `生命：${fmtNum(dragonBase.hp)}（基础值，随战局时间成长）`,
         `伤害：${fmtNum(dragonBase.damage)}（基础值，随战局时间成长）`,
         `防御：${WOOD_DRAGON_STATS.defense}`,
-        '特性：免疫水行 / 土行伤害；冲撞附加 1 层锈蚀',
+        '特性：免疫水行伤害；冲撞附加 1 层锈蚀',
       ],
     });
 

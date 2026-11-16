@@ -90,8 +90,8 @@ export const ENVOY_FIRE_COUNTER = {
   maxTriggersPerHit: 3,
   /** 附加伤害：火行神使**当前生命** × 该系数（在基础攻击伤害之上叠加） */
   hpBonusRatio: 0.08,
-  /** 命中后施加的燃烧时长（秒） */
-  burnDuration: 2,
+  /** 命中后施加的燃烧时长（秒）；比普通火焰弹短 1 秒，反击的价值在「打得疼」而不是「烧得久」 */
+  burnDuration: 1,
   /** 弹速相对普通火焰弹体的倍率 */
   speedMul: 2,
   /**

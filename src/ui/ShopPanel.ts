@@ -91,6 +91,42 @@ export function createSectionTitle(
   return scene.add.container(x, y, [g, t]);
 }
 
+/**
+ * 段标行右侧的翻页器（`‹ 1/2 ›`）。
+ *
+ * 只有装不下时才由调用方创建 —— 它和段标同一行，不额外吃高度。
+ * 命中区比字形大一圈：手机上 17px 的箭头直接点很难点中。
+ */
+export function createPager(
+  scene: Phaser.Scene, rx: number, y: number,
+  page: number, pageCount: number,
+  onPrev: () => void, onNext: () => void,
+): Phaser.GameObjects.Container {
+  const container = scene.add.container(0, 0);
+  const addBtn = (x: number, label: string, on: boolean, fn: () => void): void => {
+    const txt = scene.add.text(x, y, label, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '17px',
+      color: on ? '#8fd6ff' : '#455a64',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+    container.add(txt);
+    if (!on) return;
+    const hit = scene.add.rectangle(x, y, 30, 28, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', fn);
+    container.add(hit);
+  };
+  addBtn(rx - 76, '‹', page > 0, onPrev);
+  container.add(scene.add.text(rx - 44, y, `${page + 1}/${pageCount}`, {
+    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontSize: '12px',
+    color: '#90a4ae',
+  }).setOrigin(0.5));
+  addBtn(rx - 12, '›', page < pageCount - 1, onNext);
+  return container;
+}
+
 export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): ShopPanelHandle {
   const { cx, cy, w, h, accent, portrait } = cfg;
   const margin = portrait ? 8 : 24;

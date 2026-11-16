@@ -8,12 +8,12 @@
  *   因此只做数值累加，不 emit、不建对象、不存逐条明细；
  * - 来源标签由结算边界设置。弹体、场域、土墙等对象要自带 `sourceTag`，
  *   `delayedCall` 等回调必须在执行边界恢复发射时捕获的来源，不能依赖上一帧残留；
- * - 六类互斥，之和等于 `total`。无法确认来源的伤害落到 `other`，
+ * - 五类互斥，之和等于 `total`。无法确认来源的伤害落到 `other`，
  *   非玩家造成的伤害用 `'none'` 整段跳过。
  *
  * 第二层维度（明细）：
- * - 六类之下再按「明细项」聚合（哪个法术 / 哪个法宝 / 哪个灵宝 / 哪种派生）；
- * - 两条不变量同时成立：**六类之和 = total**，且**每类 = 该类明细之和**。
+ * - 五类之下再按「明细项」聚合（哪个法术 / 哪个法宝 / 哪个灵宝 / 哪种派生）；
+ * - 两条不变量同时成立：**五类之和 = total**，且**每类 = 该类明细之和**。
  *   因此除 `'none'` 外，当前明细槽位永远有效 —— 没有 key 就落到该类的
  *   `unknown` 槽位，绝不出现「只进类槽、不进明细槽」；
  * - 槽位号在 `setTag` 时解析并缓存为整数，`recordRaw` 仍是「数组索引 + 浮点加」；
@@ -21,7 +21,15 @@
  *   由 `registerDetail` 预注册槽位 + `setTagSlot` 直接使用，不做哈希。
  */
 
-export const DAMAGE_SOURCES = ['basic', 'chain', 'spell', 'treasure', 'spirit', 'other'] as const;
+/**
+ * 五类来源。
+ *
+ * 雷链不再是独立分类：它的量级与「普通攻击 / 五行法术」差一个数量级，
+ * 单列一行只会挤占版面（六行里最没信息量的一行）。
+ * 现在归入 `other`，明细里仍保留「雷链」这一项 —— 想追根因的人点进
+ * 「其他·派生」就能看到它，不想看的人少读一行。
+ */
+export const DAMAGE_SOURCES = ['basic', 'spell', 'treasure', 'spirit', 'other'] as const;
 
 export type DamageSource = typeof DAMAGE_SOURCES[number];
 
@@ -30,7 +38,6 @@ export type DamageTag = DamageSource | 'none';
 
 export const DAMAGE_SOURCE_LABELS: Record<DamageSource, string> = {
   basic: '普通攻击',
-  chain: '雷链',
   spell: '五行法术',
   treasure: '法宝',
   spirit: '先天灵宝',
@@ -50,7 +57,6 @@ export interface DamageDetailSnapshot {
 export interface DamageSnapshot {
   total: number;
   basic: number;
-  chain: number;
   spell: number;
   treasure: number;
   spirit: number;
@@ -72,14 +78,13 @@ export type TagSnapshot = number;
 const IDX = {
   total: 0,
   basic: 1,
-  chain: 2,
-  spell: 3,
-  treasure: 4,
-  spirit: 5,
-  other: 6,
+  spell: 2,
+  treasure: 3,
+  spirit: 4,
+  other: 5,
 } as const;
 
-const SLOT_COUNT = 7;
+const SLOT_COUNT = 6;
 
 /** 明细槽位上限：法术 20 + 法宝 4 + 灵宝 2 + 派生约 10，留一倍余量。 */
 const MAX_DETAIL_SLOTS = 96;
@@ -87,23 +92,22 @@ const MAX_DETAIL_SLOTS = 96;
 /** 类别在 `DAMAGE_SOURCES` / `unknownSlot` 中的下标（与 `IDX` 不同，注意区分）。 */
 const SRC_IDX: Record<DamageSource, number> = {
   basic: 0,
-  chain: 1,
-  spell: 2,
-  treasure: 3,
-  spirit: 4,
-  other: 5,
+  spell: 1,
+  treasure: 2,
+  spirit: 3,
+  other: 4,
 };
 
 const TAG_CODE: Record<DamageTag, number> = {
-  none: 0, basic: 1, chain: 2, spell: 3, treasure: 4, spirit: 5, other: 6,
+  none: 0, basic: 1, spell: 2, treasure: 3, spirit: 4, other: 5,
 };
 
-const CODE_TAG: DamageTag[] = ['none', 'basic', 'chain', 'spell', 'treasure', 'spirit', 'other'];
+const CODE_TAG: DamageTag[] = ['none', 'basic', 'spell', 'treasure', 'spirit', 'other'];
 
 const TAG_SHIFT = 256;
 
 function emptyDetails(): Record<DamageSource, DamageDetailSnapshot[]> {
-  return { basic: [], chain: [], spell: [], treasure: [], spirit: [], other: [] };
+  return { basic: [], spell: [], treasure: [], spirit: [], other: [] };
 }
 
 /** 空快照：UI 在缺省数据或 `total = 0` 时使用，避免每个展示入口各写一份零值对象。 */
@@ -111,7 +115,6 @@ export function createEmptyDamageSnapshot(): DamageSnapshot {
   return {
     total: 0,
     basic: 0,
-    chain: 0,
     spell: 0,
     treasure: 0,
     spirit: 0,
@@ -150,7 +153,7 @@ export class DamageStats {
     this.detailIdx = this.unknownSlot[SRC_IDX.other];
   }
 
-  /** 清空七项数值与全部明细数值；保留槽位注册表（key/label 不会丢）。 */
+  /** 清空六项数值与全部明细数值；保留槽位注册表（key/label 不会丢）。 */
   reset(): void {
     this.totals.fill(0);
     this.detailTotals.fill(0);
@@ -291,7 +294,6 @@ export class DamageStats {
     return {
       total: this.totals[IDX.total],
       basic: this.totals[IDX.basic],
-      chain: this.totals[IDX.chain],
       spell: this.totals[IDX.spell],
       treasure: this.totals[IDX.treasure],
       spirit: this.totals[IDX.spirit],

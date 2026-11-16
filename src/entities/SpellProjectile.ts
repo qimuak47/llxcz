@@ -16,6 +16,12 @@ import type { DamageSource } from '../systems/DamageStats';
 
 /** 投射物默认的圆形判定半径（纹理 1×1，半径即判定半径） */
 const BASE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS;
+/**
+ * 法术弹体的默认寿命（秒）。
+ * 2 → 3：敌方神使 / 精英的弹速普遍只有 250~500，2 秒在玩家拉开距离时
+ * 会在半空到期（看起来像"不攻击"）。寿命与出屏边距一起放宽。
+ */
+const DEFAULT_LIFE = 3.0;
 /** 定身寒针判定半径：由 SpellConstants 统一提供，避免运行时与实体各存一份 */
 export { ICE_NEEDLE_HIT_RADIUS };
 
@@ -26,7 +32,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public poisonDuration: number;
   /** 已命中敌人集合 */
   private hitSet: Set<Phaser.GameObjects.GameObject> = new Set();
-  private life = 2.0;
+  private life = DEFAULT_LIFE;
   private gfx: Phaser.GameObjects.Graphics;
   /**
    * 飞行光晕（烘焙软光晕纹理）。
@@ -508,7 +514,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.ownerEnemy = null;
     this.hitSet.clear();
     this.canceled = false;
-    this.life = 2.0;
+    this.life = DEFAULT_LIFE;
     this.damage = damage;
     // 偏转是「化镜为刃」这个法术在打出去：伤害来源改成玩家法术，
     // 不保留敌方弹体原本的归属（否则这一发的战果既不算玩家的，也没人认领）。

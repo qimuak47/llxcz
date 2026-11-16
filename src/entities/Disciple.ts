@@ -8,6 +8,7 @@ import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawDiscipleArt, eliteArtSize, type DiscipleTier } from './EliteArt';
 
@@ -104,6 +105,12 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
   private slowTimer = 0;
   public poisonDps = 0;
   private poisonTimer = 0;
+  /**
+   * 引雷印状态。人形单位不参与五行反应（设计边界），但引雷印本身
+   * 属于「命中叠层」规则，对精英/神使/神之手同样生效。
+   */
+  public marks: MarkState = createMarkState();
+  public thunderPopPending = 0;
   public knockbackVx = 0;
   public knockbackVy = 0;
 
@@ -169,6 +176,8 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
       }
       if (this.poisonTimer <= 0) this.poisonDps = 0;
     }
+    const markTick = tickMarks(this.marks, dt);
+    if (markTick.thunderPop > 0) this.thunderPopPending += markTick.thunderPop;
     // 击退衰减
     if (Math.abs(this.knockbackVx) > 1 || Math.abs(this.knockbackVy) > 1) {
       this.knockbackVx *= 0.85;
@@ -354,6 +363,8 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     if (this.isDead) return true;
     // 末法魔化减伤88%（按最大生命百分比结算的法宝特效除外）
     if (this.magicDesolation && !pierceDesolation) amount *= DESOLATION_DAMAGE_MUL;
+    // 防御减免（进化飞刃直接跳过这一步）。必须先于护盾：护盾按减伤后的伤害被消耗。
+    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 土行护盾抵消
     if (this.earthShield > 0) {
       if (amount >= this.earthShield) {
@@ -365,8 +376,6 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
         return false;
       }
     }
-    // 防御减免（进化飞刃直接跳过这一步）
-    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 护盾 / 防御）
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;

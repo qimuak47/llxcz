@@ -199,7 +199,7 @@ export const UPGRADE_POOL: Upgrade[] = [
   // ===== 灵石收集 =====
   {
     id: 'pickup1', name: '磁吸之力', desc: '灵石拾取范围 +75%',
-    rarity: 'common', maxStacks: 4,
+    rarity: 'common', maxStacks: 1,
     effect: { pickupRangeMul: 1.75 },
   },
   {
@@ -308,9 +308,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal', element: 'metal', name: '杀伐之斧',
-      trigger: 'auto', interval: 2.4, type: 'melee',  // 攻速+20%（原3→2.4）
+      trigger: 'auto', interval: 3, type: 'melee',  // 初始冷却 3 秒（原 2.4）
       range: 103.5, damageMul: 4.0,  // 范围+15%（原90→103.5）
-      desc: '每2.4秒挥砍一次，对范围内敌人造成4倍伤害',
+      desc: '每3秒挥砍一次，对范围内敌人造成4倍伤害',
     } },
   },
   // 木：草根汲取 - 周围持续伤害+回血
@@ -396,9 +396,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_metal3', element: 'metal', name: '罡气反震',
       trigger: 'onDamaged', interval: 3, type: 'counter',
-      range: 95, damageMul: 1.0, value: 0.8,
+      range: 200, damageMul: 3.0, value: 0.8,
       // 冷却不写死秒数：叠加会缩短 interval，冷却随之变短（这是它的成长方向）
-      desc: '每次受击，向攻击者方向反震，造成1倍伤害并定身0.8秒（有内置冷却）',
+      desc: '每次受击，向攻击者方向反震，造成3倍伤害并定身0.8秒（有内置冷却）',
     } },
   },
   // 土：化镜为刃 —— 打破「结算动词只有伤害 / 控制」这个公约数：
@@ -564,10 +564,10 @@ export interface PlayerStats {
 /** 初始属性 */
 export function createInitialStats(): PlayerStats {
   return {
-    damage: 20,           // 初始伤害20
+    damage: 18,           // 20 → 18（开局容错）
     attackSpeed: 1.5,
     moveSpeed: 165,       // 150 → 165（走位余量，贴身战更从容）
-    maxHp: 200,           // 初始生命200
+    maxHp: 275,           // 200 → 275（+75，前期不被两下带走）
     auraRange: 80,
     auraDamage: 5,
     pickupRange: 240,     // 初始拾取范围+100（原140→240）
@@ -579,7 +579,7 @@ export function createInitialStats(): PlayerStats {
     hasStorm: false,
     hasShield: false,
     elementReduction: 0,
-    defenseAdd: 0,
+    defenseAdd: 1,        // 初始防御 +1
     spells: [],
     spellStacks: {},
     treasures: [],
@@ -714,6 +714,21 @@ export function getSpellHeal(spell: SpellDef, stats: PlayerStats): number {
 }
 
 /**
+ * 反查某个法术对应的升级条目。
+ *
+ * `SpellDef` 只存战斗参数，`maxStacks` / 卡面文案都挂在 `Upgrade` 上 ——
+ * 商店池与普通升级池共用这一张反查表，UI 不要自己拼第三份。
+ */
+export function findSpellUpgrade(spellId: string): Upgrade | undefined {
+  for (const pool of [UPGRADE_POOL, SHOP_SPELL_POOL]) {
+    for (const u of pool) {
+      if (u.effect.unlockSpell?.id === spellId) return u;
+    }
+  }
+  return undefined;
+}
+
+/**
  * 法术的堆叠上限（`spellStacks` 的封顶值）。
  *
  * 面板要显示 `Lv.3 / 4`，但 `spellStacks` 按**法术 id** 存、上限却写在
@@ -721,12 +736,25 @@ export function getSpellHeal(spell: SpellDef, stats: PlayerStats): number {
  * 找不到时返回 0（表示「无上限 / 非法术」，显示端回落到不带上限）。
  */
 export function spellStackCap(spellId: string): number {
-  for (const pool of [UPGRADE_POOL, SHOP_SPELL_POOL]) {
-    for (const u of pool) {
-      if (u.effect.unlockSpell?.id === spellId) return u.maxStacks;
-    }
-  }
-  return 0;
+  return findSpellUpgrade(spellId)?.maxStacks ?? 0;
+}
+
+/** 蓝色坊市升阶的业值步长：每一级 10 业 */
+export const SPELL_UPGRADE_KARMA_STEP = 10;
+/** 4 → 5 是进化，额外收的业值 */
+export const SPELL_UPGRADE_EVOLVE_KARMA = 50;
+
+/**
+ * 蓝色坊市里「把法术从 `fromLevel` 升到 `fromLevel + 1`」的业值消耗。
+ *
+ * 1→2 = 10、2→3 = 20、3→4 = 30、5→6 = 50……
+ * 4→5 是进化档，额外 +50，所以是 40 + 50 = 90。
+ * 只认「当前等级」，不读 `spellStacks` —— 面板显示与实际扣费必须共用这一处。
+ */
+export function spellUpgradeCost(fromLevel: number): number {
+  if (fromLevel < 1) return 0;
+  return fromLevel * SPELL_UPGRADE_KARMA_STEP
+    + (fromLevel === 4 ? SPELL_UPGRADE_EVOLVE_KARMA : 0);
 }
 
 /** 随机抽取 N 个升级（考虑稀有度和叠加次数） */
