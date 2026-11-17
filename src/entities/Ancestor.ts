@@ -258,10 +258,10 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
   ): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤88%（按最大生命百分比结算的法宝特效除外）
-    if (this.magicDesolation && !pierceDesolation) amount *= DESOLATION_DAMAGE_MUL;
+    // 末法魔化减伤88%（按最大生命百分比结算的法宝特效除外）；护盾反弹连这一层一起无视
+    if (this.magicDesolation && !pierceDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 防御减免（进化飞刃直接跳过这一步）。必须先于护盾：护盾按减伤后的伤害被消耗。
-    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
+    if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     if (this.earthShield > 0) {
       if (amount >= this.earthShield) {
         amount -= this.earthShield;

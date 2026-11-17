@@ -6,7 +6,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, ElementReductionSystem, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, ElementReductionSystem, DESOLATION_DAMAGE_MUL, DamageOptions } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
@@ -431,15 +431,17 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   private damageThisSecond = 0;
   private damageTimer = 0;
 
-  takeDamage(amount: number, skipFlash = false): boolean {
+  takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤
-    if (this.magicDesolation) amount *= DESOLATION_DAMAGE_MUL;
-    // 五行减伤
-    if (this.lastAttackElement !== 'none') {
+    // 末法魔化减伤；护盾反弹连这一层一起无视
+    if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    // 五行减伤（护盾反弹无视）
+    if (this.lastAttackElement !== 'none' && !opts?.ignoreAllReduction) {
       amount = ElementReductionSystem.applyReduction(amount, this.elementReduction);
     }
     // 不屈·单次上限：不管这一击原始伤害多高，本次结算最多按 300 点计算
+    // —— 这条**不**受 ignoreAllReduction 影响：它是防一击秒杀的设计底线，
+    // 不是「减伤百分比」，护盾反弹若绕过它就变成了处决。
     amount = Math.min(amount, GOD_HAND_STATS.maxHpLossPerHit);
     // 不屈·每秒上限：每秒最多失去固定比例的最大生命
     const maxDamagePerSecond = this.maxHp * GOD_HAND_STATS.maxHpLossPerSecond;
@@ -451,8 +453,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       return false;
     }
     this.damageThisSecond += amount;
-    // 防御减免
-    amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 防御减免（护盾反弹无视）
+    if (!opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：不屈 / 五行减伤 / 防御都已结算完，记录实际扣血
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;

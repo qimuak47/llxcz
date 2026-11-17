@@ -430,10 +430,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
   ): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤88%（按百分比结算的特效除外）
-    if (this.magicDesolation && !pierceDesolation) amount *= DESOLATION_DAMAGE_MUL;
+    // 末法魔化减伤88%（按百分比结算的特效除外）；护盾反弹连这一层一起无视
+    if (this.magicDesolation && !pierceDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 防御减免（进化飞刃直接跳过这一步）
-    if (!opts?.ignoreDefense) amount = DefenseSystem.applyDefense(this.defense, amount);
+    if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 防御 / 护盾）
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;

@@ -123,33 +123,33 @@ export const TREASURE_POOL: Treasure[] = [
   // ===== 地品法宝（老祖掉落，法术伤害/频率加成减30%）=====
   {
     id: 'e1', name: '灵山竹杖', grade: 'earth', element: 'wood',
-    desc: '木行法术伤害 +28%，范围 +20%，移速 +25，每秒生命恢复 +5',
-    effect: { elementBonus: { wood: { damageMul: 1.28, rangeMul: 1.2 } }, moveSpeedAdd: 25, hpRegenAdd: 5 },
+    desc: '木行法术伤害 +25%，范围 +12%，移速 +25，每秒生命恢复 +10',
+    effect: { elementBonus: { wood: { damageMul: 1.25, rangeMul: 1.12 } }, moveSpeedAdd: 25, hpRegenAdd: 10 },
   },
   {
     id: 'e2', name: '玄冰寒玉', grade: 'earth', element: 'water',
-    desc: '水行法术伤害 +24.5%，范围 +30%，生命上限 +150',
-    effect: { elementBonus: { water: { damageMul: 1.245, rangeMul: 1.3 } }, maxHpAdd: 150 },
+    desc: '水行法术伤害 +26%，频率 +10%，生命上限 +150',
+    effect: { elementBonus: { water: { damageMul: 1.26, speedMul: 1.1 } }, maxHpAdd: 150 },
   },
   {
     id: 'e3', name: '九转火丹', grade: 'earth', element: 'fire',
-    desc: '火行法术伤害 +35%，频率 +14%',
-    effect: { elementBonus: { fire: { damageMul: 1.35, speedMul: 1.14 } } },
+    desc: '火行法术伤害 +33%，范围 +13%',
+    effect: { elementBonus: { fire: { damageMul: 1.33, rangeMul: 1.13 } } },
   },
   {
     id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
-    desc: '金行法术伤害 +33%，频率 +17.5%',
-    effect: { elementBonus: { metal: { damageMul: 1.33, speedMul: 1.175 } } },
+    desc: '金行法术伤害 +30%，频率 +12%',
+    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } } },
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
-    desc: '土行法术伤害 +24.5%，范围 +35%，防御 +9',
-    effect: { elementBonus: { earth: { damageMul: 1.245, rangeMul: 1.35 } }, defenseAdd: 9 },
+    desc: '土行法术伤害 +20%，范围 +10%，防御 +9',
+    effect: { elementBonus: { earth: { damageMul: 1.2, rangeMul: 1.1 } }, defenseAdd: 9 },
   },
   {
     id: 'e6', name: '万灵宝匣', grade: 'earth', element: 'none',
-    desc: '所有法术伤害 +17.5%，频率 +14%',
-    effect: { spellDamageMul: 1.175, spellSpeedMul: 1.14 },
+    desc: '所有法术伤害 +16%，频率 +10%',
+    effect: { spellDamageMul: 1.16, spellSpeedMul: 1.1 },
   },
   // 地品稀有特效
   {
@@ -172,33 +172,33 @@ export const TREASURE_POOL: Treasure[] = [
   // ===== 天品法宝（神之手掉落）=====
   {
     id: 't1', name: '月彩花芍氅', grade: 'heaven', element: 'wood',
-    desc: '木行法术伤害 +90%，范围 +40%，频率 +30%，移速 +60，每秒生命恢复 +12',
-    effect: { elementBonus: { wood: { damageMul: 1.9, rangeMul: 1.4, speedMul: 1.3 } }, moveSpeedAdd: 60, hpRegenAdd: 12 },
+    desc: '木行法术伤害 +60%，范围 +22%，频率 +15%，移速 +60，每秒生命恢复 +25',
+    effect: { elementBonus: { wood: { damageMul: 1.6, rangeMul: 1.22, speedMul: 1.15 } }, moveSpeedAdd: 60, hpRegenAdd: 25 },
   },
   {
     id: 't2', name: '混沌玄冰', grade: 'heaven', element: 'water',
-    desc: '水行法术伤害 +85%，范围 +50%，频率 +25%，生命上限 +300',
-    effect: { elementBonus: { water: { damageMul: 1.85, rangeMul: 1.5, speedMul: 1.25 } }, maxHpAdd: 300 },
+    desc: '水行法术伤害 +65%，范围 +15%，频率 +22%，生命上限 +300',
+    effect: { elementBonus: { water: { damageMul: 1.65, rangeMul: 1.15, speedMul: 1.22 } }, maxHpAdd: 300 },
   },
   {
     id: 't3', name: '焚天火莲', grade: 'heaven', element: 'fire',
-    desc: '火行法术伤害 +100%，范围 +35%，频率 +35%',
-    effect: { elementBonus: { fire: { damageMul: 2.0, rangeMul: 1.35, speedMul: 1.35 } } },
+    desc: '火行法术伤害 +75%，范围 +30%，频率 +13%',
+    effect: { elementBonus: { fire: { damageMul: 1.75, rangeMul: 1.3, speedMul: 1.13 } } },
   },
   {
     id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
-    desc: '金行法术伤害 +95%，频率 +40%',
-    effect: { elementBonus: { metal: { damageMul: 1.95, speedMul: 1.4 } } },
+    desc: '金行法术伤害 +70%，频率 +30%',
+    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } } },
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
-    desc: '土行法术伤害 +85%，范围 +60%，防御 +30',
-    effect: { elementBonus: { earth: { damageMul: 1.85, rangeMul: 1.6 } }, defenseAdd: 30 },
+    desc: '土行法术伤害 +66%，范围 +40%，防御 +30',
+    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 30 },
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
-    desc: '所有法术伤害 +60%，范围 +30%，频率 +30%',
-    effect: { spellDamageMul: 1.6, spellRangeMul: 1.3, spellSpeedMul: 1.3 },
+    desc: '所有法术伤害 +35%，范围 +15%，频率 +22%',
+    effect: { spellDamageMul: 1.35, spellRangeMul: 1.15, spellSpeedMul: 1.22 },
   },
   // 天品稀有特效
   {
@@ -208,8 +208,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每5秒对全屏敌人发射彩色飞剑，造成33倍伤害。所有法术伤害+65%，生命上限+200，每秒生命恢复+9，防御+12，移速+40',
-    effect: { special: 'sword_circle', specialValue: 33, specialCooldown: 5, spellDamageMul: 1.65, maxHpAdd: 200, hpRegenAdd: 9, defenseAdd: 12, moveSpeedAdd: 40 },
+    desc: '稀有：每5秒对全屏敌人发射彩色飞剑，造成33倍伤害。所有法术伤害+30%，生命上限+200，每秒生命恢复+15，防御+12，移速+40',
+    effect: { special: 'sword_circle', specialValue: 33, specialCooldown: 5, spellDamageMul: 1.3, maxHpAdd: 200, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
@@ -253,6 +253,58 @@ export const GRADE_UPGRADE: Record<TreasureGrade, TreasureGrade | null> = {
   earth: 'heaven',
   heaven: null,
 };
+
+/** 掉落表的一项：品阶 + 概率（0~1） */
+export interface TreasureDropEntry {
+  grade: TreasureGrade;
+  chance: number;
+}
+
+/**
+ * 人形敌人的法宝掉落表 —— 单一事实来源（局内结算与图鉴文案共用一份）。
+ *
+ * 概率化之前是「弟子必定人品 / 老祖必定地品」：弟子每 12~18 秒刷一只、每只必掉，
+ * 十分钟内 5 个装备栏与背包会被灌满，法宝与「三合一」合成线彻底失去稀缺性。
+ * 改成概率表后，法宝重新变成「需要等的资源」，而不是击杀计时器的附属品。
+ *
+ * 表里没列到的部分就是**不掉落**；所以只有概率之和 < 1 才会出现空手。
+ */
+export const TREASURE_DROP: Record<'disciple' | 'innerDisciple' | 'ancestor', readonly TreasureDropEntry[]> = {
+  /** 门派弟子：15% 人品 / 5% 地品 / 80% 不掉 */
+  disciple: [
+    { grade: 'human', chance: 0.15 },
+    { grade: 'earth', chance: 0.05 },
+  ],
+  /** 内门执事：30% 人品 / 5% 地品 / 65% 不掉 */
+  innerDisciple: [
+    { grade: 'human', chance: 0.30 },
+    { grade: 'earth', chance: 0.05 },
+  ],
+  /** 宗门老祖：25% 人品 / 70% 地品 / 5% 天品 —— 合计 100%，必掉 */
+  ancestor: [
+    { grade: 'human', chance: 0.25 },
+    { grade: 'earth', chance: 0.70 },
+    { grade: 'heaven', chance: 0.05 },
+  ],
+};
+
+/**
+ * 按掉落表掷一次。
+ * @returns 掉落的品阶；`null` = 这一只不掉法宝
+ */
+export function rollTreasureGrade(table: readonly TreasureDropEntry[]): TreasureGrade | null {
+  let r = Math.random();
+  for (const e of table) {
+    if (r < e.chance) return e.grade;
+    r -= e.chance;
+  }
+  return null;
+}
+
+/** 图鉴文案：「人品法宝 15% · 地品法宝 5%」 */
+export function treasureDropText(table: readonly TreasureDropEntry[]): string {
+  return table.map(e => `${GRADE_NAMES[e.grade]}法宝 ${Math.round(e.chance * 100)}%`).join(' · ');
+}
 
 /** 合成表：3个相同id法宝合成更高品级 */
 export function canSynthesize(treasures: Treasure[]): { index: number; treasure: Treasure } | null {

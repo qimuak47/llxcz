@@ -3,7 +3,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
  * 图鉴场景 - 独立模块，查看所有敌人和物品
  *
  * 本轮改造（U6）：
- *   - 顶部三枚分类页签（妖兽 / 法宝 / 先天灵宝），不再靠 `[敌]` 前缀区分混排；
+ *   - 顶部四枚分类页签（妖兽 / 法宝 / 先天灵宝 / 五行法术），不再靠 `[敌]` 前缀区分混排；
  *   - 详情区加形象预览窗：妖兽直接复用局内的烘焙纹理（enemyPreviewTexture），
  *     法宝 / 灵宝用五行纹样 + 品级色；
  *   - 列表右侧加细滚动条，替换原来只在移动端显示的「↑↓滑动 (1/3)」文字；
@@ -12,7 +12,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { ELEMENT_NAMES, ELEMENT_COLORS, OVERCOMES, Element } from '../systems/ElementSystem';
-import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade } from '../systems/TreasureSystem';
+import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade, TREASURE_DROP, treasureDropText } from '../systems/TreasureSystem';
 import { ENEMY_DEFS, ENEMY_DEFENSE, EnemyKind, enemyPreviewTexture } from '../entities/Enemy';
 import { disciplePreviewTexture, DISCIPLE_STATS, INNER_DISCIPLE_STATS } from '../entities/Disciple';
 import { ancestorPreviewTexture, ANCESTOR_STATS } from '../entities/Ancestor';
@@ -40,6 +40,7 @@ import {
   BOSS_SPAWN_INTERVAL_SECONDS, ANCESTOR_KILLS_PER_SPAWN, ENVOYS_PER_ROUND, pct,
 } from '../systems/EnemyStats';
 import { SPIRIT_TREASURE_POOL, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
+import { UPGRADE_POOL, SHOP_SPELL_POOL } from '../systems/UpgradeSystem';
 import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
@@ -47,7 +48,7 @@ import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
 
 import { UI_DEPTH } from '../utils/depth';
 
-type CodexCategory = 'enemy' | 'item' | 'spirit';
+type CodexCategory = 'enemy' | 'item' | 'spirit' | 'spell';
 
 interface CodexEntry {
   id: string;
@@ -71,6 +72,7 @@ const TABS: { key: CodexCategory; label: string; color: number; glyph: GlyphKind
   { key: 'enemy', label: '妖兽', color: COLORS.DANGER, glyph: 'beast' },
   { key: 'item', label: '法宝', color: COLORS.TEXT_GOLD, glyph: 'orb' },
   { key: 'spirit', label: '先天灵宝', color: 0xb388ff, glyph: 'none' },
+  { key: 'spell', label: '法术', color: COLORS.MAGNETIC, glyph: 'metal' },
 ];
 
 const ROW_H = 26;
@@ -83,6 +85,7 @@ const GRID_KEYS = new Set([
   '种类', '五行', '品级', '类型', '售价',
   '生命', '伤害', '速度', '经验', '防御',
   '五行减伤', '同属性吸收',
+  '触发', '间隔', '范围', '持续', '叠加',
 ]);
 
 export class CodexScene extends Phaser.Scene {
@@ -183,7 +186,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'disciple', name: '门派弟子', category: 'enemy',
       spawn: `每 ${DISCIPLE_SPAWN_MIN_SECONDS}~${DISCIPLE_SPAWN_MAX_SECONDS} 秒`,
-      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（每个 ${DISCIPLE_STATS.xp} 经验）· 人品法宝`,
+      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（每个 ${DISCIPLE_STATS.xp} 经验）· ${treasureDropText(TREASURE_DROP.disciple)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -200,7 +203,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'inner_disciple', name: '内门执事', category: 'enemy',
       spawn: `${INNER_DISCIPLE_UNLOCK_SECONDS} 秒后 · 每击杀 ${INNER_DISCIPLE_KILLS_PER_SPAWN} 名外门弟子`,
-      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（每个 ${INNER_DISCIPLE_STATS.xp} 经验）· 人品法宝`,
+      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（每个 ${INNER_DISCIPLE_STATS.xp} 经验）· ${treasureDropText(TREASURE_DROP.innerDisciple)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -217,7 +220,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'ancestor', name: '宗门老祖', category: 'enemy',
       spawn: `每击杀 ${ANCESTOR_KILLS_PER_SPAWN} 名弟子`,
-      drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（每个 ${ANCESTOR_STATS.xp} 经验）· 地品法宝`,
+      drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（每个 ${ANCESTOR_STATS.xp} 经验）· ${treasureDropText(TREASURE_DROP.ancestor)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -393,6 +396,59 @@ export class CodexScene extends Phaser.Scene {
         ],
       });
     }
+
+    // ===== 五行法术（数据驱动）=====
+    // 条目直接读升级池 / 坊市池：新增或删除法术时不需要再改图鉴。
+    const SPELL_TRIGGER_LABEL: Record<string, string> = {
+      auto: '周期', onHit: '命中', onDamaged: '受击', onKill: '击杀', passive: '常驻',
+    };
+    for (const [pool, source] of [
+      [UPGRADE_POOL, '升级三选一'],
+      [SHOP_SPELL_POOL, '坊市'],
+    ] as const) {
+      for (const u of pool) {
+        const spell = u.effect.unlockSpell;
+        if (!spell) continue;
+        const details: string[] = [
+          `五行：${ELEMENT_NAMES[spell.element]}`,
+          `触发：${SPELL_TRIGGER_LABEL[spell.trigger] ?? spell.trigger}`,
+          `类型：${spell.type}`,
+          `间隔：${spell.interval === undefined ? '—' : `${fmtNum(spell.interval)} 秒`}`,
+          `伤害：${spell.damageMul === undefined ? '—' : `${fmtNum(spell.damageMul)}×`}`,
+        ];
+        if (spell.range !== undefined) details.push(`范围：${fmtNum(spell.range)} px`);
+        if (spell.duration !== undefined) details.push(`持续：${fmtNum(spell.duration)} s`);
+        if (spell.value !== undefined) {
+          const scale = spell.valueScale === 'down'
+            ? '（递减增强）'
+            : spell.valueScale === 'fixed' ? '（数量固定）' : '';
+          details.push(`value：${fmtNum(spell.value)}${scale}`);
+        }
+        details.push(`叠加：${u.maxStacks} 层`);
+        if (spell.poisonRatio !== undefined) {
+          details.push(`中毒：每秒 ${fmtNum(spell.poisonRatio * 100)}% 最大生命`);
+        }
+        if (spell.hpCostRatio !== undefined) {
+          details.push(`自损：当前生命 ${fmtNum(spell.hpCostRatio * 100)}%`);
+        }
+        if (spell.healOnKillRatio !== undefined) {
+          details.push(`击杀回血：${fmtNum(spell.healOnKillRatio * 100)}% 最大生命`);
+        }
+        details.push(`描述：${spell.desc}`);
+
+        this.entries.push({
+          id: 'spell_' + u.id,
+          name: spell.name,
+          category: 'spell',
+          element: spell.element,
+          spawn: source,
+          growth: u.maxStacks >= 5
+            ? `叠加上限 ${u.maxStacks}；第 5 层进化`
+            : `叠加上限 ${u.maxStacks}（当前无法进化）`,
+          details,
+        });
+      }
+    }
   }
 
   private getEnemyName(kind: EnemyKind): string {
@@ -468,7 +524,7 @@ export class CodexScene extends Phaser.Scene {
 
     // ---- 分类页签 ----
     const tabY = 62;
-    const tabW = isMobile ? Math.min(96, (W - 40) / 3) : 104;
+    const tabW = isMobile ? Math.min(96, (W - 40) / TABS.length) : 104;
     const tabGap = 10;
     const tabTotal = TABS.length * tabW + (TABS.length - 1) * tabGap;
     TABS.forEach((tab, i) => {
@@ -517,15 +573,15 @@ export class CodexScene extends Phaser.Scene {
     g.strokeRoundedRect(x - hw, y - hh, w, h, 8);
     this.elements.push(g);
 
-    const icon = this.add.image(x - hw + 18, y, glyphTexture(this, tab.glyph))
+    const icon = this.add.image(x - hw + (w < 84 ? 12 : 18), y, glyphTexture(this, tab.glyph))
       .setDisplaySize(14, 14)
       .setTint(active ? tab.color : 0x90a4ae)
       .setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(icon);
 
-    const t = this.add.text(x - hw + 30, y, tab.label, {
+    const t = this.add.text(x - hw + (w < 84 ? 24 : 30), y, tab.label, {
       fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '13px',
+      fontSize: w < 84 ? '11px' : '13px',
       color: active ? '#ffffff' : '#90a4ae',
       fontStyle: active ? 'bold' : 'normal',
     }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2);

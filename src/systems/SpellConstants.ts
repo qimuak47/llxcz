@@ -270,8 +270,6 @@ export const EVOLVED = {
   spiritSacrificeHpRatio: 0.1,
   /** 剑灵随行：献祭后回复最大生命的比例 */
   spiritSacrificeHeal: 0.2,
-  /** 剑灵随行：被献祭的剑灵多久后重新召唤（秒） */
-  spiritRespawnDelay: 15,
   /** 罡气反震：每损失多少比例的生命自动触发一次 */
   counterHpLossStep: 0.05,
   /** 罡气反震：罡气印记的持续时间（秒） */
@@ -280,4 +278,26 @@ export const EVOLVED = {
   counterMarkMaxStacks: 10,
   /** 罡气反震：每层印记带来的额外金行伤害 */
   counterMarkDamagePerStack: 500,
+} as const;
+
+/**
+ * 罡气反震的**手掌反击**几何。
+ *
+ * 它不是「以攻击者为心的圆」，而是「从玩家脚下朝攻击者拍出去的一条掌路」：
+ * 起点固定是老雷自己（受力点），方向取伤害来源，所以贴脸打过来的敌人一定在
+ * 范围内，而侧后方的怪不会被无差别卷进来 —— 这是它与其它 `aoe` 法术的形状差异。
+ *
+ * `length` 是掌路长度、`width` 是掌路宽度（垂直方向的半宽 = width / 2）。
+ * 两者写死而不是随 `spell.range` 走：`range` 仍用于其它读取点（面板 / 音效扩散），
+ * 反击判定只认这两个值，否则升级一改就会把「近身反击」变成「半屏横扫」。
+ */
+export const COUNTER_PALM = {
+  /** 掌路长度：从玩家脚下沿攻击方向延伸 */
+  length: 400,
+  /** 掌路宽度：垂直方向的完整宽度（半宽 = 50） */
+  width: 100,
+  /** 手掌飞行时长（秒）：判定是瞬时的，视觉上让掌飞到尽头再散 */
+  flyTime: 0.24,
+  /** 手掌贴图在屏幕上的显示边长 */
+  artSize: 88,
 } as const;

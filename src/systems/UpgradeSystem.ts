@@ -186,9 +186,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { maxHpAdd: 75 },
   },
   {
-    id: 'regen1', name: '生生不息', desc: '每秒恢复 5 点生命',
+    id: 'regen1', name: '生生不息', desc: '每秒恢复 8 点生命',
     rarity: 'rare', maxStacks: 5,
-    effect: { hpRegenAdd: 5 },
+    effect: { hpRegenAdd: 8 },
   },
   {
     id: 'move1', name: '御风而行', desc: '移动速度 +20',
@@ -245,13 +245,13 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   // 木行：加速 + 回血
   {
-    id: 'spell_wood', name: '青木长生诀', desc: '每5秒恢复30生命，移速短暂+30%',
+    id: 'spell_wood', name: '青木长生诀', desc: '每5秒恢复25生命，移速短暂+30%',
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'wood', element: 'wood', name: '青木长生诀',
       trigger: 'auto', interval: 5, type: 'buff',
-      value: 30, duration: 4,
-      desc: '每5秒恢复30生命，移速短暂+30%',
+      value: 25, duration: 4,
+      desc: '每5秒恢复25生命，移速短暂+30%',
     } },
   },
   // 水行：减速敌人
@@ -354,8 +354,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_fire', element: 'fire', name: '火焰漩涡',
       trigger: 'auto', interval: 4, type: 'vortex',
-      range: 135, damageMul: 2.5, duration: 4,  // 初始range 135（175 → 135，配合牵引增强）
-      desc: '每4秒发射火球，爆炸生成4秒火焰漩涡（范围受法宝增幅）',
+      range: 135, damageMul: 2.5, duration: 3,  // 初始range 135（175 → 135，配合牵引增强）
+      desc: '每4秒发射火球，爆炸生成3秒火焰漩涡（范围受法宝增幅）',
     } },
   },
   // 金：千机飞刃 - 多点齐射。

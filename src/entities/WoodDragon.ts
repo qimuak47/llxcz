@@ -19,7 +19,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { DefenseSystem, IDefensible, DESOLATION_DAMAGE_MUL, DamageOptions } from '../systems/DefenseSystem';
 import { damageStats } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
@@ -342,15 +342,18 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
       || (this.variant === 'wood' && attackElement === 'earth');
   }
 
-  takeDamage(amount: number, attackElement: Element = 'none', skipFlash = false): boolean {
+  takeDamage(
+    amount: number, attackElement: Element = 'none', skipFlash = false, opts?: DamageOptions,
+  ): boolean {
     if (this.isDead) return true;
     // 免疫本行（木行游龙另免土行；水行蛟龙只免水）
+    // 免疫**不**受 ignoreAllReduction 影响：它是「打不中」，不是「打得轻」。
     if (this.isImmuneTo(attackElement)) {
       return false;
     }
-    // 末法魔化减伤
-    if (this.magicDesolation) amount *= DESOLATION_DAMAGE_MUL;
-    amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 末法魔化减伤；护盾反弹连这一层一起无视
+    if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    if (!opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：本行/土行免疫已在上面返回，这里记录的是实际扣血
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;

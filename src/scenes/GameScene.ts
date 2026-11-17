@@ -12,7 +12,7 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
-import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED, COUNTER_PALM } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import {
@@ -40,12 +40,13 @@ import {
   MARK_TUNING, MarkState, ReactionDef,
   addThunderMark, applyElementMark,
 } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { playElementCast } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { spawnThornBurst } from '../systems/ThornBurst';
+import { spawnCounterPalm } from '../systems/CounterPalm';
 import { checkSynthesizable, executeSynthesis, RECIPES, Recipe } from '../systems/SynthesisSystem';
 import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
@@ -114,7 +115,7 @@ const BOSS_DEATH_BURST_TIME_MUL = 0.3;
 /** 灭世雷劫对 BOSS 的最大生命百分比（描述承诺 20%，此前漏实现） */
 const ARMAGEDDON_BOSS_RATIO = 0.2;
 /** 火焰漩涡（商店火行）每秒伤害相对火球面板伤害的系数 */
-const VORTEX_DPS_RATIO = 0.9;
+const VORTEX_DPS_RATIO = 1.2;
 /** 千机飞刃的搜索半径（像素）：超出这个距离就不选它当目标 */
 const VOLLEY_SEARCH_RADIUS = 520;
 /**
@@ -2063,7 +2064,7 @@ export class GameScene extends Phaser.Scene {
       (proj as any).isFireballVisual = true;  // 翻滚火球造型（原先未接绘制分支，被画成宝剑）
       (proj as any).vortexRange = range;
       (proj as any).vortexDuration = duration;
-      // 漩涡每秒伤害 = 火球面板伤害 × 0.9（原 0.7，本次 +0.2）
+      // 漩涡每秒伤害 = 火球面板伤害 × 1.2
       (proj as any).vortexDps = dmg * VORTEX_DPS_RATIO;
       proj.setHitRadius(30);  // 碰撞体积半径30（判定圈与火球本体同心）
       this.spellProjectiles.add(proj);
@@ -2201,11 +2202,18 @@ export class GameScene extends Phaser.Scene {
       // 口径：护盾反弹属于「其他·派生」（它不是玩家主动打出的法术）。
       // 显式设置 —— 反弹由 Player.takeDamage 触发，可能发生在某段带标签的调用栈里。
       const prevTag = damageStats.setTag('other', 'shield_reflect', '护盾反弹');
+      // 无视所有减伤：反弹读作「把吃进去的那一份原样还回去」。
+      // 不减伤的话，一发 0.4 倍生命的反弹打妖兽只剩 5%（末端 ×0.12 末法魔化再扣防御），
+      // 玩家会看到「反弹数字很大、实际掉血很少」。
+      const opts = { ignoreAllReduction: true };
       try {
         for (const e of allEnemies) {
           const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (dist < 80) {
-            const dead = e.takeDamage(dmg);
+            // 神使的 takeDamage 签名少一个 pierceDesolation 参数，单独走一支
+            const dead = e instanceof Envoy
+              ? e.takeDamage(dmg, false, opts)
+              : e.takeDamage(dmg, false, false, opts);
             this.onEnemyHit(e as any, ELEMENT_COLORS.earth, 1.0, 'earth');
             if (dead) {
               if (e instanceof Enemy) this.onEnemyDeath(e);
@@ -3221,6 +3229,28 @@ export class GameScene extends Phaser.Scene {
         });
         break;
       }
+      case 'counterPalm': {
+        // 白色手掌：从老雷脚下朝攻击者拍出。视觉与判定共用同一组参数
+        // （起点 / 朝向 / 长度），所以「看到的掌路」就是「实际打到的范围」。
+        spawnCounterPalm(this, {
+          x: effect.x, y: effect.y,
+          angle: effect.angle, length: effect.length,
+        });
+        // 判定在出手瞬间结算，不等掌飞到：与其它法术同一口径，
+        // 玩家读到的因果是「被打了 → 还手」，而不是「掌飞到哪伤害到哪」。
+        this.damageInRect(
+          effect.x, effect.y, effect.angle, effect.length, effect.width,
+          effect.damage, effect.element,
+          {
+            slow: effect.slow,
+            // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
+            afterDamage: effect.counterEvolved
+              ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
+              : undefined,
+          },
+        );
+        break;
+      }
       case 'cone': {
         playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
         spawnAxeSwing(this, this.emitParticle, {
@@ -3813,6 +3843,88 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  /**
+   * 定向矩形范围伤害（罡气反震的掌路）。
+   *
+   * 判定方式：把目标相对起点的位移分解成「沿掌路」与「垂直掌路」两个分量，
+   * 前者在 `[0, length]`、后者绝对值不超过 `width / 2` 即命中。
+   * 比「先算夹角再比距离」精确：扇形在贴脸处几乎必然漏判（角度抖动被距离放大），
+   * 而贴脸正是罡气反震最主要的触发场景。
+   *
+   * 目标判定沿用项目既有口径 = **中心点**（与 `damageInRadius` / `damageCone` 一致），
+   * 不按碰撞半径放宽 —— 否则宽 100 会实际变成宽 160，玩家读不出「宽」这个数。
+   *
+   * 结算顺序与 `damageInRadius` 保持一致：相克 → takeDamage → 受击反馈 →
+   * 进化追伤 → 减速 → 击杀回调。三段落点（妖兽 / 神之手 / 游龙）都要覆盖，
+   * 否则会出现「同一掌对神之手无效」这类规则分裂。
+   */
+  private damageInRect(
+    x: number, y: number, angle: number, length: number, width: number,
+    damage: number, element: Element,
+    opts: {
+      slow?: { mul: number; duration: number };
+      afterDamage?: (e: SpiritTarget) => boolean;
+    } = {},
+  ): number {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const halfW = width / 2;
+    const inside = (tx: number, ty: number): boolean => {
+      const dx = tx - x;
+      const dy = ty - y;
+      const along = dx * cos + dy * sin;
+      const perp = -dx * sin + dy * cos;
+      return along >= 0 && along <= length && Math.abs(perp) <= halfW;
+    };
+
+    const all: SpiritTarget[] = [
+      ...this.enemies.getChildren() as Enemy[],
+      ...this.disciples.getChildren() as Disciple[],
+      ...this.ancestors.getChildren() as Ancestor[],
+      ...this.envoys.getChildren() as Envoy[],
+    ];
+    let hits = 0;
+    for (const e of this.snapshotOf(all)) {
+      if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
+      if (!inside(e.x, e.y)) continue;
+      hits++;
+      const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
+      const mul = elementMultiplier(element, targetEl);
+      // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
+      if (e instanceof Envoy) e.setAttackElement(element);
+      const mainDead = e.takeDamage(damage * mul);
+      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
+      const extraDead = opts.afterDamage?.(e) ?? false;
+      const dead = mainDead || extraDead;
+      if (opts.slow) {
+        (e as unknown as { applySlow?: (m: number, d: number) => void })
+          .applySlow?.(opts.slow.mul, opts.slow.duration);
+      }
+      if (dead) {
+        if (e instanceof Enemy) this.onEnemyDeath(e);
+        else if (e instanceof Disciple) this.onDiscipleDeath(e);
+        else if (e instanceof Ancestor) this.onAncestorDeath(e);
+        else if (e instanceof Envoy) this.onEnvoyDeath();
+      }
+    }
+
+    const gh = this.godHand;
+    if (gh && gh.active && !gh.isDead && inside(gh.x, gh.y)) {
+      hits++;
+      gh.takeDamage(damage);
+      if (opts.slow && !gh.isDead) gh.applySlow?.(opts.slow.mul, opts.slow.duration);
+    }
+
+    for (const d of [...this.woodDragons]) {
+      if (!d.active || d.isDead) continue;
+      if (!inside(d.x, d.y)) continue;
+      hits++;
+      d.takeDamage(damage, element);
+      if (opts.slow && !d.isDead) d.applySlow(opts.slow.mul, opts.slow.duration);
+    }
+    return hits;
   }
 
   /**
@@ -4781,8 +4893,9 @@ export class GameScene extends Phaser.Scene {
       const gem = new XPGem(this, d.x + ox, d.y + oy, d.xp);
       this.gems.add(gem);
     }
-    // 掉落法宝：弟子与执事统一人品（执事原本掉地品，价值过高且与老祖掉落重叠）
-    this.dropTreasure(d.x, d.y, 'human');
+    // 掉落法宝：弟子 15% 人品 / 5% 地品，执事 30% / 5%，其余空手（见 TREASURE_DROP）
+    const discipleDrop = rollTreasureGrade(isInner ? TREASURE_DROP.innerDisciple : TREASURE_DROP.disciple);
+    if (discipleDrop) this.dropTreasure(d.x, d.y, discipleDrop);
     this.cameras.main.shake(isInner ? 200 : 120, isInner ? 0.009 : 0.006);
     d.destroy();
 
@@ -4854,8 +4967,9 @@ export class GameScene extends Phaser.Scene {
       const gem = new XPGem(this, a.x + ox, a.y + oy, a.xp);
       this.gems.add(gem);
     }
-    // 掉落地品法宝
-    this.dropTreasure(a.x, a.y, 'earth');
+    // 掉落法宝：25% 人品 / 70% 地品 / 5% 天品（合计 100%，必掉）
+    const ancestorDrop = rollTreasureGrade(TREASURE_DROP.ancestor);
+    if (ancestorDrop) this.dropTreasure(a.x, a.y, ancestorDrop);
     this.cameras.main.shake(300, 0.015);
     a.destroy();
   }
@@ -5334,10 +5448,10 @@ export class GameScene extends Phaser.Scene {
   /** 生成天劫特殊法术（强力版） */
   private rollTribulationUpgrades(): Upgrade[] {
     const pool: Upgrade[] = [
-      { id: 'trib_dmg', name: '天雷灌体', desc: '基础伤害 +80%', rarity: 'epic', maxStacks: 5, effect: { damageMul: 1.8 } },
-      { id: 'trib_aspd', name: '风雷急迅', desc: '攻击速度 +100%', rarity: 'epic', maxStacks: 5, effect: { attackSpeedMul: 2.0 } },
-      { id: 'trib_hp', name: '金刚不坏', desc: '最大生命 +500', rarity: 'epic', maxStacks: 5, effect: { maxHpAdd: 500 } },
-      { id: 'trib_regen', name: '造化回春', desc: '每秒恢复 15 点生命', rarity: 'epic', maxStacks: 3, effect: { hpRegenAdd: 15 } },
+      { id: 'trib_dmg', name: '天雷灌体', desc: '基础伤害 +70%', rarity: 'epic', maxStacks: 5, effect: { damageMul: 1.7 } },
+      { id: 'trib_aspd', name: '风雷急迅', desc: '攻击速度 +130%', rarity: 'epic', maxStacks: 5, effect: { attackSpeedMul: 2.3 } },
+      { id: 'trib_hp', name: '金刚不坏', desc: '最大生命 +600', rarity: 'epic', maxStacks: 5, effect: { maxHpAdd: 600 } },
+      { id: 'trib_regen', name: '造化回春', desc: '每秒恢复 30 点生命', rarity: 'epic', maxStacks: 3, effect: { hpRegenAdd: 30 } },
       { id: 'trib_proj', name: '万剑归宗', desc: '同时多发射 4 道雷电', rarity: 'epic', maxStacks: 2, effect: { projectileAdd: 4 } },
       { id: 'trib_move', name: '御风神行', desc: '移动速度 +40%', rarity: 'epic', maxStacks: 3, effect: { moveSpeedMul: 1.4 } },
       { id: 'trib_elem', name: '五行护身', desc: '五行减伤 +40%（乘算叠加）', rarity: 'epic', maxStacks: 3, effect: { elementReductionAdd: 0.4 } },
@@ -7948,17 +8062,21 @@ export class GameScene extends Phaser.Scene {
     // 剑灵随行：绕玩家转 + 自动索敌开火。
     // 放在玩家更新之后，是为了让剑灵跟的是**这一帧**的位置而不是上一帧的。
     this.swordSpirits.update(dt, this.player.x, this.player.y, nearest);
-    // 进化（剑灵随行）：低于 10% 生命时献祭一只回 20%，15 秒后宿主自动补回
-    const sacrificed = this.swordSpirits.tickEvolution(
-      dt, this.player.x, this.player.y,
+    // 进化（剑灵随行）：低于 10% 生命时献祭一只回 20%，可以连续触发到一只不剩
+    const spiritHealed = this.swordSpirits.tickEvolution(
       this.player.hp / Math.max(1, this.player.stats.maxHp),
       this.player.stats.maxHp,
-      (amount) => this.player.heal(amount),
+      (amount) => {
+        const before = this.player.hp;
+        this.player.heal(amount);
+        return this.player.hp - before;
+      },
     );
-    if (sacrificed) {
-      this.emitFloatText(this.player.x, this.player.y - 68, '剑灵献祭', ELEMENT_COLORS.wood, {
-        size: 13, life: 0.8, vy: -42,
-      });
+    if (spiritHealed > 0) {
+      this.emitFloatText(
+        this.player.x, this.player.y - 68, `剑灵献祭 +${Math.round(spiritHealed)}`,
+        ELEMENT_COLORS.wood, { size: 13, life: 0.8, vy: -42 },
+      );
     }
 
     // 氪命爆种的战斗持续时间由 UIScene 按界面 dt 推进（暂停 / 弹窗期间也不脱钩）。

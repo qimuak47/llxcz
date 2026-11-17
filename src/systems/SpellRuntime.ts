@@ -25,7 +25,7 @@ import {
 import { getTreasureSpellBonus } from './TreasureSystem';
 import {
   ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED,
-  SACRIFICE_HP_COST_RATIO,
+  SACRIFICE_HP_COST_RATIO, COUNTER_PALM,
 } from './SpellConstants';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
@@ -81,7 +81,7 @@ export const MAIN_SPELL_TUNING: SpellTuning = {
   iceSpeed: 1500,
   volleySpeed: 1100,
   vortexSpeed: 630,
-  vortexDpsRatio: 0.9,
+  vortexDpsRatio: 1.2,
   coneHalfAngle: 0.35,
   shieldScalesWithBonus: true,
 };
@@ -174,6 +174,27 @@ type SpellEffectBody =
        * 400 范围内所有敌人；溅射造成的击杀不再溅射（不递归）。
        */
       evolved?: boolean;
+    }
+  | {
+      /**
+       * 罡气反震：从老雷脚下朝**伤害来源**拍出的一条定向矩形掌路。
+       *
+       * 它不复用 `aoe`，因为差异不只是形状：`aoe` 以受力点为圆心，
+       * 会把侧后方围上来的怪一并卷进去；掌路的起点固定在 `x / y`（老雷自己），
+       * 方向取攻击者 —— 「贴脸打来的必中、背后的不吃」这条手感全在这里。
+       */
+      kind: 'counterPalm';
+      x: number; y: number;
+      /** 朝攻击者的方向（弧度）；拿不到攻击者时退化为最近敌人 */
+      angle: number;
+      /** 掌路长度（长边，沿 `angle` 方向） */
+      length: number;
+      /** 掌路宽度（短边，垂直方向的完整宽度） */
+      width: number;
+      damage: number; element: Element;
+      slow?: { mul: number; duration: number };
+      /** 进化：按罡气印记层数追加金行伤害，并给目标叠一层印记 */
+      counterEvolved?: boolean;
     }
   | {
       kind: 'freeze'; x: number; y: number; speed: number;
@@ -590,12 +611,16 @@ export function planSpell(
       break;
     }
     case 'counter': {
-      // 落点取**攻击者**位置（ctx.origin），这是与所有「以自身为心」法术的根本差异。
-      // 拿不到攻击者（例如脚本伤害 / 环境伤害）时退化为最近敌人，再退化为自身。
+      // 起点是**老雷自己**、方向指向攻击者：这是「受力后还手」，
+      // 不是「在攻击者身上炸一圈」。攻击者缺失（脚本伤害 / 环境伤害）时
+      // 退化为最近敌人 —— 至少手掌仍有朝向，不会朝脚下拍。
       const at = ctx.origin ?? { x: target.x, y: target.y };
       world.push({
-        kind: 'aoe',
-        x: at.x, y: at.y, radius: range,
+        kind: 'counterPalm',
+        x: ctx.x, y: ctx.y,
+        angle: Math.atan2(at.y - ctx.y, at.x - ctx.x),
+        length: COUNTER_PALM.length,
+        width: COUNTER_PALM.width,
         damage, element,
         // 定身用 slow.mul = 0（完全停住），与荆棘缠藤同一套判定
         slow: { mul: 0, duration: spell.value ?? 0.8 },

@@ -90,3 +90,11 @@ CRLF：`GameScene`/`ArenaScene`/`SpellProjectile`/`UpgradeSystem`/`Player`/`Code
   撞墙 / 被玩家拍回不调用（墙角两帧一弹，墙也炸等于常驻 AoE）。**不乘相克**（与 `splashOverflow` 同口径），
   撞击点取 `p.x/p.y` 而不是被打目标的坐标（目标可能已被主伤害销毁）。
 - 神使同属性吸收系数 `Envoy.ENVOY_ABSORB_HEAL_RATIO`（现 0.4）；图鉴文案读同一常量，改值即同步。
+
+## 掉落与剑灵献祭（v0.7.8 之后）
+- 人形敌人法宝掉落唯一来源 `TreasureSystem.TREASURE_DROP` + `rollTreasureGrade()`；
+  图鉴文案走 `treasureDropText()`，**不要在图鉴里手写「人品法宝」**。
+  弟子 15%/5%/80% 空手、执事 30%/5%/65% 空手、老祖 25%/70%/5%（必掉，唯一天品稳定来源）。
+- 剑灵献祭**没有冷却**：`SwordSpiritGroup.tickEvolution(hpRatio, maxHp, heal) → number`（实际回血量），
+  一次濒死烧一只、有几只烧几只；补回只靠施法周期（12s），不再有 `spiritRespawnDelay`。
+  **必须先治疗再看 healed > 0 才消耗** —— 禁疗期间烧剑灵不回血是纯亏。

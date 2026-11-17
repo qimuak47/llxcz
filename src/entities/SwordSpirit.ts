@@ -269,15 +269,6 @@ export class SwordSpiritGroup {
   private maxCount: number = SWORD_SPIRIT.maxCount;
   /** 本轮施法希望维持的数量（献祭只减实际数量，不改它） */
   private desired = 0;
-  /** 补回被献祭剑灵时用的施法参数（不需要玩家重新施法） */
-  private lastSpawn: {
-    damage: number; element: Element; duration: number;
-    sourceId: string; sourceName: string;
-  } | null = null;
-  /** 每只被献祭剑灵的补回倒计时 */
-  private respawnTimers: number[] = [];
-  /** 献祭内置节奏：与「15 秒补回」同步，避免低血时被连续抽干 */
-  private sacrificeCooldown = 0;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -292,19 +283,16 @@ export class SwordSpiritGroup {
   ): void {
     this.evolved = evolved;
     this.maxCount = Math.max(1, maxCount);
-    this.lastSpawn = { damage, element, duration, sourceId, sourceName };
     const want = Math.max(1, Math.min(this.maxCount, count));
     this.desired = want;
-    // 进化献祭中被抽走的槽位在 15 秒内不补 —— 否则「重复施法」会立刻把
-    // 刚献祭的剑灵变回来，15 秒代价形同不存在。
-    const effective = this.evolved
-      ? Math.max(1, want - this.respawnTimers.length)
-      : want;
+    // 被献祭的剑灵不单独补回：下一次施法（12 秒间隔）自然补满。
+    // 旧实现按 respawnTimers 扣减可用数量，结果「献祭一只 → 15 秒内不许补」，
+    // 而同一个 15 秒又卡住了下一次献祭 —— 濒死时只剩一次回血，等于进化白给。
     // 多余的淡出（不直接销毁，避免"凭空消失"）
-    while (this.list.length > effective) {
+    while (this.list.length > want) {
       this.list.pop()!.destroy();
     }
-    while (this.list.length < effective) {
+    while (this.list.length < want) {
       this.list.push(new SwordSpirit(
         this.scene, px, py, damage, element, duration, this.list.length, want,
         sourceId, sourceName,
@@ -316,47 +304,31 @@ export class SwordSpiritGroup {
   }
 
   /**
-   * 进化（剑灵随行）：老雷生命低于 10% 时销毁一只剑灵，回复 20% 最大生命，
-   * 被销毁的那只 15 秒后自动补回。
+   * 进化（剑灵随行）：老雷生命低于 10% 时献祭一只剑灵，回复 20% 最大生命。
    *
-   * 放在宿主而不是场景里：宿主才知道「实际有几只、应有几只、哪些在补回队列里」。
+   * **一次濒死烧一只**：只要还剩剑灵，血量每次重新跌破阈值都会再烧一只，
+   * 直到一只不剩。**没有冷却、也不单独补回** —— 烧掉的由下一次施法
+   * （12 秒间隔）自然补满，所以代价是「少一个输出点」，不是「等 15 秒」。
+   *
+   * 放在宿主而不是场景里：宿主才知道「实际有几只、应有几只」。
    * 场景只提供血量比例与治疗回调，不碰剑灵内部状态。
    *
-   * @returns 本帧是否发生献祭（供场景飘字）
+   * @param heal 返回**实际**回复量。为 0（禁疗 / 已满）时不消耗剑灵 ——
+   *   禁疗期间烧掉一只却一点血没回，玩家只会读成「白丢一只」，那不是代价、是罚站。
+   * @returns 本次实际回复量（0 = 没献祭），供场景飘字
    */
   tickEvolution(
-    dt: number, px: number, py: number,
-    hpRatio: number, maxHp: number, heal: (amount: number) => void,
-  ): boolean {
-    if (!this.evolved) return false;
+    hpRatio: number, maxHp: number, heal: (amount: number) => number,
+  ): number {
+    if (!this.evolved) return 0;
+    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio || this.list.length === 0) return 0;
 
-    // 补回：到点就按上次的施法参数重新生成一只，不需要玩家再按一次法术
-    for (let i = this.respawnTimers.length - 1; i >= 0; i--) {
-      this.respawnTimers[i] -= dt;
-      if (this.respawnTimers[i] > 0) continue;
-      this.respawnTimers.splice(i, 1);
-      if (this.lastSpawn && this.list.length < this.desired) {
-        this.list.push(new SwordSpirit(
-          this.scene, px, py,
-          this.lastSpawn.damage, this.lastSpawn.element, this.lastSpawn.duration,
-          this.list.length, this.desired,
-          this.lastSpawn.sourceId, this.lastSpawn.sourceName,
-        ));
-      }
-    }
-
-    if (this.sacrificeCooldown > 0) {
-      this.sacrificeCooldown -= dt;
-      return false;
-    }
-    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio || this.list.length === 0) return false;
+    const healed = heal(maxHp * EVOLVED.spiritSacrificeHeal);
+    if (healed <= 0) return 0;
 
     this.list.pop()!.destroy();
-    heal(maxHp * EVOLVED.spiritSacrificeHeal);
-    this.respawnTimers.push(EVOLVED.spiritRespawnDelay);
-    this.sacrificeCooldown = EVOLVED.spiritRespawnDelay;
     this.list.forEach((s, i) => s.setSlot(i, this.desired));
-    return true;
+    return healed;
   }
 
   update(dt: number, px: number, py: number, target: { x: number; y: number } | null): void {
@@ -372,9 +344,6 @@ export class SwordSpiritGroup {
   clear(): void {
     for (const s of this.list) s.destroy();
     this.list.length = 0;
-    this.respawnTimers.length = 0;
     this.desired = 0;
-    this.sacrificeCooldown = 0;
-    this.lastSpawn = null;
   }
 }
