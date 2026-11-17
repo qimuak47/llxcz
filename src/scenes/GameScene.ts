@@ -2192,7 +2192,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 土行护盾反弹伤害
-    this.events.on('earth-shield-reflect', (x: number, y: number, dmg: number) => {
+    this.events.on('earth-shield-reflect', (
+      x: number, y: number, dmg: number, playFx = true,
+    ) => {
       // 对周围敌人造成反弹伤害
       const allEnemies = [
         ...this.enemies.getChildren() as Enemy[],
@@ -2225,6 +2227,11 @@ export class GameScene extends Phaser.Scene {
       } finally {
         damageStats.restoreTag(prevTag);
       }
+      // 动画有独立冷却（`SHIELD_REFLECT.fxCooldown`，播放权由 Player 判定）。
+      // 护盾**全吸收**时玩家不掉血、没有 0.6 秒无敌帧，站进敌群里接触伤害可以逐帧
+      // 打上来 —— 每发都放一圈白光，0.2 秒就叠成一片白。伤害必须逐发结算（那是护盾的
+      // 价值），能省的只有视觉，所以这里只跳过建对象，不失真。
+      if (!playFx) return;
       // 反弹特效
       const ring = this.add.circle(x, y, 80, ELEMENT_COLORS.earth, 0.3)
         .setStrokeStyle(3, COLORS.LIGHTNING, 0.8);
@@ -2379,14 +2386,10 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 玩家受击
-    // 注意：护盾恢复也复用本事件（只是为了走一次闪烁），因此受击响应必须按 amount 判定，
-    // 否则「回盾」会凭空触发一次反击。
-    this.events.on('player-hit', (x: number, y: number, amount?: number, ox?: number, oy?: number) => {
-      if (amount !== undefined && amount > 0) {
-        // 攻击来源坐标用于决定反击方向；拿不到就交给 planSpell 退化为「最近敌人」
-        const origin = ox !== undefined && oy !== undefined ? { x: ox, y: oy } : undefined;
-        this.player?.notifySpellTrigger('onDamaged', origin);
-      }
+    // 注意：护盾恢复也复用本事件（只是为了走一次闪烁），因此受击响应必须按 amount 判定。
+    // 受击反击**不在这里**触发 —— 它已经收进 `Player.respondToHit`，因为护盾全吸收
+    // 的分支根本走不到这里，而从事件里补又会和掉血路径双触发。
+    this.events.on('player-hit', (x: number, y: number, amount?: number, _ox?: number, _oy?: number) => {
       this.cameras.main.shake(80, 0.005);
       this.drawHitFx(x, y, COLORS.DANGER);
       // 护盾恢复等场景也会 emit 本事件但不带伤害值，只有真实掉血才飘红字
@@ -4893,7 +4896,7 @@ export class GameScene extends Phaser.Scene {
       const gem = new XPGem(this, d.x + ox, d.y + oy, d.xp);
       this.gems.add(gem);
     }
-    // 掉落法宝：弟子 15% 人品 / 5% 地品，执事 30% / 5%，其余空手（见 TREASURE_DROP）
+    // 掉落法宝：弟子 30% 人品 / 5% 地品，执事 45% / 5%，其余空手（见 TREASURE_DROP）
     const discipleDrop = rollTreasureGrade(isInner ? TREASURE_DROP.innerDisciple : TREASURE_DROP.disciple);
     if (discipleDrop) this.dropTreasure(d.x, d.y, discipleDrop);
     this.cameras.main.shake(isInner ? 200 : 120, isInner ? 0.009 : 0.006);

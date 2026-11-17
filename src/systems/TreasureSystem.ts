@@ -270,14 +270,14 @@ export interface TreasureDropEntry {
  * 表里没列到的部分就是**不掉落**；所以只有概率之和 < 1 才会出现空手。
  */
 export const TREASURE_DROP: Record<'disciple' | 'innerDisciple' | 'ancestor', readonly TreasureDropEntry[]> = {
-  /** 门派弟子：15% 人品 / 5% 地品 / 80% 不掉 */
+  /** 门派弟子：30% 人品 / 5% 地品 / 65% 不掉 */
   disciple: [
-    { grade: 'human', chance: 0.15 },
+    { grade: 'human', chance: 0.30 },
     { grade: 'earth', chance: 0.05 },
   ],
-  /** 内门执事：30% 人品 / 5% 地品 / 65% 不掉 */
+  /** 内门执事：45% 人品 / 5% 地品 / 50% 不掉 */
   innerDisciple: [
-    { grade: 'human', chance: 0.30 },
+    { grade: 'human', chance: 0.45 },
     { grade: 'earth', chance: 0.05 },
   ],
   /** 宗门老祖：25% 人品 / 70% 地品 / 5% 天品 —— 合计 100%，必掉 */
@@ -301,7 +301,7 @@ export function rollTreasureGrade(table: readonly TreasureDropEntry[]): Treasure
   return null;
 }
 
-/** 图鉴文案：「人品法宝 15% · 地品法宝 5%」 */
+/** 图鉴文案：例如「人品法宝 30% · 地品法宝 5%」，由掉落表派生 */
 export function treasureDropText(table: readonly TreasureDropEntry[]): string {
   return table.map(e => `${GRADE_NAMES[e.grade]}法宝 ${Math.round(e.chance * 100)}%`).join(' · ');
 }

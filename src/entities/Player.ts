@@ -18,7 +18,7 @@ import {
   findDeflectSpell,
   SelfSpellEffect, SpellPoint, SpellTrigger, WorldSpellEffect,
 } from '../systems/SpellRuntime';
-import { FROST_TRAIL, EVOLVED } from '../systems/SpellConstants';
+import { FROST_TRAIL, EVOLVED, SHIELD_REFLECT } from '../systems/SpellConstants';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
@@ -172,6 +172,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 当前减益色调（由 DebuffAura 写入，null = 无） */
   private debuffTint: number | null = null;
 
+  /** 坚震甲胄：反弹动画的剩余冷却（秒）。伤害照常结算，只限制视觉，防止贴身时白光刷屏 */
+  private shieldReflectFxCd = 0;
+
   /** 视觉元素 */
   private auraGfx: Phaser.GameObjects.Graphics;
   /** 磁场环自转角（秒） */
@@ -222,6 +225,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 行走动画相位：移动时按步频推进，静止时缓慢呼吸
     this.animMoving = moveX * moveX + moveY * moveY > 0.02;
     this.animPhase = (this.animPhase + dt * (this.animMoving ? 8.4 : 2.2)) % (Math.PI * 2);
+
+    // 坚震甲胄：反弹动画冷却。走 dt 而不是 Date.now —— 暂停时它应该一起停，
+    // 否则「暂停回来冷却已经好了」会让这个指示器说谎。
+    if (this.shieldReflectFxCd > 0) {
+      this.shieldReflectFxCd = Math.max(0, this.shieldReflectFxCd - dt);
+    }
 
     // 木行加速 buff 衰减
     if (this.woodBuffTimer > 0) {
@@ -834,14 +843,26 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.shieldGfx.setStrokeStyle(2, COLORS.MAGNETIC_GLOW, 0);
     }
 
-    // 土行护盾（商店法术）：棕色光环
+    // 土行护盾（商店法术）：棕色光环 + 内圈「反弹冷却」
     this.glowGfx.clear();
     if (this.earthShield > 0) {
       const ratio = this.earthShield / this.earthShieldMax;
       this.glowGfx.lineStyle(3, COLORS.ELEMENT_EARTH, 0.7 * ratio);
       this.glowGfx.strokeCircle(this.x, this.y, 24 + Math.sin(Date.now() / 200) * 2);
-      this.glowGfx.lineStyle(1, COLORS.LIGHTNING, 0.4 * ratio);
-      this.glowGfx.strokeCircle(this.x, this.y, 20);
+      // 内圈 = 反弹 CD：冷却中只画「已充能」的那一段，整圈亮起时下一次挨打会反弹。
+      // 这是战斗里唯一能看见的 CD 指示 —— 属性面板要打开才看得到，等于没有。
+      const readyRatio = Math.max(0, Math.min(1,
+        1 - this.shieldReflectFxCd / SHIELD_REFLECT.fxCooldown));
+      this.glowGfx.lineStyle(2, COLORS.LIGHTNING, 0.35 + 0.45 * readyRatio);
+      if (readyRatio >= 0.999) {
+        this.glowGfx.strokeCircle(this.x, this.y, 20);
+      } else {
+        // 从 12 点方向顺时针补满：读作「充能条」而不是「掉血环」
+        const start = -Math.PI / 2;
+        this.glowGfx.beginPath();
+        this.glowGfx.arc(this.x, this.y, 20, start, start + Math.PI * 2 * readyRatio, false);
+        this.glowGfx.strokePath();
+      }
     }
 
     // 撕裂 / 眩晕 / 衰弱的附着表现统一由 DebuffAura 接管
@@ -943,6 +964,36 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 一次「挨打」的完整回应：受击反击法术 + 进化累积反震。
+   *
+   * **掉血与被护盾全吸收都走这里**。护盾挡住的是伤害，不是「被打」这个事实 ——
+   * 少了这一处，学了坚震甲胄之后罡气反震就等于被关掉了（两个法术互相抵消，
+   * 而玩家花了两张卡）。同理，火焰护盾（焚血符进化）全吸收时也走这里。
+   *
+   * @param loss   实际掉血；被护盾全吸收时传 0，因此不会推进「每 5% 生命」的进化计数
+   * @param origin 攻击来源坐标，决定反击朝向
+   */
+  private respondToHit(loss: number, origin?: SpellPoint): void {
+    this.notifySpellTrigger('onDamaged', origin);
+    this.checkCounterEvolution(loss, origin);
+  }
+
+  /**
+   * 取一次**反弹动画**的播放权。
+   *
+   * 只限流视觉，不限流伤害：护盾全吸收时玩家不掉血、也就没有 0.6 秒无敌帧，
+   * 站进敌群里接触伤害能逐帧打上来 —— 每发都放一圈白光会把战场糊成一片白。
+   * 冷却时长见 `SHIELD_REFLECT.fxCooldown`，玩家从护盾内圈的充能弧上能看到状态。
+   *
+   * @returns true = 这一发可以播完整特效
+   */
+  private takeReflectFxSlot(force = false): boolean {
+    if (!force && this.shieldReflectFxCd > 0) return false;
+    this.shieldReflectFxCd = SHIELD_REFLECT.fxCooldown;
+    return true;
+  }
+
+  /**
    * 受伤。
    * `origin` 为攻击者 / 攻击来源的位置，仅供受击响应类法术（罡气反震）取朝向。
    * 拿不到时留空，由 `lastNearest` 兜底。
@@ -977,7 +1028,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.fireShield -= absorbed;
       amount -= absorbed;
       this.scene.events.emit('fire-shield-absorb', this.x, this.y, absorbed);
-      if (amount <= 0.001) return true;
+      // 全吸收：不掉血，但**仍然算挨了一次打** —— 受击反击不该被护盾关掉
+      if (amount <= 0.001) {
+        this.respondToHit(0, origin);
+        return true;
+      }
     }
 
     // 土行护盾（商店法术）：抵消伤害+反弹
@@ -987,11 +1042,21 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.earthShield = 0;
         this.earthShieldCooldown = this.earthShieldRecoverTime;
         this.invuln = 0.3;
-        this.scene.events.emit('earth-shield-reflect', this.x, this.y, reflect * 2);
+        // 破碎后还有溢出伤害要继续结算，受击反击交给函数末尾统一触发。
+        // 破碎动画**强制播放**：这是玩家最需要看到的一下（护盾碎了 + 反弹翻倍），
+        // 不能因为刚吸收过一发就把它跳掉。
+        this.scene.events.emit(
+          'earth-shield-reflect', this.x, this.y, reflect * 2, this.takeReflectFxSlot(true),
+        );
         amount -= reflect;
       } else {
         this.earthShield -= amount;
-        this.scene.events.emit('earth-shield-reflect', this.x, this.y, amount);
+        this.scene.events.emit(
+          'earth-shield-reflect', this.x, this.y, amount, this.takeReflectFxSlot(),
+        );
+        // 护盾全吸收：不掉血，但**仍然算挨了一次打**。
+        // loss 传 0 —— 「每损失 5% 生命」的进化计数不该因为护盾挨打而推进。
+        this.respondToHit(0, origin);
         return true;
       }
     }
@@ -1004,10 +1069,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.scene.cameras.main.flash(100, 255, 59, 59, false);
     }
     // 第三个参数为实际掉血量，仅供飘字系统；护盾恢复等其他 emit 不传，不会显示数字。
-    // 第 4/5 个参数是攻击来源坐标，受击反击类法术据此决定反击方向。
+    // 第 4/5 个参数是攻击来源坐标，已由本方法的 `respondToHit` 消费（反击方向）。
     this.scene.events.emit('player-hit', this.x, this.y, amount, origin?.x, origin?.y);
-    // 进化（罡气反震）：按**实际掉血**累积，每满 5% 最大生命补一次反击
-    this.checkCounterEvolution(amount, origin);
+    // 受击反击（罡气反震的 onDamaged 触发）+ 进化累积反震（每 5% 生命）
+    this.respondToHit(amount, origin);
     if (this.hp <= 0) {
       this.hp = 0;
       this.scene.events.emit('player-dead');
