@@ -8,6 +8,17 @@ import { COLORS } from '../utils/colors';
 import { ELEMENT_COLORS } from '../systems/ElementSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
+
+/**
+ * 离开坊市后的**再进入冷却**（秒）。
+ *
+ * 只挡「碰撞触发开面板」，不影响坊市本身的寿命 —— 红坊 30 秒 / 蓝坊 60 秒，
+ * 玩家点了「离开」之后它还在原地，两秒后可以走回去再开。
+ * 早先的做法是离开即淡出销毁（`life = 0.45`），等于把「这次机会」直接没收；
+ * 而门开着的时候玩家常常只是想先清完身边的怪再回来。
+ */
+export const SHOP_REENTER_CD = 2;
+
 export class Shop extends Phaser.Physics.Arcade.Sprite {
   public life: number;
   public maxLife: number;
@@ -26,11 +37,13 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
    */
   public isBlue = false;
   /**
-   * 是否已经被打开过。
-   * 红色坊市是一次性的：开门即置位，避免玩家离开后原地站 2 秒冷却结束又被同一个坊市弹一次
-   * （表现上就是"离开后坊市 UI 又冒出来"）。
+   * 是否正在被打开（面板还挂着）。
+   * 红/蓝坊市开门时置位、关面板时清掉：它只防「面板没关就被再弹一次」，
+   * **不再表示「一次性」** —— 一次性由 `used`（买走）负责。
    */
   public opened = false;
+  /** 再进入冷却（秒）：> 0 时碰撞不会开面板，见 `SHOP_REENTER_CD` */
+  public reenterCd = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number, isSpecial = false, isBlue = false) {
     super(scene, x, y, 'proj_body');
@@ -56,6 +69,7 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
   update(dt: number): void {
     this.life -= dt;
     this.phase += dt * 2;
+    if (this.reenterCd > 0) this.reenterCd = Math.max(0, this.reenterCd - dt);
     if (this.life <= 0 || this.used) {
       this.destroy();
       return;

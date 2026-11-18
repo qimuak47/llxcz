@@ -5,7 +5,7 @@
  */
 import { Element } from './ElementSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
-import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE } from './SpellConstants';
+import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE, SWORD_SPIRIT } from './SpellConstants';
 
 export type UpgradeRarity = 'common' | 'rare' | 'epic';
 
@@ -96,7 +96,7 @@ export interface SpellDef {
     | 'bounce'
     /** 召唤物：维持若干随行单位，数量随叠加层数增长（剑灵随行） */
     | 'summon'
-    /** 牵引场域：把敌人拉向场心，每秒附带水行伤害（聚引场） */
+    /** 牵引场域：把敌人拉向场心，每秒附带水行伤害 + 站在场内周期净化（沧溟引潮） */
     | 'pullField';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
@@ -444,7 +444,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     } },
   },
   // 木：引雷印 —— 不是新的伤害圈，而是给**现有伤害装引信**：
-  // 任意法术命中叠 1 层，1.5 秒后按层数引爆，并向 160 px 内 1 名敌人传导 1 层。
+  // 任意法术命中叠 1 层，2 秒后按层数引爆，并向 325 px 内 1 名敌人传导 1 层
+  // （目标身上已有引雷印时同样接收：叠一层 + 刷新计时）。
   // 它重新排序了「高频小伤害」与「大范围」两类法术的价值：前者能快速叠满 5 层，
   // 后者能一次给一群敌人各挂 1 层。passive：不进计时器，只在命中点被查询。
   //
@@ -460,10 +461,12 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_metal4', element: 'wood', name: '引雷印',
       trigger: 'passive', type: 'thunderMark',
-      // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 2.0×；进化后上限 12 层 = 4.8×。
+      // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 4.0×；进化后上限 12 层 = 9.6×。
       // 进化还额外打开「普通攻击也叠层」，否则 12 层在一场对局里根本攒不满。
-      damageMul: 0.4,
-      desc: '任意法术命中叠1层引雷（上限5层），1.5秒后按层数引爆并传导给附近1名敌人；进化后普攻也叠层，上限12层',
+      // 0.4 → 0.8：旧值下 5 层满引爆只有 2× 基础伤害，落在统计明细里长期垫底 ——
+      // 一个要叠 5 次、还要等 2 秒才结算的法术，单层价值不该低于一发普攻。
+      damageMul: 0.8,
+      desc: '任意法术命中叠1层引雷（上限5层），2秒后按层数引爆并传导给附近1名敌人（已挂引雷的叠加一层）；进化后普攻也叠层，上限12层',
     } },
   },
   // ===== 差异化机制批次 · 第三期（设计文档 A5 / A3 / B5 / C3）=====
@@ -514,26 +517,30 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal6', element: 'wood', name: '剑灵随行',
-      trigger: 'auto', interval: 12, type: 'summon',
+      // 间隔即重生节奏，与 SWORD_SPIRIT.duration 同源；进化后该值被锁死（见 getSpellInterval）
+      trigger: 'auto', interval: SWORD_SPIRIT.summonInterval, type: 'summon',
       damageMul: 0.55,
-      desc: '召唤剑灵随行10秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3）',
+      desc: '召唤剑灵随行10秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3），进化后5只且重生CD固定12秒',
     } },
   },
-  // 水：聚引场 —— 机制格子是「牵引」，DPS 只是附带代价。
+  // 水：沧溟引潮 —— 机制格子是「牵引」，DPS 只是附带代价。
   // 早期版本写成「零伤害」，但 getSpellDamage 对没有 damageMul 的法术会退回
   // `stats.damage × 1`，属性面板因此显示 20 点伤害，与卡面「零伤害」直接打架。
   // 现在把这份「面板上本来就在的伤害」坐实：damageMul = 每秒 0.5 系数，
   // 与 drain 同口径（damageMul 即每秒倍率），文案、面板、实际结算三者对齐。
   // 场域按 0.2s tick 结算且不挂五行印记 —— 5 Hz 挂印记会让玩家白嫖满屏反应。
+  // 净化是**基础机制**（1 层 4 秒、每层 −0.5 秒）；进化换成落地时按人数爆发。
   {
-    id: 'shop_water4', name: '聚引场', desc: '水行：牵引敌人聚成一团，每秒附带水行伤害',
+    id: 'shop_water4', name: '沧溟引潮', desc: '水行：牵引敌人聚成一团，每秒附带水行伤害；站在场内净化负面状态',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
-      id: 'shop_water4', element: 'water', name: '聚引场',
+      id: 'shop_water4', element: 'water', name: '沧溟引潮',
       trigger: 'auto', interval: 7, type: 'pullField',
       // 每秒伤害系数（× 玩家基础伤害），不是单次命中伤害
       damageMul: 0.5,
-      desc: '每7秒在最近敌群处生成聚引场，把敌人拉向场心，场内每秒受到0.5倍水行伤害',
+      desc: '每7秒在最近敌群处生成沧溟引潮，把敌人拉向场心并每秒造成0.5倍水行伤害；'
+        + '站在场内每4秒驱散一层debuff，每叠加一层减少0.5秒；'
+        + '进化后落地瞬间按范围内敌人数量造成（500 + 数量×100）额外伤害',
     } },
   },
 ];
@@ -707,8 +714,15 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
  *
  * 法宝描述里的「频率 +X%」统一落到这里：间隔 = 基础间隔 / 频率倍率。
  * 主线 Player 与竞技场 ArenaPlayer 共用，避免一边生效一边不生效。
+ *
+ * **例外：进化后的剑灵随行锁死 12 秒**（`SWORD_SPIRIT.summonInterval`）。
+ * 它是「重生 CD」而不是「输出频率」—— 剑灵本身的射速由
+ * `SWORD_SPIRIT.fireInterval` 决定，与这条完全无关。让施法间隔吃冷却缩减，
+ * 等于每隔几秒把 5 只剑灵全部补满：进化给的「数量 +2」会被
+ * 「永不掉员」盖过去，献祭的代价也一起消失。
  */
 export function getSpellInterval(spell: SpellDef, stats: PlayerStats): number {
+  if (spell.type === 'summon' && spell.evolved) return SWORD_SPIRIT.summonInterval;
   const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
   return Math.max(0.5, (spell.interval ?? 3) / Math.max(0.01, bonus.speedMul));
 }

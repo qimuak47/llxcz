@@ -1,7 +1,7 @@
 /**
  * 天劫神使 - 天兵天将造型
  * 五行属性决定外形色调和远程攻击方式：
- * - 金：单把高伤飞剑
+ * - 金：单把高伤飞剑（两次飞剑之间再补一对并排的长枪）
  * - 木：连续低伤高速自机狙绿色符箓
  * - 水：散弹低伤减速圆珠
  * - 火：近距慢速锥形高伤+持续燃烧
@@ -19,6 +19,7 @@ import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './Envo
 import { WORLD_DEPTH } from '../utils/depth';
 import {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
+  ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
   ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
 } from '../systems/EnvoyTuning';
 /**
@@ -59,7 +60,7 @@ export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 /** 受击行为的调参常量放在 Phaser-free 模块里（验证脚本要能直接读到） */
 export {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
-  ENVOY_EARTH_CRUSH,
+  ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
 } from '../systems/EnvoyTuning';
 
 /**
@@ -114,6 +115,15 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   private hitFlash = 0;
   private attackTimer = 1.5;  // 首次攻击延迟
+  /**
+   * 金行副攻击（并排双枪）是否已在本轮主攻击间隔里打出。
+   * 靠 `attackTimer` 越过 `interval × triggerAtRatio` 触发一次，主攻击时复位 ——
+   * 不用第二个计时器，是为了让两条节奏永远跟着同一个 interval（含残血狂暴）走。
+   *
+   * 初值 `true`：刚落地时它上一次「主攻击」并不存在，第一发应当是飞剑。
+   * 否则双枪会比飞剑早 1 秒打出来，正好落在天劫入场横幅还盖着屏幕的时候。
+   */
+  private secondaryFired = true;
   private cleanseTimer = 3;  // 土行神使驱散计时器
   /** 美术层：法相轮（旋转）/ 本体 / 血条（掉血才重画） */
   private halo: Phaser.GameObjects.Image;
@@ -276,8 +286,18 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     // 计时器也一并暂停，否则蓄力 2 秒后会在冲撞结束的一瞬间补一发。
     if (this.crushPhase === 'idle') {
       this.attackTimer -= dt;
+      const interval = this.currentAttackInterval();
+      // 金行副攻击：主攻击间隔的**正中间**补一对并排长枪。
+      // 先判后打（`secondaryFired`）而不是「每当倒计时经过中点就打」——
+      // 掉帧时倒计时会一次跨过中点，判断会不会漏是一回事，补三发是另一回事。
+      if (this.element === 'metal' && !this.secondaryFired
+        && this.attackTimer <= interval * ENVOY_METAL_SPEAR.triggerAtRatio) {
+        this.secondaryFired = true;
+        this.fireSpearPair(targetX, targetY);
+      }
       if (this.attackTimer <= 0) {
-        this.attackTimer = this.config.attackInterval * this.attackIntervalMul();
+        this.attackTimer = interval;
+        this.secondaryFired = false;
         this.fireAttack(targetX, targetY);
       }
     }
@@ -365,7 +385,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   /**
    * 领取本次冲撞的命中。一次冲撞只结算一次 ——
-   * 否则 1.5 秒的接触会把玩家按在「2% 生命 + 1 秒眩晕」里反复结算。
+   * 否则整整 1 秒的接触会把玩家按在「4% 生命 + 1 秒眩晕」里反复结算。
    */
   public consumeCrushHit(): boolean {
     if (this.crushPhase !== 'charging' || this.crushHitPlayer) return false;
@@ -385,23 +405,65 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return 1;
   }
 
-  /** 发射攻击（按五行类型） */
-  private fireAttack(tx: number, ty: number): void {
-    const type = this.config.attackType;
-    const angle = Phaser.Math.Angle.Between(this.x, this.y, tx, ty);
-    const event = (name: string, ...args: any[]) => this.scene.events.emit(name, ...args);
+  /** 当前攻击间隔（含金行残血狂暴的攻速加成）：主攻击与副攻击共用这一个数 */
+  private currentAttackInterval(): number {
+    return this.config.attackInterval * this.attackIntervalMul();
+  }
 
-    // 金行神使残血伤害提升：半血+50%，1/3血+100%
+  /**
+   * 本次普通攻击的伤害。
+   *
+   * 金行的残血狂暴、火行的「当前生命 ×0.1」都在这一处结算 ——
+   * 副攻击要把「金行神使攻击的 75%」算准，就不能自己再抄一份倍率表。
+   */
+  private currentAttackDamage(): number {
     let dmg = this.damage;
     if (this.element === 'metal') {
       const hpRatio = this.hp / this.maxHp;
       if (hpRatio <= ENVOY_METAL_BERSERK.lowHpRatio) dmg *= ENVOY_METAL_BERSERK.lowHpMul;
       else if (hpRatio <= ENVOY_METAL_BERSERK.halfHpRatio) dmg *= ENVOY_METAL_BERSERK.halfHpMul;
     }
-    // 火行神使攻击附加当前生命一定比例的额外伤害
     if (this.element === 'fire') {
       dmg += this.hp * ENVOY_FIRE_BONUS_RATIO;
     }
+    return dmg;
+  }
+
+  /**
+   * 金行副攻击：并排双枪。
+   *
+   * 沿「神使 → 玩家」这条瞄准线的**法线**各偏 `METAL_SPEAR_HALF_GAP`，
+   * 于是两条弹道严格平行、中点仍是玩家。站定不动时老雷正好卡在缝里，
+   * 往两侧走位反而会撞上枪身 —— 几何见 `ENVOY_METAL_SPEAR`。
+   *
+   * 起点也一起偏移：两枪从两侧"同时刺出"，读起来才是一对，
+   * 而不是从同一个点散开的两发散弹。
+   */
+  private fireSpearPair(tx: number, ty: number): void {
+    const angle = Phaser.Math.Angle.Between(this.x, this.y, tx, ty);
+    const nx = -Math.sin(angle);
+    const ny = Math.cos(angle);
+    const dmg = this.currentAttackDamage() * ENVOY_METAL_SPEAR.damageMul;
+    for (const s of [-1, 1]) {
+      const ox = nx * s * METAL_SPEAR_HALF_GAP;
+      const oy = ny * s * METAL_SPEAR_HALF_GAP;
+      this.scene.events.emit(
+        'envoy-fire',
+        this.x + ox, this.y + oy,
+        tx + ox, ty + oy,
+        this.element, dmg, 'spear',
+      );
+    }
+  }
+
+  /** 发射攻击（按五行类型） */
+  private fireAttack(tx: number, ty: number): void {
+    const type = this.config.attackType;
+    const angle = Phaser.Math.Angle.Between(this.x, this.y, tx, ty);
+    const event = (name: string, ...args: any[]) => this.scene.events.emit(name, ...args);
+
+    // 金行残血狂暴 / 火行生命加成统一在 currentAttackDamage 里结算
+    const dmg = this.currentAttackDamage();
 
     switch (type) {
       case 'sword': {

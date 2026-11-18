@@ -188,17 +188,23 @@ export class DamagePanelView {
 
   private onDown = (p: Phaser.Input.Pointer): void => {
     if (this.scrollMax <= 0) return;
+    // 用**世界坐标**，不要用 `p.x / p.y`：后者是画布缓冲像素，
+    // DPR ≥ 2 的手机上等于「设计像素 × RENDER_SCALE」（相机的 zoom 是同一倍率），
+    // 而 `rect` 是设计像素 —— 直接比较会整块落在列表外，移动端因此完全拖不动。
+    // `worldX/worldY` 已经过相机矩阵反算（静态相机下 = 设计像素，与 rect 同尺度）。
+    const px = p.worldX;
+    const py = p.worldY;
     const r = this.rect;
     // 面板内其它区域（返回按钮、关闭按钮）的点击不进入拖拽
-    if (p.x < r.x || p.x > r.x + r.w || p.y < r.y || p.y > r.y + r.h) return;
+    if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) return;
     this.dragging = true;
-    this.dragY = p.y;
+    this.dragY = py;
     this.dragScroll = this.scroll;
   };
 
   private onMove = (p: Phaser.Input.Pointer): void => {
     if (!this.dragging) return;
-    this.setScroll(this.dragScroll + (this.dragY - p.y));
+    this.setScroll(this.dragScroll + (this.dragY - p.worldY));
   };
 
   private onUp = (): void => {

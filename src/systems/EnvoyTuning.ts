@@ -15,6 +15,7 @@
  * `entities/Envoy` 与 `scenes/CodexScene` 都从那里 re-export 取用。
  */
 import { Element } from './ElementSystem';
+import { PLAYER_BODY_RADIUS } from './SpellConstants';
 
 /** 神使攻击模式 */
 export type EnvoyAttackType = 'sword' | 'talisman' | 'shotgun' | 'flame' | 'pillar';
@@ -50,7 +51,7 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     attackType: 'flame', attackInterval: 1.4,
   },
   earth: {
-    element: 'earth', name: '厚土镇神', hp: 1800, damage: 80, speed: 50, radius: 32,
+    element: 'earth', name: '厚土镇神', hp: 1800, damage: 100, speed: 50, radius: 32,
     attackType: 'pillar', attackInterval: 2.4,
   },
 };
@@ -128,31 +129,68 @@ export const ENVOY_WATER_SUMMON = {
  * 而不是像石柱那样一路追着你走。
  *
  * 冷却按「发起 → 发起」计（起手瞬间就把 `interval` 重新压上）：
- * 一整轮 = 起手 0.5 + 冲撞 1.5 + 常态 1.5 秒。写成「冲撞结束后再等 3.5 秒」
- * 会让实际间隔变成 5.5 秒，与卡面数字对不上。
+ * 一整轮 = 起手 0.5 + 冲撞 1 + 常态 2 秒。写成「冲撞结束后再等 3.5 秒」
+ * 会让实际间隔变成 5 秒，与卡面数字对不上。
  */
 export const ENVOY_EARTH_CRUSH = {
   /** 两次「发起」之间的间隔（秒） */
   interval: 3.5,
   /** 起手：原地蓄力 + 锁定方向（期间不移动、不发射石柱） */
   windup: 0.5,
-  /** 冲撞持续（秒）：600 × 1.5 = 900 px，接近一屏 */
-  duration: 1.5,
-  /** 冲撞速度（px/s） */
+  /** 冲撞持续（秒）：600 × 1 = 600 px，约半个屏宽 */
+  duration: 1,
+  /** 冲撞速度（px/s）；不吃减速 —— 这是体重压在一条直线上，不是走位 */
   speed: 600,
-  /** 撞到玩家的伤害 = 自身**最大生命** × 该比例（不吃攻击力成长） */
-  damageHpRatio: 0.02,
+  /**
+   * 撞到玩家的伤害 = 自身**最大生命** × 该比例（不吃攻击力成长）。
+   * 4% = 72 点：一次冲撞要读作「挨了一下重的」，而不是接触伤害的另一种颜色。
+   */
+  damageHpRatio: 0.04,
   /** 撞到玩家的眩晕时长（秒） */
   stunDuration: 1,
   /**
    * 起手提示线的长度（px）。
-   * 只画一小段而不是全程 900 px：它表达的是「朝这边冲」，不是「冲到这里停」——
+   * 只画一小段而不是全程 600 px：它表达的是「朝这边冲」，不是「冲到这里停」——
    * 画满全程会在竖屏里糊住半个战场。
    */
   telegraphLength: 240,
   /** 冲撞途中留尘土的间隔（秒），纯表现 */
   trailInterval: 0.08,
 } as const;
+
+/**
+ * 金行神使：并排双枪（副攻击）。
+ *
+ * 主飞剑是一发高伤慢节奏；这套副攻击在**两次主攻击的正中间**补一对平行小长枪，
+ * 让金行从「躲一次」变成「躲完还得再站住一次」。
+ *
+ * 几何就是这条技能的机制格：两枪沿瞄准线的**法线**各偏 `METAL_SPEAR_HALF_GAP`，
+ * 内缘间隙刚好比玩家的碰撞圈宽一点点 —— 站定不动时老雷正好卡在缝里，
+ * 往两侧走位反而会撞上枪身。于是「这一下该不该动」成为一次真实判断，
+ * 而不是又一道「看到弹幕就左右横跳」的题。
+ */
+export const ENVOY_METAL_SPEAR = {
+  /** 在两次主攻击之间的哪个位置触发（0.5 = 正中间） */
+  triggerAtRatio: 0.5,
+  /** 单发伤害 = 本次普通攻击伤害（含残血狂暴）× 该系数 */
+  damageMul: 0.75,
+  /** 弹速（px/s）：与主飞剑的 840 同档，压力来自「两发并排 + 半程补枪」而不是更快 */
+  speed: 800,
+  /** 判定半径：细枪身，判定跟着细（内缘间隙按它反算） */
+  hitRadius: 6,
+  /** 内缘余量（px）：两枪内缘间距 = 玩家直径 + 2×该值 */
+  edgeSlack: 1,
+} as const;
+
+/**
+ * 双枪轨迹相对瞄准线的横向偏移（px）。
+ *
+ * = 玩家碰撞半径 + 长枪判定半径 + 内缘余量 = 14 + 6 + 1 = **21**。
+ * 两枪内缘间距因此是 `2×21 − 2×6 = 30`，玩家碰撞圈直径 28 ——
+ * 站定不动差 1 px 不中，横移 2 px 就会被刮到。
+ */
+export const METAL_SPEAR_HALF_GAP =
+  PLAYER_BODY_RADIUS + ENVOY_METAL_SPEAR.hitRadius + ENVOY_METAL_SPEAR.edgeSlack;
 
 /**
  * 水行神使散弹的锈蚀概率：**每发独立判定**。

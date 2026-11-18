@@ -21,7 +21,7 @@ import {
   ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
   ENVOY_FIRE_BONUS_RATIO, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
-  ENVOY_EARTH_CRUSH,
+  ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
 } from '../entities/Envoy';
 import { RUST_DEBUFF } from '../systems/DebuffSystem';
 import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
@@ -244,6 +244,9 @@ export class CodexScene extends Phaser.Scene {
           `残血狂暴：半血伤害 ×${ENVOY_METAL_BERSERK.halfHpMul}、攻击间隔 ×${ENVOY_METAL_BERSERK.halfHpIntervalMul}；`
           + `${pct(ENVOY_METAL_BERSERK.lowHpRatio)} 血伤害 ×${ENVOY_METAL_BERSERK.lowHpMul}、`
           + `攻击间隔 ×${ENVOY_METAL_BERSERK.lowHpIntervalMul}`,
+          `并排双枪：两次飞剑的正中间射出两把平行长枪`
+          + `（伤害 ×${ENVOY_METAL_SPEAR.damageMul}、${ENVOY_METAL_SPEAR.speed} px/s），`
+          + '中间缝隙刚好容身 —— 站定不动不会中，往两侧走位反而会被刮到',
         );
       }
       if (el === 'wood') {

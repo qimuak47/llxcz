@@ -17,12 +17,12 @@ import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import {
   Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON,
-  ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
+  ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
 } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
-import { Shop } from '../entities/Shop';
+import { Shop, SHOP_REENTER_CD } from '../entities/Shop';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { PullField, PullTarget } from '../entities/PullField';
@@ -354,10 +354,11 @@ export class GameScene extends Phaser.Scene {
    * 只覆盖 damageInRadius 的四类主体目标；到期整条删除，create/shutdown 清空。
    */
   private counterMarks = new Map<object, { stacks: number; timer: number }>();
-  /** 聚引场（零伤害场域） */
+  /** 沧溟引潮（牵引场域） */
   private pullFields: PullField[] = [];
   /**
-   * 进化（聚引场）的净化计时：站在自己的场里每 1.5 秒驱散一层 debuff。
+   * 沧溟引潮的净化计时：站在自己的场里，每隔 `field.dispelInterval` 秒
+   * 驱散一层 debuff（4 秒起，每叠加一层 −0.5 秒）。
    * 只有一份 —— 多个场是「仍然只驱散一次」，不是按场数叠加。
    */
   private pullDispelAcc = 0;
@@ -1522,6 +1523,9 @@ export class GameScene extends Phaser.Scene {
     // 商店 vs 玩家
     this.physics.add.overlap(this.shops, this.player, (shop, player) => {
       const s = shop as Shop;
+      // 刚离开的坊市有 2 秒再进入冷却（见 Shop.SHOP_REENTER_CD）：人还站在上面，
+      // 不挡的话物理一恢复就又被弹开一次
+      if (s.reenterCd > 0) return;
       if (!s.used) {
         if (s.isBlue) {
           // 与红坊同一套「弹窗互斥 + 离开冷却」守卫：蓝坊没有准入门槛（不花灵钱），
@@ -1693,6 +1697,18 @@ export class GameScene extends Phaser.Scene {
           proj.setHitRadius(24);
           this.spellProjectiles.add(proj);
           this.drawHitFx(x, y, ELEMENT_COLORS.metal);
+          break;
+        }
+        case 'spear': {
+          // 金：并排双枪（副攻击）。两条弹道的间距由 Envoy 按「刚好容得下玩家」算好
+          // （METAL_SPEAR_HALF_GAP），这里只负责落地 —— 站定不动的老雷正好落在缝里，
+          // 往两侧走位反而会撞上枪身。
+          const speed = ENVOY_METAL_SPEAR.speed;
+          const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
+          proj.fromEnemy = true;
+          proj.isMetalSpear = true;
+          proj.setHitRadius(ENVOY_METAL_SPEAR.hitRadius);
+          this.spellProjectiles.add(proj);
           break;
         }
         case 'talisman': {
@@ -1908,7 +1924,7 @@ export class GameScene extends Phaser.Scene {
     //
     // 伤害统计的 `spell` 边界就在这里：一次 events 同步落地的一整批效果（含范围伤害、
     // 神之手、游龙、印记反应）都算五行法术。脱离这条同步栈的伤害 —— 法术生成的弹体、
-    // 土墙、火焰漩涡、聚引场、延迟落雷、引雷引爆 —— 各自在结算处恢复 `spell`。
+    // 土墙、火焰漩涡、沧溟引潮、延迟落雷、引雷引爆 —— 各自在结算处恢复 `spell`。
     // 法宝 / 灵宝的同步特效走它们自己的边界，不继承这里。
     this.events.on('spell-effects', (effects: WorldSpellEffect[]) => {
       // 同一批发出的效果必然属于同一发法术，取批首身份即可（剑灵在 emit 时
@@ -3516,13 +3532,22 @@ export class GameScene extends Phaser.Scene {
             targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
             onComplete: () => ring.destroy(),
           });
-          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 10 秒）
+          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 10 秒）；
+          // 命中神使 / 神之手 → 额外的 1 秒（独立一格，只存在一层）。
           // 落雷延迟 1 秒执行，已不在 spell-effects 的同步栈内 —— 在回调边界恢复 `spell`。
           let darkKills = 0;
+          let darkEliteHit = false;
+          // 神之手不在 SpiritTarget 联合里，命中判定与 damageGodHandIfInRange 同口径
+          const gh = this.godHand;
+          if (gh && gh.active && !gh.isDead
+            && Phaser.Math.Distance.Between(effect.x, effect.y, gh.x, gh.y) < effect.radius) {
+            darkEliteHit = true;
+          }
           const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
           try {
             this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
               onKill: () => { darkKills++; },
+              onHit: (e) => { if (e instanceof Envoy) darkEliteHit = true; },
             });
             this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
             this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
@@ -3530,11 +3555,22 @@ export class GameScene extends Phaser.Scene {
             damageStats.restoreTag(prevTag);
           }
           this.shakeSpell(100, 0.008);
-          if (effect.evolved && darkKills > 0 && this.player?.active) {
-            this.player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
-            this.emitFloatText(this.player.x, this.player.y - 58, '魔免', COLORS.PLAYER, {
-              size: 13, life: 0.7, vy: -42,
-            });
+          if (effect.evolved && this.player?.active) {
+            let darkShielded = false;
+            if (darkKills > 0) {
+              this.player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
+              darkShielded = true;
+            }
+            if (darkEliteHit) {
+              // 命中强敌的 1 秒：走独立计时器，不与击杀池相加（多打几个也只有 1 秒）
+              this.player.addDarkHitImmunity(EVOLVED.darkHitImmunity);
+              darkShielded = true;
+            }
+            if (darkShielded) {
+              this.emitFloatText(this.player.x, this.player.y - 58, '魔免', COLORS.PLAYER, {
+                size: 13, life: 0.7, vy: -42,
+              });
+            }
           }
         });
         break;
@@ -3621,20 +3657,26 @@ export class GameScene extends Phaser.Scene {
         const field = new PullField(
           this, effect.x, effect.y, effect.radius, effect.duration,
           effect.pull, effect.tangentMul, this.emitParticle,
-          effect.dps, this.pullFieldDamage,
-          effect.evolved === true,
+          effect.dps, effect.dispelInterval, this.pullFieldDamage,
         );
-        // 5 Hz tick 在后续帧结算，身份随场域携带（归「聚引场」）
+        // 5 Hz tick 在后续帧结算，身份随场域携带（归「沧溟引潮」）
         field.sourceKey = effect.spellId ?? null;
         field.sourceLabel = effect.spellName ?? null;
         this.pullFields.push(field);
+        // 进化（沧溟引潮）：落地一瞬间按范围内敌人数量爆发一次
+        if (effect.evolved) {
+          this.pullFieldBurst(
+            effect.x, effect.y, effect.radius, effect.element,
+            effect.spellId, effect.spellName,
+          );
+        }
         break;
       }
     }
   }
 
   /**
-   * 聚引场 tick 伤害的落地：五行乘算 + 击杀回调，但**不挂五行印记**。
+   * 沧溟引潮 tick 伤害的落地：五行乘算 + 击杀回调，但**不挂五行印记**。
    * 场域是 5 Hz 的持续伤害，若每次 tick 都算一次「显式五行命中」，
    * 玩家只要站进场里就能白嫖满屏五行反应（见 `applyHitMarks` 的语义约束）。
    */
@@ -3642,8 +3684,8 @@ export class GameScene extends Phaser.Scene {
     const e = t as unknown as SpiritTarget & { isDead?: boolean; element?: Element };
     if (!e.active || e.isDead) return;
     const mul = elementMultiplier('water', e.element ?? 'none');
-    // 聚引场的 5 Hz tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
-    // 所以来源要在这里恢复。它虽然是「场域」，但确实是聚引场这个法术在持续输出。
+    // 沧溟引潮的 5 Hz tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
+    // 所以来源要在这里恢复。它虽然是「场域」，但确实是沧溟引潮这个法术在持续输出。
     const prevTag = damageStats.setTag('spell', field.sourceKey ?? undefined, field.sourceLabel ?? undefined);
     try {
       // 神使同属性吸收 / 五行减伤要读本次攻击的五行
@@ -3659,6 +3701,58 @@ export class GameScene extends Phaser.Scene {
       damageStats.restoreTag(prevTag);
     }
   };
+
+  /**
+   * 进化（沧溟引潮）：场域落地的瞬间结算一次范围爆发。
+   *
+   * 每个敌人承受 `EVOLVED.pullBurstBase + 范围内敌人数量 × pullBurstPerEnemy`
+   * —— **绝对值**，不吃玩家攻击力 / 法术倍率 / 法宝加成，只吃五行相克与防御。
+   * 它衡量的是「这一网兜住了多少」，不是「这一局面板多高」。
+   *
+   * 数量在结算**之前**统计：结算本身会打死人，边打边数会让同一发伤害
+   * 因为顺手秒掉几只而变小（密度越高反而越弱，与设计相反）。
+   */
+  private pullFieldBurst(
+    x: number, y: number, radius: number, element: Element,
+    sourceKey?: string, sourceLabel?: string,
+  ): void {
+    const count = this.countEnemiesInRadius(x, y, radius);
+    const amount = EVOLVED.pullBurstBase + count * EVOLVED.pullBurstPerEnemy;
+    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
+    try {
+      this.damageInRadius(x, y, radius, amount, element);
+      // 神之手不在 SpiritTarget 联合里，范围伤害要单独结算一次
+      this.damageGodHandIfInRange(x, y, radius, amount, element);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+    this.emitFloatText(x, y - 34, `潮涌 ${Math.round(amount)}`, ELEMENT_COLORS[element], {
+      size: 15, life: 0.8, vy: -46,
+    });
+  }
+
+  /**
+   * 统计半径内的敌人数量（妖兽 / 弟子 / 老祖 / 神使 / 神之手）。
+   * 判定口径与 `damageInRadius` 一致（`>= radius` 不计），否则会出现
+   * 「数了 6 个、只打了 5 个」这种数值与表现对不上的情况。
+   */
+  private countEnemiesInRadius(x: number, y: number, radius: number): number {
+    const r2 = radius * radius;
+    let n = 0;
+    const probe = (e: { active: boolean; isDead?: boolean; x: number; y: number }): void => {
+      if (!e.active || e.isDead) return;
+      const dx = e.x - x;
+      const dy = e.y - y;
+      if (dx * dx + dy * dy >= r2) return;
+      n++;
+    };
+    for (const e of this.enemies.getChildren() as Enemy[]) probe(e);
+    for (const e of this.disciples.getChildren() as Disciple[]) probe(e);
+    for (const e of this.ancestors.getChildren() as Ancestor[]) probe(e);
+    for (const e of this.envoys.getChildren() as Envoy[]) probe(e);
+    if (this.godHand) probe(this.godHand);
+    return n;
+  }
 
   private damageInRadius(
     x: number, y: number, radius: number,
@@ -4205,31 +4299,36 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 进化（聚引场）：老雷站在**自己的**聚引场里时，每 1.5 秒随机驱散一层 debuff。
+   * 沧溟引潮：老雷站在**自己的**场里时，每隔 `field.dispelInterval` 秒
+   * 随机驱散一层 debuff（1 层 4 秒，每叠加一层 −0.5 秒，8 层满 0.5 秒）。
+   * **基础机制，不需要进化** —— 进化换成了落地爆发（见 `pullFieldBurst`）。
    *
-   * 判定是布尔量（「是否站在任意一个进化场里」）而不是按场累加计时器 ——
-   * 两个场叠在一起仍然是 1.5 秒一次，否则连放两次就能把 debuff 瞬间清空。
-   * 离场时计时清零：再进去要重新等满 1.5 秒，不能靠进出刷驱散。
+   * 判定是布尔量（「是否站在任意一个场里」）而不是按场累加计时器 ——
+   * 两个场叠在一起仍然只有一份节奏，否则连放两次就能把 debuff 瞬间清空。
+   * 离场时计时清零：再进去要重新等满一个间隔，不能靠进出刷驱散。
    */
   private updatePullFieldDispel(dt: number): void {
     if (!this.player?.active || this.pullFields.length === 0) {
       this.pullDispelAcc = 0;
       return;
     }
-    let inside = false;
+    let interval = 0;
     const px = this.player.x;
     const py = this.player.y;
     for (const f of this.pullFields) {
-      if (!f.active || !f.evolved) continue;
-      if (Phaser.Math.Distance.Between(f.x, f.y, px, py) <= f.radius) { inside = true; break; }
+      if (!f.active) continue;
+      if (Phaser.Math.Distance.Between(f.x, f.y, px, py) > f.radius) continue;
+      // 所有场都来自同一个法术、同一份叠加层数，间隔本来相同；
+      // 取最小值只是「万一以后出现两种场」时不至于突然变慢。
+      interval = interval === 0 ? f.dispelInterval : Math.min(interval, f.dispelInterval);
     }
-    if (!inside) {
+    if (interval <= 0) {
       this.pullDispelAcc = 0;
       return;
     }
     this.pullDispelAcc += dt;
-    if (this.pullDispelAcc < EVOLVED.pullDispelInterval) return;
-    this.pullDispelAcc -= EVOLVED.pullDispelInterval;
+    if (this.pullDispelAcc < interval) return;
+    this.pullDispelAcc -= interval;
     if (this.player.dispelOneDebuff()) {
       this.emitFloatText(px, py - 48, '净化', ELEMENT_COLORS.water, {
         size: 13, life: 0.6, vy: -44,
@@ -4461,8 +4560,8 @@ export class GameScene extends Phaser.Scene {
    * 消费引雷印引爆（每帧由敌人更新循环调用）。
    *
    * 引爆作用于「本体 + 一个邻近目标」：本体按层数吃伤害，邻近目标只被**传导 1 层**
-   * 引雷印（1.5 s 后再炸）。传导而不是直接结算，是为了让连锁有节奏地铺开，
-   * 而不是一次命中同时炸掉一整片。
+   * 引雷印（2 s 后再炸）。传导而不是直接结算，是为了让连锁有节奏地铺开，
+   * 而不是一次命中同时炸掉一整片。目标身上已有印记时同样接收（叠加一层并刷新计时）。
    */
   private consumeThunderMark(e: MarkTarget): void {
     const stacks = e.thunderPopPending;
@@ -4477,7 +4576,7 @@ export class GameScene extends Phaser.Scene {
     // 与其它木行法术同一把尺子。取 `spell.element` 而不是写死 'wood'，
     // 这样面板上标什么五行，落地就是什么五行。
     const mul = elementMultiplier(spell.element, e.element);
-    const damage = base * (spell.damageMul ?? 0.4) * stacks * mul;
+    const damage = base * (spell.damageMul ?? 0.8) * stacks * mul;
     // 引爆发生在每帧的敌人更新循环里（见 update 的 consumeThunderMark 调用点），
     // 早已脱离 spell-effects 的同步栈 —— 必须在这里恢复 `spell`。
     // 明细归「引雷印」本身（spell 就是查出来的那个法术定义）。
@@ -4507,8 +4606,12 @@ export class GameScene extends Phaser.Scene {
       damageStats.restoreTag(prevTag);
     }
 
-    // 传导：向 160 px 内最近的若干个「尚未挂引雷印」的目标各传 1 层。
-    // 跳过「已挂印」的目标是为了保证链条一定收敛（否则 A→B→A 会无限来回）。
+    // 传导：向 325 px 内最近的若干个目标各传 1 层，**不再排除已挂印的目标**
+    // （v0.7.8 之后）：命中带印的敌人就是叠加一层并刷新计时，密集怪群里能更快堆到上限。
+    //
+    // 代价是这条链**不再天然收敛**：A 引爆清空自己 → 传给 B；B 引爆清空自己 → 传回 A。
+    // 两个相邻目标就会以 `thunderDuration`（2 秒）的节奏一直互相传下去，直到其中一方死亡。
+    // 这是「允许叠加」的直接后果，不是 bug：单层引爆只有 0.8 系数，读作「引雷在敌群里持续放电」。
     // 传导范围覆盖所有敌人类别；五行反应仍然只挂妖兽。
     const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
     const candidates: { e: MarkTarget; d2: number }[] = [];
@@ -4522,7 +4625,6 @@ export class GameScene extends Phaser.Scene {
     ];
     for (const other of this.snapshotOf(all)) {
       if (!other.active || other.isDead || other === e) continue;
-      if (other.marks.thunder) continue;
       const d2 = Phaser.Math.Distance.Between(e.x, e.y, other.x, other.y) ** 2;
       if (d2 > channelR2) continue;
       candidates.push({ e: other, d2 });
@@ -6156,15 +6258,7 @@ export class GameScene extends Phaser.Scene {
       if (closed) return;
       closed = true;
       this.input.keyboard?.off('keydown-ESC', closeShop);
-      // 同步销毁：原来延迟 10ms 再 destroy，期间若再次打开就会叠层
-      this.upgradeOverlay?.destroy(true);
-      this.upgradeOverlay = undefined;
-      this.resumeGame();
-      this.setHudVisible(true);
-      this.specialShopCooldown = 2;
-      // 红色坊市是一次性的：离开后立刻进入淡出，避免原地站 2 秒又被同一个坊市弹一次
-      shop.opened = true;
-      shop.life = Math.min(shop.life, 0.45);
+      this.closeSpecialShop(shop);
     };
     const leaveBtn = createShopButton(this, cx + (bw + gapB) / 2, panel.footerY, {
       label: '✕ 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
@@ -6172,6 +6266,25 @@ export class GameScene extends Phaser.Scene {
     });
     panel.add(leaveBtn.container);
     this.input.keyboard?.on('keydown-ESC', closeShop);
+  }
+
+  /**
+   * 关闭红 / 蓝坊市面板。
+   *
+   * **不销毁坊市**：它按自己的寿命继续挂在场上（红 30 s / 蓝 60 s），
+   * 只挂 `SHOP_REENTER_CD` 秒的再进入冷却 —— 玩家常会先清完身边的怪再回来，
+   * 「离开即没收这次机会」不是代价，是手感事故。
+   */
+  private closeSpecialShop(shop: Shop): void {
+    // 同步销毁：原来延迟 10ms 再 destroy，期间若再次打开就会叠层
+    this.upgradeOverlay?.destroy(true);
+    this.upgradeOverlay = undefined;
+    this.resumeGame();
+    this.setHudVisible(true);
+    // 两层冷却：场景级（跨坊市，防「关掉这座又撞上另一座」）+ 坊市自身（贴着这一座）
+    this.specialShopCooldown = SHOP_REENTER_CD;
+    shop.opened = false;
+    shop.reenterCd = SHOP_REENTER_CD;
   }
 
   /**
@@ -6381,15 +6494,7 @@ export class GameScene extends Phaser.Scene {
       if (closed) return;
       closed = true;
       this.input.keyboard?.off('keydown-ESC', closeShop);
-      // 同步销毁：延迟 destroy 会在期间再次打开时叠层（红坊踩过的坑）
-      this.upgradeOverlay?.destroy(true);
-      this.upgradeOverlay = undefined;
-      this.resumeGame();
-      this.setHudVisible(true);
-      this.specialShopCooldown = 2;
-      // 蓝坊同样一次性：离开后立刻淡出，不会站在原位又被弹一次
-      shop.opened = true;
-      shop.life = Math.min(shop.life, 0.45);
+      this.closeSpecialShop(shop);
     };
     const leaveBtn = createShopButton(this, cx + (bw + gapB) / 2, panel.footerY, {
       label: '✕ 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
@@ -8410,7 +8515,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 地面场域（冰面 / 聚引场）：有效期与结算全走 update(dt)。
+    // 地面场域（冰面 / 沧溟引潮）：有效期与结算全走 update(dt)。
     // 目标列表直接复用上面那一份 —— 同一帧内敌人集合没有变化，不必再收集一次。
     for (const p of this.frostPatches) p.update(dt, allEnemiesForVortex as FrostTarget[]);
     // 冰面到期后自行淡出并把 active 置 false；剔除时结算融化霜爆。
@@ -8425,7 +8530,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = this.pullFields.length - 1; i >= 0; i--) {
       if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
-    // 进化（聚引场）：站在场内周期驱散一层 debuff
+    // 沧溟引潮：站在场内按层数节奏驱散 debuff（基础机制，不需要进化）
     this.updatePullFieldDispel(dt);
 
     // 更新灵石

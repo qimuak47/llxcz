@@ -9,6 +9,18 @@
 /** 投射物默认判定半径（纹理 1×1，半径即判定圈） */
 export const BASE_PROJECTILE_HIT_RADIUS = 8;
 
+/**
+ * 老雷的碰撞半径（`Player` 的物理圈，也是所有「需要贴着玩家算」的几何基准）。
+ *
+ * 放在这里而不是 `entities/Player`（那里引了 Phaser）：金行神使的并排双枪要在
+ * Phaser-free 的 `EnvoyTuning` 里算出「刚好容得下玩家」的缝隙宽度，
+ * 判定圈尺寸必须是**同一个数**，不能两边各写一份。
+ *
+ * `Player` 与 `SpellProjectile` 一样，纹理是 1×1，`setCircle` 的 offset 相对帧左上角 ——
+ * 直接用 `(0,0)` 会把判定圈整体推到右下 (半径 − 0.5) px。两处都按 `0.5 − 半径` 回正。
+ */
+export const PLAYER_BODY_RADIUS = 14;
+
 /** 焚血符施法消耗：当前生命的 15%（原 8%），卡面与 planSpell 兜底共用 */
 export const SACRIFICE_HP_COST_RATIO = 0.15;
 
@@ -168,6 +180,17 @@ export const SWORD_SPIRIT = {
   maxCount: 3,
   /** 存活秒数 */
   duration: 10,
+  /**
+   * 施法间隔（秒）= 剑灵的**重生节奏**。
+   *
+   * 进化后这个值被锁死：`getSpellInterval` 对「进化 + summon」直接返回它，
+   * 不吃任何冷却缩减（法宝频率、叠加的 ×0.85、进化的 ×2/3 全不生效）。
+   * 理由：进化给的是「数量 3 → 5」，如果再让施法间隔随叠层塌到 3 秒，
+   * 剑灵就会被无限刷新 —— 献祭掉一只 3 秒后自动补满，
+   * 「少一个输出点」这个代价直接消失。锁定 12 秒才让三个成长维度分开：
+   * 数量涨、单发不涨、**补员节奏不涨**。
+   */
+  summonInterval: 12,
   /** 环绕玩家的半径 */
   orbitRadius: 76,
   /** 环绕角速度（弧度/秒） */
@@ -185,12 +208,14 @@ export const SWORD_SPIRIT = {
 } as const;
 
 /**
- * 聚引场（C3）参数。
+ * 沧溟引潮（原名「聚引场」，C3）参数。
  *
  * 场域同时改变敌人的**位置**与**血量**：径向 + 切向牵引把怪潮收成一坨，
  * 每秒再按 `SpellDef.damageMul`（0.5）结算一次水行伤害。
  * 与火焰漩涡共用牵引公式，但拉力更强、切向更弱 ——
- * 漩涡要的是"卷"，聚引场要的是"聚"。
+ * 漩涡要的是"卷"，沧溟引潮要的是"聚"。
+ *
+ * 净化（驱散 debuff）是**基础机制**，不靠进化开启；进化只加一次按人数结算的爆发。
  */
 export const PULL_FIELD = {
   /** 作用半径 */
@@ -205,6 +230,15 @@ export const PULL_FIELD = {
   fallbackDistance: 160,
   /** 伤害结算间隔（秒）：按 tick 而不是按帧，5 Hz 足够平滑且不会触发竞技场保底伤害 */
   damageTick: 0.2,
+  /**
+   * 净化节奏：站在自己的场里时，每隔这么久随机驱散**一层** debuff。
+   * 1 层 4 秒，每叠加一层 −0.5 秒（8 层满 = 0.5 秒），下限 `dispelMinInterval`。
+   * 多个场**不叠加** —— 判定是「是否站在任意一个场里」的布尔量，计时器只有一份。
+   */
+  dispelBaseInterval: 4,
+  dispelPerStack: 0.5,
+  /** 间隔下限：8 层正好落在这里，防止以后抬上限把间隔算成 0 或负数 */
+  dispelMinInterval: 0.5,
 } as const;
 
 /**
@@ -237,14 +271,17 @@ export const EVOLVED = {
    * 相加会在满层五行护身时把伤害压到接近 0，等于把「护盾」变成第二套免伤。
    */
   shieldElementReduction: 0.3,
-  /**
-   * 引雷印：进化后的层数上限（未进化 5 层）。
-   * 12 层 = 4.8× 基础伤害，配上「普通攻击也叠层」才够快 ——
-   * 只提上限不提叠加速度的话，5 层→12 层在一场对局里根本攒不满。
-   */
+  /** 引雷印：进化后的层数上限（未进化 5 层）。 */
   thunderMaxStacks: 12,
-  /** 聚引场：进化后站在场内时，每隔多久驱散一层 debuff */
-  pullDispelInterval: 1.5,
+  /**
+   * 沧溟引潮：进化后场域落地的一瞬间，按半径内的敌人数量结算一次爆发，
+   * 每个敌人承受 `pullBurstBase + 敌人数量 × pullBurstPerEnemy`。
+   *
+   * 数值是**绝对值**（不吃玩家攻击力 / 法术倍率 / 法宝加成），只吃五行相克与防御 ——
+   * 它衡量的是「这一网兜住了多少」，而不是「这一局面板多高」。
+   */
+  pullBurstBase: 500,
+  pullBurstPerEnemy: 100,
   /**
    * 焚血符：进化后把「实际造成的伤害」按目标档位折成火焰护盾。
    * 分档是刻意的 —— 神使 / 神之手只有 1~2 个，单发焚血符打在它们身上的总量
@@ -264,6 +301,11 @@ export const EVOLVED = {
   darkKillImmunity: 0.2,
   /** 巨门化暗：魔免可叠加的上限（秒） */
   darkKillImmunityCap: 10,
+  /**
+   * 巨门化暗：进化后**命中**神使 / 神之手换来的魔免秒数。
+   * 独立一格、只存在一层 —— 连打三名强敌也只有 1 秒，不与击杀池累加（见 `Player.darkHitImmuneTimer`）。
+   */
+  darkHitImmunity: 1,
   /** 剑灵随行：进化后的数量上限（未进化 3） */
   spiritEvolvedMaxCount: 5,
   /** 剑灵随行：生命低于该比例时献祭一只剑灵 */

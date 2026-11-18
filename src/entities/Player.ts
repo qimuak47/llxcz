@@ -18,7 +18,7 @@ import {
   findDeflectSpell,
   SelfSpellEffect, SpellPoint, SpellTrigger, WorldSpellEffect,
 } from '../systems/SpellRuntime';
-import { FROST_TRAIL, EVOLVED, SHIELD_REFLECT } from '../systems/SpellConstants';
+import { FROST_TRAIL, EVOLVED, SHIELD_REFLECT, PLAYER_BODY_RADIUS } from '../systems/SpellConstants';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
@@ -142,6 +142,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 只挡施加，不清已有的 —— 已经挂上的燃烧/撕裂照常跳完，否则它同时是净化。
    */
   public magicImmuneTimer = 0;
+  /**
+   * 魔免（巨门化暗进化）的第二格：**命中神使 / 神之手**换来的 1 秒。
+   *
+   * 与击杀池分开存，是因为两者的叠加规则不同：击杀可以一直累到 10 秒上限，
+   * 而这一格**只存在一层**（连打三名神使也只有 1 秒，绝不累成 3 秒）。
+   * 生效时间取两者的并集 —— 击杀攒的 5 秒不会被一次命中"压回" 1 秒，
+   * 命中给的 1 秒也不会把击杀池续上。
+   */
+  public darkHitImmuneTimer = 0;
   /** 坚震甲胄进化后的额外防御（护盾存在期间才生效） */
   private shieldDefenseBonus = 0;
   /** 坚震甲胄进化后的额外五行减伤（护盾存在期间才生效，与其它来源乘算） */
@@ -187,7 +196,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     super(scene, x, y, 'player_body');
     scene.add.existing(this);
     scene.physics.add.existing(this);
-    this.setCircle(14, 0, 0);
+    this.setCircle(
+      PLAYER_BODY_RADIUS,
+      0.5 - PLAYER_BODY_RADIUS,
+      0.5 - PLAYER_BODY_RADIUS,
+    );
     this.setCollideWorldBounds(true);
 
     this.stats = stats;
@@ -296,10 +309,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.fireShield = 0;
       }
     }
-    // 魔免（巨门化暗进化）
+    // 魔免（巨门化暗进化）：击杀池与命中池各自倒计时，生效时间取并集
     if (this.magicImmuneTimer > 0) {
       this.magicImmuneTimer -= dt;
       if (this.magicImmuneTimer < 0) this.magicImmuneTimer = 0;
+    }
+    if (this.darkHitImmuneTimer > 0) {
+      this.darkHitImmuneTimer -= dt;
+      if (this.darkHitImmuneTimer < 0) this.darkHitImmuneTimer = 0;
     }
     // 禁疗倒计时
     if (this.healBlockTimer > 0) {
@@ -467,7 +484,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
-   * 减一层锈蚀（聚引场的进化净化）。
+   * 减一层锈蚀（沧溟引潮的净化）。
    *
    * 与 `clearRust` 的分工：`clearRust` 是「驱散全部」，这里是「拿走一层」。
    * 层数归零时必须回落到 `clearRust` —— 它负责把防御写回基准、
@@ -1137,7 +1154,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 所以魔免结束时残余的燃烧 / 中毒 / 减速会接着生效，它不等于一键净化。
    */
   public get magicImmune(): boolean {
-    return this.magicImmuneTimer > 0;
+    return this.magicImmuneTimer > 0 || this.darkHitImmuneTimer > 0;
   }
 
   /** 叠加魔免时间（每次击杀 +0.2s，上限 10s） */
@@ -1146,6 +1163,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.magicImmuneTimer = Math.min(
       EVOLVED.darkKillImmunityCap, this.magicImmuneTimer + seconds,
     );
+  }
+
+  /**
+   * 命中强敌换来的 1 秒魔免（巨门化暗进化）。
+   * **只刷新不累加**：这一格永远是「最多 1 秒」，连打三名神使也不会堆成 3 秒。
+   */
+  public addDarkHitImmunity(seconds: number): void {
+    if (seconds <= 0) return;
+    this.darkHitImmuneTimer = Math.max(this.darkHitImmuneTimer, seconds);
   }
 
   /**

@@ -317,7 +317,7 @@ type SpellEffectBody =
       evolved?: boolean;
     }
   /**
-   * 聚引场（C3）：把敌人拉向场心，同时按 `dps` 每秒结算水行伤害。
+   * 沧溟引潮（原名「聚引场」，C3）：把敌人拉向场心，同时按 `dps` 每秒结算水行伤害。
    * 牵引是它的机制格子；dps 只是「站在场里要付的代价」，不喧宾夺主。
    */
   | {
@@ -327,8 +327,14 @@ type SpellEffectBody =
       /** 每秒伤害（= SpellDef.damageMul × 玩家伤害 × 法宝加成） */
       dps: number;
       /**
-       * 进化（聚引场）：站在自己场里时，每 `EVOLVED.pullDispelInterval` 秒
-       * 随机驱散一层 debuff（多层 debuff 也一次只拿走一层）。多个场不叠加。
+       * 净化间隔（秒）：基础机制，站在自己的场里每隔这么久驱散**一层** debuff。
+       * 由 `pullDispelIntervalFor` 统一算（4 − 0.5 × (层数−1)），场景不自己算。
+       */
+      dispelInterval: number;
+      /**
+       * 进化（沧溟引潮）：落地瞬间按半径内的敌人数量结算一次爆发
+       * （`EVOLVED.pullBurstBase + 数量 × pullBurstPerEnemy`）。
+       * 净化不再依赖这个标记 —— 未进化的场同样净化。
        */
       evolved?: boolean;
     };
@@ -412,6 +418,21 @@ export function volleyCountFor(spell: SpellDef, stats: PlayerStats): number {
   const base = Math.max(1, Math.round(spell.value ?? 3));
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
   return base + (stacks - 1);
+}
+
+/**
+ * 沧溟引潮的净化间隔（秒）= 4 − 0.5 × (叠加层数 − 1)，下限 0.5。
+ *
+ * 净化是**基础机制**（不需要进化），所以这里只看层数、不看 `spell.evolved`：
+ * 1 层 4 秒、5 层 2 秒、8 层满 0.5 秒。场景读这个值、卡面文案也写这个值，
+ * 两处不同步就会出现「面板说 2 秒、实际 4 秒」。
+ */
+export function pullDispelIntervalFor(spell: SpellDef, stats: PlayerStats): number {
+  const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
+  return Math.max(
+    PULL_FIELD.dispelMinInterval,
+    PULL_FIELD.dispelBaseInterval - PULL_FIELD.dispelPerStack * (stacks - 1),
+  );
 }
 
 /**
@@ -728,7 +749,9 @@ export function planSpell(
         pull: PULL_FIELD.pull,
         tangentMul: PULL_FIELD.tangentMul,
         dps: damage,
-        // 进化：站在场内周期驱散 debuff（多个场不叠加）
+        // 净化是基础机制：间隔只随叠加层数变，与是否进化无关
+        dispelInterval: pullDispelIntervalFor(spell, stats),
+        // 进化：落地瞬间按范围内敌人数量爆发一次
         evolved: spell.evolved === true,
       });
       break;

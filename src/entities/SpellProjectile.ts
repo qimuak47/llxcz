@@ -91,7 +91,10 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public isWaterFan = false;
   public isBigSword = false;
   public isWhiteLight = false;
+  /** 石柱 */
   public isPillar = false;
+  /** 金行神使副攻击：白色小型长枪（与主飞剑的银白大剑分开画，读得出是"一对细枪"） */
+  public isMetalSpear = false;
   public isWoodTalisman = false;
   /** 定身寒针：细长冰针（原先落到默认分支被画成宝剑，与法术名不符） */
   public isIceNeedle = false;
@@ -603,6 +606,10 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   private auraScale(): number {
     if (this.isPillar) return 1.7;
     if (this.isBigSword) return 2.4;
+    // 双枪的光晕必须收得比普通弹体小得多：它默认半径 30 × 0.85 = 25 px，
+    // 两团光叠在一起会把「中间那条 30 px 的安全缝」在视觉上堵死 ——
+    // 玩家读到的危险区会比实际判定大一圈，这条技能的规则就被表现骗了。
+    if (this.isMetalSpear) return 0.3;
     if (this.isFlame) return 1.5 * this.flameScale;
     if (this.isBigIce) return 1.4;
     if (this.isIceNeedle) return 0.7;
@@ -968,6 +975,58 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       // 剑尖一点灵光
       this.gfx.fillStyle(COLORS.WHITE, 0.9);
       this.gfx.fillCircle(tipX - cosA * 2, tipY - sinA * 2, 1.8);
+    } else if (this.isMetalSpear) {
+      // 金行神使副攻击：白色小长枪。
+      // 与主飞剑刻意分开画：主剑是银白大剑 + 金格，这对枪要读成「细、快、成对」，
+      // 所以枪身只有主剑的三分之一宽，没有剑格与剑首，只有一段短缨。
+      // 白色主体在宣纸底 `#ded5c2` 上会融掉 —— 先描一道低饱和墨线再压白色。
+      const cosA = Math.cos(this.angle2);
+      const sinA = Math.sin(this.angle2);
+      const nx = -sinA;
+      const ny = cosA;
+      const tipX = this.x + cosA * 26;
+      const tipY = this.y + sinA * 26;
+      const buttX = this.x - cosA * 12;
+      const buttY = this.y - sinA * 12;
+      const shoulderX = this.x + cosA * 10;
+      const shoulderY = this.y + sinA * 10;
+      // 风痕：远端更淡更宽
+      this.gfx.lineStyle(4, COLORS.WHITE, 0.1);
+      this.gfx.lineBetween(
+        this.x - cosA * 40, this.y - sinA * 40,
+        this.x - cosA * 4, this.y - sinA * 4,
+      );
+      // 墨线打底
+      this.gfx.lineStyle(5.2, 0x37474f, 0.5);
+      this.gfx.lineBetween(buttX, buttY, shoulderX, shoulderY);
+      // 枪杆
+      this.gfx.lineStyle(3, COLORS.WHITE, 1);
+      this.gfx.lineBetween(buttX, buttY, shoulderX, shoulderY);
+      // 枪尖：细长三角（外层墨线 + 内层白）
+      this.gfx.fillStyle(0x37474f, 0.55);
+      this.gfx.fillTriangle(
+        tipX + cosA * 1.6, tipY + sinA * 1.6,
+        shoulderX + nx * 4.8, shoulderY + ny * 4.8,
+        shoulderX - nx * 4.8, shoulderY - ny * 4.8,
+      );
+      this.gfx.fillStyle(COLORS.WHITE, 1);
+      this.gfx.fillTriangle(
+        tipX, tipY,
+        shoulderX + nx * 3.6, shoulderY + ny * 3.6,
+        shoulderX - nx * 3.6, shoulderY - ny * 3.6,
+      );
+      // 枪尾短缨：两片小白羽反向张开（读作「枪」而不是「针」）
+      this.gfx.fillStyle(COLORS.WHITE, 0.8);
+      this.gfx.fillTriangle(
+        buttX, buttY,
+        buttX - cosA * 8 + nx * 4, buttY - sinA * 8 + ny * 4,
+        buttX + nx * 1.4, buttY + ny * 1.4,
+      );
+      this.gfx.fillTriangle(
+        buttX, buttY,
+        buttX - cosA * 8 - nx * 4, buttY - sinA * 8 - ny * 4,
+        buttX - nx * 1.4, buttY - ny * 1.4,
+      );
     } else if (isPillar) {
       // 石柱：旋转的岩石块（视觉大小与碰撞体48一致）
       const rot = this.flightTime * 8;

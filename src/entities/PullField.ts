@@ -1,5 +1,5 @@
 /**
- * 聚引场（设计文档 C3）· 牵引场域 + 持续水行伤害。
+ * 沧溟引潮（原名「聚引场」，设计文档 C3）· 牵引场域 + 持续水行伤害 + 净化。
  *
  * 它的机制格子是**改变敌人的位置**：把散开的怪潮收成一坨，于是下一次范围法术 /
  * 一次五行反应能覆盖的目标数直接翻倍。DPS 只是「站在场里要付的代价」，
@@ -7,11 +7,14 @@
  *
  * 牵引公式与 `FireVortex` 同源（径向 + 切向），但参数方向相反：
  *   · 漩涡要"卷" —— 切向倍率 1.5，敌人绕着走；
- *   · 聚引场要"聚" —— 切向倍率 0.35，敌人基本是直线被吸进去，且拉力更强。
+ *   · 沧溟引潮要"聚" —— 切向倍率 0.35，敌人基本是直线被吸进去，且拉力更强。
  *
  * 伤害按 `PULL_FIELD.damageTick` 结算而不是每帧：走进来的怪会立刻开始掉血，
  * 走出去的解掉；每帧结算则会把「每秒倍率」变成「每帧倍率」。
  * **不走 `onEnemyHit`、不挂五行印记** —— 5 Hz 的场域挂印记会让玩家白嫖满屏反应。
+ *
+ * 净化（驱散一层 debuff）是**基础机制**，间隔随叠加层数缩短（4 → 0.5 秒），
+ * 由场景统一判定「玩家是否站在自己的场里」，场域自己只携带那个间隔。
  *
  * 性能约定：贴图烘焙一次 + 只改 rotation；逐帧只重绘 8 条吸入流线。
  */
@@ -65,7 +68,7 @@ function fieldTexture(scene: Phaser.Scene): string {
 
 function ringTexture(scene: Phaser.Scene): string {
   return bakeArt(scene, 'water/pull/ring', ART_SIZE, (g, cx, cy) => {
-    // 外圈刻度：长短交替，全部朝内 —— 指向性是"聚引"唯一的视觉线索
+    // 外圈刻度：长短交替，全部朝内 —— 指向性是"引潮"唯一的视觉线索
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
       const long = i % 3 === 0;
@@ -94,18 +97,19 @@ function ringTexture(scene: Phaser.Scene): string {
   });
 }
 
-/** 一道聚引场 */
+/** 一道沧溟引潮 */
 export class PullField {
   public active = true;
   public readonly x: number;
   public readonly y: number;
   public readonly radius: number;
   /**
-   * 进化（聚引场）：站在场内时周期驱散一层 debuff。
-   * 由场景读取 —— 场域自己不知道玩家在哪，也不该知道「debuff 是什么」。
+   * 净化间隔（秒）：基础机制，站在场上时每隔这么久驱散一层 debuff。
+   * 随叠加层数缩短（4 − 0.5 × (层数−1)），由 `planSpell` 下发 ——
+   * 场域自己不知道玩家在哪，也不该知道「debuff 是什么」。
    */
-  public readonly evolved: boolean;
-  /** 法术身份：每秒伤害归到「聚引场」名下，由生成方赋值 */
+  public readonly dispelInterval: number;
+  /** 法术身份：每秒伤害归到「沧溟引潮」名下，由生成方赋值 */
   public sourceKey: string | null = null;
   public sourceLabel: string | null = null;
 
@@ -131,14 +135,13 @@ export class PullField {
     scene: Phaser.Scene, x: number, y: number,
     radius: number, duration: number, pull: number, tangentMul: number,
     emit: EmitParticleFn | null,
-    dps: number, onDamage: PullDamageFn,
-    evolved = false,
+    dps: number, dispelInterval: number, onDamage: PullDamageFn,
   ) {
     this.scene = scene;
     this.x = x;
     this.y = y;
     this.radius = radius;
-    this.evolved = evolved;
+    this.dispelInterval = dispelInterval;
     this.life = duration;
     this.maxLife = duration;
     this.pull = pull;

@@ -12,7 +12,7 @@ import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
-import { bounceCountFor, volleyCountFor } from '../systems/SpellRuntime';
+import { bounceCountFor, volleyCountFor, pullDispelIntervalFor } from '../systems/SpellRuntime';
 import { damageStats } from '../systems/DamageStats';
 import { layoutDamagePanel, DamagePanelLayout } from '../ui/DamageBreakdown';
 import { DamagePanelView } from '../ui/DamagePanelView';
@@ -1215,6 +1215,8 @@ export class UIScene extends Phaser.Scene {
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
     // 千机飞刃同理：枚数 = 基础枚数 + 层数 − 1
     if (sp.type === 'volley') parts.push(`飞刃 ${volleyCountFor(sp, stats)} 枚`);
+    // 沧溟引潮的净化间隔随层数缩短：面板必须写实时值，否则弹窗永远是「4 秒」
+    if (sp.type === 'pullField') parts.push(`净化 ${fmtNum(pullDispelIntervalFor(sp, stats))} 秒/次`);
     if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
     if (sp.duration) parts.push(`持续 ${fmtNum(sp.duration)} 秒`);
     return parts.length ? `当前：${parts.join(' · ')}` : '';

@@ -18,7 +18,7 @@ export const ENEMY_HP_DOUBLE_SECONDS = 120;
  */
 export const ENEMY_ATK_STEP_SECONDS = 100;
 /** 每个攻击台阶的倍率 */
-export const ENEMY_ATK_STEP_MULT = 1.2;
+export const ENEMY_ATK_STEP_MULT = 1.3;
 /**
  * 防御成长台阶周期（秒）。
  * 小怪 / 精英（弟子、执事、老祖）/ 神使共用：每 DEFENSE_STEP_SECONDS 秒 +DEFENSE_STEP_ADD 防御，
