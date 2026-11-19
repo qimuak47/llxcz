@@ -246,7 +246,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       const ry = this.y + Math.sin(r.angle) * r.dist;
       const angle = Phaser.Math.Angle.Between(rx, ry, tx, ty);
       const speed = 300;
-      this.scene.events.emit('godhand-rock-launch', rx, ry, Math.cos(angle) * speed, Math.sin(angle) * speed, this.damage * 0.5);
+      this.scene.events.emit('godhand-rock-launch', rx, ry, Math.cos(angle) * speed, Math.sin(angle) * speed, this.damage * 2);
     }
   }
 

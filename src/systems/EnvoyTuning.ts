@@ -47,11 +47,11 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     attackType: 'shotgun', attackInterval: 1.44,
   },
   fire: {
-    element: 'fire', name: '烈焰焚神', hp: 1100, damage: 60, speed: 75, radius: 30,
+    element: 'fire', name: '烈焰焚神', hp: 1600, damage: 60, speed: 75, radius: 30,
     attackType: 'flame', attackInterval: 1.4,
   },
   earth: {
-    element: 'earth', name: '厚土镇神', hp: 1800, damage: 100, speed: 50, radius: 32,
+    element: 'earth', name: '厚土镇神', hp: 2500, damage: 100, speed: 50, radius: 32,
     attackType: 'pillar', attackInterval: 2.4,
   },
 };

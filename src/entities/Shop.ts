@@ -52,8 +52,8 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
 
     this.isSpecial = isSpecial;
     this.isBlue = isBlue;
-    // 红坊 30 秒（一波爆发窗口）；蓝坊 60 秒（每 3 分钟才来一次，太短会白跑）
-    this.life = isSpecial ? 30 : 60;
+    // 红坊 30 秒（一波爆发窗口）；蓝坊 40 秒（每 3 分钟才来一次）；普通坊市 60 秒
+    this.life = isSpecial ? 30 : isBlue ? 40 : 60;
     this.maxLife = this.life;
 
     const body = this.body as Phaser.Physics.Arcade.Body;

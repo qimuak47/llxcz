@@ -116,6 +116,12 @@ const BOSS_DEATH_BURST_TIME_MUL = 0.3;
 const ARMAGEDDON_BOSS_RATIO = 0.2;
 /** 火焰漩涡（商店火行）每秒伤害相对火球面板伤害的系数 */
 const VORTEX_DPS_RATIO = 1.2;
+/**
+ * 引雷印「死亡引爆」半径（像素）：取传导半径的 60%。
+ * 目标带着未引爆的层数死去时，把层数在这范围内兑现成一次范围伤害；
+ * 小于传导半径是为了避免一次死亡把整屏清空。
+ */
+const THUNDER_DEATH_BLAST_RADIUS = Math.round(MARK_TUNING.thunderChainRadius * 0.6);
 /** 千机飞刃的搜索半径（像素）：超出这个距离就不选它当目标 */
 const VOLLEY_SEARCH_RADIUS = 520;
 /**
@@ -550,6 +556,12 @@ export class GameScene extends Phaser.Scene {
   private shopTipCooldown = 0;
   /** 特殊坊市离开冷却 */
   private specialShopCooldown = 0;
+  /**
+   * 引雷死亡引爆的重入闸门。
+   * 死亡引爆造成的击杀不再触发第二次死亡引爆（连锁封顶），
+   * 否则一大群带印杂兵会连环炸穿整局。
+   */
+  private thunderDeathBlastActive = false;
   /** 弟子击杀计数（每10个刷新老祖） */
   private discipleKills = 0;
   /** 当前天劫轮次的神使顺序（金木水火土） */
@@ -642,6 +654,7 @@ export class GameScene extends Phaser.Scene {
     this.blueShopAnnounce = [];
     this.shopIntervalBonus = 0;
     this.shopCost = SHOP_COST_INIT;
+    this.thunderDeathBlastActive = false;
     this.discipleKills = 0;
     this.envoyQueue = [];
     this.envoyRoundKills = 0;
@@ -2398,6 +2411,9 @@ export class GameScene extends Phaser.Scene {
       const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'earth', 0, 0);
       (proj as any).fromEnemy = true;
       (proj as any).isPillar = true;
+      // 巨石命中玩家附加 0.5 秒眩晕（复用敌方投射物已有的 applyStun 通道）
+      (proj as any).applyStun = true;
+      (proj as any).stunDuration = 0.5;
       this.spellProjectiles.add(proj);
     });
 
@@ -4636,6 +4652,75 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 引雷印 · 死亡引爆（方案 A）。
+   *
+   * 目标带着未引爆的层数死去时，层数不会随实体销毁蒸发，而是以死亡点为心
+   * 兑现成一次范围伤害。这解决的是「引信 2 秒 > 杂兵平均寿命」导致层数永远
+   * 攒不满的结构性问题 —— 现在杂兵潮也能兑现层数，不必等非死不可的 BOSS。
+   *
+   * 连锁封顶：本次范围伤害造成的击杀**不再触发第二次死亡引爆**（闸门），
+   * 但仍会照常传导层数给邻近目标，让雷链继续以 2 秒节奏铺开。
+   */
+  private detonateThunderOnDeath(e: MarkTarget): void {
+    if (this.thunderDeathBlastActive) return;
+    const stacks = e.marks?.thunder?.stacks ?? 0;
+    if (stacks <= 0) return;
+    const spell = this.player?.getThunderMarkSpell();
+    if (!spell) return;
+
+    // 先清印记再结算，避免同一次死亡在别的入口被重复引爆
+    e.marks!.thunder = null;
+    const base = this.player?.stats.damage ?? 20;
+    // 与 2 秒定时引爆共用同一条公式：基础伤害 × 每层倍率 × 层数。
+    // 范围伤害里 damageInRadius 会逐目标乘五行相克，这里不预先乘。
+    const damage = base * (spell.damageMul ?? 0.8) * stacks;
+    const bx = e.x;
+    const by = e.y;
+    const prevTag = damageStats.setTag('spell', spell.id, spell.name);
+    this.thunderDeathBlastActive = true;
+    try {
+      this.damageInRadius(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
+      this.damageGodHandIfInRange(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
+      this.damageWoodDragons(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
+      const ring = this.add.circle(bx, by, 10, COLORS.JADE_LIGHTNING, 0.5)
+        .setStrokeStyle(4, COLORS.WHITE, 0.9);
+      ring.setDepth(WORLD_DEPTH.FX_TOP);
+      this.tweens.add({
+        targets: ring, scale: THUNDER_DEATH_BLAST_RADIUS / 10, alpha: 0,
+        duration: 420, onComplete: () => ring.destroy(),
+      });
+      this.emitFloatText(bx, by - 40, `引雷殉爆 ×${stacks}`, COLORS.JADE_LIGHTNING, {
+        size: 14, life: 0.9, vy: -40,
+      });
+    } finally {
+      this.thunderDeathBlastActive = false;
+      damageStats.restoreTag(prevTag);
+    }
+
+    // 传导：向邻近目标各传 1 层，保持雷链节奏；与定时引爆同一半径与目标数。
+    const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
+    const all: MarkTarget[] = [
+      ...this.enemies.getChildren() as Enemy[],
+      ...this.disciples.getChildren() as Disciple[],
+      ...this.ancestors.getChildren() as Ancestor[],
+      ...this.envoys.getChildren() as Envoy[],
+      ...(this.godHand ? [this.godHand] : []),
+      ...this.woodDragons,
+    ];
+    const candidates: { e: MarkTarget; d2: number }[] = [];
+    for (const other of this.snapshotOf(all)) {
+      if (!other.active || other.isDead || other === e) continue;
+      const d2 = Phaser.Math.Distance.Between(bx, by, other.x, other.y) ** 2;
+      if (d2 > channelR2) continue;
+      candidates.push({ e: other, d2 });
+    }
+    candidates.sort((a, b) => a.d2 - b.d2);
+    for (const c of candidates.slice(0, MARK_TUNING.thunderChainTargets)) {
+      addThunderMark(c.e.marks, 1, undefined, this.thunderStackCap(spell));
+    }
+  }
+
+  /**
    * 普攻电弧的落点伤害。
    *
    * 「老雷 → 目标」那道闪电（player-attack-fx）原本只是纯表现，玩家普遍把它当成雷链。
@@ -4891,6 +4976,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 敌人死亡 */
   private onEnemyDeath(e: Enemy): void {
+    this.detonateThunderOnDeath(e);
     this.player?.notifySpellTrigger('onKill', { x: e.x, y: e.y });
     this.addKill();
     // 妖兽统领死亡：500范围黑色爆发，对玩家施加3秒80%减速+3秒禁疗
@@ -4977,6 +5063,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 弟子死亡 */
   private onDiscipleDeath(d: Disciple): void {
+    this.detonateThunderOnDeath(d);
     this.addKill();
     this.discipleKills++;
     const isInner = d.tier === 'inner';
@@ -5055,6 +5142,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 老祖死亡 */
   private onAncestorDeath(a: Ancestor): void {
+    this.detonateThunderOnDeath(a);
     this.addKill();
     // 死亡爆裂特效（紫色华丽；走统一粒子池）
     for (let i = 0; i < 25; i++) {
@@ -5124,6 +5212,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
   private onEnvoyDeath(): void {
+    if (this.currentEnvoy) this.detonateThunderOnDeath(this.currentEnvoy);
     const envoy = this.currentEnvoy;
     if (!envoy) return;
     // 神使也是「敌人」：击杀回复照算（不走 addKill —— 神使不计入妖兽击杀数）
@@ -5219,6 +5308,7 @@ export class GameScene extends Phaser.Scene {
   /** 神之手死亡 */
   private onGodHandDeath(): void {
     if (!this.godHand) return;
+    this.detonateThunderOnDeath(this.godHand);
     const gh = this.godHand;
     // 神之手同样计入击杀回复（与神使一致，不走 addKill）
     this.healOnKill();
@@ -7084,6 +7174,17 @@ export class GameScene extends Phaser.Scene {
     this.physics.pause();
   }
 
+  /**
+   * 是否处于「暂停」（ESC 暂停 / 三选一 / 坊市这类由 GameScene 自己接管的暂停）。
+   *
+   * **注意**：属性面板 / 图鉴 / 伤害统计走的是另一条路 —— `PanelFrame.pauseScene`
+   * 直接 `scene.pause('Game')`，`this.paused` 并不会被置位。要判断「游戏是否真的停了」，
+   * 必须同时看 `ScenePlugin.isPaused('Game')` 与本 getter（UIScene 里就是这么用的）。
+   */
+  public get isPaused(): boolean {
+    return this.paused;
+  }
+
   /** 恢复游戏：所有弹窗关闭统一走这里，保证不留下孤儿暂停遮罩 */
   private resumeGame(): void {
     this.paused = false;
@@ -7488,9 +7589,10 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成商店（随机地点，距玩家适中） */
   private spawnShop(): void {
-    // 在玩家周围 300~600 像素范围生成
+    // 在玩家周围 400 像素左右生成（350~450）：比原先 300~600 更集中，
+    // 避免坊市刷在视野外导致玩家来回空跑。
     const angle = Math.random() * Math.PI * 2;
-    const dist = 300 + Math.random() * 300;
+    const dist = 350 + Math.random() * 100;
     let x = this.player.x + Math.cos(angle) * dist;
     let y = this.player.y + Math.sin(angle) * dist;
     x = Phaser.Math.Clamp(x, 80, WORLD_W - 80);
@@ -8267,7 +8369,9 @@ export class GameScene extends Phaser.Scene {
         for (const rp of rockPositions) {
           const d = Phaser.Math.Distance.Between(rp.x, rp.y, this.player.x, this.player.y);
           if (d < 20) {
-            this.player.takeDamage(this.godHand.damage * 0.5, { x: rp.x, y: rp.y });
+            const hit = this.player.takeDamage(this.godHand.damage * 2, { x: rp.x, y: rp.y });
+            // 伤害被无敌帧/护盾吃掉时不追加眩晕，否则「挡下了却还被定住」
+            if (hit) this.applyPlayerDebuff(this.player, 'stun', 0.5);
           }
         }
         // 手动检测投射物命中神之手

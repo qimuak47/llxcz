@@ -517,10 +517,11 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal6', element: 'wood', name: '剑灵随行',
-      // 间隔即重生节奏，与 SWORD_SPIRIT.duration 同源；进化后该值被锁死（见 getSpellInterval）
+      // 间隔即「补员 / 刷新」节奏，寿命是另一个数（`SWORD_SPIRIT.duration = 30`）：
+      // 30 > 12 意味着进化后每轮都是满员，间隔只决定「献祭掉的那只多久补回来」。
       trigger: 'auto', interval: SWORD_SPIRIT.summonInterval, type: 'summon',
       damageMul: 0.55,
-      desc: '召唤剑灵随行10秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3），进化后5只且重生CD固定12秒',
+      desc: '召唤剑灵随行30秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3），进化后5只且重生CD固定12秒',
     } },
   },
   // 水：沧溟引潮 —— 机制格子是「牵引」，DPS 只是附带代价。

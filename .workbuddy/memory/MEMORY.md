@@ -36,10 +36,11 @@ CRLF：`GameScene / ArenaScene / SpellProjectile / UpgradeSystem / Player / Code
 ## 关键口径
 - 伤害统计五类互斥、和 = 总伤害；埋点唯一 `DamageStats.recordRaw`；绘制唯一 `ui/DamageBreakdown`；切页唯一 `ui/DamagePanelView`。明细 key 用 id，不用显示名。
 - 坊市：红/蓝「离开」不销毁，挂 `SHOP_REENTER_CD = 2`；关闭唯一 `closeSpecialShop`；升阶费唯一 `spellUpgradeCost`，升阶必须同步 `takenUpgrades`、不调 `player.onUpgrade()`。
-- 数值来源：初始值只在 `createInitialStats`（18 / 275 / `defenseAdd: 1`）；掉落唯一 `TREASURE_DROP`；剑灵 `getSpellInterval` 对 `summon+evolved` 锁 12 秒。
+- 数值来源：初始值只在 `createInitialStats`（18 / 275 / `defenseAdd: 1`）；掉落唯一 `TREASURE_DROP`；剑灵 `getSpellInterval` 对 `summon+evolved` 锁 12 秒，寿命 30 秒（> 间隔 ⇒ 常驻满员）。
 - 沧溟引潮（`shop_water4`，**改名不改 id**）：净化基础化，间隔 `pullDispelIntervalFor`（4 − 0.5×(层−1)，下限 0.5）；进化 = 落地按人数爆发 `500 + n×100`（绝对值，**数量结算前数**）。
 - 引雷印：`thunderDuration = 2`；传导不排除已挂印（叠层 + 刷新计时），两个相邻目标会以 2 秒节奏永久互传 —— 显式接受。
 - 巨门化暗：魔免两池 —— `magicImmuneTimer`（+0.2/杀、上限 10）与 `darkHitImmuneTimer`（命中神使/神之手 +1 秒、**只一层**）；getter 取并集。
+- 暂停两套：`PanelFrame.pauseScene` 走 `scene.pause('Game')`（`paused` 不置位）；ESC/三选一/坊市走 `pauseForOverlay`。UIScene 判暂停必须两者都看（爆种 CD 曾因此偷跑）。
 
 ## 美术
 墨线（`#ded5c2`）+ `Art2D` 不透明填充；静态图烘焙一次；元素色唯一 `ELEMENT_COLORS`，专用色另开常量；同屏敌人主色亮度阶梯 ≥ 12%。

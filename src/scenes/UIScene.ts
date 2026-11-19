@@ -2230,20 +2230,28 @@ export class UIScene extends Phaser.Scene {
     // 限制单帧步长：切后台回来后 delta 可能是几秒，会把冷却/缓冲一次跳完
     const dt = Math.min(delta, 100) / 1000;
 
-    // UIScene 在三选一 / 坊市 / 暂停 / 属性面板期间依旧运行：
-    // 冷却按这里的时间照常倒数，爆发效果也用同一份 dt 推进，避免战斗状态被冻结。
-    // GameScene 可能已被 PanelFrame 直接 pause，所以调用公开方法而不是等它自己的 update。
-    const game = this.scene.get('Game') as { tickMagneticBurst?: (dt: number) => void } | null;
-    game?.tickMagneticBurst?.(dt);
+    // UIScene 在属性面板 / 图鉴 / 伤害统计 / 三选一 / 坊市 / ESC 暂停期间**依旧运行**，
+    // 它不像 GameScene 那样被人 pause。所以爆种的计时必须显式看游戏停了没有：
+    //   · 属性面板 / 图鉴 / 伤害统计 → `PanelFrame.pauseScene` 直接 `scene.pause('Game')`
+    //   · ESC 暂停 / 三选一 / 坊市 → GameScene.paused（physics.pause + 自己 update 早退）
+    // 少判任何一条，都会出现「面板开着，CD 在后台偷偷走完」。
+    // 爆发时长与冷却用**同一份** dt 冻结，否则暂停回来会变成「爆发已结束、CD 还剩 30 秒」。
+    const game = this.scene.get('Game') as {
+      tickMagneticBurst?: (dt: number) => void;
+      isPaused?: boolean;
+    } | null;
+    const frozen = this.scene.isPaused('Game') || game?.isPaused === true;
+    const burstDt = frozen ? 0 : dt;
+    game?.tickMagneticBurst?.(burstDt);
 
     // 磁场转动冷却：扇形按 100ms 节流重绘，秒数变化时才改文字
     if (this.magneticCooldown > 0) {
-      this.magneticCooldown -= dt;
+      this.magneticCooldown -= burstDt;
       if (this.magneticCooldown <= 0) {
         this.magneticCooldown = 0;
         this.resetMagneticButtonAppearance();
       } else {
-        this.magneticCdTimer -= dt;
+        this.magneticCdTimer -= burstDt;
         if (this.magneticCdTimer <= 0) {
           this.magneticCdTimer = 0.1;
           this.drawMagneticCooldown();
@@ -2257,9 +2265,9 @@ export class UIScene extends Phaser.Scene {
       }
     }
 
-    // 磁场转动激活计时
+    // 磁场转动激活计时（与冷却同一份 burstDt：暂停时一起冻结）
     if (this.magneticActive) {
-      this.magneticActiveTimer -= dt;
+      this.magneticActiveTimer -= burstDt;
       if (this.magneticActiveTimer <= 0) {
         this.magneticActive = false;
         // 爆发结束但冷却仍在：按钮回到红色，文字切回剩余秒数
