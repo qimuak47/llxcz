@@ -163,8 +163,8 @@ export const MARK_TUNING = {
   reactionCooldown: 0.6,
   /** 引雷印层数上限 */
   thunderMaxStacks: 5,
-  /** 引雷印引爆倒计时（重复施加会刷新）。1.5 → 2 秒：给「堆层」留出更多窗口 */
-  thunderDuration: 2,
+  /** 引雷印引爆倒计时（重复施加会刷新）。1.5 → 2 → 1.4 秒：缩短引信，减少层数蒸发 */
+  thunderDuration: 1.4,
   /** 引雷引爆后向邻近目标传导的半径 */
   thunderChainRadius: 325,
   /**
@@ -229,10 +229,16 @@ export function applyElementMark(
 export function addThunderMark(
   state: MarkState, stacks = 1, duration?: number,
   maxStacks: number = MARK_TUNING.thunderMaxStacks,
+  refreshTimer = true,
 ): number {
   const cur = state.thunder?.stacks ?? 0;
   const next = Math.min(maxStacks, cur + stacks);
-  state.thunder = { stacks: next, timer: duration ?? MARK_TUNING.thunderDuration };
+  // 进化后的普攻叠层传 false：保留剩余倒计时，不再每次命中都把引信推回满值。
+  // 首次挂印（cur=0）无论如何都要启动倒计时，否则印记永远不会引爆。
+  const timer = !refreshTimer && cur > 0
+    ? state.thunder!.timer
+    : (duration ?? MARK_TUNING.thunderDuration);
+  state.thunder = { stacks: next, timer };
   return next;
 }
 

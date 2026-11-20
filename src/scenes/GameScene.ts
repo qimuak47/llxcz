@@ -4489,7 +4489,8 @@ export class GameScene extends Phaser.Scene {
     const spell = this.player?.getThunderMarkSpell();
     if (!spell?.evolved) return;
     if (!e.marks) return;
-    addThunderMark(e.marks, 1, undefined, this.thunderStackCap(spell));
+    // 普攻叠层不刷新引信：层数继续涨，但 1.4 秒倒计时照原样走。
+    addThunderMark(e.marks, 1, undefined, this.thunderStackCap(spell), false);
   }
 
   /**
@@ -4576,7 +4577,7 @@ export class GameScene extends Phaser.Scene {
    * 消费引雷印引爆（每帧由敌人更新循环调用）。
    *
    * 引爆作用于「本体 + 一个邻近目标」：本体按层数吃伤害，邻近目标只被**传导 1 层**
-   * 引雷印（2 s 后再炸）。传导而不是直接结算，是为了让连锁有节奏地铺开，
+   * 引雷印（1.4 s 后再炸）。传导而不是直接结算，是为了让连锁有节奏地铺开，
    * 而不是一次命中同时炸掉一整片。目标身上已有印记时同样接收（叠加一层并刷新计时）。
    */
   private consumeThunderMark(e: MarkTarget): void {
@@ -4626,7 +4627,7 @@ export class GameScene extends Phaser.Scene {
     // （v0.7.8 之后）：命中带印的敌人就是叠加一层并刷新计时，密集怪群里能更快堆到上限。
     //
     // 代价是这条链**不再天然收敛**：A 引爆清空自己 → 传给 B；B 引爆清空自己 → 传回 A。
-    // 两个相邻目标就会以 `thunderDuration`（2 秒）的节奏一直互相传下去，直到其中一方死亡。
+    // 两个相邻目标就会以 `thunderDuration`（1.4 秒）的节奏一直互相传下去，直到其中一方死亡。
     // 这是「允许叠加」的直接后果，不是 bug：单层引爆只有 0.8 系数，读作「引雷在敌群里持续放电」。
     // 传导范围覆盖所有敌人类别；五行反应仍然只挂妖兽。
     const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
@@ -4671,9 +4672,10 @@ export class GameScene extends Phaser.Scene {
     // 先清印记再结算，避免同一次死亡在别的入口被重复引爆
     e.marks!.thunder = null;
     const base = this.player?.stats.damage ?? 20;
-    // 与 2 秒定时引爆共用同一条公式：基础伤害 × 每层倍率 × 层数。
+    // 与 1.4 秒定时引爆共用同一条公式：基础伤害 × 每层倍率 × 层数（殉爆另乘 0.5）。
     // 范围伤害里 damageInRadius 会逐目标乘五行相克，这里不预先乘。
-    const damage = base * (spell.damageMul ?? 0.8) * stacks;
+    // 殉爆按定时引爆的一半结算：它额外覆盖一整片，不能与单体引爆等价。
+    const damage = base * (spell.damageMul ?? 0.5) * stacks * 0.5;
     const bx = e.x;
     const by = e.y;
     const prevTag = damageStats.setTag('spell', spell.id, spell.name);

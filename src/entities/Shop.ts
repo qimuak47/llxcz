@@ -19,6 +19,13 @@ import { WORLD_DEPTH } from '../utils/depth';
  */
 export const SHOP_REENTER_CD = 2;
 
+/**
+ * 坊市与玩家的碰撞判定半径（像素）。
+ * 旧值 24 嫌小（玩家常常擦边走过却不开门），统一放大 30% 到 31；
+ * 视觉绘制半径与物理体共用这一个常量，两者不会各自漂移。
+ */
+export const SHOP_HIT_RADIUS = 31;
+
 export class Shop extends Phaser.Physics.Arcade.Sprite {
   public life: number;
   public maxLife: number;
@@ -57,7 +64,13 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
     this.maxLife = this.life;
 
     const body = this.body as Phaser.Physics.Arcade.Body;
-    body.setCircle(24, 0, 0);
+    // 碰撞判定半径 24 → 31（+30%）。视觉圈同步放大，避免「看着没碰到却开门」。
+    // proj_body 是 1×1 纹理，offset 用 0.5-r 才能让圆心对齐精灵中心（同 Player / SpellProjectile）。
+    body.setCircle(
+      SHOP_HIT_RADIUS,
+      0.5 - SHOP_HIT_RADIUS,
+      0.5 - SHOP_HIT_RADIUS,
+    );
     body.setImmovable(true);
     body.moves = false;
 
@@ -80,7 +93,7 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
   private draw(): void {
     this.gfx.clear();
     const pulse = 1 + Math.sin(this.phase) * 0.1;
-    const r = 24 * pulse;
+    const r = SHOP_HIT_RADIUS * pulse;
     const fadeRatio = this.life < 10 ? this.life / 10 : 1;
     // 特殊坊市用红色、蓝色坊市用深蓝，普通坊市用金色
     const mainColor = this.isBlue

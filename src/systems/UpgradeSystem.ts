@@ -461,12 +461,11 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_metal4', element: 'wood', name: '引雷印',
       trigger: 'passive', type: 'thunderMark',
-      // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 4.0×；进化后上限 12 层 = 9.6×。
-      // 进化还额外打开「普通攻击也叠层」，否则 12 层在一场对局里根本攒不满。
-      // 0.4 → 0.8：旧值下 5 层满引爆只有 2× 基础伤害，落在统计明细里长期垫底 ——
-      // 一个要叠 5 次、还要等 2 秒才结算的法术，单层价值不该低于一发普攻。
-      damageMul: 0.8,
-      desc: '任意法术命中叠1层引雷（上限5层），2秒后按层数引爆并传导给附近1名敌人（已挂引雷的叠加一层）；进化后普攻也叠层，上限12层',
+      // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 2.5×；进化后上限 12 层 = 6.0×。
+      // 进化还额外打开「普通攻击也叠层」，且普攻叠层**不刷新**引爆倒计时。
+      // 0.8 → 0.5：配合殉爆减半与 1.4 秒引信，避免单体引爆压过其它法术。
+      damageMul: 0.5,
+      desc: '任意法术命中叠1层引雷（上限5层），1.4秒后按层数引爆并传导给附近1名敌人（已挂引雷的叠加一层）；进化后普攻也叠层，上限12层',
     } },
   },
   // ===== 差异化机制批次 · 第三期（设计文档 A5 / A3 / B5 / C3）=====
@@ -765,8 +764,8 @@ export function spellStackCap(spellId: string): number {
   return findSpellUpgrade(spellId)?.maxStacks ?? 0;
 }
 
-/** 蓝色坊市升阶的业值步长：每一级 10 业 */
-export const SPELL_UPGRADE_KARMA_STEP = 10;
+/** 蓝色坊市升阶的业值步长：每一级 15 业 */
+export const SPELL_UPGRADE_KARMA_STEP = 15;
 /** 4 → 5 是进化，额外收的业值 */
 export const SPELL_UPGRADE_EVOLVE_KARMA = 50;
 /** 蓝色坊市升阶统一加收的基础业值 */
@@ -775,8 +774,8 @@ export const SPELL_UPGRADE_KARMA_BASE = 10;
 /**
  * 蓝色坊市里「把法术从 `fromLevel` 升到 `fromLevel + 1`」的业值消耗。
  *
- * 1→2 = 20、2→3 = 30、3→4 = 40、5→6 = 60……
- * 4→5 是进化档，额外 +50，所以是 40 + 50 + 10 = 100。
+ * 1→2 = 25、2→3 = 40、3→4 = 55、5→6 = 85……
+ * 4→5 是进化档，额外 +50，所以是 60 + 50 + 10 = 120。
  * 只认「当前等级」，不读 `spellStacks` —— 面板显示与实际扣费必须共用这一处。
  */
 export function spellUpgradeCost(fromLevel: number): number {
