@@ -240,7 +240,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /**
    * 设为回旋炎波：可反弹 `bounces` 次，同一目标每 `rehit` 秒最多命中一次。
    *
-   * 寿命单独给（默认 2 秒太短，弹体还没来得及弹几次就消失了）。
+   * 寿命单独给（默认 3 秒仍偏短，弹体还没来得及弹几次就消失了）。
    * 不设 `maxPierceOverride` 为 999 —— 反弹次数耗尽后它应当被一次命中正常消耗掉，
    * 而不是继续穿透。
    */

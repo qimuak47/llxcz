@@ -183,7 +183,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     this.hp = this.maxHp;
     this.damage = this.config.damage;
     this.radius = this.config.radius;
-    // 防御按五行拆分 + 每击败一个神使所有敌人+5防御（由 GameScene 设置）
+    // 防御按五行拆分；每击败一个神使，新神使额外获得累计 +3 防御（由 GameScene 设置）
     this.defense.defense = ENVOY_DEFENSE[element as Exclude<Element, 'none'>] ?? 15;
 
     this.setCircle(this.radius, 0, 0);

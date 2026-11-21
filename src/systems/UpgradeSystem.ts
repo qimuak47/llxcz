@@ -240,7 +240,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'metal', element: 'metal', name: '庚金剑气',
       trigger: 'auto', interval: 3, type: 'projectile',
       damageMul: 2.2, poisonRatio: 0.03, duration: 3,
-      desc: '每3秒发射金剑，命中造成2.2倍伤害，并中毒3秒（每秒3%最大生命）',
+      desc: '发射金剑，造成伤害并中毒3秒（每秒3%最大生命）',
     } },
   },
   // 木行：加速 + 回血
@@ -251,7 +251,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'wood', element: 'wood', name: '青木长生诀',
       trigger: 'auto', interval: 5, type: 'buff',
       value: 25, duration: 4,
-      desc: '每5秒恢复25生命，移速短暂+30%',
+      desc: '每5秒恢复生命，移速短暂+30%',
     } },
   },
   // 水行：减速敌人
@@ -272,8 +272,8 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'fire', element: 'fire', name: '烈焰爆裂',
       trigger: 'auto', interval: 2.5, type: 'aoe',
-      range: 240, damageMul: 2.0, value: 200,
-      desc: '每2.5秒范围爆炸，2倍伤害+击退',
+      range: 210, damageMul: 2.0, value: 200,
+      desc: '范围爆炸，造成中等伤害+击退',
     } },
   },
   // 金：九霄雷引 —— 与庚金剑气的区别是「瞬时命中」，没有弹道可躲
@@ -284,7 +284,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'thunder', element: 'metal', name: '九霄雷引',
       trigger: 'auto', interval: 2.8, type: 'strike',
       damageMul: 1.7, range: 135, value: 1.0,
-      desc: '每2.8秒引落天雷，直击最近敌人并波及周围，麻痹1秒',
+      desc: '引落天雷，直击最近敌人并波及周围，麻痹1秒',
     } },
   },
   // 木：荆棘缠藤 —— 唯一的「硬控」升级法术，用来打断贴脸节奏
@@ -295,7 +295,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'vine', element: 'wood', name: '荆棘缠藤',
       trigger: 'auto', interval: 4.5, type: 'root',
       damageMul: 1.2, range: 165, value: 2.0,
-      desc: '每4.5秒荆棘破土，范围内敌人定身2秒并受伤',
+      desc: '荆棘破土，范围内敌人定身2秒并造成低伤害',
     } },
   },
   // 土行：阻挡墙
@@ -306,7 +306,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'earth', element: 'earth', name: '厚土壁垒',
       trigger: 'auto', interval: 5, type: 'wall',
       range: 100, duration: 4, damageMul: 1.2,
-      desc: '每5秒在身周生成土墙，阻挡敌人4秒',
+      desc: '周期性生成土墙，阻挡敌人和投射物',
     } },
   },
 ];
@@ -321,19 +321,19 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_metal', element: 'metal', name: '杀伐之斧',
       trigger: 'auto', interval: 3, type: 'melee',  // 初始冷却 3 秒（原 2.4）
       range: 103.5, damageMul: 4.0,  // 范围+15%（原90→103.5）
-      desc: '每3秒挥砍一次，对范围内敌人造成4倍伤害',
+      desc: '挥砍对较近范围内敌人造成高额伤害；进化后击杀溢出伤害可溅射',
     } },
   },
   // 木：草根汲取 - 周围持续伤害+回血
   {
-    id: 'shop_wood', name: '草根汲取', desc: '每5秒伸出草藤，持续4秒造成伤害并吸血',
+    id: 'shop_wood', name: '草根汲取', desc: '落下草藤造成伤害并吸血',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_wood', element: 'wood', name: '草根汲取',
       trigger: 'auto', interval: 5, type: 'drain',
       // damageMul = 每秒伤害系数；value = 吸血系数（按实际造成的伤害回血）
       range: 130, damageMul: 0.5, value: 0.4, duration: 4,
-      desc: '每5秒伸出草藤，持续4秒造成伤害并吸血',
+      desc: '落下草藤，持续造成伤害并吸血；进化后在区域内获得闪避',
     } },
   },
   // 水：定身寒针 - 发射冰针定身
@@ -344,7 +344,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_water', element: 'water', name: '定身寒针',
       trigger: 'auto', interval: 1.5, type: 'freeze',
       damageMul: 2.0, value: 2.5,
-      desc: '每1.5秒向上下左右发射冰针，造成2倍伤害，命中定身2.5秒',
+      desc: '4方向发射冰针，造成中等伤害和定身；进化后8方向发射并且对已定身目标有追伤',
     } },
   },
   // 火：火焰漩涡 - 火球爆炸生成持续漩涡
@@ -353,9 +353,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_fire', element: 'fire', name: '火焰漩涡',
-      trigger: 'auto', interval: 4, type: 'vortex',
+      trigger: 'auto', interval: 5, type: 'vortex',
       range: 135, damageMul: 2.5, duration: 3,  // 初始range 135（175 → 135，配合牵引增强）
-      desc: '每4秒发射火球，爆炸生成3秒火焰漩涡（范围受法宝增幅）',
+      desc: '每5秒发射火球，爆炸生成3秒火焰漩涡；进化后普通攻击漩涡内敌人附加额外伤害',
     } },
   },
   // 金：千机飞刃 - 多点齐射。
@@ -370,7 +370,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_metal2', element: 'metal', name: '千机飞刃',
       trigger: 'auto', interval: 3, type: 'volley',
       damageMul: 1.5, value: 3, valueScale: 'fixed',
-      desc: '每3秒射出3枚飞刃（每叠加1层+1枚），优先各打一名敌人，目标不足时全部打最近那名',
+      desc: '射出数枚中低伤害飞刃（每次升级+1枚）；进化后无视防御和部分减伤',
     } },
   },
   // 土：坚震甲胄 - 护盾抵消伤害+反弹
@@ -381,7 +381,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_earth', element: 'earth', name: '坚震甲胄',
       trigger: 'auto', interval: 12, type: 'shield',
       value: 0.2, duration: 5,
-      desc: '生成最大生命20%护盾，抵消伤害并反弹，破碎后5秒恢复',
+      desc: '生成最大生命20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
   // 土：巨门化暗 - 标记最近敌人，1秒后造成 70×层数 + 1.3倍基础土行伤害
@@ -394,7 +394,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
       range: 300, damageMul: 1.3,
-      desc: '化气为暗，对最近敌人造成 70×层数 + 1.3倍基础伤害',
+      desc: '化气为暗，对最近敌人造成 70×层数 + 1.3倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免',
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
@@ -409,7 +409,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'onDamaged', interval: 3, type: 'counter',
       range: 200, damageMul: 3.0, value: 0.8,
       // 冷却不写死秒数：叠加会缩短 interval，冷却随之变短（这是它的成长方向）
-      desc: '每次受击，向攻击者方向反震，造成3倍伤害并定身0.8秒（有内置冷却）',
+      desc: '每次受击向攻击方向反震，造成高伤害并定身0.8秒；进化后掉血触发额外反击',
     } },
   },
   // 土：化镜为刃 —— 打破「结算动词只有伤害 / 控制」这个公约数：
@@ -424,7 +424,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_earth3', element: 'earth', name: '化镜为刃',
       trigger: 'passive', interval: 3, type: 'deflect',
       damageMul: 1.6,
-      desc: '敌方弹体命中时本次伤害减半，弹体化为己方飞剑反向飞回（每3秒一次）；每升一级反弹飞剑伤害系数 +0.6',
+      desc: '敌方弹体命中时本次伤害减半，弹体化为己方飞剑返回；进化后免疫触发时的伤害并返回3把飞剑',
     } },
   },
   // 火：焚血符 —— 打破「法术不花资源」这个公约数：
@@ -440,11 +440,11 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 8, type: 'sacrifice',
       range: 9999,  // 全屏：战场 2880×1620，取一个远大于对角线的半径
       damageMul: 1.5, hpCostRatio: SACRIFICE_HP_COST_RATIO, healOnKillRatio: 0.02,
-      desc: `每8秒燃血成符，消耗当前生命${SACRIFICE_HP_COST_RATIO * 100}%，对全场敌人造成1.5倍火行伤害+本次消耗的生命（吃法宝伤害加成）；每击杀1名敌人回复2%最大生命`,
+      desc: `每8秒燃血成符，消耗当前生命${SACRIFICE_HP_COST_RATIO * 100}%，对全场敌人造成1.5倍火行伤害+本次消耗的生命；每击杀1名敌人回复2%最大生命；进化后造成的伤害可获得护盾`,
     } },
   },
   // 木：引雷印 —— 不是新的伤害圈，而是给**现有伤害装引信**：
-  // 任意法术命中叠 1 层，2 秒后按层数引爆，并向 325 px 内 1 名敌人传导 1 层
+  // 任意法术命中叠 1 层，1.4 秒后按层数引爆，并向 325 px 内 1 名敌人传导 1 层
   // （目标身上已有引雷印时同样接收：叠一层 + 刷新计时）。
   // 它重新排序了「高频小伤害」与「大范围」两类法术的价值：前者能快速叠满 5 层，
   // 后者能一次给一群敌人各挂 1 层。passive：不进计时器，只在命中点被查询。
@@ -461,11 +461,12 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_metal4', element: 'wood', name: '引雷印',
       trigger: 'passive', type: 'thunderMark',
-      // 每层引爆倍率（× 玩家基础伤害）：5 层满 = 2.5×；进化后上限 12 层 = 6.0×。
+      // 每层引爆倍率（× 玩家基础伤害）。1 级基础 0.5；叠层与进化会改写 damageMul，
+      // 因此实际倍率必须读当前法术实例，不能用 0.5 × 层数直接推算。
       // 进化还额外打开「普通攻击也叠层」，且普攻叠层**不刷新**引爆倒计时。
       // 0.8 → 0.5：配合殉爆减半与 1.4 秒引信，避免单体引爆压过其它法术。
       damageMul: 0.5,
-      desc: '任意法术命中叠1层引雷（上限5层），1.4秒后按层数引爆并传导给附近1名敌人（已挂引雷的叠加一层）；进化后普攻也叠层，上限12层',
+      desc: '任意法术命中叠1层引雷（上限5层），1.4秒后按层数引爆并传导给附近1名敌人；进化后普攻可叠层，上限12层',
     } },
   },
   // ===== 差异化机制批次 · 第三期（设计文档 A5 / A3 / B5 / C3）=====
@@ -481,8 +482,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_water3', element: 'water', name: '残影寒潭',
       trigger: 'passive', type: 'frostTrail',
       // range 是「静止霜爆」的半径；冰面半径在 SpellConstants.FROST_TRAIL 里
-      range: 130, damageMul: 0.9,
-      desc: '移动时脚下留下冰面（减速），静止1秒后炸出环形霜爆',
+      range: 160, damageMul: 0.9,
+      desc: '移动时脚下留下冰面，玩家停止移动1秒后冰面爆炸造成伤害；进化后根据敌人已损失生命值造成追伤',
     } },
   },
   // 火：回旋炎波 —— 打破「穿透 = 一次打穿多个」这个唯一的弹道成长方式：
@@ -501,7 +502,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_metal5', element: 'fire', name: '回旋炎波',
       trigger: 'auto', interval: 2.2, type: 'bounce',
       damageMul: 1.6,
-      desc: '每2.2秒掷出回旋炎波，撞墙或敌人反弹3次（每叠加1层+1次），同一目标可重复命中',
+      desc: '每2.2秒掷出回旋炎波，撞墙或敌人反弹（每升级一次+1）；进化后玩家触碰也可反弹，每次反弹增加伤害',
     } },
   },
   // 木：剑灵随行 —— 打破「层数只加数值」这个公约数：
@@ -520,7 +521,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 30 > 12 意味着进化后每轮都是满员，间隔只决定「献祭掉的那只多久补回来」。
       trigger: 'auto', interval: SWORD_SPIRIT.summonInterval, type: 'summon',
       damageMul: 0.55,
-      desc: '召唤剑灵随行30秒，自动向附近敌人发射飞剑；叠加增加剑灵数量（上限3），进化后5只且重生CD固定12秒',
+      desc: '召唤剑灵随行，自动向附近敌人发射飞剑，剑灵数量上限3；进化后上限5且在低血量时自动献祭剑灵回血',
     } },
   },
   // 水：沧溟引潮 —— 机制格子是「牵引」，DPS 只是附带代价。
@@ -538,9 +539,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 7, type: 'pullField',
       // 每秒伤害系数（× 玩家基础伤害），不是单次命中伤害
       damageMul: 0.5,
-      desc: '每7秒在最近敌群处生成沧溟引潮，把敌人拉向场心并每秒造成0.5倍水行伤害；'
-        + '站在场内每4秒驱散一层debuff，每叠加一层减少0.5秒；'
-        + '进化后落地瞬间按范围内敌人数量造成（500 + 数量×100）额外伤害',
+      desc: '在最近敌群处生成水阵，把敌人拉向场心并造成低伤害；'
+        + '站在水阵内每4秒驱散一层debuff，每升1级减少0.5秒；'
+        + '进化后按范围内敌人数量造成一定额外伤害',
     } },
   },
 ];

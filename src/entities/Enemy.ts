@@ -156,8 +156,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   /**
    * 命中印记（五行反应 / 引雷印）。
    *
-   * 只有妖兽（含精英）携带印记：人形单位（弟子 / 神使 / 老祖 / 神之手）是
-   * 「有备而来的修士」，不参与妖气层面的五行反应 —— 这是有意的设计边界。
+   * 妖兽（含统领）参与五行反应；人形单位同样携带 `marks`，但只用于引雷印，
+   * 不参与妖气层面的五行反应 —— 这是有意的设计边界。
    */
   public marks: MarkState = createMarkState();
   /**

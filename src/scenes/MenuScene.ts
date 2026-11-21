@@ -2,7 +2,7 @@
  * MenuScene - 主菜单
  * 标题 / 开始穿越 / 图鉴 / 修行录（历史战绩）/ 操作说明
  *
- * 视觉主题与游戏一致：修仙夜山 + 磁场雷霆（青蓝主色 + 仙途金点缀）。
+ * 视觉主题：深空霓虹 + 五行法阵 + 雷霆（青蓝主色 + 仙途金点缀）。
  * 布局全部按视口比例计算；RESIZE 缩放模式下窗口或横竖屏变化会整体重建。
  */
 import Phaser from 'phaser';
@@ -19,9 +19,7 @@ const ACCENT = COLORS.PLAYER_GLOW;   // 磁场青（主强调色）
 const ACCENT_SOFT = COLORS.PLAYER;   // 次级青
 const GOLD = COLORS.TEXT_GOLD;       // 仙途金
 const FONT = 'Microsoft YaHei, sans-serif';
-
-/** 远近三层山脊色（由远及近依次加深） */
-const RIDGE = [0x1d2b45, 0x151e33, 0x0b1120];
+const TAU = Math.PI * 2;
 
 export class MenuScene extends Phaser.Scene {
   /** 背景层（含闪电，位于 UI 之下） */
@@ -86,8 +84,8 @@ export class MenuScene extends Phaser.Scene {
 
     this.buildSky(W, H);
     this.buildMoon(W, H, k);
+    this.buildSigil(W, H, k);
     this.buildStars(W, H, k);
-    this.buildRidges(W, H);
     this.buildMist(W, H, k);
     this.buildMotes(W, H, k);
     this.buildTitle(W, H, k);
@@ -111,68 +109,240 @@ export class MenuScene extends Phaser.Scene {
     return o;
   }
 
-  /** 夜空渐变 + 地平线冷光 */
+  /** 深空星云 + 远山剪影 + 暗角（静态层只画一次） */
   private buildSky(W: number, H: number): void {
     const g = this.add.graphics();
-    g.fillGradientStyle(0x04070d, 0x04070d, 0x101a2e, 0x101a2e, 1, 1, 1, 1);
+    g.fillGradientStyle(0x03050f, 0x03050f, 0x0b1430, 0x0b1430, 1, 1, 1, 1);
     g.fillRect(0, 0, W, H);
-
-    // 山脊后方透出的冷光，避免下半屏死黑（上透明 → 下微亮）
-    g.fillGradientStyle(0x1d3350, 0x1d3350, 0x1d3350, 0x1d3350, 0, 0, 0.5, 0.5);
-    g.fillRect(0, H * 0.34, W, H * 0.66);
-
-    // 地平线上的一层薄雾光
-    g.fillStyle(0x2a4a6e, 0.16);
-    g.fillEllipse(W * 0.5, H * 0.72, W * 1.3, H * 0.34);
-
+    g.fillGradientStyle(0x07132a, 0x07132a, 0x160c32, 0x160c32, 0.72, 0.72, 0.72, 0.72);
+    g.fillRect(0, H * 0.30, W, H * 0.70);
     this.bgAdd(g);
+
+    const key = bakeCanvasTexture(this, 'menu/nebula-v3', 1280, 720, (ctx, w, h) => {
+      const glow = (x: number, y: number, r: number, color: string): void => {
+        const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, color);
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gr;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      };
+      glow(w * 0.22, h * 0.20, w * 0.42, 'rgba(0,229,255,0.13)');
+      glow(w * 0.80, h * 0.38, w * 0.38, 'rgba(124,77,255,0.16)');
+      glow(w * 0.56, h * 0.92, w * 0.50, 'rgba(255,82,160,0.08)');
+
+      let s = 0x51f15e;
+      const rnd = (): number => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+      for (let i = 0; i < 170; i++) {
+        const x = rnd() * w;
+        const y = rnd() * h * 0.72;
+        const r = 0.35 + rnd() * 1.25;
+        const a = 0.12 + rnd() * 0.45;
+        ctx.fillStyle = `rgba(232,241,251,${a})`;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fill();
+        if (i % 17 === 0) {
+          ctx.strokeStyle = `rgba(159,216,255,${a * 0.8})`;
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(x - r * 3, y);
+          ctx.lineTo(x + r * 3, y);
+          ctx.moveTo(x, y - r * 3);
+          ctx.lineTo(x, y + r * 3);
+          ctx.stroke();
+        }
+      }
+
+      // 极光带：青 → 紫的斜向柔光，给静态天空一点方向感
+      ctx.save();
+      ctx.translate(w * 0.5, h * 0.36);
+      ctx.rotate(-0.20);
+      const band = ctx.createLinearGradient(-w * 0.5, 0, w * 0.5, 0);
+      band.addColorStop(0, 'rgba(0,229,255,0)');
+      band.addColorStop(0.45, 'rgba(0,229,255,0.055)');
+      band.addColorStop(0.58, 'rgba(124,77,255,0.06)');
+      band.addColorStop(1, 'rgba(124,77,255,0)');
+      ctx.fillStyle = band;
+      ctx.fillRect(-w * 0.5, -34, w, 68);
+      ctx.restore();
+    });
+    this.bgAdd(this.add.image(W / 2, H / 2, key).setDisplaySize(W, H).setAlpha(0.9));
+
+    // 三层远山：越远越淡，避免纯霓虹没有“修仙夜山”的落点
+    const mg = this.add.graphics();
+    const layers = [
+      { base: 0.62, amp: 42, freq: 0.011, color: 0x172542, alpha: 0.78, step: 34 },
+      { base: 0.74, amp: 30, freq: 0.017, color: 0x101a30, alpha: 0.9, step: 26 },
+      { base: 0.88, amp: 22, freq: 0.024, color: 0x080f20, alpha: 1, step: 20 },
+    ];
+    for (const L of layers) {
+      mg.fillStyle(L.color, L.alpha);
+      mg.beginPath();
+      mg.moveTo(0, H);
+      for (let x = 0; x <= W + L.step; x += L.step) {
+        const y = H * L.base
+          + Math.sin(x * L.freq) * L.amp
+          + Math.sin(x * L.freq * 2.7 + 1.3) * L.amp * 0.35;
+        mg.lineTo(x, y);
+      }
+      mg.lineTo(W, H);
+      mg.closePath();
+      mg.fillPath();
+    }
+    this.bgAdd(mg);
+
+    const vg = this.add.graphics();
+    vg.fillGradientStyle(COLORS.BLACK, COLORS.BLACK, COLORS.BLACK, COLORS.BLACK, 0.5, 0.5, 0, 0);
+    vg.fillRect(0, 0, W, H * 0.18);
+    vg.fillGradientStyle(COLORS.BLACK, COLORS.BLACK, COLORS.BLACK, COLORS.BLACK, 0, 0, 0.55, 0.55);
+    vg.fillRect(0, H * 0.80, W, H * 0.20);
+    this.bgAdd(vg);
   }
 
-  /** 月与月晕 */
+  /** 月蚀与刻度环：本体呼吸，外环持续旋转 */
   private buildMoon(W: number, H: number, k: number): void {
-    const mx = W * 0.78;
-    const my = H * 0.19;
+    const mx = W * 0.86;
+    const my = H * 0.20;
     const r = 34 * k;
 
-    // 月晕：原来是 4 层等距实心圆（scale 4.6/3.2/2.2/1.5，alpha .045/.07/.1/.16）。
-    // 每层交界都是一条硬边，截图里能直接数出 3 道圆环，像同心圆靶而不是光晕。
-    // 改用烘焙的径向渐变：连续函数没有"第几层"，且只在菜单加载时算一次。
-    // 纹理半径固定 512，显示尺寸按月球半径反算，任何缩放下都是同一份纹理。
-    const haloKey = bakeCanvasTexture(this, 'ui/moon-halo', 512, 512, (ctx, size) => {
+    const key = bakeCanvasTexture(this, 'menu/eclipse-v2', 256, 256, (ctx, size) => {
       const c = size / 2;
-      const grd = ctx.createRadialGradient(c, c, 0, c, c, c);
-      grd.addColorStop(0.00, 'rgba(159,216,255,0.34)');
-      grd.addColorStop(0.10, 'rgba(159,216,255,0.27)');
-      grd.addColorStop(0.22, 'rgba(159,216,255,0.16)');
-      grd.addColorStop(0.38, 'rgba(159,216,255,0.082)');
-      grd.addColorStop(0.60, 'rgba(159,216,255,0.030)');
-      grd.addColorStop(0.82, 'rgba(159,216,255,0.009)');
-      grd.addColorStop(1.00, 'rgba(159,216,255,0)');
-      ctx.fillStyle = grd;
+      const halo = ctx.createRadialGradient(c, c, 0, c, c, c);
+      halo.addColorStop(0, 'rgba(0,229,255,0.26)');
+      halo.addColorStop(0.28, 'rgba(0,229,255,0.12)');
+      halo.addColorStop(0.62, 'rgba(124,77,255,0.07)');
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo;
       ctx.fillRect(0, 0, size, size);
+
+      const body = ctx.createRadialGradient(c - 10, c - 12, 2, c, c, 34);
+      body.addColorStop(0, '#eafcff');
+      body.addColorStop(0.55, '#9fd8ff');
+      body.addColorStop(1, '#1c4c72');
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.arc(c, c, 34, 0, TAU);
+      ctx.fill();
+      // 月蚀阴影：不是纯白月亮，而是青蓝冷光里的一颗暗核
+      ctx.fillStyle = 'rgba(5,8,24,0.82)';
+      ctx.beginPath();
+      ctx.arc(c + 10, c - 4, 30, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(159,216,255,0.65)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(c, c, 39, 0, TAU);
+      ctx.stroke();
     });
-    const halo = this.bgAdd(this.add.image(mx, my, haloKey).setDisplaySize(r * 9.2, r * 9.2));
-
-    const g = this.add.graphics();
-    // 月体
-    g.fillStyle(0xe8f1fb, 0.95);
-    g.fillCircle(mx, my, r);
-    // 环形山（低透明度淡斑）
-    g.fillStyle(0xb9cde0, 0.5);
-    g.fillCircle(mx - r * 0.3, my - r * 0.25, r * 0.22);
-    g.fillCircle(mx + r * 0.28, my + r * 0.18, r * 0.15);
-    g.fillCircle(mx + r * 0.1, my - r * 0.5, r * 0.1);
-    this.bgAdd(g);
-
-    // 月晕呼吸（纹理与月体一起呼吸）
+    const moon = this.bgAdd(this.add.image(mx, my, key).setDisplaySize(r * 5, r * 5));
     this.tweens.add({
-      targets: [halo, g],
-      alpha: { from: 0.82, to: 1 },
-      duration: 3200,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.InOut',
+      targets: moon, alpha: { from: 0.78, to: 1 },
+      duration: 2800, yoyo: true, repeat: -1, ease: 'Sine.InOut',
     });
+
+    const ringKey = bakeCanvasTexture(this, 'menu/eclipse-ring-v2', 256, 256, (ctx, size) => {
+      const c = size / 2;
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * TAU;
+        const long = i % 3 === 0;
+        ctx.strokeStyle = long ? 'rgba(255,213,79,0.55)' : 'rgba(159,216,255,0.35)';
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(a) * (long ? 94 : 100), c + Math.sin(a) * (long ? 94 : 100));
+        ctx.lineTo(c + Math.cos(a) * 108, c + Math.sin(a) * 108);
+        ctx.stroke();
+      }
+      const elems = [0xffd54f, 0x66bb6a, 0x4fc3f7, 0xff7043, 0xa1887f];
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU;
+        ctx.fillStyle = '#' + elems[i].toString(16).padStart(6, '0');
+        ctx.beginPath();
+        ctx.arc(c + Math.cos(a) * 108, c + Math.sin(a) * 108, 3, 0, TAU);
+        ctx.fill();
+      }
+    });
+    const ring = this.bgAdd(this.add.image(mx, my, ringKey).setDisplaySize(r * 5, r * 5).setAlpha(0.85));
+    this.tweens.add({ targets: ring, angle: 360, duration: 26000, repeat: -1 });
+  }
+
+  /** 中央五行法阵：两层反向缓转，只作为标题与按钮的背景锚点 */
+  private buildSigil(W: number, H: number, _k: number): void {
+    const size = Math.min(W, H) * 0.62;
+    const cx = W * 0.82;
+    const cy = H * 0.50;
+
+    const outer = bakeCanvasTexture(this, 'menu/sigil-outer-v2', 512, 512, (ctx, s) => {
+      const c = s / 2;
+      ctx.strokeStyle = 'rgba(0,229,255,0.45)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(c, c, 228, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(124,77,255,0.38)';
+      ctx.beginPath();
+      ctx.arc(c, c, 198, 0, TAU);
+      ctx.stroke();
+      for (let i = 0; i < 36; i++) {
+        const a = (i / 36) * TAU;
+        const long = i % 3 === 0;
+        ctx.strokeStyle = long ? 'rgba(255,213,79,0.55)' : 'rgba(0,229,255,0.30)';
+        ctx.beginPath();
+        ctx.moveTo(c + Math.cos(a) * (long ? 206 : 216), c + Math.sin(a) * (long ? 206 : 216));
+        ctx.lineTo(c + Math.cos(a) * 228, c + Math.sin(a) * 228);
+        ctx.stroke();
+      }
+      const elems = [0xffd54f, 0x66bb6a, 0x4fc3f7, 0xff7043, 0xa1887f];
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i / 5) * TAU;
+        const x = c + Math.cos(a) * 152;
+        const y = c + Math.sin(a) * 152;
+        pts.push({ x, y });
+        ctx.fillStyle = '#' + elems[i].toString(16).padStart(6, '0');
+        ctx.beginPath();
+        ctx.arc(x, y, 7, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(232,241,251,0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(x, y, 11, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = 'rgba(0,229,255,0.26)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (const step of [0, 2, 4, 1, 3, 0]) {
+        const p = pts[step];
+        if (step === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    });
+    const outerImg = this.bgAdd(this.add.image(cx, cy, outer).setDisplaySize(size, size).setAlpha(0.28));
+    this.tweens.add({ targets: outerImg, angle: 360, duration: 80000, repeat: -1 });
+
+    const inner = bakeCanvasTexture(this, 'menu/sigil-inner-v2', 512, 512, (ctx, s) => {
+      const c = s / 2;
+      ctx.lineWidth = 1.2;
+      for (let j = 0; j < 3; j++) {
+        ctx.strokeStyle = j % 2 ? 'rgba(124,77,255,0.32)' : 'rgba(0,229,255,0.32)';
+        ctx.beginPath();
+        ctx.arc(c, c, 120 + j * 24, j * 0.5, j * 0.5 + 4.4);
+        ctx.stroke();
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU;
+        ctx.fillStyle = i % 2 ? '#00e5ff' : '#ffd54f';
+        ctx.beginPath();
+        ctx.arc(c + Math.cos(a) * 150, c + Math.sin(a) * 150, 2.4, 0, TAU);
+        ctx.fill();
+      }
+    });
+    const innerImg = this.bgAdd(this.add.image(cx, cy, inner).setDisplaySize(size * 0.78, size * 0.78).setAlpha(0.26));
+    this.tweens.add({ targets: innerImg, angle: -360, duration: 52000, repeat: -1 });
   }
 
   /** 星空：暗星一次性烘焙进 Graphics，亮星单独做闪烁 */
@@ -212,32 +382,6 @@ export class MenuScene extends Phaser.Scene {
         ease: 'Sine.InOut',
       });
     }
-  }
-
-  /** 远近三层山脊剪影 */
-  private buildRidges(W: number, H: number): void {
-    const g = this.add.graphics();
-    // 三层：越远越高越淡，营造纵深
-    const layers = [
-      { base: 0.60, amp: 40, freq: 0.011, color: RIDGE[0], alpha: 0.85, step: 34 },
-      { base: 0.72, amp: 30, freq: 0.017, color: RIDGE[1], alpha: 0.95, step: 26 },
-      { base: 0.86, amp: 22, freq: 0.024, color: RIDGE[2], alpha: 1, step: 20 },
-    ];
-    for (const L of layers) {
-      g.fillStyle(L.color, L.alpha);
-      g.beginPath();
-      g.moveTo(0, H);
-      for (let x = 0; x <= W + L.step; x += L.step) {
-        const y = H * L.base
-          + Math.sin(x * L.freq) * L.amp
-          + Math.sin(x * L.freq * 2.7 + 1.3) * L.amp * 0.35;
-        g.lineTo(x, y);
-      }
-      g.lineTo(W, H);
-      g.closePath();
-      g.fillPath();
-    }
-    this.bgAdd(g);
   }
 
   /** 山间流动的雾带 */
@@ -333,6 +477,21 @@ export class MenuScene extends Phaser.Scene {
     stroke(g, 2, ACCENT, 0.55);
     stroke(g, 1, COLORS.WHITE, 0.95);     // 亮芯
 
+    // 落点爆闪：给雷霆一个明确的终点，而不是一条线自己淡出
+    const end = pts[pts.length - 1];
+    const impact = this.add.circle(end[0], end[1], 8, COLORS.WHITE, 0.85);
+    const ring = this.add.circle(end[0], end[1], 12, ACCENT, 0).setStrokeStyle(2, ACCENT, 0.85);
+    this.bgAdd(impact);
+    this.bgAdd(ring);
+    this.tweens.add({
+      targets: impact, scale: 2.6, alpha: 0, duration: 220,
+      onComplete: () => impact.destroy(),
+    });
+    this.tweens.add({
+      targets: ring, scale: 3.4, alpha: 0, duration: 320,
+      onComplete: () => ring.destroy(),
+    });
+
     g.setAlpha(0);
     this.tweens.add({
       targets: g,
@@ -347,51 +506,55 @@ export class MenuScene extends Phaser.Scene {
   // 前景 UI
   // ============================================================
 
-  /** 标题 + 装饰分隔线 + 版本徽标 + 剧情文字 */
+  /** 发光标题 + 英文副标 + 版本徽标 + 剧情引子 */
   private buildTitle(W: number, H: number, k: number): void {
     const cx = W / 2;
-    const titleY = H * 0.175;
+    const titleY = H * 0.165;
 
-    // 光晕层（同字重影，做呼吸发光）
     const glow = this.uiAdd(this.add.text(cx, titleY, '老雷幸存者', {
       fontFamily: FONT,
-      fontSize: scaledFont(64, k),
+      fontSize: scaledFont(68, k),
       color: COLOR_STR.CYAN,
       fontStyle: 'bold',
-    }).setOrigin(0.5).setAlpha(0.4));
-    glow.setShadow(0, 0, COLOR_STR.CYAN, 26 * k, true, true);
+    }).setOrigin(0.5).setAlpha(0.38));
+    glow.setShadow(0, 0, COLOR_STR.CYAN, 30 * k, true, true);
 
-    // 主体
-    this.uiAdd(this.add.text(cx, titleY, '老雷幸存者', {
+    const main = this.uiAdd(this.add.text(cx, titleY, '老雷幸存者', {
       fontFamily: FONT,
-      fontSize: scaledFont(64, k),
-      color: '#eafcff',
+      fontSize: scaledFont(68, k),
+      color: '#f4fbff',
       fontStyle: 'bold',
-      stroke: '#062a38',
-      strokeThickness: scaledStroke(6, k),
-    }).setOrigin(0.5).setShadow(0, 0, COLOR_STR.CYAN, 12 * k, true, true));
+      stroke: '#061b2c',
+      strokeThickness: scaledStroke(7, k),
+    }).setOrigin(0.5).setShadow(0, 0, '#00e5ff', 12 * k, true, true));
+    void main;
 
     this.tweens.add({
       targets: glow,
-      alpha: { from: 0.28, to: 0.62 },
-      scale: { from: 1, to: 1.03 },
+      alpha: { from: 0.26, to: 0.58 },
+      scale: { from: 1, to: 1.025 },
       duration: 2200,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.InOut',
     });
 
-    // 分隔线：中线 + 中央菱形 + 两侧渐隐短线
-    const dy = titleY + 54 * k;
+    this.uiAdd(this.add.text(cx, titleY + 50 * k, 'L A O L E I  ·  S U R V I V O R', {
+      fontFamily: FONT,
+      fontSize: `${Math.max(10, Math.round(13 * k))}px`,
+      color: COLOR_STR.GOLD,
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setAlpha(0.88));
+
+    // 分隔线：两端渐隐 + 中央菱形 + 往返光点
+    const dy = titleY + 80 * k;
     const g = this.add.graphics();
-    const half = Math.min(W * 0.3, 200 * k);
-    g.fillStyle(ACCENT, 0.55);
+    const half = Math.min(W * 0.30, 210 * k);
+    g.fillStyle(ACCENT, 0.5);
     g.fillRect(cx - half, dy - 0.5, half * 2, 1);
-    // 两侧端点小方块
     g.fillStyle(GOLD, 0.85);
     g.fillRect(cx - half - 4 * k, dy - 3 * k, 3 * k, 6 * k);
     g.fillRect(cx + half + 1 * k, dy - 3 * k, 3 * k, 6 * k);
-    // 中央菱形
     const dr = 5 * k;
     g.fillStyle(ACCENT, 1);
     g.beginPath();
@@ -402,9 +565,15 @@ export class MenuScene extends Phaser.Scene {
     g.moveTo(cx, dy - dr * 0.45); g.lineTo(cx + dr * 0.45, dy); g.lineTo(cx, dy + dr * 0.45); g.lineTo(cx - dr * 0.45, dy);
     g.closePath(); g.fillPath();
     this.uiAdd(g);
+    const dot = this.uiAdd(this.add.circle(cx - half, dy, 2.4, GOLD, 0.95));
+    this.tweens.add({
+      targets: dot,
+      x: { from: cx - half, to: cx + half },
+      duration: 2600, yoyo: true, repeat: -1, ease: 'Sine.InOut',
+    });
 
-    // 版本徽标（版本号来自 utils/version 单一来源）
-    const vy = dy + 26 * k;
+    // 版本徽标：小胶囊，不与标题争夺视觉重心
+    const vy = titleY + 104 * k;
     const label = GAME_VERSION_LABEL;
     const vTextSize = Math.max(11, Math.round(13 * k));
     const pillW = label.length * vTextSize * 0.72 + 26 * k;
@@ -412,7 +581,7 @@ export class MenuScene extends Phaser.Scene {
     const pill = this.add.graphics();
     pill.fillStyle(0x0d1b2c, 0.85);
     pill.fillRoundedRect(cx - pillW / 2, vy - pillH / 2, pillW, pillH, pillH / 2);
-    pill.lineStyle(1, GOLD, 0.5);
+    pill.lineStyle(1, GOLD, 0.55);
     pill.strokeRoundedRect(cx - pillW / 2, vy - pillH / 2, pillW, pillH, pillH / 2);
     this.uiAdd(pill);
     this.uiAdd(this.add.text(cx, vy, label, {
@@ -421,38 +590,36 @@ export class MenuScene extends Phaser.Scene {
       color: COLOR_STR.GOLD,
     }).setOrigin(0.5));
 
-    // 剧情引子（按可用宽度折行，窄屏不溢出）
-    const story = '一道惊雷劈下，老雷坠入群山之中。磁场转动，放电御敌，于妖兽环伺间开辟仙途。';
+    // 剧情引子：短句、按宽度折行，避免长段说明压住按钮
+    const story = '一道惊雷劈下，老雷坠入群山。磁场转动，放电御敌。';
     const storySize = Math.round(15 * k);
     const perLine = Math.max(8, Math.floor((W * 0.86) / storySize));
-    this.uiAdd(this.add.text(cx, vy + pillH / 2 + 26 * k, wrapByChars(story, perLine), {
+    this.uiAdd(this.add.text(cx, vy + 22 * k, wrapByChars(story, perLine), {
       fontFamily: FONT,
       fontSize: `${storySize}px`,
       color: COLOR_STR.DIM,
       align: 'center',
-      lineSpacing: Math.round(7 * k),
-    }).setOrigin(0.5).setAlpha(0.9));
+      lineSpacing: Math.round(6 * k),
+    }).setOrigin(0.5).setAlpha(0.82));
   }
 
   /** 主菜单按钮组 */
   private buildMenu(W: number, H: number, k: number): void {
     const cx = W / 2;
 
-    const start = this.createButton(cx, H * 0.5, '开 始 穿 越', ACCENT, () => this.showLevelSelect(), {
-      width: 268, height: 62, primary: true,
+    const start = this.createButton(cx, H * 0.49, '开 始 穿 越', ACCENT, () => this.showLevelSelect(), {
+      width: 286, height: 64, primary: true,
     });
     this.uiAdd(start);
 
     const codex = this.createButton(cx, H * 0.615, '图  鉴', GOLD, () => this.scene.start('Codex'), {
-      width: 220, height: 52,
+      width: 230, height: 52,
     });
     this.uiAdd(codex);
   }
 
   /**
-   * 创建按钮。
-   * 结构：投影 → 主体 → 顶部高光 → 描边 → 四角装饰 → 左右箭头 → 文字
-   * primary 会额外挂一圈呼吸光晕。
+   * 创建按钮：深色玻璃体 + 主题色边框 + 角饰 + 主按钮扫光/呼吸光晕。
    */
   private createButton(
     x: number, y: number, label: string, color: number, onClick: () => void,
@@ -464,26 +631,37 @@ export class MenuScene extends Phaser.Scene {
     const r = 10 * k;
     const hw = BW / 2;
     const hh = BH / 2;
+    const primary = opts.primary === true;
 
     const c = this.add.container(x, y);
     const gfx = this.add.graphics();
     c.add(gfx);
+    const sheen = primary
+      ? this.add.rectangle(0, 0, BW * 0.20, BH, COLORS.WHITE, 0.08).setAngle(-16)
+      : null;
+    if (sheen) c.add(sheen);
 
     const paint = (hover: boolean): void => {
       gfx.clear();
-      // 投影
-      gfx.fillStyle(COLORS.BLACK, 0.38);
+      // 外圈淡辉光 + 投影
+      gfx.fillStyle(color, hover ? 0.16 : 0.08);
+      gfx.fillRoundedRect(-hw - 5, -hh - 5, BW + 10, BH + 10, r + 4);
+      gfx.fillStyle(COLORS.BLACK, 0.45);
       gfx.fillRoundedRect(-hw, -hh + 4 * k, BW, BH, r);
-      // 主体
-      gfx.fillStyle(color, hover ? 0.3 : 0.15);
+      // 深色玻璃主体（上亮下暗）
+      gfx.fillGradientStyle(0x162a4a, 0x162a4a, 0x070f22, 0x070f22, 0.97, 0.97, 0.97, 0.97);
       gfx.fillRoundedRect(-hw, -hh, BW, BH, r);
-      // 顶部高光（模拟玻璃质感）
-      gfx.fillStyle(COLORS.WHITE, hover ? 0.1 : 0.06);
-      gfx.fillRoundedRect(-hw, -hh, BW, BH * 0.46, r);
-      // 描边（悬停加粗提亮）
+      // 左侧主题色薄染 + 顶部高光
+      gfx.fillStyle(color, hover ? 0.22 : 0.11);
+      gfx.fillRoundedRect(-hw, -hh, BW * 0.42, BH, { tl: r, bl: r, tr: 0, br: 0 });
+      gfx.fillStyle(COLORS.WHITE, hover ? 0.14 : 0.07);
+      gfx.fillRoundedRect(-hw + 2, -hh + 2, BW - 4, BH * 0.38, { tl: r - 2, tr: r - 2, bl: 0, br: 0 });
+      // 内描边 + 主描边
+      gfx.lineStyle(1, COLORS.WHITE, 0.08);
+      gfx.strokeRoundedRect(-hw + 3, -hh + 3, BW - 6, BH - 6, r - 2);
       gfx.lineStyle(hover ? 2.5 * k : 1.5 * k, color, hover ? 1 : 0.8);
       gfx.strokeRoundedRect(-hw, -hh, BW, BH, r);
-      // 四角装饰线
+      // 四角饰线
       const cl = 12 * k;
       gfx.lineStyle(2 * k, color, hover ? 0.95 : 0.55);
       const corners: number[][] = [
@@ -496,8 +674,8 @@ export class MenuScene extends Phaser.Scene {
         gfx.lineTo(px + cl * sx, py);
         gfx.strokePath();
       }
-      // 左右箭头（指示"可进入"）
-      gfx.fillStyle(color, hover ? 0.9 : 0.5);
+      // 左右箭头
+      gfx.fillStyle(color, hover ? 0.95 : 0.6);
       const ax = hw - 22 * k;
       const aw = 5 * k;
       const ah = 7 * k;
@@ -508,23 +686,20 @@ export class MenuScene extends Phaser.Scene {
 
     const text = this.add.text(0, 0, label, {
       fontFamily: FONT,
-      fontSize: scaledFont(opts.primary === true ? 24 : 21, k),
-      color: opts.primary === true ? '#ffffff' : '#fff8e1',
+      fontSize: scaledFont(primary ? 24 : 21, k),
+      color: primary ? '#ffffff' : '#fff8e1',
       fontStyle: 'bold',
     }).setOrigin(0.5);
-    if (opts.primary === true) {
-      text.setShadow(0, 0, COLOR_STR.CYAN, 10 * k, true, true);
-    }
+    if (primary) text.setShadow(0, 0, COLOR_STR.CYAN, 10 * k, true, true);
     c.add(text);
 
-    // 主按钮：外侧呼吸光晕，作为页面的视觉焦点
-    if (opts.primary === true) {
-      const ring = this.add.graphics();
-      ring.lineStyle(2 * k, color, 0.5);
-      ring.strokeRoundedRect(-hw - 5 * k, -hh - 5 * k, BW + 10 * k, BH + 10 * k, r + 5 * k);
-      c.addAt(ring, 0);
+    if (primary) {
+      const halo = this.add.graphics();
+      halo.lineStyle(2 * k, color, 0.5);
+      halo.strokeRoundedRect(-hw - 5 * k, -hh - 5 * k, BW + 10 * k, BH + 10 * k, r + 5 * k);
+      c.addAt(halo, 0);
       this.tweens.add({
-        targets: ring,
+        targets: halo,
         alpha: { from: 0.15, to: 0.75 },
         scaleX: { from: 1, to: 1.035 },
         scaleY: { from: 1, to: 1.06 },
@@ -533,27 +708,34 @@ export class MenuScene extends Phaser.Scene {
         repeat: -1,
         ease: 'Sine.InOut',
       });
+      if (sheen) {
+        this.tweens.add({
+          targets: sheen,
+          x: { from: -hw * 0.65, to: hw * 0.65 },
+          alpha: { from: 0.02, to: 0.14 },
+          duration: 1900,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.InOut',
+        });
+      }
     }
 
     c.setSize(BW, BH);
-    // 命中区必须是「以容器左上角为原点」的矩形：Container.displayOriginX = width / 2，
-    // 而 InputManager.pointWithinHitArea() 在测试前会先做 x += displayOriginX 归一到左上角坐标系。
-    // 若写成 Rectangle(-w/2, -h/2, w, h)，有效范围会被整体左移半个身位 ——
-    // 表现为按钮右半边点不到、而按钮左侧外部反而能点。
+    // 命中区以左上角为原点（Phaser 会对容器做 displayOrigin 归一）
     c.setInteractive(new Phaser.Geom.Rectangle(0, 0, BW, BH), Phaser.Geom.Rectangle.Contains);
     c.input!.cursor = 'pointer';
 
     c.on('pointerover', () => {
       paint(true);
-      c.setScale(1.05);
+      c.setScale(1.045);
     });
     c.on('pointerout', () => {
       paint(false);
       c.setScale(1);
     });
     c.on('pointerdown', () => {
-      // 立即触发跳转，按压动画只作并行的视觉反馈。
-      // 若把 onClick 放在 tween 的 onComplete 里，低帧率设备上会明显延迟响应。
+      // 立即触发，按压动画只作并行反馈
       this.tweens.add({ targets: c, scale: 0.96, duration: 70, yoyo: true });
       onClick();
     });
@@ -561,13 +743,13 @@ export class MenuScene extends Phaser.Scene {
     return c;
   }
 
-  /** 修行录：历史战绩面板 */
+  /** 修行录：玻璃数据卡（保留全部存档字段与武会战绩行） */
   private buildRecords(W: number, H: number, k: number): void {
     const save = SaveSystem.load();
     const hasArena = save.arenaRuns > 0;
 
     const cx = W / 2;
-    const cy = H * 0.775;
+    const cy = H * 0.79;
     const pw = Math.min(W * 0.9, 470 * k);
     const ph = (hasArena ? 136 : 104) * k;
     const left = cx - pw / 2;
@@ -575,19 +757,23 @@ export class MenuScene extends Phaser.Scene {
     const r = 12 * k;
 
     const g = this.add.graphics();
-    // 面板底 + 描边
-    g.fillStyle(0x0a1220, 0.78);
+    // 外圈淡辉光 + 深色玻璃体 + 内高光
+    g.fillStyle(ACCENT, 0.08);
+    g.fillRoundedRect(left - 4 * k, top - 4 * k, pw + 8 * k, ph + 8 * k, r + 4 * k);
+    g.fillStyle(COLORS.BLACK, 0.42);
+    g.fillRoundedRect(left, top + 3 * k, pw, ph, r);
+    g.fillGradientStyle(0x101d36, 0x101d36, 0x070f22, 0x070f22, 0.9, 0.9, 0.9, 0.9);
     g.fillRoundedRect(left, top, pw, ph, r);
-    g.lineStyle(1.5, ACCENT, 0.3);
+    g.fillStyle(COLORS.WHITE, 0.045);
+    g.fillRoundedRect(left + 2 * k, top + 2 * k, pw - 4 * k, ph * 0.34, { tl: r - 2, tr: r - 2, bl: 0, br: 0 });
+    g.lineStyle(1.5 * k, ACCENT, 0.42);
     g.strokeRoundedRect(left, top, pw, ph, r);
-    // 内嵌细线，增加层次
-    g.lineStyle(1, ACCENT, 0.1);
+    g.lineStyle(1, ACCENT, 0.12);
     g.strokeRoundedRect(left + 3 * k, top + 3 * k, pw - 6 * k, ph - 6 * k, r - 3 * k);
-    // 四角装饰
     this.cornerMarks(g, left, top, pw, ph, 14 * k, ACCENT, 0.75);
     this.uiAdd(g);
 
-    // 面板标题（骑在面板上边框上，两侧留缺口）
+    // 标题骑缝：背景盖板 + 标题 + 两侧短线
     const titleY = top;
     const titleSize = Math.max(11, Math.round(13 * k));
     const title = '修 行 录';
@@ -595,6 +781,8 @@ export class MenuScene extends Phaser.Scene {
     const cap = this.add.graphics();
     cap.fillStyle(0x0a1220, 1);
     cap.fillRect(cx - titleW / 2, titleY - 9 * k, titleW, 18 * k);
+    cap.lineStyle(1, ACCENT, 0.3);
+    cap.strokeRect(cx - titleW / 2, titleY - 9 * k, titleW, 18 * k);
     this.uiAdd(cap);
     this.uiAdd(this.add.text(cx, titleY, title, {
       fontFamily: FONT,
@@ -602,7 +790,6 @@ export class MenuScene extends Phaser.Scene {
       color: COLOR_STR.CYAN,
     }).setOrigin(0.5).setAlpha(0.95));
 
-    // 2×2 数据格
     const cells: { label: string; value: string; gold?: boolean }[] = [
       { label: '累计击杀', value: `${save.totalKills}` },
       { label: '游玩次数', value: `${save.totalRuns}` },
@@ -621,7 +808,7 @@ export class MenuScene extends Phaser.Scene {
         fontFamily: FONT,
         fontSize: `${labelSize}px`,
         color: COLOR_STR.DIM,
-      }).setOrigin(0.5).setAlpha(0.8));
+      }).setOrigin(0.5).setAlpha(0.78));
       this.uiAdd(this.add.text(x, y + 8 * k, cell.value, {
         fontFamily: FONT,
         fontSize: `${valueSize}px`,
@@ -636,7 +823,6 @@ export class MenuScene extends Phaser.Scene {
     div.fillRect(cx - 0.5, top + ph * 0.18, 1, ph * 0.5);
     this.uiAdd(div);
 
-    // 武会战绩（参与过才显示）
     if (hasArena) {
       const arenaY = top + ph - 20 * k;
       const line = this.add.graphics();
@@ -719,19 +905,20 @@ export class MenuScene extends Phaser.Scene {
     mask.setInteractive();
     ov.add(mask);
 
-    // 卡片
+    // 卡片：深色玻璃 + 内高光 + 角饰
     const cw = Math.min(W * 0.92, 520 * k);
     const ch = Math.min(H * 0.82, 430 * k);
     const cardTop = H / 2 - ch / 2;
     const card = this.add.graphics();
-    card.fillStyle(0x0c1626, 0.96);
+    card.fillStyle(ACCENT, 0.08);
+    card.fillRoundedRect(cx - cw / 2 - 4 * k, cardTop - 4 * k, cw + 8 * k, ch + 8 * k, 20 * k);
+    card.fillGradientStyle(0x101d36, 0x101d36, 0x070f22, 0x070f22, 0.97, 0.97, 0.97, 0.97);
     card.fillRoundedRect(cx - cw / 2, cardTop, cw, ch, 16 * k);
-    card.lineStyle(1.5, ACCENT, 0.45);
+    card.fillStyle(COLORS.WHITE, 0.05);
+    card.fillRoundedRect(cx - cw / 2 + 2 * k, cardTop + 2 * k, cw - 4 * k, 52 * k, { tl: 14 * k, tr: 14 * k, bl: 0, br: 0 });
+    card.lineStyle(1.5 * k, ACCENT, 0.5);
     card.strokeRoundedRect(cx - cw / 2, cardTop, cw, ch, 16 * k);
     this.cornerMarks(card, cx - cw / 2, cardTop, cw, ch, 20 * k, ACCENT, 0.8);
-    // 顶部一道流光带
-    card.fillStyle(ACCENT, 0.1);
-    card.fillRoundedRect(cx - cw / 2 + 8 * k, cardTop + 8 * k, cw - 16 * k, 3 * k, 2 * k);
     ov.add(card);
 
     ov.add(this.add.text(cx, cardTop + 34 * k, '择 地 而 往', {
@@ -783,7 +970,7 @@ export class MenuScene extends Phaser.Scene {
     this.overlay = null;
   }
 
-  /** 地图条目卡：名称 + 描述，整块可点 */
+  /** 地图条目卡：玻璃底 + 主题色侧条 + 名称/描述，整块可点 */
   private createMapEntry(
     x: number, y: number, w: number, h: number,
     name: string, desc: string, color: number, k: number, onClick: () => void,
@@ -798,15 +985,23 @@ export class MenuScene extends Phaser.Scene {
 
     const paint = (hover: boolean): void => {
       gfx.clear();
-      gfx.fillStyle(color, hover ? 0.2 : 0.1);
+      // 外圈辉光 + 投影
+      gfx.fillStyle(color, hover ? 0.14 : 0.07);
+      gfx.fillRoundedRect(-hw - 4, -hh - 4, w + 8, h + 8, r + 4);
+      gfx.fillStyle(COLORS.BLACK, 0.42);
+      gfx.fillRoundedRect(-hw, -hh + 3 * k, w, h, r);
+      // 深色玻璃主体
+      gfx.fillGradientStyle(0x162a4a, 0x162a4a, 0x070f22, 0x070f22, 0.96, 0.96, 0.96, 0.96);
       gfx.fillRoundedRect(-hw, -hh, w, h, r);
-      gfx.lineStyle(hover ? 2.5 * k : 1.5 * k, color, hover ? 1 : 0.7);
+      gfx.fillStyle(COLORS.WHITE, hover ? 0.10 : 0.05);
+      gfx.fillRoundedRect(-hw + 2, -hh + 2, w - 4, h * 0.42, { tl: r - 2, tr: r - 2, bl: 0, br: 0 });
+      // 主描边与左侧色条
+      gfx.lineStyle(hover ? 2.5 * k : 1.5 * k, color, hover ? 1 : 0.75);
       gfx.strokeRoundedRect(-hw, -hh, w, h, r);
-      // 左侧色条
-      gfx.fillStyle(color, hover ? 1 : 0.8);
+      gfx.fillStyle(color, hover ? 1 : 0.85);
       gfx.fillRoundedRect(-hw + 6 * k, -hh + 12 * k, 3 * k, h - 24 * k, 1.5 * k);
       // 右侧进入箭头
-      gfx.fillStyle(color, hover ? 1 : 0.6);
+      gfx.fillStyle(color, hover ? 1 : 0.65);
       const ax = hw - 24 * k;
       gfx.fillTriangle(ax, -6 * k, ax + 7 * k, 0, ax, 6 * k);
     };
@@ -822,16 +1017,14 @@ export class MenuScene extends Phaser.Scene {
       fontFamily: FONT,
       fontSize: `${Math.max(10, Math.round(12 * k))}px`,
       color: COLOR_STR.DIM,
-    }).setOrigin(0, 0.5).setAlpha(0.75));
+    }).setOrigin(0, 0.5).setAlpha(0.78));
 
     c.setSize(w, h);
-    // 同 createButton：命中区以左上角为原点（Phaser 会对容器做 displayOrigin 归一）
     c.setInteractive(new Phaser.Geom.Rectangle(0, 0, w, h), Phaser.Geom.Rectangle.Contains);
     c.input!.cursor = 'pointer';
     c.on('pointerover', () => { paint(true); c.setScale(1.02); });
     c.on('pointerout', () => { paint(false); c.setScale(1); });
     c.on('pointerdown', () => {
-      // 同按钮：立即跳转，按压动画并行播放
       this.tweens.add({ targets: c, scale: 0.97, duration: 70, yoyo: true });
       onClick();
     });

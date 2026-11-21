@@ -2682,6 +2682,63 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 引雷印专属爆炸特效。
+   *
+   * 不再复用 `drawHitFx`（那是每发弹体命中都有的通用火花，只换颜色分不出来）。
+   * 这里画「青雷贯心」：中心亮芯 + 6 道放射状折线电弧 + 双层冲击环，
+   * 用一个 Graphics 一次性绘制、淡出后销毁，视觉上和所有普通命中都不同。
+   */
+  private drawThunderBurst(x: number, y: number, radius: number): void {
+    const g = this.add.graphics();
+    g.setDepth(WORLD_DEPTH.FX_TOP);
+    const core = Math.max(10, radius * 0.28);
+
+    // 中心亮芯：三层同心圆，青雷色向外递减
+    g.fillStyle(COLORS.WHITE, 0.95);
+    g.fillCircle(x, y, core * 0.32);
+    g.fillStyle(COLORS.JADE_LIGHTNING, 0.55);
+    g.fillCircle(x, y, core * 0.62);
+    g.lineStyle(2, COLORS.JADE_LIGHTNING, 0.85);
+    g.strokeCircle(x, y, core);
+
+    // 放射电弧：6 道带折角的青雷，长度按半径取 60%~90%，每道随机偏转
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.3;
+      const len = radius * (0.6 + Math.random() * 0.3);
+      const midA = a + (Math.random() - 0.5) * 0.5;
+      const mx = x + Math.cos(midA) * len * 0.55;
+      const my = y + Math.sin(midA) * len * 0.55;
+      const ex = x + Math.cos(a) * len;
+      const ey = y + Math.sin(a) * len;
+      g.lineStyle(3, COLORS.JADE_LIGHTNING, 0.75);
+      g.beginPath();
+      g.moveTo(x + Math.cos(a) * core, y + Math.sin(a) * core);
+      g.lineTo(mx, my);
+      g.lineTo(ex, ey);
+      g.strokePath();
+      g.lineStyle(1, COLORS.WHITE, 0.9);
+      g.beginPath();
+      g.moveTo(mx, my);
+      g.lineTo(ex, ey);
+      g.strokePath();
+    }
+
+    // 双层冲击环：内环实、外环虚，扩散中淡出
+    g.lineStyle(3, COLORS.JADE_LIGHTNING, 0.8);
+    g.strokeCircle(x, y, radius * 0.5);
+    g.lineStyle(1.5, COLORS.WHITE, 0.5);
+    g.strokeCircle(x, y, radius * 0.78);
+
+    this.tweens.add({
+      targets: g,
+      alpha: 0,
+      duration: 340,
+      ease: 'Quad.easeOut',
+      onComplete: () => g.destroy(),
+    });
+  }
+
   /** 绘制雷电弧光（短暂特效） */
   private drawLightningArc(x1: number, y1: number, x2: number, y2: number, color: number, alpha: number, duration: number): void {
     const fx = this.add.graphics();
@@ -3195,9 +3252,6 @@ export class GameScene extends Phaser.Scene {
       damageStats.restoreTag(prevTag);
     }
 
-    this.emitFloatText(p.x, p.y - 16, '冰裂', ELEMENT_COLORS[element], {
-      size: 12, life: 0.6, vy: -36,
-    });
     playElementCast(this, this.emitParticle, element, p.x, p.y, p.radius);
   }
 
@@ -3967,11 +4021,12 @@ export class GameScene extends Phaser.Scene {
    * 而贴脸正是罡气反震最主要的触发场景。
    *
    * 目标判定沿用项目既有口径 = **中心点**（与 `damageInRadius` / `damageCone` 一致），
-   * 不按碰撞半径放宽 —— 否则宽 100 会实际变成宽 160，玩家读不出「宽」这个数。
+   * 不按碰撞半径放宽 —— 否则会按碰撞半径把实际宽度放大，玩家读不出「宽」这个数。
    *
    * 结算顺序与 `damageInRadius` 保持一致：相克 → takeDamage → 受击反馈 →
-   * 进化追伤 → 减速 → 击杀回调。三段落点（妖兽 / 神之手 / 游龙）都要覆盖，
-   * 否则会出现「同一掌对神之手无效」这类规则分裂。
+   * 进化追伤 → 减速 → 击杀回调。主循环覆盖妖兽 / 弟子 / 老祖 / 神使；
+   * 神之手 / 游龙在主循环之后单独结算，但不走 `afterDamage` ——
+   * 罡气印记只对四类主目标生效，神之手 / 游龙只吃主伤害。
    */
   private damageInRect(
     x: number, y: number, angle: number, length: number, width: number,
@@ -4451,9 +4506,11 @@ export class GameScene extends Phaser.Scene {
     const reaction = applyElementMark(host.marks, element);
     if (reaction) this.resolveReaction(e, reaction);
 
-    // 引雷印：玩家持有该常驻法术时，任意命中都会叠一层
+    // 引雷印：玩家持有该常驻法术时，任意命中都会叠一层。
+    // 法术叠层同样不刷新引信 —— 火焰漩涡这类每秒 tick 的高频伤害
+    // 否则会把倒计时永久推回满值，让层数永远等不到引爆。
     const thunder = this.player?.getThunderMarkSpell();
-    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder));
+    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder), false);
   }
 
   /**
@@ -4466,7 +4523,7 @@ export class GameScene extends Phaser.Scene {
     const host = target as unknown as { marks?: MarkState };
     if (!host.marks) return;
     const thunder = this.player?.getThunderMarkSpell();
-    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder));
+    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder), false);
   }
 
   /**
@@ -4483,7 +4540,8 @@ export class GameScene extends Phaser.Scene {
    *
    * 普通攻击没有五行，所以它不走 `applyHitMarks`（那里第一行就 `element === 'none'`
    * 返回）—— 印记系统是「五行命中」的产物，而这是升格后的特权。
-   * 只对妖兽生效：人形单位本来就不参与印记（见设计边界）。
+   * 对妖兽 / 弟子 / 老祖 / 神使 / 神之手 / 游龙都生效；
+   * 五行反应仍只对妖兽判定。
    */
   private applyBasicAttackThunderMark(e: MarkTarget): void {
     const spell = this.player?.getThunderMarkSpell();
@@ -4612,9 +4670,9 @@ export class GameScene extends Phaser.Scene {
         // Enemy / Disciple / Ancestor 的 takeDamage 前三参一致
         dead = e.takeDamage(damage);
       }
-      // 青雷：不用 `COLORS.LIGHTNING`（玩家放电的亮黄），否则同屏分不清哪道是引雷炸的
-      this.onEnemyHit(e, COLORS.JADE_LIGHTNING);
-      this.emitFloatText(e.x, e.y - 44, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
+      // 引雷专属爆炸：不再复用通用命中火花换色（那效果在每发弹体上都出现）
+      this.drawThunderBurst(e.x, e.y, 42);
+      this.emitFloatText(e.x, e.y - 48, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
         size: 14, life: 0.8, vy: -40,
       });
       // 非妖兽的死亡由各自 update 循环 / 死亡清理统一处理，避免同一帧二次回调。
@@ -4628,7 +4686,7 @@ export class GameScene extends Phaser.Scene {
     //
     // 代价是这条链**不再天然收敛**：A 引爆清空自己 → 传给 B；B 引爆清空自己 → 传回 A。
     // 两个相邻目标就会以 `thunderDuration`（1.4 秒）的节奏一直互相传下去，直到其中一方死亡。
-    // 这是「允许叠加」的直接后果，不是 bug：单层引爆只有 0.8 系数，读作「引雷在敌群里持续放电」。
+    // 这是「允许叠加」的直接后果，不是 bug：单层引爆基础只有 0.5 系数，读作「引雷在敌群里持续放电」。
     // 传导范围覆盖所有敌人类别；五行反应仍然只挂妖兽。
     const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
     const candidates: { e: MarkTarget; d2: number }[] = [];
@@ -4656,11 +4714,11 @@ export class GameScene extends Phaser.Scene {
    * 引雷印 · 死亡引爆（方案 A）。
    *
    * 目标带着未引爆的层数死去时，层数不会随实体销毁蒸发，而是以死亡点为心
-   * 兑现成一次范围伤害。这解决的是「引信 2 秒 > 杂兵平均寿命」导致层数永远
+   * 兑现成一次范围伤害。这解决的是「引信 1.4 秒 > 杂兵平均寿命」导致层数永远
    * 攒不满的结构性问题 —— 现在杂兵潮也能兑现层数，不必等非死不可的 BOSS。
    *
    * 连锁封顶：本次范围伤害造成的击杀**不再触发第二次死亡引爆**（闸门），
-   * 但仍会照常传导层数给邻近目标，让雷链继续以 2 秒节奏铺开。
+   * 但仍会照常传导层数给邻近目标，让雷链继续以 1.4 秒节奏铺开。
    */
   private detonateThunderOnDeath(e: MarkTarget): void {
     if (this.thunderDeathBlastActive) return;
@@ -4684,13 +4742,7 @@ export class GameScene extends Phaser.Scene {
       this.damageInRadius(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
       this.damageGodHandIfInRange(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
       this.damageWoodDragons(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
-      const ring = this.add.circle(bx, by, 10, COLORS.JADE_LIGHTNING, 0.5)
-        .setStrokeStyle(4, COLORS.WHITE, 0.9);
-      ring.setDepth(WORLD_DEPTH.FX_TOP);
-      this.tweens.add({
-        targets: ring, scale: THUNDER_DEATH_BLAST_RADIUS / 10, alpha: 0,
-        duration: 420, onComplete: () => ring.destroy(),
-      });
+      this.drawThunderBurst(bx, by, THUNDER_DEATH_BLAST_RADIUS);
       this.emitFloatText(bx, by - 40, `引雷殉爆 ×${stacks}`, COLORS.JADE_LIGHTNING, {
         size: 14, life: 0.9, vy: -40,
       });
@@ -5220,7 +5272,8 @@ export class GameScene extends Phaser.Scene {
     // 神使也是「敌人」：击杀回复照算（不走 addKill —— 神使不计入妖兽击杀数）
     this.healOnKill();
     this.envoyRoundKills++;
-    // 每击败一个神使，所有敌人+3防御
+    // 每击败一个神使，当前存活的妖兽 / 弟子 / 老祖 +3 防御；
+    // 新神使在 spawnEnvoy 里按已击杀神使数获得累计防御。
     const allEnemies = [
       ...this.enemies.getChildren() as Enemy[],
       ...this.disciples.getChildren() as Disciple[],
@@ -6363,7 +6416,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 关闭红 / 蓝坊市面板。
    *
-   * **不销毁坊市**：它按自己的寿命继续挂在场上（红 30 s / 蓝 60 s），
+   * **不销毁坊市**：它按自己的寿命继续挂在场上（红 30 s / 蓝 40 s），
    * 只挂 `SHOP_REENTER_CD` 秒的再进入冷却 —— 玩家常会先清完身边的怪再回来，
    * 「离开即没收这次机会」不是代价，是手感事故。
    */
@@ -6439,7 +6492,7 @@ export class GameScene extends Phaser.Scene {
       cx, cy, w, h,
       height: wantedH,
       accent,
-      title: '蓝色坊市',
+      title: '自选坊市',
       subtitle: '熔铸法宝得业 · 业值升阶法术',
       currency: `业值 ${this.stats.karma}`,
       portrait,
@@ -7640,7 +7693,7 @@ export class GameScene extends Phaser.Scene {
     this.showShopArrow(x, y, COLORS.SHOP_BLUE);
 
     const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy - 100, '蓝色坊市现世', {
+    const text = this.add.text(cx, cy - 100, '自选坊市现世', {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '24px',
       color: '#4fc3f7',
@@ -7671,7 +7724,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 收掉「蓝色坊市现世」提示。
+   * 收掉「自选坊市现世」提示。
    *
    * 提示在 ANNOUNCE(150) 层，坊市面板在 OVERLAY(100)：玩家在提示淡出前走进坊市时，
    * 字会压在面板标题上。打开面板时先杀补间再销毁，避免补间继续操作已销毁对象。
@@ -7928,7 +7981,7 @@ export class GameScene extends Phaser.Scene {
     const bonusHp = envoyBonusHp(this.elapsed);
     envoy.maxHp = Math.round(envoy.maxHp + bonusHp);
     envoy.hp = envoy.maxHp;
-    // 每击败一个神使，所有敌人+3防御（当前神使也加）
+    // 新神使按已击杀神使数获得累计防御（场上其它敌人已在死亡时各 +3）
     envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
     // 防御随存活时间成长（每 50 秒 +1）：神使越晚出现越硬
     envoy.defense.defense += defenseBonusAt(this.elapsed);

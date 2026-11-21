@@ -108,7 +108,7 @@ export function enemyHpScale(elapsed: number): number {
   return 1 + elapsed / ENEMY_HP_DOUBLE_SECONDS;
 }
 
-/** 小妖 / 弟子 / 老祖攻击倍率：每 ENEMY_ATK_STEP_SECONDS 秒 ×1.2（阶梯） */
+/** 小妖 / 弟子 / 老祖攻击倍率：每 ENEMY_ATK_STEP_SECONDS 秒 ×1.3（阶梯） */
 export function enemyAtkScale(elapsed: number): number {
   return Math.pow(ENEMY_ATK_STEP_MULT, Math.floor(elapsed / ENEMY_ATK_STEP_SECONDS));
 }
