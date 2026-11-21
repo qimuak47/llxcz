@@ -42,6 +42,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public treasureMoveSpeedBonus = 0;
   /** 法宝提供的每秒生命恢复加成 */
   public treasureHpRegenBonus = 0;
+  /** 法宝提供的普攻雷弹倍率（由 GameScene 在装备变化时写入，初始 1） */
+  public treasureBasicAttackDamageMul = 1;
 
   // ===== 锈蚀（水行神使散弹附加）=====
   // 这些字段原先全部通过 (this as any) 动态挂载，外部无法类型检查，
@@ -793,7 +795,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 磁场转动：无属性雷电伤害+200%
     const magneticBoost = this.magneticBoost ? 4.0 : 1.0;  // 300%加成
     // 普攻雷弹伤害随境界等级成长（见 systems/PlayerGrowth.ts）
+    // 注意：基础 dmg 同时是电弧 / 雷链的输入，那两者不吃雷弹专属倍率，
+    // 因此只在 emit 的弹体伤害上乘，不在这里改 dmg 本身。
     const dmg = this.stats.damage * magneticBoost * levelDamageScale(this.level);
+    const boltDmg = dmg * this.stats.basicAttackDamageMul * this.treasureBasicAttackDamageMul;
     // 电弧：开火瞬间打到目标那一下，是真的伤害（旧版只是装饰）
     const arcDmg = arcDamageOf(dmg, this.level);
     // 雷链：主弹的 60% + 每级固定值（雷链没有任何升级卡能强化，只能靠等级补）
@@ -803,7 +808,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const vx = Math.cos(a) * 420;
       const vy = Math.sin(a) * 420;
       this.scene.events.emit(
-        'player-fire', this.x, this.y, vx, vy, dmg, this.stats.pierce, this.stats.hasChain, chainDmg,
+        'player-fire', this.x, this.y, vx, vy, boltDmg, this.stats.pierce, this.stats.hasChain, chainDmg,
       );
     }
     this.scene.events.emit('player-attack-fx', this.x, this.y, target.x, target.y, arcDmg);

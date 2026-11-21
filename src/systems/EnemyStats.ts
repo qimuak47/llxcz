@@ -9,8 +9,17 @@
  */
 
 // ===== 小妖兽 =====
-/** 生命翻倍周期（秒） */
-export const ENEMY_HP_DOUBLE_SECONDS = 120;
+/** 生命成长周期（秒） */
+export const ENEMY_HP_GROWTH_SECONDS = 120;
+/**
+ * 每个成长周期增加的生命比例（1.2 = +120%）。
+ *
+ * 2026-11-21 从 1.0 提到 **1.2**：实机里 8~10 分钟之后小怪血量跟不上玩家成型后的输出，
+ * 怪潮从「需要走位」退化成「走过去就清空」。周期仍是 120 秒，只把斜率抬高 20%。
+ */
+export const ENEMY_HP_GROWTH_PER_CYCLE = 1.2;
+/** 旧名保留（图鉴 / 外部引用仍可能读到它）：与 `ENEMY_HP_GROWTH_SECONDS` 同值 */
+export const ENEMY_HP_DOUBLE_SECONDS = ENEMY_HP_GROWTH_SECONDS;
 /**
  * 攻击台阶周期（秒）。
  * 小妖 / 门派弟子 / 宗门老祖**共用**这一个节奏（都在 enemyAtkScale 里取），
@@ -103,9 +112,12 @@ export const GOD_HAND_DROP_XP_PER_SECOND = 8;
 
 // ===== 派生函数 =====
 
-/** 小妖兽生命倍率：每 ENEMY_HP_DOUBLE_SECONDS 秒 +100%（连续） */
+/**
+ * 小妖兽生命倍率：每 `ENEMY_HP_GROWTH_SECONDS` 秒 +`ENEMY_HP_GROWTH_PER_CYCLE`（连续）。
+ * 与统领 / 精英的「每 N 秒翻倍」是同一形状，只是斜率可调，方便单独给怪潮加压。
+ */
 export function enemyHpScale(elapsed: number): number {
-  return 1 + elapsed / ENEMY_HP_DOUBLE_SECONDS;
+  return 1 + (elapsed / ENEMY_HP_GROWTH_SECONDS) * ENEMY_HP_GROWTH_PER_CYCLE;
 }
 
 /** 小妖 / 弟子 / 老祖攻击倍率：每 ENEMY_ATK_STEP_SECONDS 秒 ×1.3（阶梯） */

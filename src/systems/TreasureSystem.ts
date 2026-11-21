@@ -29,6 +29,8 @@ export interface TreasureEffect {
   maxHpAdd?: number;
   /** 伤害加成（固定数值） */
   damageAdd?: number;
+  /** 普攻雷弹伤害加成（乘数）。只作用于普攻雷弹，不影响法术与电弧 / 雷链 */
+  basicAttackDamageMul?: number;
   /** 灵力加成（固定数值） */
   spiritAdd?: number;
   /**
@@ -138,8 +140,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
-    desc: '金行法术伤害 +30%，频率 +12%',
-    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } } },
+    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +10%',
+    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.1 },
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
@@ -187,8 +189,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
-    desc: '金行法术伤害 +70%，频率 +30%',
-    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } } },
+    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +25%',
+    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.25 },
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
@@ -203,7 +205,7 @@ export const TREASURE_POOL: Treasure[] = [
   // 天品稀有特效
   {
     id: 't7', name: '灭世雷劫', grade: 'heaven', element: 'none',
-    desc: '稀有：每8秒秒杀小怪，对精英造成80%HP伤害，对BOSS造成20%HP伤害',
+    desc: '稀有：每8秒秒杀小怪，对精英造成80%HP伤害，对BOSS造成12%HP伤害',
     effect: { special: 'armageddon', specialValue: 1500, specialCooldown: 8 },
   },
   {
@@ -380,6 +382,8 @@ export interface TreasurePassiveBonus {
   hpRegen: number;
   damage: number;
   spirit: number;
+  /** 普攻雷弹倍率（乘算叠加，初始 1） */
+  basicAttackDamageMul: number;
 }
 
 /**
@@ -388,7 +392,7 @@ export interface TreasurePassiveBonus {
  */
 export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): TreasurePassiveBonus {
   const total: TreasurePassiveBonus = {
-    moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0,
+    moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
   };
   for (const t of equipped) {
     if (!t) continue;
@@ -399,6 +403,7 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.hpRegenAdd) total.hpRegen += e.hpRegenAdd;
     if (e.damageAdd) total.damage += e.damageAdd;
     if (e.spiritAdd) total.spirit += e.spiritAdd;
+    if (e.basicAttackDamageMul) total.basicAttackDamageMul *= e.basicAttackDamageMul;
   }
   return total;
 }

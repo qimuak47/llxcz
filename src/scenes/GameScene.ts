@@ -112,16 +112,28 @@ const FINAL_ENVOY_HP = 15000;
 const BOSS_DEATH_BURST_BASE = 50;
 /** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
 const BOSS_DEATH_BURST_TIME_MUL = 0.3;
-/** 灭世雷劫对 BOSS 的最大生命百分比（描述承诺 20%，此前漏实现） */
-const ARMAGEDDON_BOSS_RATIO = 0.2;
+/**
+ * 灭世雷劫对 BOSS 的最大生命百分比。
+ * 0.2 → **0.12**（2026-11-21）：一发 20% 让「打 Boss」变成一个纯计时问题，
+ * 玩家构筑的价值被这件法宝吞掉。12% 仍明显强于常规输出，但需要配合。
+ */
+const ARMAGEDDON_BOSS_RATIO = 0.12;
 /** 火焰漩涡（商店火行）每秒伤害相对火球面板伤害的系数 */
 const VORTEX_DPS_RATIO = 1.2;
 /**
- * 引雷印「死亡引爆」半径（像素）：取传导半径的 60%。
- * 目标带着未引爆的层数死去时，把层数在这范围内兑现成一次范围伤害；
+ * 引雷印「死亡殉爆」的伤害系数：伤害 = 定时引爆公式 × 该系数。
+ * 0.5 → 0.3（2026-11-21）：殉爆覆盖一整片，且能与定时引爆、传导同时结算，
+ * 是引雷印在统计里占比过高的主要来源。
+ */
+const THUNDER_DEATH_BLAST_DAMAGE_MUL = 0.3;
+/**
+ * 引雷印「死亡殉爆」半径相对传导半径的比例。
+ * 0.6 → 0.42（削弱 30%）：195 px → 136 px。
  * 小于传导半径是为了避免一次死亡把整屏清空。
  */
-const THUNDER_DEATH_BLAST_RADIUS = Math.round(MARK_TUNING.thunderChainRadius * 0.6);
+const THUNDER_DEATH_BLAST_RATIO = 0.42;
+/** 引雷印「死亡引爆」半径（像素）：传导半径 × 上面的比例 */
+const THUNDER_DEATH_BLAST_RADIUS = Math.round(MARK_TUNING.thunderChainRadius * THUNDER_DEATH_BLAST_RATIO);
 /** 千机飞刃的搜索半径（像素）：超出这个距离就不选它当目标 */
 const VOLLEY_SEARCH_RADIUS = 520;
 /**
@@ -135,6 +147,13 @@ const PROJECTILE_CULL_MARGIN = 300;
 const TOAD_DEATH_CLOUD_RANGE = 150;
 const TOAD_DEATH_POISON_RATIO = 0.02;
 const TOAD_DEATH_POISON_SECONDS = 5;
+/**
+ * 先天灵宝「斩阎罗」每次劈砍削掉的敌人生命上限比例。
+ * 0.07 → **0.10**（2026-11-21）：削上限是它唯一不可替代的地方（对 BOSS 也生效），
+ * 7% 需要劈 14 刀才砍半，实战里读不出「宝刀」的手感。
+ * 注意它削的是**上限**，不是当前血量 —— 只有「当前血量被上限压下来」那段才计入伤害统计。
+ */
+const ZHAN_YAN_LUO_MAXHP_CUT = 0.1;
 /**
  * 先天灵宝「斩阎罗」的攻击半径（像素）。
  * 判定与刀光动画共用这一个值：改半径时月牙刀光、残影、火星按同比例放大，
@@ -4730,10 +4749,9 @@ export class GameScene extends Phaser.Scene {
     // 先清印记再结算，避免同一次死亡在别的入口被重复引爆
     e.marks!.thunder = null;
     const base = this.player?.stats.damage ?? 20;
-    // 与 1.4 秒定时引爆共用同一条公式：基础伤害 × 每层倍率 × 层数（殉爆另乘 0.5）。
+    // 与 1.4 秒定时引爆共用同一条公式：基础伤害 × 每层倍率 × 层数（殉爆另乘 `THUNDER_DEATH_BLAST_DAMAGE_MUL`）。
     // 范围伤害里 damageInRadius 会逐目标乘五行相克，这里不预先乘。
-    // 殉爆按定时引爆的一半结算：它额外覆盖一整片，不能与单体引爆等价。
-    const damage = base * (spell.damageMul ?? 0.5) * stacks * 0.5;
+    const damage = base * (spell.damageMul ?? 0.4) * stacks * THUNDER_DEATH_BLAST_DAMAGE_MUL;
     const bx = e.x;
     const by = e.y;
     const prevTag = damageStats.setTag('spell', spell.id, spell.name);
@@ -5820,7 +5838,7 @@ export class GameScene extends Phaser.Scene {
           if (d >= range) continue;
           this.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
           if (e.kind === 'boss') {
-            // 描述里的「对BOSS造成20%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
+            // 描述里的「对BOSS造成12%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
             const dead = e.takeDamage(e.maxHp * ARMAGEDDON_BOSS_RATIO, false, true);
             this.onEnemyHit(e, COLORS.DANGER);
             if (dead) this.onEnemyDeath(e);
@@ -6107,6 +6125,8 @@ export class GameScene extends Phaser.Scene {
     }
     // 生命恢复加成
     this.player.treasureHpRegenBonus = bonus.hpRegen;
+    // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
+    this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
   }
 
   /**
@@ -6243,7 +6263,7 @@ export class GameScene extends Phaser.Scene {
                 // 削上限本身不是伤害：只有「当前血量被上限压下来」的那一段才算输出。
                 // 取值必须在改 maxHp **之前**，否则算出来永远是 0。
                 const hpBeforeCut = e.hp;
-                e.maxHp -= e.maxHp * 0.07;
+                e.maxHp -= e.maxHp * ZHAN_YAN_LUO_MAXHP_CUT;
                 if (e.hp > e.maxHp) e.hp = e.maxHp;
                 damageStats.recordDealt(hpBeforeCut - e.hp, 'spirit', entity.id, entity.name);
                 const dead = e.takeDamage(this.stats.damage * 60);  // 60倍无属性伤害
@@ -8692,13 +8712,18 @@ export class GameScene extends Phaser.Scene {
     // 沧溟引潮：站在场内按层数节奏驱散 debuff（基础机制，不需要进化）
     this.updatePullFieldDispel(dt);
 
-    // 更新灵石
+    // 更新灵石。**倒序遍历**：贴脸必收会当场销毁并移出组，
+    // 正序循环在 `setActive(false)` 之外还会跳过后继元素。
+    // 超过软上限时全部强制吸附，快速回落到上限内（经验不会损失）。
     const gems = this.gems.getChildren() as XPGem[];
-    // 灵石超过软上限时全部强制吸附，快速回落到上限内（经验不会损失）
     const gemsOverCap = gems.length > GEM_SOFT_CAP;
-    for (const g of gems) {
+    for (let i = gems.length - 1; i >= 0; i--) {
+      const g = gems[i];
+      if (!g.active) continue;
       if (gemsOverCap) g.forceAttract();
-      g.update(dt, this.player.x, this.player.y, this.stats.pickupRange);
+      if (g.update(dt, this.player.x, this.player.y, this.stats.pickupRange)) {
+        this.collectGem(g);
+      }
     }
 
     // 命中火花推进与回收

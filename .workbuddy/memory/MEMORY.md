@@ -1,10 +1,7 @@
 # 项目长期约定（llxcz / 老雷幸存者）
 
 ## 验证（用户要求：快，不做全量回归）
-小改 = `tsc --noEmit` + 一条靶向脚本。
-- **A 道**（约 1 s，不开浏览器）：`npx esbuild .verify-x.ts --bundle --platform=node --format=cjs --outfile=.verify-tmp.cjs && node .verify-tmp.cjs && rm .verify-tmp.cjs`。可直连 `SpellConstants / EnvoyTuning / SpellRuntime / MarkSystem / UpgradeSystem / DefenseSystem`。
-- **B 道**（必须有引擎）：`scripts/probe-harness.mjs`。`openGame` ≈ 23 s（`GameScene.create` 20 s 烘底图）→ 一批只开一次，断言 + 截图同 session；dev server 整批只启一次。
-- 截图只在视觉本身是交付物时拍，先写判据；拍前 `__P.clearAnnouncements()`。
+小改 = `tsc --noEmit` + 一条靶向脚本。**A 道**（1 s，不开浏览器）esbuild 打包 `.verify-x.ts` → node，`SpellConstants/EnvoyTuning/SpellRuntime/MarkSystem/UpgradeSystem` 可直连；**B 道**（必须引擎）`scripts/probe-harness.mjs`，`openGame` ≈ 23 s → 一批只开一次、dev server 只启一次。截图只在视觉是交付物时拍，先写判据，拍前 `clearAnnouncements()`。
 
 ## 交付
 `npm run pack`（**PowerShell**；Bash 下小写 `d:\` 触发 Vite 大小写错误）→ `dist/老雷幸存者-<版本>-<时间戳>.html`；版本号唯一 `src/version.ts`。
@@ -38,8 +35,9 @@ CRLF：`GameScene / ArenaScene / SpellProjectile / UpgradeSystem / Player / Code
 - 坊市：红/蓝「离开」不销毁，挂 `SHOP_REENTER_CD = 2`；关闭唯一 `closeSpecialShop`；升阶费唯一 `spellUpgradeCost`，升阶必须同步 `takenUpgrades`、不调 `player.onUpgrade()`。
 - 数值来源：初始值只在 `createInitialStats`（18 / 275 / `defenseAdd: 1`）；掉落唯一 `TREASURE_DROP`；剑灵 `getSpellInterval` 对 `summon+evolved` 锁 12 秒，寿命 30 秒（> 间隔 ⇒ 常驻满员）。
 - 沧溟引潮（`shop_water4`，**改名不改 id**）：净化基础化，间隔 `pullDispelIntervalFor`（4 − 0.5×(层−1)，下限 0.5）；进化 = 落地按人数爆发 `500 + n×100`（绝对值，**数量结算前数**）。
-- 引雷印：`thunderDuration = 2`；传导不排除已挂印（叠层 + 刷新计时），两个相邻目标会以 2 秒节奏永久互传 —— 显式接受。
+- 引雷印：`thunderDuration = 1.4`；每层 0.4；传导不排除已挂印（叠层+刷新），两点间会永久互传；带印目标死亡在 136 px（325×0.42）殉爆、伤害 ×0.3。三条链同时跑是它占比过高的原因。
 - 巨门化暗：魔免两池 —— `magicImmuneTimer`（+0.2/杀、上限 10）与 `darkHitImmuneTimer`（命中神使/神之手 +1 秒、**只一层**）；getter 取并集。
+- 灵石：吸附必须带**贴脸必收**距离兜底（`GEM_COLLECT_RADIUS = 22`）。只靠 physics.overlap 时，一帧位移 > 判定圈直径会穿透 → 方向反转 → 在玩家两侧来回跳（「一圈灵石疯狂旋转」）；速度上限 720，`setCircle` 也要 `0.5 − r` 回正。
 - 暂停两套：`PanelFrame.pauseScene` 走 `scene.pause('Game')`（`paused` 不置位）；ESC/三选一/坊市走 `pauseForOverlay`。UIScene 判暂停必须两者都看（爆种 CD 曾因此偷跑）。
 
 ## 美术

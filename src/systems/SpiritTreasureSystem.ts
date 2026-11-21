@@ -24,7 +24,7 @@ export const SPIRIT_TREASURE_POOL: SpiritTreasure[] = [
   {
     id: 'zhan_yan_luo',
     name: '斩阎罗',
-    desc: '老雷头最爱の宝刀，劈砍减少敌人7%hp上限，并造成高额伤害',
+    desc: '老雷头最爱の宝刀，劈砍减少敌人10%hp上限，并造成高额伤害',
     price: 200,
   },
   {

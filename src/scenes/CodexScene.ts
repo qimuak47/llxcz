@@ -27,7 +27,7 @@ import { RUST_DEBUFF } from '../systems/DebuffSystem';
 import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WOOD_DRAGON_STATS, woodDragonStats, dragonPreviewTexture } from '../entities/WoodDragon';
 import {
-  ENEMY_HP_DOUBLE_SECONDS, ENEMY_ATK_STEP_SECONDS, ENEMY_ATK_STEP_MULT,
+  ENEMY_HP_GROWTH_SECONDS, ENEMY_HP_GROWTH_PER_CYCLE, ENEMY_ATK_STEP_SECONDS, ENEMY_ATK_STEP_MULT,
   SPEED_STEP_SECONDS, SPEED_STEP_ADD, DEFENSE_STEP_SECONDS, DEFENSE_STEP_ADD,
   BOSS_HP_DOUBLE_SECONDS, ELITE_HP_DOUBLE_SECONDS,
   TRIBULATION_SCALE_STEP_SECONDS, TRIBULATION_SCALE_STEP, TRIBULATION_EXTRA_HP_STEP, ENVOY_ATK_SCALE_STEP,
@@ -163,7 +163,7 @@ export class CodexScene extends Phaser.Scene {
         drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（每个 ${def.xp} 经验）`,
         growth: isBoss
           ? `生命每 ${BOSS_HP_DOUBLE_SECONDS} 秒翻倍；移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}（攻击 / 防御不成长）`
-          : `生命每 ${ENEMY_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+          : `生命每 ${ENEMY_HP_GROWTH_SECONDS} 秒 +${pct(ENEMY_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
             + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
         details: [
           `种类：${this.getEnemyName(kind)}`,

@@ -282,24 +282,23 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
     }
 
-    // 攻击：起手与冲撞期间不发石柱 —— 它把整个身体当武器，没有第三只手结印。
-    // 计时器也一并暂停，否则蓄力 2 秒后会在冲撞结束的一瞬间补一发。
-    if (this.crushPhase === 'idle') {
-      this.attackTimer -= dt;
-      const interval = this.currentAttackInterval();
-      // 金行副攻击：主攻击间隔的**正中间**补一对并排长枪。
-      // 先判后打（`secondaryFired`）而不是「每当倒计时经过中点就打」——
-      // 掉帧时倒计时会一次跨过中点，判断会不会漏是一回事，补三发是另一回事。
-      if (this.element === 'metal' && !this.secondaryFired
-        && this.attackTimer <= interval * ENVOY_METAL_SPEAR.triggerAtRatio) {
-        this.secondaryFired = true;
-        this.fireSpearPair(targetX, targetY);
-      }
-      if (this.attackTimer <= 0) {
-        this.attackTimer = interval;
-        this.secondaryFired = false;
-        this.fireAttack(targetX, targetY);
-      }
+    // 攻击：**冲撞期间也照常施法**（2026-11-21 起）。
+    // 旧版把 attackTimer 一起停掉，理由是「它把整个身体当武器」；
+    // 实机读感是「泰山压顶」只剩位移，缺少石柱的连段压力 —— 冲撞锁的是身体，不是术法。
+    this.attackTimer -= dt;
+    const interval = this.currentAttackInterval();
+    // 金行副攻击：主攻击间隔的**正中间**补一对并排长枪。
+    // 先判后打（`secondaryFired`）而不是「每当倒计时经过中点就打」——
+    // 掉帧时倒计时会一次跨过中点，判断会不会漏是一回事，补三发是另一回事。
+    if (this.element === 'metal' && !this.secondaryFired
+      && this.attackTimer <= interval * ENVOY_METAL_SPEAR.triggerAtRatio) {
+      this.secondaryFired = true;
+      this.fireSpearPair(targetX, targetY);
+    }
+    if (this.attackTimer <= 0) {
+      this.attackTimer = interval;
+      this.secondaryFired = false;
+      this.fireAttack(targetX, targetY);
     }
 
     if (this.hitFlash > 0) this.hitFlash -= dt;

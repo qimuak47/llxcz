@@ -12,6 +12,8 @@ export type UpgradeRarity = 'common' | 'rare' | 'epic';
 export interface UpgradeEffect {
   /** 伤害加成（乘数，1.2 = +20%） */
   damageMul?: number;
+  /** 普攻雷弹伤害加成（乘数）。只作用于雷弹本体，不进电弧 / 雷链 / 法术 */
+  basicAttackDamageMul?: number;
   /** 攻速加成（乘数） */
   attackSpeedMul?: number;
   /** 移速加成（乘数，特殊三选一用） */
@@ -189,6 +191,12 @@ export const UPGRADE_POOL: Upgrade[] = [
     id: 'regen1', name: '生生不息', desc: '每秒恢复 8 点生命',
     rarity: 'rare', maxStacks: 5,
     effect: { hpRegenAdd: 8 },
+  },
+  {
+    // 只放大普攻打出的那颗雷弹；电弧 / 雷链是独立结算，不吃这张卡。
+    id: 'fist1', name: '拳头强化', desc: '普攻雷弹伤害 +20%',
+    rarity: 'rare', maxStacks: 5,
+    effect: { basicAttackDamageMul: 1.2 },
   },
   {
     id: 'move1', name: '御风而行', desc: '移动速度 +20',
@@ -461,11 +469,12 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_metal4', element: 'wood', name: '引雷印',
       trigger: 'passive', type: 'thunderMark',
-      // 每层引爆倍率（× 玩家基础伤害）。1 级基础 0.5；叠层与进化会改写 damageMul，
-      // 因此实际倍率必须读当前法术实例，不能用 0.5 × 层数直接推算。
+      // 每层引爆倍率（× 玩家基础伤害）。1 级基础 0.4；叠层与进化会改写 damageMul，
+      // 因此实际倍率必须读当前法术实例，不能用 0.4 × 层数直接推算。
       // 进化还额外打开「普通攻击也叠层」，且普攻叠层**不刷新**引爆倒计时。
-      // 0.8 → 0.5：配合殉爆减半与 1.4 秒引信，避免单体引爆压过其它法术。
-      damageMul: 0.5,
+      // 0.8 → 0.5 → 0.4：引雷印在伤害统计里长期占比过高（定时引爆 + 死亡殉爆 + 传导三条链
+      // 同时在跑），把单体倍率压回 0.4、殉爆另压到 0.3。
+      damageMul: 0.4,
       desc: '任意法术命中叠1层引雷（上限5层），1.4秒后按层数引爆并传导给附近1名敌人；进化后普攻可叠层，上限12层',
     } },
   },
@@ -549,6 +558,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
 /** 玩家运行时属性（受升级影响） */
 export interface PlayerStats {
   damage: number;
+  /** 普攻雷弹独立倍率（升级卡提供，初始 1） */
+  basicAttackDamageMul: number;
   attackSpeed: number;     // 每秒攻击次数
   moveSpeed: number;
   maxHp: number;
@@ -584,6 +595,7 @@ export interface PlayerStats {
 export function createInitialStats(): PlayerStats {
   return {
     damage: 18,           // 20 → 18（开局容错）
+    basicAttackDamageMul: 1,
     attackSpeed: 1.5,
     moveSpeed: 165,       // 150 → 165（走位余量，贴身战更从容）
     maxHp: 275,           // 200 → 275（+75，前期不被两下带走）
@@ -624,6 +636,7 @@ function scaleSpellValue(spell: SpellDef, factor: number): void {
 export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
   const e = upgrade.effect;
   if (e.damageMul) stats.damage *= e.damageMul;
+  if (e.basicAttackDamageMul) stats.basicAttackDamageMul *= e.basicAttackDamageMul;
   if (e.attackSpeedMul) stats.attackSpeed *= e.attackSpeedMul;
   if (e.moveSpeedMul) stats.moveSpeed *= e.moveSpeedMul;
   if (e.moveSpeedAdd) stats.moveSpeed += e.moveSpeedAdd;
