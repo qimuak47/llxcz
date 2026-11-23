@@ -51,7 +51,7 @@ import { checkSynthesizable, executeSynthesis, RECIPES, Recipe } from '../system
 import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
-import { damageStats } from '../systems/DamageStats';
+import { damageStats, DamageSnapshot } from '../systems/DamageStats';
 import {
   levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION,
 } from '../systems/PlayerGrowth';
@@ -75,6 +75,8 @@ import {
   createUpgradeCard as buildUpgradeCard, createUpgradeRow, confirmUpgradeCard as playCardConfirm,
 } from '../ui/UpgradeCard';
 import { createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle } from '../ui/ShopPanel';
+import { showEventBanner } from '../ui/EventBanner';
+import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
 import { glyphTexture } from '../ui/Glyphs';
 import { wrapByChars, COIN_NAME } from '../utils/format';
 
@@ -338,7 +340,8 @@ interface FireTalisman {
  * 每帧按玩家当前位置重算角度与落点（见 updateShopArrows）。
  */
 interface ShopArrow {
-  gfx: Phaser.GameObjects.Graphics;
+  /** 烘焙纹理的箭头句柄（运行时只动 transform） */
+  handle: ShopArrowHandle;
   /** 指向的目标（坊市坐标） */
   shopX: number;
   shopY: number;
@@ -604,6 +607,9 @@ export class GameScene extends Phaser.Scene {
   private godHandKills = 0;
   /** 最终阶段状态 */
   private finalPhase: 'none' | 'finalBattle' | 'victory' = 'none';
+  /** 死战 BUFF：最终战累计秒数与已叠层数（每 5 秒 +0.1 伤害） */
+  private deathStrifeTime = 0;
+  private deathStrifeStacks = 0;
 
   // ===== 升级 UI =====
   private upgradeOverlay?: Phaser.GameObjects.Container;
@@ -682,6 +688,8 @@ export class GameScene extends Phaser.Scene {
     this.magicDesolation = false;
     this.godHandKills = 0;
     this.finalPhase = 'none';
+    this.deathStrifeTime = 0;
+    this.deathStrifeStacks = 0;
     this.synthesisTimer = 3;
     this.killHealPending = 0;
     this.killHealFxAt = 0;
@@ -771,7 +779,7 @@ export class GameScene extends Phaser.Scene {
       for (const t of this.fireTalismans) t.gfx?.destroy();
       this.fireTalismans.length = 0;
       // 指引箭头是 Graphics，主动销毁一次更保险（场景销毁顺序不一定覆盖）
-      for (const a of this.shopArrows) a.gfx?.destroy();
+      for (const a of this.shopArrows) a.handle.destroy();
       this.shopArrows.length = 0;
       // 地面场域与召唤物：主动销毁，避免重开一局后拿着已销毁的显示对象
       for (const p of this.frostPatches) p.destroy();
@@ -5334,22 +5342,8 @@ export class GameScene extends Phaser.Scene {
     if (this.envoyRoundKills >= ENVOYS_PER_ROUND) {
       // 5个神使都击败，下一次天劫召唤神之手
       const { cx, cy } = this.getCameraCenter();
-      const text = this.add.text(cx, cy - 80,
-        '五行使者已陨 · 下次天劫神之手降临', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '24px',
-          color: '#ff5252',
-          fontStyle: 'bold',
-          stroke: '#000',
-          strokeThickness: 5,
-        }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      this.tweens.add({
-        targets: text,
-        alpha: 1,
-        duration: 400,
-        yoyo: true,
-        hold: 2000,
-        onComplete: () => text.destroy(),
+      showEventBanner(this, {
+        title: '神之手降临', subtitle: '五行齐发，天劫终章', color: COLORS.DANGER, yOffset: 80,
       });
       // 重置天劫倒计时，下次触发神之手
       this.tribulationTimer = this.getTribulationInterval();
@@ -5429,16 +5423,9 @@ export class GameScene extends Phaser.Scene {
       }
       // 同时改变相机背景色为深色
       this.cameras.main.setBackgroundColor('#0a0a1a');
-      const text = this.add.text(cx, cy - 80,
-        '⚡ 末法时代降临 · 敌人魔化 ⚡', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '32px',
-          color: '#ff5252',
-          fontStyle: 'bold',
-          stroke: '#000',
-          strokeThickness: 6,
-        }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      this.tweens.add({ targets: text, alpha: 1, duration: 500, yoyo: true, hold: 2000, onComplete: () => text.destroy() });
+      showEventBanner(this, {
+        title: '末法时代降临 · 敌人魔化', subtitle: '妖邪沾染魔气，谨慎应对', color: COLORS.DANGER, yOffset: 80,
+      });
       this.tribulationTimer = this.getTribulationInterval();
       this.time.delayedCall(2500, () => this.showTribulationReward());
       // 在神之手死亡位置生成特殊坊市入口（持续30秒）+ 旁边并排一个普通坊市
@@ -5452,16 +5439,11 @@ export class GameScene extends Phaser.Scene {
     } else if (this.godHandKills === 2) {
       // 第二个神之手被击杀：停止所有刷新 + 特殊坊市 + 独立最终波
       this.finalPhase = 'finalBattle';
-      const text = this.add.text(cx, cy - 80,
-        '⚡ 末法终章 · 最终决战 ⚡', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '32px',
-          color: '#ffd54f',
-          fontStyle: 'bold',
-          stroke: '#000',
-          strokeThickness: 6,
-        }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      this.tweens.add({ targets: text, alpha: 1, duration: 500, yoyo: true, hold: 2000, onComplete: () => text.destroy() });
+      this.deathStrifeTime = 0;
+      this.deathStrifeStacks = 0;
+      showEventBanner(this, {
+        title: '末法终章 · 最终决战', subtitle: '五行齐至，了结此局', color: COLORS.TEXT_GOLD, yOffset: 80,
+      });
       // 在神之手死亡位置生成特殊坊市入口（持续30秒）+ 旁边并排一个普通坊市
       this.time.delayedCall(3000, () => {
         const specialShop = new Shop(this, gh.x, gh.y, true);
@@ -5506,6 +5488,7 @@ export class GameScene extends Phaser.Scene {
         this.godHand = new GodHand(this, x, y, hp);
         this.godHand.magicDesolation = this.magicDesolation;
         this.godHand.damage = Math.round(this.godHand.damage * timeScale);
+        this.godHand.finalBattleDamageMul = 1 + this.deathStrifeStacks * 0.1;
         this.godHand.elementReduction = FINAL_GOD_HAND_ELEMENT_REDUCTION;
       });
     } else if (this.godHandKills >= 3) {
@@ -5521,7 +5504,7 @@ export class GameScene extends Phaser.Scene {
     SaveSystem.addStats({ totalKills: this.kills, totalRuns: 1, totalGems: this.gemsCollected });
     SaveSystem.updateBest(this.level, this.elapsed);
     // 快照在停场景之前取：scene.start 会 shutdown GameScene，单例随后被禁用
-    const damage = damageStats.snapshot();
+    const damage = this.snapshotDamageWithLevels();
     this.time.delayedCall(1500, () => {
       this.scene.stop('UI');
       this.scene.start('GameOver', {
@@ -5653,20 +5636,10 @@ export class GameScene extends Phaser.Scene {
     const mask = this.add.rectangle(cx, cy, w, h, COLORS.BLACK, 0.8);
 
     // 标题
-    const title = this.add.text(cx, cy - 180, '⚡ 天劫馈赠 · 仙法抉择 ⚡', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '32px',
-      color: '#ffd54f',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 5,
-    }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
+    showEventBanner(this, {
+      title: '天劫馈赠 · 仙法抉择', subtitle: '神使陨落，天道降下仙法秘卷', color: COLORS.TEXT_GOLD, yOffset: 180,
+    });
 
-    const subtitle = this.add.text(cx, cy - 135, '神使陨落，天道降下仙法秘卷', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '15px',
-      color: '#b0bec5',
-    }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
     // 生成三个特殊法术
     const tribulationUpgrades = this.rollTribulationUpgrades();
@@ -5682,7 +5655,7 @@ export class GameScene extends Phaser.Scene {
       return { upgrade: upg, card };
     });
 
-    this.upgradeOverlay = this.add.container(0, 0, [mask, title, subtitle, ...cards.map(c => c.card)]);
+    this.upgradeOverlay = this.add.container(0, 0, [mask, ...cards.map(c => c.card)]);
     this.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
 
     for (const choice of cards) {
@@ -7162,6 +7135,15 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 获取相机视野中心（世界坐标），用于 UI 定位 */
+  /** 取伤害快照并补上法术等级（等级唯一来源 spellStacks，UI 不另存一份） */
+  private snapshotDamageWithLevels(): DamageSnapshot {
+    const snap = damageStats.snapshot();
+    for (const d of snap.details.spell) {
+      d.level = this.stats.spellStacks[d.key];
+    }
+    return snap;
+  }
+
   private getCameraCenter(): { cx: number; cy: number; w: number; h: number } {
     const cam = this.cameras.main;
     return {
@@ -7357,7 +7339,7 @@ export class GameScene extends Phaser.Scene {
     SaveSystem.updateBest(this.level, this.elapsed);
 
     // 快照在停场景之前取：scene.start 会 shutdown GameScene，单例随后被禁用
-    const damage = damageStats.snapshot();
+    const damage = this.snapshotDamageWithLevels();
 
     // 延迟跳转结算
     this.time.delayedCall(1200, () => {
@@ -7501,11 +7483,9 @@ export class GameScene extends Phaser.Scene {
    * 旧实现把坐标算死再闪 5 秒，玩家一走箭头就留在原地 —— 这是本次要修的核心。
    */
   private showShopArrow(shopX: number, shopY: number, color: number): void {
-    const gfx = this.add.graphics();
-    // 与旧版同一层（UI_DEPTH.GUIDE = 50）：世界层顶部，压过所有实体与常规特效
-    gfx.setDepth(UI_DEPTH.GUIDE);
     this.shopArrows.push({
-      gfx, shopX, shopY, color,
+      handle: createShopArrow(this, color),
+      shopX, shopY, color,
       life: SHOP_ARROW_SECONDS,
       t: 0,
     });
@@ -7520,7 +7500,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = this.shopArrows.length - 1; i >= 0; i--) {
       const a = this.shopArrows[i];
       if (Math.hypot(a.shopX - x, a.shopY - y) < 8) {
-        a.gfx.destroy();
+        a.handle.destroy();
         this.shopArrows.splice(i, 1);
       }
     }
@@ -7549,100 +7529,38 @@ export class GameScene extends Phaser.Scene {
         if (Math.hypot(s.x - a.shopX, s.y - a.shopY) < 8) { targetAlive = true; break; }
       }
       if (!targetAlive) {
-        a.gfx.destroy();
+        a.handle.destroy();
         this.shopArrows.splice(i, 1);
         continue;
       }
       a.life -= dt;
       if (a.life <= 0) {
-        a.gfx.destroy();
+        a.handle.destroy();
         this.shopArrows.splice(i, 1);
         continue;
       }
       a.t += dt;
-      this.paintShopArrow(a);
+      this.updateShopArrowTransform(a);
     }
   }
 
-  /** 画一枚箭头（朝外）+ 两道尾迹；整体随剩余时间呼吸与淡出 */
-  private paintShopArrow(a: ShopArrow): void {
-    const g = a.gfx;
-    g.clear();
-
+  /** 只更新箭头的 transform（纹理已烘焙，不再每帧 clear 重绘） */
+  private updateShopArrowTransform(a: ShopArrow): void {
     const dx = a.shopX - this.player.x;
     const dy = a.shopY - this.player.y;
     const dist = Math.hypot(dx, dy);
-    // 已经站在坊市判定圈里：不再指方向（否则箭头会从脚下穿出去）
-    if (dist < 70) return;
-
+    // 已经站在坊市判定圈里：透明度归零（不再指方向）
+    if (dist < 70) {
+      a.handle.root.setAlpha(0);
+      return;
+    }
     const ang = Math.atan2(dy, dx);
-    const cos = Math.cos(ang);
-    const sin = Math.sin(ang);
-    // 固定 180；但坊市离得比 180 还近时收在两者之间，避免"指过头"
+    // 固定 180；坊市更近时收在两者之间，避免"指过头"
     const r = Math.min(SHOP_ARROW_RADIUS, dist - 50);
-    const px = this.player.x + cos * r;
-    const py = this.player.y + sin * r;
-
     const fade = a.life < SHOP_ARROW_FADE ? a.life / SHOP_ARROW_FADE : 1;
     // 呼吸而非硬闪：0.78~1.0 之间正弦脉动，约 1.15Hz
     const pulse = 0.78 + 0.22 * Math.sin(a.t * 7.2);
-    const alpha = fade * pulse;
-
-    // ---- 尾迹：两道逐渐变淡的折线，读出"往这个方向走" ----
-    const nx = -sin;
-    const ny = cos;
-    for (let k = 2; k >= 1; k--) {
-      const back = r - 26 - k * 18;
-      if (back <= 6) continue;
-      const bx = this.player.x + cos * back;
-      const by = this.player.y + sin * back;
-      const spread = 13 - k * 2;
-      const len = 12 - k * 3;
-      g.lineStyle(3.2 - k * 0.5, a.color, alpha * (0.42 - k * 0.12));
-      g.beginPath();
-      g.moveTo(bx + nx * spread, by + ny * spread);
-      g.lineTo(bx + cos * len, by + sin * len);
-      g.lineTo(bx - nx * spread, by - ny * spread);
-      g.strokePath();
-    }
-
-    // ---- 箭头主体：五边形（尾端内凹），先墨线再填色，纸底上才立得住 ----
-    const tipX = px + cos * 24, tipY = py + sin * 24;
-    const lx = px - cos * 14 + nx * 15, ly = py - sin * 14 + ny * 15;
-    const rx = px - cos * 14 - nx * 15, ry = py - sin * 14 - ny * 15;
-    const notchX = px - cos * 5, notchY = py - sin * 5;
-
-    // 外发光：同形状放大一圈的低透明度底，避免纯色块压在宣纸上发闷
-    g.fillStyle(a.color, alpha * 0.22);
-    g.fillPoints([
-      { x: px + cos * 32, y: py + sin * 32 },
-      { x: px - cos * 20 + nx * 21, y: py - sin * 20 + ny * 21 },
-      { x: px - cos * 20 - nx * 21, y: py - sin * 20 - ny * 21 },
-    ], true);
-
-    g.fillStyle(0x1a1208, alpha * 0.55);
-    g.fillPoints([
-      { x: tipX + cos * 2.4, y: tipY + sin * 2.4 },
-      { x: lx + nx * 2.4, y: ly + ny * 2.4 },
-      { x: rx - nx * 2.4, y: ry - ny * 2.4 },
-      { x: notchX, y: notchY },
-    ], true);
-
-    g.fillStyle(a.color, alpha);
-    g.fillPoints([
-      { x: tipX, y: tipY },
-      { x: lx, y: ly },
-      { x: notchX, y: notchY },
-      { x: rx, y: ry },
-    ], true);
-
-    // 高光：靠尾端的一小片亮色，让箭头有厚度
-    g.fillStyle(COLORS.WHITE, alpha * 0.35);
-    g.fillPoints([
-      { x: tipX, y: tipY },
-      { x: lx, y: ly },
-      { x: px + nx * 4 - cos * 6, y: py + ny * 4 - sin * 6 },
-    ], true);
+    a.handle.update(this.player.x, this.player.y, ang, r, dist, fade * pulse, a.t);
   }
 
   /**
@@ -8016,27 +7934,10 @@ export class GameScene extends Phaser.Scene {
 
     // 神使入场提示
     const { cx, cy } = this.getCameraCenter();
-    const elemColorStr = '#' + ELEMENT_COLORS[element].toString(16).padStart(6, '0');
-    const titleText = this.add.text(cx, cy - 60,
-      `⚡ 天劫降临 · ${ELEMENT_NAMES[element]}行神使 ⚡`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '36px',
-        color: elemColorStr,
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 6,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const nameText = this.add.text(cx, cy,
-      envoy.name, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '24px',
-        color: '#ffffff',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.tweens.add({ targets: titleText, alpha: 1, duration: 400, yoyo: true, hold: 1800, onComplete: () => titleText.destroy() });
-    this.tweens.add({ targets: nameText, alpha: 1, duration: 400, yoyo: true, hold: 1800, onComplete: () => nameText.destroy() });
+    showEventBanner(this, {
+      title: `天劫降临 · ${ELEMENT_NAMES[element]}行神使`,
+      subtitle: envoy.name, color: ELEMENT_COLORS[element], yOffset: 60,
+    });
 
     this.events.emit('envoy-spawn', { name: envoy.name, hp: envoy.hp, maxHp: envoy.maxHp, element });
     this.cameras.main.shake(400, 0.015);
@@ -8062,26 +7963,9 @@ export class GameScene extends Phaser.Scene {
 
     // 神之手入场提示
     const { cx, cy } = this.getCameraCenter();
-    const titleText = this.add.text(cx, cy - 80,
-      '⚡⚡ 神之手降临 ⚡⚡', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '42px',
-        color: '#ff5252',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 7,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const nameText = this.add.text(cx, cy - 20,
-      '五行齐发，天劫终章', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '22px',
-        color: '#ffd54f',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.tweens.add({ targets: titleText, alpha: 1, duration: 500, yoyo: true, hold: 2000, onComplete: () => titleText.destroy() });
-    this.tweens.add({ targets: nameText, alpha: 1, duration: 500, yoyo: true, hold: 2000, onComplete: () => nameText.destroy() });
+    showEventBanner(this, {
+      title: '神之手降临', subtitle: '五行齐发，天劫终章', color: COLORS.DANGER,
+    });
 
     this.events.emit('envoy-spawn', { name: '神之手', hp: this.godHand.hp, maxHp: this.godHand.maxHp, element: 'none' as Element });
     this.cameras.main.shake(600, 0.02);
@@ -8258,6 +8142,24 @@ export class GameScene extends Phaser.Scene {
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;
+    // 死战 BUFF：最终决战开始后每 5 秒，存活的神使 / 神之手伤害 +10%
+    if (this.finalPhase === 'finalBattle' && !this.paused) {
+      this.deathStrifeTime += dt;
+      while (this.deathStrifeTime >= 5) {
+        this.deathStrifeTime -= 5;
+        this.deathStrifeStacks++;
+        const mul = 1 + this.deathStrifeStacks * 0.1;
+        for (const e of this.envoys.getChildren() as Envoy[]) {
+          if (e.active && !e.isDead) e.finalBattleDamageMul = mul;
+        }
+        if (this.godHand?.active && !this.godHand.isDead) {
+          this.godHand.finalBattleDamageMul = mul;
+        }
+        this.emitFloatText(this.player.x, this.player.y - 92,
+          `死战 · 敌方伤害 +${this.deathStrifeStacks * 10}%`, COLORS.DANGER,
+          { size: 15, life: 1.1, vy: -30 });
+      }
+    }
 
     // 罡气印记（罡气反震进化）：5 秒不到就过期，到期整条删除。
     // 层数不随时间衰减 —— 断档就得从 1 层重新叠，这是「连续命中」的奖励。

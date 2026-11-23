@@ -52,6 +52,8 @@ export interface DamageDetailSnapshot {
   key: string;
   label: string;
   value: number;
+  /** 法术当前等级（由面板构造方从 spellStacks 注入，非法术来源留空） */
+  level?: number;
 }
 
 export interface DamageSnapshot {

@@ -108,6 +108,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   /** 最近一次实际承受的伤害（含减伤），供飘字系统读取 */
   public lastHitDamage = 0;
   public damage: number;
+  /** 死战 BUFF 倍率（最终决战专用，每 5 秒 +0.1，默认 1） */
+  public finalBattleDamageMul = 1;
   public element: Element;
   public name: string;
   private radius: number;
@@ -416,7 +418,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
    * 副攻击要把「金行神使攻击的 75%」算准，就不能自己再抄一份倍率表。
    */
   private currentAttackDamage(): number {
-    let dmg = this.damage;
+    let dmg = this.damage * this.finalBattleDamageMul;
     if (this.element === 'metal') {
       const hpRatio = this.hp / this.maxHp;
       if (hpRatio <= ENVOY_METAL_BERSERK.lowHpRatio) dmg *= ENVOY_METAL_BERSERK.lowHpMul;
@@ -542,7 +544,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       fired++;
       if (!this.hasTarget) continue;
       // 基础攻击 + 当前生命的附加伤害（不含普通攻击自带的 0.1 生命加成，避免叠两次）
-      const dmg = this.damage + this.hp * ENVOY_FIRE_COUNTER.hpBonusRatio;
+      const dmg = this.damage * this.finalBattleDamageMul
+        + this.hp * ENVOY_FIRE_COUNTER.hpBonusRatio;
       this.scene.events.emit(
         'envoy-fire-counter',
         this.x, this.y, this.lastTargetX, this.lastTargetY, dmg,

@@ -376,7 +376,9 @@ export function drawDamageDetailList(
     const y = i * rowH;
     const pct = clsTotal > 0 ? (item.value / clsTotal) * 100 : 0;
     list.add(scene.add.circle(left + 12, y + (compact ? 7 : 9), 2.5, row.color, 0.9));
-    list.add(scene.add.text(left + 22, y + (compact ? 0 : 2), item.label, {
+    // 五行法术页显示当前等级：等级由快照注入，避免 UI 依赖 UpgradeSystem
+    const levelText = source === 'spell' && item.level ? ` Lv.${item.level}` : '';
+    list.add(scene.add.text(left + 22, y + (compact ? 0 : 2), item.label + levelText, {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: `${nameFont}px`,
       color: '#e8eef5',

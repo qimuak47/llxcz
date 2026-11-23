@@ -111,6 +111,7 @@ export class GameOverScene extends Phaser.Scene {
     bg.fillRect(0, H * 0.74, W, H * 0.26);
 
     if (isVictory) {
+      this.drawVictoryBackdrop(W, H);
       this.fwGfx = this.add.graphics().setDepth(UI_DEPTH.GUIDE);
     } else {
       this.drawDefeatBackdrop(W, H);
@@ -162,17 +163,7 @@ export class GameOverScene extends Phaser.Scene {
       }).setOrigin(0.5);
 
     if (isNewBestLevel || isNewBestTime) {
-      const badge = this.add.text(W / 2, bestY + 24, '★ 新纪录 ★', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '18px',
-        color: COLOR_STR.GOLD,
-        fontStyle: 'bold',
-        stroke: '#4a3300',
-        strokeThickness: 4,
-      }).setOrigin(0.5);
-      this.tweens.add({
-        targets: badge, scale: 1.12, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-      });
+      this.createRecordBadge(W / 2, bestY + 26);
     }
 
     // ---- 按钮 ----
@@ -339,6 +330,99 @@ export class GameOverScene extends Phaser.Scene {
       .setDepth(UI_DEPTH.MASK);
     this.tweens.add({
       targets: ring, scale: 5.5, alpha: 0, duration: 2200, repeat: -1, ease: 'Sine.easeOut',
+    });
+  }
+
+  /** 胜利页背景：日轮 + 霞光 + 三层远山（与失败页剪影对称，一次性绘制） */
+  private drawVictoryBackdrop(W: number, H: number): void {
+    const g = this.add.graphics().setDepth(1);
+    const hx = W * 0.5;
+    const hy = H * 0.46;
+    // 日轮：8 层同心圆叠出柔光（Graphics 无真渐变）
+    for (let i = 8; i >= 1; i--) {
+      g.fillStyle(COLORS.TEXT_GOLD, 0.035 * (9 - i));
+      g.fillCircle(hx, hy, 26 + i * 17);
+    }
+    g.fillStyle(COLORS.WHITE, 0.9);
+    g.fillCircle(hx, hy, 24);
+    // 霞光：12 道从日轮向外发散的淡金射线
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.12;
+      const len = Math.min(W, H) * 0.46;
+      g.lineStyle(2, COLORS.TEXT_GOLD, 0.1);
+      g.beginPath();
+      g.moveTo(hx + Math.cos(a) * 40, hy + Math.sin(a) * 40);
+      g.lineTo(hx + Math.cos(a) * len, hy + Math.sin(a) * len);
+      g.strokePath();
+    }
+    // 三层远山：越近越暗，低对比不抢战绩卡
+    const layers = [
+      { base: 0.72, amp: 0.10, color: 0x2a3b30, alpha: 0.45 },
+      { base: 0.82, amp: 0.07, color: 0x1d2b24, alpha: 0.6 },
+      { base: 0.92, amp: 0.05, color: 0x121b17, alpha: 0.8 },
+    ];
+    for (const L of layers) {
+      g.fillStyle(L.color, L.alpha);
+      g.beginPath();
+      g.moveTo(0, H);
+      const steps = 16;
+      for (let i = 0; i <= steps; i++) {
+        const x = (i / steps) * W;
+        const wave = Math.sin(i * 1.7) * 0.6 + Math.sin(i * 0.7 + 1.3) * 0.4;
+        g.lineTo(x, H * L.base + wave * H * L.amp);
+      }
+      g.lineTo(W, H);
+      g.closePath();
+      g.fillPath();
+    }
+  }
+
+  /** 新纪录绶带：烘焙底纹 + 落入场 + 一次金色爆闪 */
+  private createRecordBadge(x: number, y: number): void {
+    const key = 'ui/record-badge';
+    if (!this.textures.exists(key)) {
+      const g = this.make.graphics({ x: 0, y: 0 }, false);
+      const w = 156;
+      const h = 34;
+      g.fillStyle(0x4a3300, 0.55);
+      g.fillRoundedRect(0, 2, w, h - 2, 8);
+      g.fillGradientStyle(0x6b4e08, 0x6b4e08, 0x2a1d02, 0x2a1d02, 1);
+      g.fillRoundedRect(1, 1, w - 2, h - 4, 7);
+      g.lineStyle(2, COLORS.TEXT_GOLD, 0.9);
+      g.strokeRoundedRect(1, 1, w - 2, h - 4, 7);
+      // 两端燕尾
+      g.fillStyle(0x6b4e08, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(6, 4), new Phaser.Geom.Point(0, h + 6),
+        new Phaser.Geom.Point(18, h - 5),
+      ], true);
+      g.fillPoints([
+        new Phaser.Geom.Point(w - 6, 4), new Phaser.Geom.Point(w, h + 6),
+        new Phaser.Geom.Point(w - 18, h - 5),
+      ], true);
+      g.generateTexture(key, w, h + 8);
+      g.destroy();
+    }
+    const root = this.add.container(x, y - 30).setAlpha(0);
+    root.add(this.add.image(0, 0, key));
+    root.add(this.add.text(0, -1, '✦ 新纪录 ✦', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '16px',
+      color: COLOR_STR.GOLD,
+      fontStyle: 'bold',
+      stroke: '#4a3300',
+      strokeThickness: 3,
+    }).setOrigin(0.5));
+    this.tweens.add({ targets: root, y, alpha: 1, duration: 420, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: root, scale: 1.06, duration: 900, yoyo: true, repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    // 一次性爆闪
+    const flash = this.add.circle(x, y, 20, COLORS.TEXT_GOLD, 0.6).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({
+      targets: flash, scale: 3.2, alpha: 0, duration: 520,
+      ease: 'Quad.easeOut', onComplete: () => flash.destroy(),
     });
   }
 

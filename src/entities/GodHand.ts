@@ -43,6 +43,12 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
+  /** 死战 BUFF 倍率（最终决战专用，每 5 秒 +0.1，默认 1） */
+  public finalBattleDamageMul = 1;
+  /** 计入死战 BUFF 后的实际攻击力 */
+  public get attackDamage(): number {
+    return this.damage * this.finalBattleDamageMul;
+  }
   public element: Element = 'none';
   public name = '神之手';
   public radius = 50;
@@ -246,7 +252,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       const ry = this.y + Math.sin(r.angle) * r.dist;
       const angle = Phaser.Math.Angle.Between(rx, ry, tx, ty);
       const speed = 300;
-      this.scene.events.emit('godhand-rock-launch', rx, ry, Math.cos(angle) * speed, Math.sin(angle) * speed, this.damage * 2);
+      this.scene.events.emit('godhand-rock-launch', rx, ry, Math.cos(angle) * speed, Math.sin(angle) * speed, this.attackDamage * 2);
     }
   }
 
@@ -261,19 +267,19 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   private fireAttack(element: Element, tx: number, ty: number): void {
     switch (element) {
       case 'metal':
-        this.scene.events.emit('godhand-metal', this.x, this.y, tx, ty, this.damage);
+        this.scene.events.emit('godhand-metal', this.x, this.y, tx, ty, this.attackDamage);
         break;
       case 'wood':
-        this.scene.events.emit('godhand-wood', this.x, this.y, tx, ty, this.damage * 0.5);
+        this.scene.events.emit('godhand-wood', this.x, this.y, tx, ty, this.attackDamage * 0.5);
         break;
       case 'water':
-        this.scene.events.emit('godhand-water', this.x, this.y, tx, ty, this.damage * 0.6);
+        this.scene.events.emit('godhand-water', this.x, this.y, tx, ty, this.attackDamage * 0.6);
         break;
       case 'fire':
-        this.scene.events.emit('godhand-fire', this.x, this.y, this.damage * 1.5);
+        this.scene.events.emit('godhand-fire', this.x, this.y, this.attackDamage * 1.5);
         break;
       case 'earth':
-        this.summonRocks(6, this.damage);
+        this.summonRocks(6, this.attackDamage);
         break;
     }
   }

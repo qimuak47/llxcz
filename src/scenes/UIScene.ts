@@ -1185,7 +1185,14 @@ export class UIScene extends Phaser.Scene {
     });
     this.damageFrame = frame;
     // 打开瞬间冻结一份快照：Game 已被 pause，切页都读同一份
-    this.damageView = new DamagePanelView(this, frame, damageStats.snapshot(), layout);
+    const damageSnap = damageStats.snapshot();
+    // 五行法术明细附带当前等级（唯一来源 spellStacks，不另存一份）
+    const spellStacks = this.game.scene.getScene('Game') as
+      { stats?: { spellStacks?: Record<string, number> } } | null;
+    for (const d of damageSnap.details.spell) {
+      d.level = spellStacks?.stats?.spellStacks?.[d.key];
+    }
+    this.damageView = new DamagePanelView(this, frame, damageSnap, layout);
     this.damageView.render();
   }
 
