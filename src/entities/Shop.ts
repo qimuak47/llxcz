@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { ELEMENT_COLORS } from '../systems/ElementSystem';
+import type { Upgrade } from '../systems/UpgradeSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
 
@@ -52,6 +53,16 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
   public opened = false;
   /** 再进入冷却（秒）：> 0 时碰撞不会开面板，见 `SHOP_REENTER_CD` */
   public reenterCd = 0;
+  /**
+   * 本次开店的货架。
+   *
+   * 普通坊市「离开不销毁、2 秒后可再进」之后，若每次开门都重掷，
+   * 「走出去再进来」就等于一次免费刷新（免费刷新次数也会一起回满）。
+   * 货架挂在坊市对象上：只有买走（`used`）或寿终（`life`）才随之消失。
+   */
+  public stock: Upgrade[] | null = null;
+  /** 本次开店的免费刷新是否已用掉 —— 同样必须跨「离开 → 再进」保留 */
+  public freeRefreshUsed = false;
 
   constructor(scene: Phaser.Scene, x: number, y: number, isSpecial = false, isBlue = false) {
     super(scene, x, y, 'proj_body');

@@ -289,11 +289,14 @@ export const EVOLVED = {
    * 沧溟引潮：进化后场域落地的一瞬间，按半径内的敌人数量结算一次爆发，
    * 每个敌人承受 `pullBurstBase + 敌人数量 × pullBurstPerEnemy`。
    *
-   * 数值是**绝对值**（不吃玩家攻击力 / 法术倍率 / 法宝加成），只吃五行相克与防御 ——
-   * 它衡量的是「这一网兜住了多少」，而不是「这一局面板多高」。
+   * 数值是**绝对值**（不吃玩家攻击力与法术倍率），但仍吃两样：
+   *   · **水行法宝伤害加成**（`getTreasureSpellBonus(..., 'water').damageMul`）——
+   *     「1000 点固定伤害」在成型期会被面板甩开，让进化收益随构筑走才不至于变成废卡；
+   *   · 五行相克与目标防御（与本条无关，走 `damageInRadius` 的通用落地）。
+   * 它衡量的是「这一网兜住了多少」，数量维度由 `pullBurstPerEnemy` 承担。
    */
-  pullBurstBase: 500,
-  pullBurstPerEnemy: 100,
+  pullBurstBase: 1000,
+  pullBurstPerEnemy: 300,
   /**
    * 焚血符：进化后把「实际造成的伤害」按目标档位折成火焰护盾。
    * 分档是刻意的 —— 神使 / 神之手只有 1~2 个，单发焚血符打在它们身上的总量

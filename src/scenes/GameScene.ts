@@ -41,7 +41,7 @@ import {
   MARK_TUNING, MarkState, ReactionDef,
   addThunderMark, applyElementMark,
 } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, getTreasureSpellBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { playElementCast } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
@@ -3804,7 +3804,8 @@ export class GameScene extends Phaser.Scene {
    * 进化（沧溟引潮）：场域落地的瞬间结算一次范围爆发。
    *
    * 每个敌人承受 `EVOLVED.pullBurstBase + 范围内敌人数量 × pullBurstPerEnemy`
-   * —— **绝对值**，不吃玩家攻击力 / 法术倍率 / 法宝加成，只吃五行相克与防御。
+   * —— **绝对值**，不吃玩家攻击力 / 法术倍率，但**吃水行法宝的伤害加成**，
+   * 也吃五行相克与防御。
    * 它衡量的是「这一网兜住了多少」，不是「这一局面板多高」。
    *
    * 数量在结算**之前**统计：结算本身会打死人，边打边数会让同一发伤害
@@ -3815,7 +3816,10 @@ export class GameScene extends Phaser.Scene {
     sourceKey?: string, sourceLabel?: string,
   ): void {
     const count = this.countEnemiesInRadius(x, y, radius);
-    const amount = EVOLVED.pullBurstBase + count * EVOLVED.pullBurstPerEnemy;
+    // 仍不吃攻击力与法术倍率，但吃**水行法宝伤害加成** —— 固定 1000 在成型期会被面板甩开，
+    // 让进化收益跟着构筑走，才不至于在 8 分钟后变成一张废卡。
+    const treasureMul = getTreasureSpellBonus(this.stats.equippedTreasures, element).damageMul;
+    const amount = (EVOLVED.pullBurstBase + count * EVOLVED.pullBurstPerEnemy) * treasureMul;
     const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
     try {
       this.damageInRadius(x, y, radius, amount, element);
@@ -5341,11 +5345,9 @@ export class GameScene extends Phaser.Scene {
 
     // 判断是否本轮神使都击败
     if (this.envoyRoundKills >= ENVOYS_PER_ROUND) {
-      // 5个神使都击败，下一次天劫召唤神之手
-      showEventBanner(this, {
-        title: '神之手降临', subtitle: '五行齐发，天劫终章', color: COLORS.DANGER, yOffset: 80,
-      });
-      // 重置天劫倒计时，下次触发神之手
+      // 5 名神使清空：只重置天劫倒计时，下次天劫抽到「神之手」。
+      // 这里**不发横幅** —— 神之手要等倒计时结束才真正生成，提前喊一次「神之手降临」
+      // 会让玩家以为它已经在场（0.8.1 的回归，横幅由 spawnGodHand 独占）。
       this.tribulationTimer = this.getTribulationInterval();
     } else {
       // 未集齐5个，等下次天劫生成下一个神使
@@ -7815,7 +7817,14 @@ export class GameScene extends Phaser.Scene {
       bindCardClick(choice);
     };
 
-    for (const upg of rollChoices()) addCard(upg, cards.length);
+    // 货架复用：首次开门才掷，离开再进沿用同一批。
+    // 0.7.8 起普通坊市「离开不销毁」，若每次开门都重掷，走出去再进来就是一次免费刷新。
+    if (!shop.stock) shop.stock = rollChoices();
+    // 期间被神使馈赠 / 三选一升到上限的卡要剔掉；全被剔空才重掷（属于补货，不是刷新）
+    const keptStock = shop.stock.filter(u => (this.takenUpgrades[u.id] ?? 0) < u.maxStacks);
+    const stock = keptStock.length > 0 ? keptStock : rollChoices();
+    shop.stock = stock;
+    for (const upg of stock) addCard(upg, cards.length);
 
     // ===== 页脚按钮 =====
     // 每次进入普通坊市先给一次免费刷新；用完后同一按钮切换为收费刷新。
@@ -7825,22 +7834,23 @@ export class GameScene extends Phaser.Scene {
     const refreshCost = Math.ceil(this.shopCost / 3);
     const bw = portrait ? (contentW - 12) / 2 : 200;
     const gapB = 12;
-    let freeShopRefreshAvailable = true;
     const refreshBtn = createShopButton(this, cx - (bw + gapB) / 2, panel.footerY, {
-      label: '↻ 免费刷新 (1)',
+      // 免费刷新只给一次，且跨「离开 → 再进」保留（挂在 shop 上），否则重进就能白嫖
+      label: shop.freeRefreshUsed ? `↻ 刷新 (${refreshCost})` : '↻ 免费刷新 (1)',
       width: bw,
       color: COLORS.INFO,
       primary: true,
       onClick: () => {
-        const freeRefresh = freeShopRefreshAvailable;
+        const freeRefresh = !shop.freeRefreshUsed;
         if (!freeRefresh && this.coin < refreshCost) {
           panel.tip(this, `刷新需要 ${refreshCost} ${COIN_NAME}，当前 ${this.coin}`);
           return;
         }
         const next = rollChoices();
         if (next.length === 0) return;
+        shop.stock = next;
         if (freeRefresh) {
-          freeShopRefreshAvailable = false;
+          shop.freeRefreshUsed = true;
           refreshBtn.setLabel(`↻ 刷新 (${refreshCost})`);
         } else {
           this.coin -= refreshCost;
