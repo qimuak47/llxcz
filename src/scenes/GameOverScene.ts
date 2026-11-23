@@ -21,6 +21,8 @@ import { PanelFrame, colorToStr } from '../ui/PanelFrame';
 import { layoutDamagePanel } from '../ui/DamageBreakdown';
 import { DamagePanelView } from '../ui/DamagePanelView';
 import { createEmptyDamageSnapshot, DamageSnapshot } from '../systems/DamageStats';
+import { bakeCanvasTexture } from '../utils/artCache';
+import { cssColor, roundRectPath } from '../utils/canvas';
 
 import { UI_DEPTH } from '../utils/depth';
 
@@ -160,7 +162,7 @@ export class GameOverScene extends Phaser.Scene {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '14px',
         color: COLOR_STR.DIM,
-      }).setOrigin(0.5);
+      }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY);
 
     if (isNewBestLevel || isNewBestTime) {
       this.createRecordBadge(W / 2, bestY + 26);
@@ -379,31 +381,47 @@ export class GameOverScene extends Phaser.Scene {
 
   /** 新纪录绶带：烘焙底纹 + 落入场 + 一次金色爆闪 */
   private createRecordBadge(x: number, y: number): void {
-    const key = 'ui/record-badge';
-    if (!this.textures.exists(key)) {
-      const g = this.make.graphics({ x: 0, y: 0 }, false);
-      const w = 156;
-      const h = 34;
-      g.fillStyle(0x4a3300, 0.55);
-      g.fillRoundedRect(0, 2, w, h - 2, 8);
-      g.fillGradientStyle(0x6b4e08, 0x6b4e08, 0x2a1d02, 0x2a1d02, 1);
-      g.fillRoundedRect(1, 1, w - 2, h - 4, 7);
-      g.lineStyle(2, COLORS.TEXT_GOLD, 0.9);
-      g.strokeRoundedRect(1, 1, w - 2, h - 4, 7);
+    const w = 156;
+    const h = 34;
+    // 必须走 Canvas 烘焙：绶带主体是竖向渐变，而 `Graphics.generateTexture()` 内部是
+    // Canvas 路径，`fillGradientStyle` 会被静默吞掉 —— 只剩投影与金边，读作一块黑牌。
+    const key = bakeCanvasTexture(this, 'ui/record-badge', w * 2, (h + 8) * 2, (ctx) => {
+      ctx.save();
+      ctx.scale(2, 2);   // 2× 超采样：手机上（RENDER_SCALE=2）不发虚
+      // 投影
+      ctx.fillStyle = cssColor(0x4a3300, 0.55);
+      roundRectPath(ctx, 0, 2, w, h - 2, 8);
+      ctx.fill();
+      // 主体：上亮下暗
+      const grad = ctx.createLinearGradient(0, 1, 0, h - 3);
+      grad.addColorStop(0, '#6b4e08');
+      grad.addColorStop(1, '#2a1d02');
+      ctx.fillStyle = grad;
+      roundRectPath(ctx, 1, 1, w - 2, h - 4, 7);
+      ctx.fill();
+      // 金边
+      ctx.strokeStyle = cssColor(COLORS.TEXT_GOLD, 0.9);
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, 1, 1, w - 2, h - 4, 7);
+      ctx.stroke();
       // 两端燕尾
-      g.fillStyle(0x6b4e08, 1);
-      g.fillPoints([
-        new Phaser.Geom.Point(6, 4), new Phaser.Geom.Point(0, h + 6),
-        new Phaser.Geom.Point(18, h - 5),
-      ], true);
-      g.fillPoints([
-        new Phaser.Geom.Point(w - 6, 4), new Phaser.Geom.Point(w, h + 6),
-        new Phaser.Geom.Point(w - 18, h - 5),
-      ], true);
-      g.generateTexture(key, w, h + 8);
-      g.destroy();
-    }
-    const root = this.add.container(x, y - 30).setAlpha(0);
+      ctx.fillStyle = '#6b4e08';
+      ctx.beginPath();
+      ctx.moveTo(6, 4);
+      ctx.lineTo(0, h + 6);
+      ctx.lineTo(18, h - 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(w - 6, 4);
+      ctx.lineTo(w, h + 6);
+      ctx.lineTo(w - 18, h - 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    });
+    // 层级：胜利页的日轮 / 远山是 depth 1，绶带若留在 0 会被山体压成一层暗色
+    const root = this.add.container(x, y - 30).setAlpha(0).setDepth(UI_DEPTH.OVERLAY);
     root.add(this.add.image(0, 0, key));
     root.add(this.add.text(0, -1, '✦ 新纪录 ✦', {
       fontFamily: 'Microsoft YaHei, sans-serif',
@@ -419,7 +437,9 @@ export class GameOverScene extends Phaser.Scene {
       ease: 'Sine.easeInOut',
     });
     // 一次性爆闪
-    const flash = this.add.circle(x, y, 20, COLORS.TEXT_GOLD, 0.6).setBlendMode(Phaser.BlendModes.ADD);
+    const flash = this.add.circle(x, y, 20, COLORS.TEXT_GOLD, 0.6)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(UI_DEPTH.OVERLAY);
     this.tweens.add({
       targets: flash, scale: 3.2, alpha: 0, duration: 520,
       ease: 'Quad.easeOut', onComplete: () => flash.destroy(),

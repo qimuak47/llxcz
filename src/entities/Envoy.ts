@@ -60,7 +60,7 @@ export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 /** 受击行为的调参常量放在 Phaser-free 模块里（验证脚本要能直接读到） */
 export {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
-  ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
+  ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP, DEATH_STRIFE,
 } from '../systems/EnvoyTuning';
 
 /**
@@ -379,9 +379,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return this.crushPhase === 'charging';
   }
 
-  /** 泰山压顶：撞到玩家的伤害（自身最大生命的固定比例，不吃攻击力成长） */
+  /**
+   * 泰山压顶：撞到玩家的伤害（自身最大生命的固定比例，不吃攻击力成长）。
+   *
+   * 死战 BUFF 单独乘一份：它加的是「最终决战的敌方伤害」，与攻击力成长无关，
+   * 不乘的话土行神使在死战里唯一的近身手段完全不随时间加压。
+   */
   public get crushDamage(): number {
-    return this.maxHp * ENVOY_EARTH_CRUSH.damageHpRatio;
+    return this.maxHp * ENVOY_EARTH_CRUSH.damageHpRatio * this.finalBattleDamageMul;
   }
 
   /**

@@ -18,6 +18,7 @@ import { Disciple } from '../entities/Disciple';
 import {
   Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON,
   ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
+  DEATH_STRIFE,
 } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
@@ -5341,7 +5342,6 @@ export class GameScene extends Phaser.Scene {
     // 判断是否本轮神使都击败
     if (this.envoyRoundKills >= ENVOYS_PER_ROUND) {
       // 5个神使都击败，下一次天劫召唤神之手
-      const { cx, cy } = this.getCameraCenter();
       showEventBanner(this, {
         title: '神之手降临', subtitle: '五行齐发，天劫终章', color: COLORS.DANGER, yOffset: 80,
       });
@@ -5468,6 +5468,9 @@ export class GameScene extends Phaser.Scene {
           envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
           envoy.defense.defense += defenseBonusAt(this.elapsed);
           envoy.magicDesolation = this.magicDesolation;
+          // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 5 秒节拍再补，
+          // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
+          envoy.finalBattleDamageMul = this.deathStrifeMul();
           // 同生共死：血条清零后不死，受到的伤害转嫁给其余神使与神之手
           envoy.canShareFate = true;
           envoy.onSharedDamage = (dmg) => this.distributeSharedFateDamage(envoy, dmg);
@@ -5488,7 +5491,7 @@ export class GameScene extends Phaser.Scene {
         this.godHand = new GodHand(this, x, y, hp);
         this.godHand.magicDesolation = this.magicDesolation;
         this.godHand.damage = Math.round(this.godHand.damage * timeScale);
-        this.godHand.finalBattleDamageMul = 1 + this.deathStrifeStacks * 0.1;
+        this.godHand.finalBattleDamageMul = this.deathStrifeMul();
         this.godHand.elementReduction = FINAL_GOD_HAND_ELEMENT_REDUCTION;
       });
     } else if (this.godHandKills >= 3) {
@@ -7134,8 +7137,11 @@ export class GameScene extends Phaser.Scene {
     ui.input.enabled = this.hudVisible && !this.pauseOverlay;
   }
 
-  /** 获取相机视野中心（世界坐标），用于 UI 定位 */
-  /** 取伤害快照并补上法术等级（等级唯一来源 spellStacks，UI 不另存一份） */
+  /**
+   * 取伤害快照并补上法术等级。
+   * 等级的唯一来源是 `stats.spellStacks`：`DamageStats` 刻意不认识 `UpgradeSystem`，
+   * 由两个结算入口（胜利 / 死亡）在快照上补一层再交给 `GameOverScene`。
+   */
   private snapshotDamageWithLevels(): DamageSnapshot {
     const snap = damageStats.snapshot();
     for (const d of snap.details.spell) {
@@ -7144,6 +7150,7 @@ export class GameScene extends Phaser.Scene {
     return snap;
   }
 
+  /** 获取相机视野中心（世界坐标），用于 UI 定位 */
   private getCameraCenter(): { cx: number; cy: number; w: number; h: number } {
     const cam = this.cameras.main;
     return {
@@ -7178,6 +7185,17 @@ export class GameScene extends Phaser.Scene {
       targets: line, alpha: 1, duration: 300, yoyo: true, hold: 1700,
       onComplete: () => line.destroy(),
     });
+  }
+
+  /**
+   * 死战 BUFF 的当前倍率。
+   *
+   * 层数由 `update` 按 `DEATH_STRIFE.interval` 累加并封顶，倍率只有这一处算法：
+   * 节拍刷新、最终波生成继承、神之手生成继承都读它 —— 三处各写一份 `1 + n × 0.1`，
+   * 是这类「同一数值多处乘算」最容易漂的地方。
+   */
+  private deathStrifeMul(): number {
+    return 1 + this.deathStrifeStacks * DEATH_STRIFE.perStack;
   }
 
   /**
@@ -7932,8 +7950,7 @@ export class GameScene extends Phaser.Scene {
     // 屏幕封锁
     this.createTribulationWalls(800);  // 神使限制框800x800
 
-    // 神使入场提示
-    const { cx, cy } = this.getCameraCenter();
+    // 神使入场提示（横幅自带屏幕居中，不再需要 getCameraCenter）
     showEventBanner(this, {
       title: `天劫降临 · ${ELEMENT_NAMES[element]}行神使`,
       subtitle: envoy.name, color: ELEMENT_COLORS[element], yOffset: 60,
@@ -7961,8 +7978,7 @@ export class GameScene extends Phaser.Scene {
     this.tribulationActive = true;
     this.createTribulationWalls(1500);  // 神之手限制框1500x1500
 
-    // 神之手入场提示
-    const { cx, cy } = this.getCameraCenter();
+    // 神之手入场提示（横幅自带屏幕居中，不再需要 getCameraCenter）
     showEventBanner(this, {
       title: '神之手降临', subtitle: '五行齐发，天劫终章', color: COLORS.DANGER,
     });
@@ -8142,21 +8158,28 @@ export class GameScene extends Phaser.Scene {
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;
-    // 死战 BUFF：最终决战开始后每 5 秒，存活的神使 / 神之手伤害 +10%
-    if (this.finalPhase === 'finalBattle' && !this.paused) {
+    // 死战 BUFF：最终决战开始后每 DEATH_STRIFE.interval 秒，存活的神使 / 神之手伤害 +10%。
+    // 封顶 maxStacks：没有上限的话拖到 5 分钟就是 ×7，一局从「打得慢」变成「不可能赢」。
+    if (this.finalPhase === 'finalBattle') {
       this.deathStrifeTime += dt;
-      while (this.deathStrifeTime >= 5) {
-        this.deathStrifeTime -= 5;
+      while (this.deathStrifeTime >= DEATH_STRIFE.interval) {
+        this.deathStrifeTime -= DEATH_STRIFE.interval;
+        if (this.deathStrifeStacks >= DEATH_STRIFE.maxStacks) {
+          // 到顶：不再累层，也不必再计时（少一个每帧判断）
+          this.deathStrifeTime = 0;
+          break;
+        }
         this.deathStrifeStacks++;
-        const mul = 1 + this.deathStrifeStacks * 0.1;
+        const mul = this.deathStrifeMul();
         for (const e of this.envoys.getChildren() as Envoy[]) {
           if (e.active && !e.isDead) e.finalBattleDamageMul = mul;
         }
         if (this.godHand?.active && !this.godHand.isDead) {
           this.godHand.finalBattleDamageMul = mul;
         }
+        const pct = Math.round(this.deathStrifeStacks * DEATH_STRIFE.perStack * 100);
         this.emitFloatText(this.player.x, this.player.y - 92,
-          `死战 · 敌方伤害 +${this.deathStrifeStacks * 10}%`, COLORS.DANGER,
+          `死战 · 敌方伤害 +${pct}%`, COLORS.DANGER,
           { size: 15, life: 1.1, vy: -30 });
       }
     }

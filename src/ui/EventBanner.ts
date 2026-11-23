@@ -8,11 +8,31 @@
  * 本组件把横幅收口成一处：骑缝匾额 + 两侧渐隐光带 + 一道横扫亮光 +
  * 元素色角饰；自动销毁且幂等重入（新的公告会顶掉上一条，不会叠字）。
  *
- * 性能：底板走 `bakeArt` 全局烘焙，运行时只有 Container 的 tween，
- * 不逐帧重绘 Graphics。
+ * ============ 四条实现约束（2026-11-23 修） ============
+ *
+ * 1. **底板必须走 `bakeCanvasTexture` 而不是 `bakeArt`**。
+ *    `bakeArt` 内部是 `Graphics.generateTexture()`，它用 Canvas 路径出图，
+ *    而 `fillGradientStyle` 是 WebGL 专属指令 —— Canvas 端**静默丢失**（不报错），
+ *    整块主体底色会直接消失，只剩投影与描边。`bakeCanvasTexture` 直接给 2D 上下文，
+ *    渐变是真的。
+ *
+ * 2. **烘焙画布必须就是底板的宽高比（620×92）**。
+ *    旧版把 620 宽的内容画进 256×256 的画布，再用 `setDisplaySize(620, 92)`
+ *    把整张 256 的高度拉成 92 —— 内容只占画布高度的 1/6，实际渲染成一条 21 px 的细条。
+ *
+ * 3. **缩放只有一个来源**。子对象已按 `scale` 算好尺寸（宽度 / 字号 / 图标），
+ *    容器就不能再乘一次 `scale`，否则手机上（scale≈0.58）会被二次缩小
+ *    （194 px 宽、9 px 字）。容器的 scale 只用来做弹出动画（0.94 → 1）。
+ *
+ * 4. **横幅固定在屏幕上**：`setScrollFactor(0)` + 屏幕坐标。
+ *    它是「公告」而不是场景里的物件 —— 跟随相机下的世界对象在播放的 2.6 秒里
+ *    会随玩家移动漂走（旧版只把出生点摆到画面中心，所以看起来还是会飘）。
+ *
+ * 性能：底板与雷纹走烘焙缓存，运行时只有 Container 的 tween，不逐帧重绘 Graphics。
  */
 import Phaser from 'phaser';
-import { bakeArt } from '../utils/artCache';
+import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
+import { cssColor, roundRectPath } from '../utils/canvas';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { viewW, viewH } from '../utils/render';
@@ -33,57 +53,97 @@ export interface EventBannerOptions {
 const BANNER_W = 620;
 const BANNER_H = 92;
 
-/** 烘焙横幅底板：深色玻璃 + 双描边 + 角饰 + 两侧渐隐光带 */
+/**
+ * 烘焙超采样倍率。
+ * 手机上 `RENDER_SCALE = 2`（1 设计像素 = 2 设备像素），1× 纹理会被放大两倍渲染，
+ * 描边与角饰会明显发糊；按 2× 出图后与同屏的矢量面板观感一致。
+ */
+const BAKE_SCALE = 2;
+
+/** 烘焙横幅底板：深色玻璃 + 双描边 + 角饰 + 两侧渐隐光带（画布 = 底板实际宽高比） */
 function bannerTexture(scene: Phaser.Scene, color: number): string {
   const key = `ui/event-banner/${color.toString(16)}`;
-  return bakeArt(scene, key, 256, (g, cx, cy) => {
-    // 按 256 画布绘制，运行时按 BANNER_W/256 缩放；此处用相对坐标
-    const w = 250;
-    const h = BANNER_H * (256 / BANNER_W);
-    const hw = w / 2;
-    const hh = h / 2;
+  return bakeCanvasTexture(scene, key, BANNER_W * BAKE_SCALE, BANNER_H * BAKE_SCALE, (ctx) => {
+    // 逻辑坐标一律按 620×92 写，超采样靠一次 scale 抹平
+    ctx.save();
+    ctx.scale(BAKE_SCALE, BAKE_SCALE);
+
+    // 本体四周留出外辉光（3）与投影（+5）的余量
+    const x = 6;
+    const y = 5;
+    const w = BANNER_W - 12;
+    const h = BANNER_H - 12;   // 底边 85，+5 投影 = 90 < 92，不会被裁
+
     // 外辉光
-    g.fillStyle(color, 0.09);
-    g.fillRoundedRect(cx - hw - 3, cy - hh - 3, w + 6, h + 6, 10);
-    // 投影 + 主体（上亮下暗）
-    g.fillStyle(COLORS.BLACK, 0.55);
-    g.fillRoundedRect(cx - hw + 2, cy - hh + 5, w, h, 8);
-    g.fillGradientStyle(0x1b2740, 0x1b2740, 0x080d16, 0x080d16, 0.97, 0.97, 0.97, 0.97);
-    g.fillRoundedRect(cx - hw, cy - hh, w, h, 8);
-    g.fillStyle(COLORS.WHITE, 0.05);
-    g.fillRoundedRect(cx - hw, cy - hh, w, h * 0.45, 8);
-    // 两侧光带：7 层递减方块模拟渐隐（Graphics 无真渐变）
+    ctx.fillStyle = cssColor(color, 0.09);
+    roundRectPath(ctx, x - 3, y - 3, w + 6, h + 6, 10);
+    ctx.fill();
+
+    // 投影
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    roundRectPath(ctx, x + 2, y + 5, w, h, 8);
+    ctx.fill();
+
+    // 主体：上亮下暗的竖向渐变（真渐变 —— 这正是不能用 bakeArt 的原因）
+    const grad = ctx.createLinearGradient(0, y, 0, y + h);
+    grad.addColorStop(0, cssColor(0x1b2740, 0.97));
+    grad.addColorStop(1, cssColor(0x080d16, 0.97));
+    ctx.fillStyle = grad;
+    roundRectPath(ctx, x, y, w, h, 8);
+    ctx.fill();
+
+    // 上半片高光：让玻璃有一点厚度
+    ctx.save();
+    roundRectPath(ctx, x, y, w, h, 8);
+    ctx.clip();
+    const hi = ctx.createLinearGradient(0, y, 0, y + h * 0.55);
+    hi.addColorStop(0, 'rgba(255,255,255,0.09)');
+    hi.addColorStop(1, 'rgba(255,255,255,0.00)');
+    ctx.fillStyle = hi;
+    ctx.fillRect(x, y, w, h * 0.55);
+    ctx.restore();
+
+    // 两侧光带：7 层递减，模拟向中间渐隐
     for (let i = 0; i < 7; i++) {
       const t = i / 7;
-      const a = 0.30 * (1 - t);
+      ctx.fillStyle = cssColor(color, 0.3 * (1 - t));
       const bw = 3;
-      g.fillStyle(color, a);
-      g.fillRect(cx - hw + 10 + i * bw, cy - hh + 7, bw, h - 14);
-      g.fillRect(cx + hw - 10 - (i + 1) * bw, cy - hh + 7, bw, h - 14);
+      ctx.fillRect(x + 10 + i * bw, y + 7, bw, h - 14);
+      ctx.fillRect(x + w - 10 - (i + 1) * bw, y + 7, bw, h - 14);
     }
+
     // 内描边 + 主描边
-    g.lineStyle(1, COLORS.WHITE, 0.09);
-    g.strokeRoundedRect(cx - hw + 2, cy - hh + 2, w - 4, h - 4, 7);
-    g.lineStyle(2, color, 0.85);
-    g.strokeRoundedRect(cx - hw, cy - hh, w, h, 8);
+    ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+    ctx.lineWidth = 1;
+    roundRectPath(ctx, x + 2, y + 2, w - 4, h - 4, 7);
+    ctx.stroke();
+
+    ctx.strokeStyle = cssColor(color, 0.85);
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, x, y, w, h, 8);
+    ctx.stroke();
+
     // 四角饰线
     const cl = 11;
-    g.lineStyle(2, color, 0.9);
+    ctx.strokeStyle = cssColor(color, 0.9);
+    ctx.lineWidth = 2;
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
-        const px = cx + sx * hw;
-        const py = cy + sy * hh;
-        g.beginPath();
-        g.moveTo(px, py + cl * sy);
-        g.lineTo(px, py);
-        g.lineTo(px + cl * sx, py);
-        g.strokePath();
+        const px = sx < 0 ? x : x + w;
+        const py = sy < 0 ? y : y + h;
+        ctx.beginPath();
+        ctx.moveTo(px, py + cl * sy);
+        ctx.lineTo(px, py);
+        ctx.lineTo(px + cl * sx, py);
+        ctx.stroke();
       }
     }
+
+    ctx.restore();
   });
 }
 
-/** 雷纹小图标（替代 ⚡ 字符），与横幅共用烘焙缓存 */
+/** 雷纹小图标（替代 ⚡ 字符），纯色多边形，与横幅共用烘焙缓存 */
 function boltTexture(scene: Phaser.Scene, color: number): string {
   const key = `ui/event-bolt/${color.toString(16)}`;
   return bakeArt(scene, key, 32, (g, cx, cy) => {
@@ -107,22 +167,19 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   // 窄屏收窄，避免两侧切边
   const w = Math.min(BANNER_W, W - 32);
   const scale = w / BANNER_W;
-  // 相机居中：Game 的相机跟随玩家，世界坐标原点在屏幕左上（见 utils/render.ts），
-  // 因此屏幕中心的世界坐标 = scrollX/Y + 视口一半。旧版直接取 W/2、H/2，
-  // 玩家一走横幅就飘到屏幕角落。
-  const cam = scene.cameras.main;
-  const cx = cam.scrollX + W / 2;
-  const cy = cam.scrollY + H / 2 - (opts.yOffset ?? 80);
 
   // 顶掉上一条：带 tag 查找，避免误伤同一深度的其它公告对象
   scene.children.list
     .filter((o) => o.getData?.('eventBanner') === true)
     .forEach((o) => o.destroy());
 
-  const root = scene.add.container(cx, cy)
+  // 屏幕坐标 + scrollFactor 0：公告不随镜头走。
+  // 子对象按 scale 算尺寸，容器静止时 scale 恒为 1（弹出动画从 0.94 起）。
+  const root = scene.add.container(W / 2, H / 2 - (opts.yOffset ?? 80))
     .setDepth(UI_DEPTH.ANNOUNCE)
     .setAlpha(0)
-    .setScale(scale * 0.94, scale * 0.94);
+    .setScale(0.94)
+    .setScrollFactor(0);
   root.setData('eventBanner', true);
 
   const board = scene.add.image(0, 0, bannerTexture(scene, color))
@@ -135,9 +192,12 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
     .setDisplaySize(22 * scale, 22 * scale).setFlipX(true);
   root.add([bolt, boltR]);
 
+  // 字号跟 scale 走，但给下限：390 宽的手机上 subtitle 若按 14×0.577 = 8px 就没法读了
+  const titleSize = Math.max(16, Math.round(30 * scale));
+  const subSize = Math.max(11, Math.round(14 * scale));
   const title = scene.add.text(0, opts.subtitle ? -10 : 0, opts.title, {
     fontFamily: 'Microsoft YaHei, sans-serif',
-    fontSize: `${Math.round(30 * scale)}px`,
+    fontSize: `${titleSize}px`,
     color: '#' + color.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
     stroke: '#000000',
@@ -148,7 +208,7 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   if (opts.subtitle) {
     root.add(scene.add.text(0, 20, opts.subtitle, {
       fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: `${Math.round(14 * scale)}px`,
+      fontSize: `${subSize}px`,
       color: '#d7c9a8',
       stroke: '#000000',
       strokeThickness: 3,
@@ -159,6 +219,12 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   const sweep = scene.add.rectangle(-w / 2, 0, 42, BANNER_H * scale - 10, COLORS.WHITE, 0.28)
     .setBlendMode(Phaser.BlendModes.ADD);
   root.add(sweep);
+
+  // 容器的 scrollFactor **不会**传给子对象：Phaser 渲染容器时，
+  // 每个子对象仍会按自己的 scrollFactor 再减一次相机滚动（`multiplyWithOffset`）。
+  // 只给 root 设 0 的话，子对象会被反向拉走一整个 scroll —— 必须逐个压平。
+  root.list.forEach((c) => (c as Phaser.GameObjects.Image).setScrollFactor(0));
+
   scene.tweens.add({
     targets: sweep,
     x: w / 2,
@@ -171,15 +237,15 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   scene.tweens.add({
     targets: root,
     alpha: 1,
-    scaleX: scale,
-    scaleY: scale,
+    scaleX: 1,
+    scaleY: 1,
     duration: 320,
     ease: 'Back.easeOut',
   });
   scene.tweens.add({
     targets: root,
     alpha: 0,
-    y: cy - 18,
+    y: root.y - 18,
     delay: 320 + hold,
     duration: 380,
     ease: 'Sine.easeIn',

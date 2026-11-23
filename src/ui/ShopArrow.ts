@@ -66,6 +66,27 @@ function trailTexture(scene: Phaser.Scene, color: number): string {
   });
 }
 
+/**
+ * 落点脉冲环：细圆环，落在**坊市**上，不是玩家脚下。
+ *
+ * 用独立的圆环纹理而不是复用箭头纹理 —— 后者缩到 20~40 px 是一枚半透明大箭头，
+ * 会让玩家以为那个方向还指了一次。
+ */
+function ringTexture(scene: Phaser.Scene, color: number): string {
+  const key = `ui/shop-ring/${color.toString(16)}`;
+  return bakeArt(scene, key, 48, (g, cx, cy) => {
+    g.lineStyle(3, color, 1);
+    g.strokeCircle(cx, cy, 19);
+    // 内沿高光：一道细白圈让圆环在宣纸上立得住
+    g.lineStyle(1, COLORS.WHITE, 0.5);
+    g.strokeCircle(cx, cy, 19);
+  });
+}
+
+/** 环的纹理边长与基准显示直径（设计像素）—— 脉冲靠改 scale，不改 displaySize */
+const RING_TEX = 48;
+const RING_BASE = 24;
+
 export interface ShopArrowHandle {
   root: Phaser.GameObjects.Container;
   /** 更新位置/朝向/呼吸；dist 是玩家到坊市的距离 */
@@ -81,8 +102,8 @@ export function createShopArrow(
   const arrow = scene.add.image(0, 0, arrowTexture(scene, color)).setDisplaySize(52, 39);
   const trailA = scene.add.image(-28, 0, trailTexture(scene, color)).setDisplaySize(34, 26).setAlpha(0.7);
   const trailB = scene.add.image(-52, 0, trailTexture(scene, color)).setDisplaySize(26, 20).setAlpha(0.4);
-  const ring = scene.add.image(0, 0, arrowTexture(scene, color))
-    .setDisplaySize(20, 15).setAlpha(0.25).setVisible(false);
+  const ring = scene.add.image(0, 0, ringTexture(scene, color))
+    .setScale(RING_BASE / RING_TEX).setAlpha(0.25).setVisible(false);
   root.add([trailB, trailA, arrow, ring]);
 
   return {
@@ -95,13 +116,18 @@ export function createShopArrow(
       const flow = Math.sin(t * 7.2 - 0.7) * 0.12;
       trailA.setAlpha(Math.max(0, alpha * (0.72 + flow)));
       trailB.setAlpha(Math.max(0, alpha * (0.42 - flow)));
-      // 贴近坊市时收一枚落点脉冲
+      // 贴近坊市时收一枚落点脉冲。
+      // 位置：容器在「玩家 + r×方向」处、且已旋转到朝向坊市，所以坊市的本地 x = dist − r。
+      // 旧版写 `-r + 8`（换算到世界是玩家前方 8 px），脉冲一直画在玩家脚下。
       const near = dist < 260;
       ring.setVisible(near);
       if (near) {
-        ring.setPosition(-r + 8, 0);
+        ring.setPosition(dist - r, 0);
         const p = 0.5 + 0.5 * Math.sin(t * 5);
-        ring.setScale(0.7 + p * 0.6).setAlpha(alpha * (0.15 + p * 0.2));
+        // 只改 scale，且以 RING_TEX 为基数换算 —— 不能先 setDisplaySize 再 setScale，
+        // 后者会把显示尺寸直接覆盖成纹理原始尺寸（48 px 的环变成 62 px 的盘子）。
+        ring.setScale((RING_BASE * (0.8 + p * 0.55)) / RING_TEX);
+        ring.setAlpha(alpha * (0.18 + p * 0.22));
       }
     },
     destroy(): void {

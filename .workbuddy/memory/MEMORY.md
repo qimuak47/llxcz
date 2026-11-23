@@ -28,7 +28,8 @@
 - Playwright 摸屏必须 `hasTouch: true`；无头 rAF ~1 Hz，计时断言用 `__P.step()`。
 
 ## 行尾
-CRLF：`GameScene / ArenaScene / SpellProjectile / UpgradeSystem / Player / CodexScene / ArenaPlayer / UIScene / colors`（只用 Edit 或 Python `newline=''`）。LF：`SpellRuntime / SpellConstants / SwordSpirit / EnvoyTuning`。
+CRLF：`GameScene / GameOverScene / ArenaScene / SpellProjectile / UpgradeSystem / Player / CodexScene / ArenaPlayer / UIScene / colors`（只用 Edit 或 Python `newline=''`／显式 `\r\n`）。LF：`SpellRuntime / SpellConstants / SwordSpirit / EnvoyTuning / ui/EventBanner / ui/ShopArrow / utils/canvas`。
+> 0.8.1 曾把 `GameScene / GameOverScene` 整文件刷成 LF（17666 行噪音、真实改动 252 行），2026-11-23 已还原 CRLF。
 
 ## 关键口径
 - 伤害统计五类互斥、和 = 总伤害；埋点唯一 `DamageStats.recordRaw`；绘制唯一 `ui/DamageBreakdown`；切页唯一 `ui/DamagePanelView`。明细 key 用 id，不用显示名。
@@ -39,6 +40,11 @@ CRLF：`GameScene / ArenaScene / SpellProjectile / UpgradeSystem / Player / Code
 - 巨门化暗：魔免两池 —— `magicImmuneTimer`（+0.2/杀、上限 10）与 `darkHitImmuneTimer`（命中神使/神之手 +1 秒、**只一层**）；getter 取并集。
 - 灵石：吸附必须带**贴脸必收**距离兜底（`GEM_COLLECT_RADIUS = 22`）。只靠 physics.overlap 时，一帧位移 > 判定圈直径会穿透 → 方向反转 → 在玩家两侧来回跳（「一圈灵石疯狂旋转」）；速度上限 720，`setCircle` 也要 `0.5 − r` 回正。
 - 暂停两套：`PanelFrame.pauseScene` 走 `scene.pause('Game')`（`paused` 不置位）；ESC/三选一/坊市走 `pauseForOverlay`。UIScene 判暂停必须两者都看（爆种 CD 曾因此偷跑）。
+- 死战 BUFF（`DEATH_STRIFE`，`EnvoyTuning`）：每 5 秒 +10%、**上限 10 层**（+100%）。倍率只有 `GameScene.deathStrifeMul()` 一处算法，节拍 / 最终波生成 / 神之手生成都读它；**泰山压顶也乘入**（按 maxHp 比例，不乘的话土行在死战里等于没吃到）。
 
 ## 美术
 墨线（`#ded5c2`）+ `Art2D` 不透明填充；静态图烘焙一次；元素色唯一 `ELEMENT_COLORS`，专用色另开常量；同屏敌人主色亮度阶梯 ≥ 12%。
+- **需要渐变 / 阴影的整幅美术不能用 `bakeArt`**：它内部 `Graphics.generateTexture()` 走 Canvas，`fillGradientStyle` 是 WebGL 指令、**静默丢失**（v0.5 黑底事故、0.8.1 横幅与绶带）→ 用 `bakeCanvasTexture`。
+- 烘焙画布必须**等于最终宽高比**，否则 `setDisplaySize` 会把内容压扁（横幅曾是 620×92 内容画进 256²，渲染成 21.6 px 细条）。
+- 同一物体只能有一个缩放来源：容器 `setScale` 与子对象 `setDisplaySize` 二选一；`setScale` 会覆盖先前的 `setDisplaySize`。
+- **容器的 `scrollFactor` 不传给子对象**（`GetCalcMatrix.multiplyWithOffset` 仍按子对象自己的值再减一次相机滚动），固定屏幕要 `root.list.forEach(c => c.setScrollFactor(0))`。
