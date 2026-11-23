@@ -102,10 +102,10 @@ export const MIRROR_BLADE = {
   damageTakenMul: 0.5,
   /**
    * 化镜为刃每叠一层，反弹飞剑的伤害系数额外增加量。
-   * Lv.1 仍是卡面 `damageMul`（1.6），Lv.n 为 `1.6 + (n-1) × 0.6`。
+   * Lv.1 仍是卡面 `damageMul`（1.6），Lv.n 为 `1.6 + (n-1) × 1.2`。
    * 叠加对 `getSpellDamage` 生效，面板与实伤共用这一处。
    */
-  stackDamageBonus: 0.6,
+  stackDamageBonus: 1.2,
   /**
    * 进化后，触发偏转的这一发伤害倍率（0 = 完全免伤）。
    *

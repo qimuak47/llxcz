@@ -5697,7 +5697,7 @@ export class GameScene extends Phaser.Scene {
       { id: 'trib_dmg', name: '天雷灌体', desc: '基础伤害 +70%', rarity: 'epic', maxStacks: 5, effect: { damageMul: 1.7 } },
       { id: 'trib_aspd', name: '风雷急迅', desc: '攻击速度 +130%', rarity: 'epic', maxStacks: 5, effect: { attackSpeedMul: 2.3 } },
       { id: 'trib_hp', name: '金刚不坏', desc: '最大生命 +600', rarity: 'epic', maxStacks: 5, effect: { maxHpAdd: 600 } },
-      { id: 'trib_regen', name: '造化回春', desc: '每秒恢复 30 点生命', rarity: 'epic', maxStacks: 3, effect: { hpRegenAdd: 30 } },
+      { id: 'trib_regen', name: '造化回春', desc: '每秒恢复 40 点生命', rarity: 'epic', maxStacks: 3, effect: { hpRegenAdd: 40 } },
       { id: 'trib_proj', name: '万剑归宗', desc: '同时多发射 4 道雷电', rarity: 'epic', maxStacks: 2, effect: { projectileAdd: 4 } },
       { id: 'trib_move', name: '御风神行', desc: '移动速度 +40%', rarity: 'epic', maxStacks: 3, effect: { moveSpeedMul: 1.4 } },
       { id: 'trib_elem', name: '五行护身', desc: '五行减伤 +40%（乘算叠加）', rarity: 'epic', maxStacks: 3, effect: { elementReductionAdd: 0.4 } },

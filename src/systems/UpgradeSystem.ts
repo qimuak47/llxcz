@@ -147,9 +147,9 @@ export interface Upgrade {
 export const UPGRADE_POOL: Upgrade[] = [
   // ===== 放电强化 =====
   {
-    id: 'dmg1', name: '雷霆万钧', desc: '基础伤害 +25%',
-    rarity: 'common', maxStacks: 5,
-    effect: { damageMul: 1.25 },
+    id: 'dmg1', name: '雷霆万钧', desc: '基础伤害 +17%',
+    rarity: 'common', maxStacks: 7,
+    effect: { damageMul: 1.17 },
   },
   {
     id: 'spd1', name: '电光石火', desc: '攻击速度 +25%',
@@ -712,7 +712,7 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
       return null;
     case 'shop_earth2':   // 巨门化暗：固定 70×法术等级 + damageMul 倍伤害（damageMul 即面板写的 1.3）
       return 70 * (stats.spellStacks['shop_earth2'] ?? 1) + stats.damage * dmgMul;
-    case 'shop_earth3': { // 化镜为刃：每叠一层，反弹飞剑伤害系数额外 +0.6
+    case 'shop_earth3': { // 化镜为刃：每叠一层，反弹飞剑伤害系数额外 +1.2
       const stacks = Math.max(1, Math.floor(stats.spellStacks['shop_earth3'] ?? 1));
       const mirrorMul = (spell.damageMul ?? 1.6) + (stacks - 1) * MIRROR_BLADE.stackDamageBonus;
       // 单独乘法宝加成，不要复用上面的 `dmgMul`（会二次乘算）
