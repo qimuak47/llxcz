@@ -7,6 +7,7 @@ import { applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 
 import { COLORS } from '../utils/colors';
+import { getPreferredMenuScene } from '../systems/MenuPreference';
 import { prewarmPlayerArt } from '../entities/PlayerArt';
 import { prewarmBoltArt } from '../entities/SpellProjectile';
 import { prewarmGodHandArt } from '../entities/GodHand';
@@ -40,6 +41,6 @@ export class BootScene extends Phaser.Scene {
     this.scale.refresh();
 
     // 跳转菜单
-    this.scene.start('Menu');
+    this.scene.start(getPreferredMenuScene());
   }
 }

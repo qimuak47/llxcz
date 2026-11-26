@@ -12,6 +12,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { SaveSystem } from '../systems/SaveSystem';
+import { returnToPreferredMenu } from '../systems/MenuPreference';
 import { formatTime, fmtNum } from '../utils/format';
 import { createResultPanel, ResultRow } from '../ui/ResultPanel';
 import { createActionButton } from '../ui/ActionButton';
@@ -181,7 +182,7 @@ export class GameOverScene extends Phaser.Scene {
     createActionButton(this, W / 2 + btnW / 2 + gap / 2, btnY, {
       label: '回 到 山 门', color: 0x607d8b, width: btnW, height: 52,
       fontSize: 18, depth: UI_DEPTH.OVERLAY_2,
-      onClick: () => this.scene.start('Menu'),
+      onClick: () => returnToPreferredMenu(this),
     });
   }
 

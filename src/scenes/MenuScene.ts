@@ -13,6 +13,7 @@ import { formatTime, wrapByChars } from '../utils/format';
 import { uiScale, scaledFont, scaledStroke } from '../utils/responsive';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { GAME_VERSION_LABEL } from '../version';
+import { CINEMATIC_MENU_SCENE, setPreferredMenuScene } from '../systems/MenuPreference';
 
 // ===== 主题色 =====
 const ACCENT = COLORS.PLAYER_GLOW;   // 磁场青（主强调色）
@@ -92,6 +93,7 @@ export class MenuScene extends Phaser.Scene {
     this.buildMenu(W, H, k);
     this.buildRecords(W, H, k);
     this.buildFooter(W, H, k);
+    this.buildMenuSwitch(W, H, k);
     this.startLightning();
   }
 
@@ -601,6 +603,16 @@ export class MenuScene extends Phaser.Scene {
       align: 'center',
       lineSpacing: Math.round(6 * k),
     }).setOrigin(0.5).setAlpha(0.82));
+  }
+
+  /** 右下角切换至独立电影式菜单；偏好由公共导航模块持久化。 */
+  private buildMenuSwitch(W: number, H: number, k: number): void {
+    const button = this.createButton(W - 96 * k, H - 28 * k, '3A 主菜单', GOLD, () => {
+      setPreferredMenuScene(CINEMATIC_MENU_SCENE);
+      this.scene.start(CINEMATIC_MENU_SCENE);
+    }, { width: 168, height: 38 });
+    button.setData('action', 'cinematic-menu');
+    this.uiAdd(button);
   }
 
   /** 主菜单按钮组 */

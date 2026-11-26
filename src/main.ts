@@ -6,6 +6,7 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
+import { CinematicMenuScene } from './scenes/CinematicMenuScene';
 import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
 import { GameOverScene } from './scenes/GameOverScene';
@@ -69,7 +70,7 @@ const config: Phaser.Types.Core.GameConfig = {
     antialias: true,
     pixelArt: false,
   },
-  scene: [BootScene, MenuScene, CodexScene, GameScene, UIScene, GameOverScene],
+  scene: [BootScene, MenuScene, CinematicMenuScene, CodexScene, GameScene, UIScene, GameOverScene],
 };
 
 const game = new Phaser.Game(config);

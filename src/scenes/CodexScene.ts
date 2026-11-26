@@ -11,6 +11,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { returnToPreferredMenu } from '../systems/MenuPreference';
 import { ELEMENT_NAMES, ELEMENT_COLORS, OVERCOMES, Element } from '../systems/ElementSystem';
 import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade, TREASURE_DROP, treasureDropText } from '../systems/TreasureSystem';
 import { ENEMY_DEFS, ENEMY_DEFENSE, EnemyKind, enemyPreviewTexture } from '../entities/Enemy';
@@ -553,7 +554,7 @@ export class CodexScene extends Phaser.Scene {
     }
 
     // ---- 返回按钮 ----
-    this.drawButton(W / 2, H - 24, 108, 32, '返回', COLORS.DANGER, () => this.scene.start('Menu'));
+    this.drawButton(W / 2, H - 24, 108, 32, '返回', COLORS.DANGER, () => returnToPreferredMenu(this));
   }
 
   /** 分类页签（选中态：底色提亮 + 主题色描边 + 顶部指示条） */
@@ -1224,7 +1225,7 @@ export class CodexScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-LEFT', () => this.moveSelection(-1));
     this.input.keyboard?.on('keydown-RIGHT', () => this.moveSelection(1));
     this.input.keyboard?.on('keydown-TAB', () => this.cycleTab(1));
-    this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Menu'));
+    this.input.keyboard?.on('keydown-ESC', () => returnToPreferredMenu(this));
   }
 
   /** 顶部/底部页签切换 */
