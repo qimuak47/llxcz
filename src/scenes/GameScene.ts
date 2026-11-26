@@ -18,7 +18,7 @@ import { Disciple } from '../entities/Disciple';
 import {
   Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON,
   ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
-  DEATH_STRIFE,
+  ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE,
 } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
@@ -43,7 +43,7 @@ import {
 } from '../systems/MarkSystem';
 import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, getTreasureSpellBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
-import { playElementCast } from '../systems/SpellFx';
+import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { spawnThornBurst } from '../systems/ThornBurst';
@@ -232,6 +232,11 @@ interface UpgradeChoice {
   upgrade: Upgrade;
   card: Phaser.GameObjects.Container;
 }
+
+/** 升级表现的参数 */
+const LEVEL_UP_RING_R = 72;        // 地面冲击环半径
+const LEVEL_UP_TEXT_RISE = 50;     // 「Lv.N」上浮距离
+const LEVEL_UP_FX_MIN_GAP = 250;   // 两次升级表现的最小间隔（毫秒），防连升时多根光柱叠加
 
 /** HUD 连续数值的推送间隔（秒）。离散状态变化仍会立即推送 */
 const UI_EMIT_INTERVAL = 0.05;
@@ -493,6 +498,8 @@ export class GameScene extends Phaser.Scene {
   ): void => {
     this.emitHitParticle(x, y, vx, vy, color, life, scale, grow, alphaMul);
   };
+  /** 上一次播放升级表现的时间（毫秒），用于连升节流 */
+  private lastLevelUpFxAt = -1e9;
   /** 上一次已应用的法宝生命上限加成（差值法记账，避免重复叠加） */
   private lastTreasureMaxHpBonus = 0;
   /** HUD 推送节流计时 */
@@ -596,8 +603,9 @@ export class GameScene extends Phaser.Scene {
   /** 法宝自动合成检查计时器 */
   private synthesisTimer = 3;
   /** 击杀回复的飘字合并：待显示的回复量 / 上次飘字时间 */
-  private killHealPending = 0;
-  private killHealFxAt = 0;
+  /** 回复飘字的合并缓冲（击杀回复 + 吸血共用，0.4 秒一个窗口） */
+  private healFloatPending = 0;
+  private healFloatAt = 0;
   /** 先天灵宝实体列表 */
   private spiritTreasureEntities: SpiritTreasureEntity[] = [];
   /** 神之手操纵神使的线 */
@@ -636,6 +644,15 @@ export class GameScene extends Phaser.Scene {
     // 这里清的是模块级单例；竞技场不会走到 create，enabled 保持关闭。
     damageStats.reset();
     damageStats.setEnabled(true);
+    // 吸血（吞食天地）：挂到伤害统计的统一埋点上。
+    // 只对「玩家造成的伤害」触发 —— `recordRaw` 已把敌方误伤 / 玩家自己挨打
+    // 标成 `'none'` 并提前返回，所以这里不必再判来源，也不会出现"被打也回血"。
+    damageStats.onLifesteal = (heal) => {
+      if (!this.player?.active || this.gameOver) return;
+      const before = this.player.hp;
+      this.player.heal(heal);   // 内部处理禁疗与上限夹取
+      this.queueHealFloat(this.player.hp - before);
+    };
     this.stats = createInitialStats();
     this.takenUpgrades = {};
     this.level = 1;
@@ -692,8 +709,8 @@ export class GameScene extends Phaser.Scene {
     this.deathStrifeTime = 0;
     this.deathStrifeStacks = 0;
     this.synthesisTimer = 3;
-    this.killHealPending = 0;
-    this.killHealFxAt = 0;
+    this.healFloatPending = 0;
+    this.healFloatAt = 0;
     this.shopTipCooldown = 0;
     // 清理残留游龙（含上一局水行神使召唤的蛟龙）
     for (const d of this.woodDragons) d.destroy();
@@ -3630,8 +3647,8 @@ export class GameScene extends Phaser.Scene {
             targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
             onComplete: () => ring.destroy(),
           });
-          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 10 秒）；
-          // 命中神使 / 神之手 → 额外的 1 秒（独立一格，只存在一层）。
+          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 4 秒）；
+          // 命中神使 / 神之手 → 额外的 0.75 秒（独立一格，只存在一层）。
           // 落雷延迟 1 秒执行，已不在 spell-effects 的同步栈内 —— 在回调边界恢复 `spell`。
           let darkKills = 0;
           let darkEliteHit = false;
@@ -4395,10 +4412,11 @@ export class GameScene extends Phaser.Scene {
    *
    * 魔免（巨门化暗进化）只挡「新施加」，不清已有的 —— 已经挂上的燃烧 / 撕裂
    * 照常跳完，否则它同时是一键净化，和「不受 debuff 影响」是两回事。
+   *
+   * 状态抗性的时长缩短在 `Player.debuffDuration` 里，这里只转发。
    */
   private applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
-    if (p.magicImmune) return;
-    DebuffSystem.applyDebuff(p.debuffContainer, type, duration);
+    p.applyControlDebuff(type, duration);
   }
 
   /**
@@ -5045,13 +5063,25 @@ export class GameScene extends Phaser.Scene {
     const gained = this.player.hp - before;
     if (gained <= 0) return;
 
-    this.killHealPending += gained;
+    this.queueHealFloat(gained);
+  }
+
+  /**
+   * 回复飘字入队：击杀回复与吸血共用同一个 0.4 秒窗口。
+   *
+   * 两条来源如果各飘一次，满屏 AoE + 吸血时绿色数字会盖住血条；
+   * 合并成「这段时间一共回了多少」既省飘字池，读数也更像"总量"而不是抖动。
+   */
+  private queueHealFloat(gained: number): void {
+    if (gained <= 0) return;
+    this.healFloatPending += gained;
     const now = this.time.now;
-    if (now - this.killHealFxAt < 400) return;
-    this.killHealFxAt = now;
-    const total = Math.round(this.killHealPending);
-    this.killHealPending = 0;
+    if (now - this.healFloatAt < 400) return;
+    this.healFloatAt = now;
+    const total = Math.round(this.healFloatPending);
+    this.healFloatPending = 0;
     if (total <= 0) return;
+    if (!this.player?.active) return;
     this.emitFloatText(
       this.player.x + (Math.random() - 0.5) * 14, this.player.y - 34,
       `+${total}`, COLORS.GREEN,
@@ -5472,7 +5502,9 @@ export class GameScene extends Phaser.Scene {
           envoy.magicDesolation = this.magicDesolation;
           // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 5 秒节拍再补，
           // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
+          // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
           envoy.finalBattleDamageMul = this.deathStrifeMul();
+          envoy.elementReduction = this.deathStrifeElementReduction(ENVOY_ELEMENT_REDUCTION);
           // 同生共死：血条清零后不死，受到的伤害转嫁给其余神使与神之手
           envoy.canShareFate = true;
           envoy.onSharedDamage = (dmg) => this.distributeSharedFateDamage(envoy, dmg);
@@ -5494,7 +5526,8 @@ export class GameScene extends Phaser.Scene {
         this.godHand.magicDesolation = this.magicDesolation;
         this.godHand.damage = Math.round(this.godHand.damage * timeScale);
         this.godHand.finalBattleDamageMul = this.deathStrifeMul();
-        this.godHand.elementReduction = FINAL_GOD_HAND_ELEMENT_REDUCTION;
+        // 决战神之手基础减伤 80%，再叠当前死战层数（生成时可能已经有 1 层）
+        this.godHand.elementReduction = this.deathStrifeElementReduction(FINAL_GOD_HAND_ELEMENT_REDUCTION);
       });
     } else if (this.godHandKills >= 3) {
       // 第三个神之手被击杀：胜利
@@ -5563,7 +5596,7 @@ export class GameScene extends Phaser.Scene {
     const { cx, cy } = this.getCameraCenter();
     const gradeColor = '#' + GRADE_COLORS[treasure.grade].toString(16).padStart(6, '0');
     const text1 = this.add.text(cx, cy - 60,
-      `获得【${GRADE_NAMES[treasure.grade]}品法宝】`, {
+      `获得【${GRADE_NAMES[treasure.grade]}法宝】`, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '22px',
         color: gradeColor,
@@ -5610,7 +5643,7 @@ export class GameScene extends Phaser.Scene {
     // 提示
     const { cx, cy } = this.getCameraCenter();
     const text = this.add.text(cx, cy + 60,
-      `★ 法宝合成 ★ ${upgraded.name}（${GRADE_NAMES[upgraded.grade]}品）`, {
+      `★ 法宝合成 ★ ${upgraded.name}（${GRADE_NAMES[upgraded.grade]}）`, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '20px',
         color: '#ffd54f',
@@ -5948,7 +5981,7 @@ export class GameScene extends Phaser.Scene {
         break;
       }
       case 'sword_circle': {
-        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑，33倍伤害
+        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑，28倍伤害
         const dmgMul = t.effect.specialValue ?? 50;
         const dmg = this.stats.damage * dmgMul;
         const colors = [COLORS.DANGER, COLORS.LIGHTNING, COLORS.GREEN, COLORS.INFO, COLORS.MAGNETIC_GLOW, 0xff80ab, COLORS.PLAYER, COLORS.TEXT_GOLD];
@@ -6105,6 +6138,10 @@ export class GameScene extends Phaser.Scene {
     this.player.treasureHpRegenBonus = bonus.hpRegen;
     // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
     this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
+    // 状态抗性：只影响 debuff 时长，夹到 0.9 防止把控制完全免疫
+    this.stats.statusResistance = Math.min(0.9, bonus.statusResistance);
+    // 吸血：写进伤害统计的单一埋点，普攻 / 法术 / 法宝 / 灵宝 / DoT 自动全吃
+    damageStats.lifestealRatio = bonus.lifestealRatio;
   }
 
   /**
@@ -6931,17 +6968,63 @@ export class GameScene extends Phaser.Scene {
   /** 获得经验 */
   private gainXP(amount: number): void {
     this.xp += Math.round(amount * this.stats.xpMul);
+    const levelBefore = this.level;
     while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;
       this.level++;
       this.xpToNext = xpNeededAtLevel(this.level);
       this.pendingLevelUps++;
     }
+    // 升级表现：必须在 showUpgradeChoices 之前创建，
+    // 三选一只做 paused + physics.pause，不暂停场景时钟，所以补间仍会播完
+    if (this.level > levelBefore) this.playLevelUpFx(levelBefore, this.level);
     // 等级影响基础输出（放电 / 磁场领域），见 systems/PlayerGrowth.ts
     this.player.level = this.level;
     if (this.pendingLevelUps > 0 && !this.paused) {
       this.showUpgradeChoices();
     }
+  }
+
+  /**
+   * 升级瞬间的表现：光柱 + 冲击环 + 爆闪 + 上飘金光 + 「Lv.N」浮字。
+   *
+   * 节流说明：一帧内可能连吃多颗灵石连续升级，若不节流会叠出多根光柱。
+   * 250ms 内的后续升级只加等级、不重复播视觉（浮字已由第一次的跨级文本覆盖）。
+   */
+  private playLevelUpFx(fromLevel: number, toLevel: number): void {
+    const now = this.time.now;
+    if (now - this.lastLevelUpFxAt < LEVEL_UP_FX_MIN_GAP) return;
+    this.lastLevelUpFxAt = now;
+
+    const x = this.player.x;
+    const y = this.player.y;
+    playLevelUpBurst(this, this.emitParticle, x, y, LEVEL_UP_RING_R);
+    // 轻金闪：只做屏幕级提示，不叠加震屏（紧接着就要弹三选一，震动会显得紊乱）
+    this.cameras.main.flash(110, 255, 235, 160, false);
+
+    const label = toLevel - fromLevel > 1
+      ? `Lv.${fromLevel} → Lv.${toLevel}`
+      : `Lv.${toLevel}`;
+    const txt = this.add.text(x, y - 34, label, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '20px',
+      color: '#ffd54f',
+      fontStyle: 'bold',
+      stroke: '#3b2a00',
+      strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(WORLD_DEPTH.FX_OVERLAY).setScale(0.6);
+
+    // scale 与 alpha 分两个补间：同一属性被两个补间同时驱动会互相抢值
+    this.tweens.add({ targets: txt, scale: 1, duration: 160, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: txt,
+      y: y - 34 - LEVEL_UP_TEXT_RISE,
+      alpha: 0,
+      delay: 220,
+      duration: 520,
+      ease: 'Cubic.easeOut',
+      onComplete: () => txt.destroy(),
+    });
   }
 
   /** 显示升级三选一 */
@@ -7198,6 +7281,32 @@ export class GameScene extends Phaser.Scene {
    */
   private deathStrifeMul(): number {
     return 1 + this.deathStrifeStacks * DEATH_STRIFE.perStack;
+  }
+
+  /**
+   * 死战 BUFF 的五行减伤。
+   *
+   * 每层把「还没减掉的那部分伤害」再打 `1 - elementPerStack` 折，**逐层连乘**：
+   *   `taken = (1 - base) × 0.9^层数`
+   * 减伤率因此只会无限逼近 100%，永远不会等于 100% —— 这正是要连乘而不是
+   * `1 - 层数 × 0.1` 的原因：后者第 10 层直接封满，等于给 BOSS 发无敌。
+   *   神之手（基础 0.8）：3 层 85.4% → 6 层 89.4% → 10 层 93.0%（仍吃 7% 伤害）
+   *   神使（基础 0.25）：10 层 73.9%
+   *
+   * 只有这一处算法：节拍刷新与生成时继承都读它，避免两处各推一遍。
+   */
+  private deathStrifeElementReduction(base: number): number {
+    const takenMul = Math.pow(1 - DEATH_STRIFE.elementPerStack, this.deathStrifeStacks);
+    return 1 - (1 - base) * takenMul;
+  }
+
+  /**
+   * 死战减伤「叠上去的那一层」的累计值：`1 - 0.9^层数`。
+   * 只用于提示文案 —— 两种 BOSS 的基础减伤不同（25% / 80%），
+   * 报合成后的减伤率必然有一边是错的，所以报共同的那部分增量。
+   */
+  private deathStrifeElementLayer(): number {
+    return 1 - Math.pow(1 - DEATH_STRIFE.elementPerStack, this.deathStrifeStacks);
   }
 
   /**
@@ -8168,8 +8277,9 @@ export class GameScene extends Phaser.Scene {
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;
-    // 死战 BUFF：最终决战开始后每 DEATH_STRIFE.interval 秒，存活的神使 / 神之手伤害 +10%。
-    // 封顶 maxStacks：没有上限的话拖到 5 分钟就是 ×7，一局从「打得慢」变成「不可能赢」。
+    // 死战 BUFF：最终决战开始后每 DEATH_STRIFE.interval 秒，存活的神使 / 神之手伤害 +10%，
+    // 同时叠一层 10% 五行减伤。封顶 maxStacks：没有上限的话拖到 5 分钟就是 ×7，
+    // 一局从「打得慢」变成「不可能赢」。
     if (this.finalPhase === 'finalBattle') {
       this.deathStrifeTime += dt;
       while (this.deathStrifeTime >= DEATH_STRIFE.interval) {
@@ -8181,15 +8291,22 @@ export class GameScene extends Phaser.Scene {
         }
         this.deathStrifeStacks++;
         const mul = this.deathStrifeMul();
+        const envoyCut = this.deathStrifeElementReduction(ENVOY_ELEMENT_REDUCTION);
         for (const e of this.envoys.getChildren() as Envoy[]) {
-          if (e.active && !e.isDead) e.finalBattleDamageMul = mul;
+          if (!e.active || e.isDead) continue;
+          e.finalBattleDamageMul = mul;
+          e.elementReduction = envoyCut;
         }
         if (this.godHand?.active && !this.godHand.isDead) {
           this.godHand.finalBattleDamageMul = mul;
+          this.godHand.elementReduction = this.deathStrifeElementReduction(FINAL_GOD_HAND_ELEMENT_REDUCTION);
         }
         const pct = Math.round(this.deathStrifeStacks * DEATH_STRIFE.perStack * 100);
+        // 减伤报的是「叠上去的那一层」的累计值，不报合成后的减伤率：
+        // 神使与神之手基础减伤不同（25% / 80%），报同一个合成值必然有一边是错的。
+        const cutPct = Math.round(this.deathStrifeElementLayer() * 100);
         this.emitFloatText(this.player.x, this.player.y - 92,
-          `死战 · 敌方伤害 +${pct}%`, COLORS.DANGER,
+          `死战 · 敌方伤害 +${pct}% · 五行减伤 +${cutPct}%`, COLORS.DANGER,
           { size: 15, life: 1.1, vy: -30 });
       }
     }

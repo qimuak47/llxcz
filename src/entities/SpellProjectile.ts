@@ -10,6 +10,7 @@ import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { boltAuraTexture } from '../systems/SpellFx';
+import { bakeArt } from '../utils/artCache';
 
 import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS, BOUNCE_SWORD } from '../systems/SpellConstants';
 import type { DamageSource } from '../systems/DamageStats';
@@ -25,6 +26,448 @@ const DEFAULT_LIFE = 3.0;
 /** 定身寒针判定半径：由 SpellConstants 统一提供，避免运行时与实体各存一份 */
 export { ICE_NEEDLE_HIT_RADIUS };
 
+/**
+ * 弹体造型。
+ *
+ * **单帧**：只依赖飞行方向，烘 1 张 + `setRotation(angle2)`；
+ * **多帧**：动画来自 `flightTime`，烘 8 帧轮播（`floor(flightTime * fps) % frames`）。
+ *
+ * 全部造型都走纹理之后，这个类不再持有 Graphics —— 万剑归宗 100 发时
+ * 场上不会再出现 100 个逐帧重绘的 Graphics。
+ */
+type BoltArtKind =
+  | 'sword' | 'spike' | 'earthblade' | 'fan' | 'feather' | 'needle' | 'jade' | 'spear'
+  | 'flame' | 'bigice' | 'bubble' | 'enemywater'
+  | 'fireball' | 'pillar' | 'bouncesword' | 'volley';
+
+/**
+ * 弹体纹理画布边长（单帧造型）。
+ *
+ * 取 96 而不是贴合造型：`isBigSword` 会把同一张纹理放大 3 倍（剑身 30 → 90px），
+ * 画布太小时放大后会明显糊边。
+ */
+const BOLT_ART_SIZE = 96;
+
+/** 多帧动画的帧数：8 帧足以让旋转 / 振翅读起来连续，纹理量也可控 */
+const BOLT_ANIM_FRAMES = 8;
+
+// ===== A 档造型绘制（局部坐标，中心 cx/cy，朝向 +x）=====
+// 统一朝 +x 绘制，运行时只需 art.setRotation(angle2)；
+// 若改成朝上绘制，则所有调用点都要 +PI/2，容易漏，故统一约定。
+
+/** 中式宝剑：银白剑身 + 白刃高光 + 金剑格 + 棕柄 + 金剑首 */
+function drawSwordArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const tipX = cx + 18;
+  const hiltX = cx - 12;
+  // 剑身
+  g.lineStyle(5, COLORS.ENEMY_RABBIT, 1);
+  g.lineBetween(hiltX, cy, tipX, cy);
+  // 剑刃高光
+  g.lineStyle(2, COLORS.WHITE, 1);
+  g.lineBetween(hiltX, cy, tipX, cy);
+  // 剑尖三角
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillTriangle(tipX, cy, tipX - 6, cy - 3, tipX - 6, cy + 3);
+  // 剑格
+  const guardX = cx - 2;
+  g.lineStyle(3, COLORS.TEXT_GOLD, 1);
+  g.lineBetween(guardX, cy - 6, guardX, cy + 6);
+  // 剑柄
+  g.lineStyle(3, 0x8d6e63, 1);
+  g.lineBetween(guardX, cy, hiltX, cy);
+  // 剑首
+  g.fillStyle(COLORS.TEXT_GOLD, 1);
+  g.fillCircle(hiltX, cy, 3);
+}
+
+/** 敌方金行尖刺：白芯 + 金边 */
+function drawSpikeArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  g.fillStyle(COLORS.WHITE, 0.4);
+  g.fillCircle(cx, cy, 12);
+  g.fillStyle(COLORS.WHITE, 1);
+  const len = 14;
+  g.lineStyle(5, COLORS.WHITE, 1);
+  g.lineBetween(cx - len * 0.5, cy, cx + len, cy);
+  g.lineStyle(2, COLORS.TEXT_GOLD, 0.8);
+  g.lineBetween(cx - len * 0.5, cy, cx + len, cy);
+}
+
+/** 夏山刃：黑色刀锋 + 土色描边 + 刀尖高光 */
+function drawEarthBladeArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const len = 18;
+  const tipX = cx + len;
+  const baseX = cx - len * 0.4;
+  g.fillStyle(0x6d4c41, 0.3);
+  g.fillCircle(cx, cy, 12);
+  g.lineStyle(6, COLORS.BLACK, 1);
+  g.lineBetween(baseX, cy, tipX, cy);
+  g.lineStyle(2, 0x8d6e63, 0.8);
+  g.lineBetween(baseX, cy, tipX, cy);
+  g.fillStyle(COLORS.WHITE, 0.6);
+  g.fillCircle(tipX, cy, 2);
+}
+
+/** 掠尘听影羽扇：蓝色圆核 + 向后拖尾（脉动由运行时 setScale 处理） */
+function drawFanArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  g.fillStyle(COLORS.INFO, 0.3);
+  g.fillCircle(cx, cy, 16);
+  g.fillStyle(COLORS.INFO, 0.7);
+  g.fillCircle(cx, cy, 10);
+  g.lineStyle(4, COLORS.INFO, 0.6);
+  g.lineBetween(cx, cy, cx - 20, cy);
+  g.lineStyle(2, COLORS.WHITE, 0.4);
+  g.lineBetween(cx, cy, cx - 20, cy);
+}
+
+/** 冷羽：细长羽矢 + 开叉尾羽 + 金色羽轴 */
+function drawFeatherArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const tipX = cx + 20;
+  const tailX = cx - 14;
+  g.lineStyle(6, COLORS.ELEMENT_METAL, 0.16);
+  g.lineBetween(tailX - 22, cy, cx, cy);
+  g.fillStyle(COLORS.ELEMENT_METAL, 0.95);
+  g.fillTriangle(tailX, cy + 7, tailX - 9, cy, tailX, cy - 2);
+  g.fillTriangle(tailX, cy - 7, tailX - 9, cy, tailX, cy + 2);
+  g.lineStyle(2.4, 0xfff3c4, 0.95);
+  g.lineBetween(tailX, cy, tipX, cy);
+  g.fillStyle(COLORS.WHITE, 0.85);
+  g.fillCircle(tipX, cy, 2);
+}
+
+/** 定身寒针：细长针身 + 冷雾拖尾 + 冰晶碎点 */
+function drawNeedleArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const tipX = cx + 26;
+  const tailX = cx - 16;
+  g.lineStyle(7, COLORS.INFO, 0.14);
+  g.lineBetween(tailX - 20, cy, cx, cy);
+  g.lineStyle(3, COLORS.INFO, 0.4);
+  g.lineBetween(tailX, cy, cx, cy);
+  g.lineStyle(3, COLORS.WHITE, 0.95);
+  g.lineBetween(tailX, cy, tipX, cy);
+  g.lineStyle(1, COLORS.INFO, 1);
+  g.lineBetween(tailX, cy, tipX, cy);
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillCircle(tipX, cy, 2.2);
+  g.fillStyle(COLORS.INFO, 0.7);
+  for (let i = 0; i < 3; i++) {
+    const t = 0.25 + i * 0.25;
+    g.fillCircle(cx - 16 + 26 * t, cy + (4 + (i % 2) * 2), 1.4);
+  }
+}
+
+/** 青玉飞剑：叶形淡青剑身 + 墨绿轮廓 + 玉色剑格 + 叶脉拖尾 */
+function drawJadeArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const tipX = cx + 20;
+  const baseX = cx - 11;
+  const midX = cx + 4;
+  // 叶脉拖尾
+  g.lineStyle(6, ELEMENT_COLORS.wood, 0.14);
+  g.lineBetween(cx - 34, cy, cx - 6, cy);
+  g.lineStyle(2.4, 0xb9f0a8, 0.5);
+  g.lineBetween(cx - 22, cy, cx - 6, cy);
+  // 剑身：外层墨绿当轮廓，内层淡青
+  for (const s of [1, -1]) {
+    g.fillStyle(0x2f6b3a, 0.9);
+    g.fillTriangle(tipX, cy, midX, cy + 6 * s, baseX, cy);
+  }
+  for (const s of [1, -1]) {
+    g.fillStyle(0xdff3c6, 1);
+    g.fillTriangle(tipX, cy, midX, cy + 4.4 * s, baseX, cy);
+  }
+  // 中脊
+  g.lineStyle(1.4, 0xf3ffe4, 0.95);
+  g.lineBetween(baseX, cy, tipX, cy);
+  // 剑格
+  g.lineStyle(3, 0x8fd694, 1);
+  g.lineBetween(baseX, cy + 6, baseX, cy - 6);
+  // 剑尖灵光
+  g.fillStyle(COLORS.WHITE, 0.9);
+  g.fillCircle(tipX - 2, cy, 1.8);
+}
+
+/** 金行小长枪：细枪杆 + 长三角枪尖 + 枪尾短缨 */
+function drawSpearArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const tipX = cx + 26;
+  const buttX = cx - 12;
+  const shoulderX = cx + 10;
+  g.lineStyle(4, COLORS.WHITE, 0.1);
+  g.lineBetween(cx - 40, cy, cx - 4, cy);
+  g.lineStyle(5.2, 0x37474f, 0.5);
+  g.lineBetween(buttX, cy, shoulderX, cy);
+  g.lineStyle(3, COLORS.WHITE, 1);
+  g.lineBetween(buttX, cy, shoulderX, cy);
+  g.fillStyle(0x37474f, 0.55);
+  g.fillTriangle(tipX + 1.6, cy, shoulderX, cy + 4.8, shoulderX, cy - 4.8);
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillTriangle(tipX, cy, shoulderX, cy + 3.6, shoulderX, cy - 3.6);
+  g.fillStyle(COLORS.WHITE, 0.8);
+  g.fillTriangle(buttX, cy, buttX - 8, cy + 4, buttX, cy + 1.4);
+  g.fillTriangle(buttX, cy, buttX - 8, cy - 4, buttX, cy - 1.4);
+}
+
+// ===== B 档造型绘制（多帧动画）=====
+// 约定与 A 档一致：局部坐标、朝向 +x。`t ∈ [0,1)` 是**动画周期内的相位**，
+// 「周期」取造型自身的视觉对称周期（三瓣火焰 120°、六块岩环 60°），
+// 这样 8 帧就能均匀铺满一整圈，不会因为对称性出现反向跳帧。
+
+/** 火焰弹：大光晕 + 亮核（半径脉动交给运行时 setScale） */
+function drawFlameArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number): void {
+  g.fillStyle(color, 0.5);
+  g.fillCircle(cx, cy, 30);
+  g.fillStyle(color, 0.9);
+  g.fillCircle(cx, cy, 20);
+  g.fillStyle(COLORS.LIGHTNING, 1);
+  g.fillCircle(cx, cy, 12);
+}
+
+/** 巨大黑色冰晶 */
+function drawBigIceArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  g.fillStyle(COLORS.BLACK, 0.4);
+  g.fillCircle(cx, cy, 30);
+  g.fillStyle(COLORS.BLACK, 0.8);
+  g.fillCircle(cx, cy, 22);
+  g.fillStyle(0x1a237e, 1);
+  g.fillCircle(cx, cy, 15);
+  g.fillStyle(COLORS.INFO, 0.6);
+  g.fillCircle(cx - 5, cy - 5, 6);
+  g.fillStyle(COLORS.WHITE, 0.4);
+  g.fillCircle(cx - 7, cy - 7, 3);
+}
+
+/** 丽塔水泡：蓝色泡泡 + 高光（脉动交给运行时 setScale） */
+function drawBubbleArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  g.fillStyle(COLORS.INFO, 0.3);
+  g.fillCircle(cx, cy, 22);
+  g.fillStyle(COLORS.INFO, 0.6);
+  g.fillCircle(cx, cy, 16);
+  g.lineStyle(2, COLORS.WHITE, 0.8);
+  g.strokeCircle(cx, cy, 18);
+  g.fillStyle(COLORS.WHITE, 0.7);
+  g.fillCircle(cx - 5, cy - 5, 4);
+}
+
+/** 敌方水弹：黑色圆形水弹 */
+function drawEnemyWaterArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  g.fillStyle(0x1a237e, 0.5);
+  g.fillCircle(cx, cy, 14);
+  g.fillStyle(COLORS.BLACK, 0.9);
+  g.fillCircle(cx, cy, 10);
+  g.fillStyle(COLORS.INFO, 0.6);
+  g.fillCircle(cx - 3, cy - 3, 3);
+}
+
+/** 火焰漩涡弹：翻滚的三瓣外焰 + 明亮火核（三瓣 120° 对称 ⇒ 一个周期 = 120°） */
+function drawFireballArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, _color: number, t: number): void {
+  const r = 22;
+  const rot = t * (Math.PI * 2 / 3);
+  g.fillStyle(ELEMENT_COLORS.fire, 0.3);
+  for (let i = 0; i < 3; i++) {
+    const a = rot + (i / 3) * Math.PI * 2;
+    g.fillCircle(cx + Math.cos(a) * r * 0.55, cy + Math.sin(a) * r * 0.55, r * 0.62);
+  }
+  g.fillStyle(ELEMENT_COLORS.fire, 0.85);
+  g.fillCircle(cx, cy, r * 0.62);
+  g.fillStyle(COLORS.LIGHTNING, 0.9);
+  g.fillCircle(cx, cy, r * 0.34);
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillCircle(cx, cy, r * 0.16);
+}
+
+/** 石柱：6 块岩块绕心旋转（6 块 60° 对称 ⇒ 一个周期 = 60°） */
+function drawPillarArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number, t: number): void {
+  const rot = t * (Math.PI / 3);
+  g.fillStyle(color, 0.3);
+  g.fillCircle(cx, cy, 48);  // 光晕与碰撞体一致
+  g.fillStyle(color, 0.6);
+  g.fillCircle(cx, cy, 36);
+  g.fillStyle(color, 1);
+  for (let i = 0; i < 6; i++) {
+    const a = rot + (i / 6) * Math.PI * 2;
+    g.fillCircle(cx + Math.cos(a) * 16, cy + Math.sin(a) * 16, 14);
+  }
+  g.fillStyle(0x6d4c41, 1);
+  g.fillCircle(cx, cy, 12);
+  g.fillStyle(0x8d6e63, 0.8);
+  g.fillCircle(cx - 5, cy - 4, 6);
+  g.fillCircle(cx + 6, cy + 3, 5);
+}
+
+/**
+ * 回旋炎波：旋转的三瓣火轮 + 白热核 + 火星拖尾。
+ *
+ * 拖尾沿**飞行反方向**（局部 -x）落三粒，横向摆动按同一相位折算 ——
+ * 整体随 `angle2` 旋转后，"尾巴在后面"自动成立。
+ */
+function drawBounceSwordArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, _color: number, t: number): void {
+  const period = Math.PI * 2 / 3;
+  const rot = t * period;
+  // 旋转角速度 17 rad/s ⇒ 用同一相位反推出这一帧对应的飞行时间
+  const ft = rot / 17;
+
+  g.fillStyle(ELEMENT_COLORS.fire, 0.14);
+  g.fillCircle(cx, cy, 22);
+  g.fillStyle(0xffb74d, 0.22);
+  g.fillCircle(cx, cy, 15);
+
+  // 火星拖尾：沿 -x 掉三粒，横向随旋转摆动（读得出"在烧"）
+  for (let i = 0; i < 3; i++) {
+    const tt = 0.4 + i * 0.28;
+    const wob = Math.sin(ft * 14 + i * 2.1) * 4;
+    g.fillStyle(i === 0 ? 0xffd54f : ELEMENT_COLORS.fire, 0.5 - i * 0.12);
+    g.fillCircle(cx - 24 * tt, cy + wob, 3.2 - i * 0.7);
+  }
+
+  // 三瓣焰舌：外层暗红打厚度，内层亮橙提亮度
+  g.fillStyle(0xd84315, 0.9);
+  g.fillCircle(cx, cy, 9);
+  for (let i = 0; i < 3; i++) {
+    const a = rot + (i / 3) * Math.PI * 2;
+    const reach = 17 + Math.sin(ft * 10 + i * 2.1) * 2.5;
+    const bx = cx + Math.cos(a) * 4;
+    const by = cy + Math.sin(a) * 4;
+    const nx = -Math.sin(a) * 5;
+    const ny = Math.cos(a) * 5;
+    g.fillStyle(0xd84315, 0.95);
+    g.fillTriangle(
+      cx + Math.cos(a) * reach, cy + Math.sin(a) * reach,
+      bx + nx, by + ny, bx - nx, by - ny,
+    );
+    g.fillStyle(0xffa726, 0.95);
+    g.fillTriangle(
+      cx + Math.cos(a) * (reach - 2), cy + Math.sin(a) * (reach - 2),
+      bx + nx * 0.55, by + ny * 0.55, bx - nx * 0.55, by - ny * 0.55,
+    );
+  }
+  // 内焰 + 白热核
+  g.fillStyle(0xffb74d, 0.9);
+  g.fillCircle(cx, cy, 7);
+  g.fillStyle(0xfff3c4, 0.95);
+  g.fillCircle(cx, cy, 4.5);
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillCircle(cx, cy, 2.2);
+}
+
+/**
+ * 千机飞刃：双叶十字飞刃 + 金色中轴 + 风痕拖尾。
+ *
+ * 为什么不复用默认宝剑：3 秒一轮、每轮 3~10 枚齐射，细剑身在怪潮里
+ * 会和庚金剑气糊成一片，玩家读不出「这一波飞出来几枚」。这里给它
+ * **更宽的中段（±5）+ 两片横翼（±13）**，横向投影是普通飞剑的三倍。
+ *
+ * 横翼开合（`sin(flightTime * 26) * 1.2`）是唯一的动画，一个周期即完整开合。
+ */
+function drawVolleyArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, _color: number, t: number): void {
+  const flap = Math.sin(t * Math.PI * 2) * 1.2;
+
+  // 风痕：远端更淡更宽，近端收窄（1100 px/s 的弹体靠它读速度）
+  g.lineStyle(7, COLORS.ELEMENT_METAL, 0.12);
+  g.lineBetween(cx - 46, cy, cx - 10, cy);
+  g.lineStyle(2.5, COLORS.ELEMENT_METAL, 0.32);
+  g.lineBetween(cx - 30, cy, cx - 8, cy);
+
+  // 剑身：先描墨线再填亮色（浅色主体必须有一条墨线，否则在宣纸底上融掉）
+  const tipX = cx + 22;
+  const baseX = cx - 13;
+  const shoulderX = cx + 3;
+  for (const s of [1, -1]) {
+    g.fillStyle(COLORS.BLACK, 0.85);
+    g.fillTriangle(tipX, cy, shoulderX, cy + 6.5 * s, baseX, cy);
+    g.fillStyle(COLORS.ENEMY_RABBIT, 1);
+    g.fillTriangle(tipX, cy, shoulderX, cy + 5 * s, baseX + 1.5, cy);
+  }
+  // 中脊高光
+  g.lineStyle(1.6, COLORS.WHITE, 0.92);
+  g.lineBetween(baseX, cy, tipX, cy);
+
+  // 横翼：左右各一片短刃，飞行中轻微开合（读的是「十字」而不是「一根」）
+  for (const s of [1, -1]) {
+    const outY = cy + s * (13 + flap);
+    g.fillStyle(COLORS.BLACK, 0.8);
+    g.fillTriangle(cx + 5, cy, cx - 6, cy, cx, outY + s * 1.5);
+    g.fillStyle(COLORS.ENEMY_RABBIT, 0.95);
+    g.fillTriangle(cx + 4, cy, cx - 5, cy, cx, outY);
+  }
+
+  // 金心 + 高光：整枚飞刃的视觉重心
+  g.fillStyle(COLORS.TEXT_GOLD, 1);
+  g.fillCircle(cx, cy, 3.2);
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillCircle(cx + 1.2, cy, 1.4);
+}
+
+/** 造型规格：尺寸、帧数、动画频率、绘制回调 */
+interface BoltArtSpec {
+  /** 画布边长 */
+  size: number;
+  /** 帧数；1 = 静态 */
+  frames: number;
+  /**
+   * 纹理轮播帧率。由「视觉周期」换算：`frames / 周期秒数`。
+   * 多帧造型必须按**对称周期**计，用整圈算会出现反向跳帧。
+   */
+  fps: number;
+  /** 按五行取色（只有石柱的光晕依赖元素色） */
+  tintByElement?: boolean;
+  draw: (g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number, t: number) => void;
+}
+
+const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
+  // ---- 单帧（只依赖飞行方向）----
+  sword: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSwordArt },
+  spike: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSpikeArt },
+  earthblade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawEarthBladeArt },
+  fan: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawFanArt },
+  feather: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawFeatherArt },
+  needle: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawNeedleArt },
+  jade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawJadeArt },
+  spear: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSpearArt },
+  // 脉动型：纹理按基准尺寸烘，运行时用 setScale 做呼吸
+  flame: { size: 72, frames: 1, fps: 0, draw: drawFlameArt },
+  bigice: { size: 96, frames: 1, fps: 0, draw: drawBigIceArt },
+  bubble: { size: 64, frames: 1, fps: 0, draw: drawBubbleArt },
+  enemywater: { size: 48, frames: 1, fps: 0, draw: drawEnemyWaterArt },
+  // ---- 多帧（依赖 flightTime）----
+  // 三瓣火焰：周期 = 120° / (6 rad/s) = 0.349 s
+  fireball: { size: 80, frames: BOLT_ANIM_FRAMES, fps: BOLT_ANIM_FRAMES / 0.349, draw: drawFireballArt },
+  // 六块岩环：周期 = 60° / (8 rad/s) = 0.131 s
+  pillar: { size: 128, frames: BOLT_ANIM_FRAMES, fps: BOLT_ANIM_FRAMES / 0.131, tintByElement: true, draw: drawPillarArt },
+  // 三瓣火轮：周期 = 120° / (17 rad/s) = 0.123 s
+  bouncesword: { size: 64, frames: BOLT_ANIM_FRAMES, fps: BOLT_ANIM_FRAMES / 0.123, draw: drawBounceSwordArt },
+  // 振翅：周期 = 2π / 26 = 0.242 s
+  volley: { size: 112, frames: BOLT_ANIM_FRAMES, fps: BOLT_ANIM_FRAMES / 0.242, draw: drawVolleyArt },
+};
+
+/**
+ * 取（并首次烘焙）某个造型的全部帧纹理。
+ *
+ * key 里带上元素色的只有石柱 —— 其余造型的配色是写死的，与五行无关。
+ */
+function boltArtKeys(scene: Phaser.Scene, kind: BoltArtKind, element: Element): string[] {
+  const spec = BOLT_ART[kind];
+  const color = ELEMENT_COLORS[element];
+  const base = spec.tintByElement ? `spell/bolt/${kind}/${element}` : `spell/bolt/${kind}`;
+  const keys: string[] = [];
+  for (let f = 0; f < spec.frames; f++) {
+    const key = spec.frames === 1 ? base : `${base}/${f}`;
+    keys.push(bakeArt(scene, key, spec.size, (g, cx, cy) => {
+      spec.draw(g, cx, cy, color, spec.frames === 1 ? 0 : f / spec.frames);
+    }));
+  }
+  return keys;
+}
+
+/**
+ * 预烘全部弹体纹理（BootScene 调用）。
+ *
+ * 为什么不懒烘：石柱 / 火球一次要烘 8 帧，第一次出现时会连做 8 次
+ * 建画布 + 纹理上传，恰好落在战斗最激烈的那一帧。开局一次性付掉更划算。
+ */
+export function prewarmBoltArt(scene: Phaser.Scene): void {
+  for (const kind of Object.keys(BOLT_ART) as BoltArtKind[]) {
+    boltArtKeys(scene, kind, kind === 'pillar' ? 'earth' : 'none');
+  }
+}
+
 export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public damage: number;
   public element: Element;
@@ -33,16 +476,26 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /** 已命中敌人集合 */
   private hitSet: Set<Phaser.GameObjects.GameObject> = new Set();
   private life = DEFAULT_LIFE;
-  private gfx: Phaser.GameObjects.Graphics;
   /**
    * 飞行光晕（烘焙软光晕纹理）。
    * 原先弹体的"发光"只是在 Graphics 里叠一个固定 alpha 的实心圆，
    * 边缘是硬切的；换成多层衰减的软光晕后，弹体能从背景里被"提"出来。
-   * 放在 gfx 之前创建，确保渲染在弹体之下。
+   * 放在造型层之前创建，确保渲染在弹体之下。
    */
   private aura: Phaser.GameObjects.Image;
   /** 光晕是否已按 swordColor 重染过（该字段在构造之后才由外部设置） */
   private auraRecolored = false;
+
+  /** 造型（标记字段由外部在构造后设置，故首帧解析一次） */
+  private artKind: BoltArtKind | null = null;
+  private artResolved = false;
+  /** 该造型的全部帧纹理 key（单帧造型长度为 1） */
+  private artKeys: string[] | null = null;
+  private art: Phaser.GameObjects.Image | null = null;
+  /** 帧数与轮播帧率；frames = 1 时不切纹理 */
+  private artFrames = 1;
+  private artFps = 0;
+  private artFrame = -1;
   private angle2 = 0;
   /** 飞行时间累计（用于石柱破碎） */
   private flightTime = 0;
@@ -216,9 +669,6 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
       .setDepth(WORLD_DEPTH.PROJECTILE)
       .setTint(this.swordColor ?? ELEMENT_COLORS[element])
       .setScale(this.auraScale());
-
-    this.gfx = scene.add.graphics();
-    this.gfx.setDepth(WORLD_DEPTH.PROJECTILE);
   }
 
   /**
@@ -534,6 +984,16 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.isFeather = false;
     this.isWoodTalisman = false;
 
+    // 造型随身份一起退化：敌方专属外观（黑冰 / 水泡 / 白枪）不能跟着飞回去打敌人。
+    // 原先 B 档造型在标记清空后会落到「没有任何分支」的空绘制（弹体隐形），
+    // 现在统一退回默认宝剑。
+    if (this.art) {
+      this.art.destroy();
+      this.art = null;
+    }
+    this.artKeys = null;
+    this.artResolved = false;
+
     // 判定圈重建会重置速度，所以先设半径再写速度
     this.setHitRadius(14);
     body.setVelocity(backVx, backVy);
@@ -621,6 +1081,59 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     return 0.85;
   }
 
+  /**
+   * 解析造型。顺序：专属造型优先，默认宝剑兜底 —— 它代表"以上标记都不是"。
+   * 标记字段由 GameScene 在构造之后设置，所以首帧解析一次即可。
+   */
+  private resolveArtKind(): BoltArtKind {
+    if (this.isJadeBlade) return 'jade';
+    if (this.isMetalSpear) return 'spear';
+    if (this.isIceNeedle) return 'needle';
+    if (this.isWaterFan) return 'fan';
+    if (this.isFeather) return 'feather';
+    if (this.isEarthBlade) return 'earthblade';
+    if (this.isEnemyMetal) return 'spike';
+    if (this.isFlame) return 'flame';
+    if (this.isBigIce) return 'bigice';
+    if (this.isWaterBubble) return 'bubble';
+    if (this.isEnemyWater) return 'enemywater';
+    if (this.isFireballVisual) return 'fireball';
+    if (this.isBouncingSword) return 'bouncesword';
+    if (this.isVolleyBlade) return 'volley';
+    if (this.isPillar) return 'pillar';
+    return 'sword';
+  }
+
+  /** 造型基准缩放：大剑放大 3 倍，火焰按 flameScale（神使反击是单发大弹） */
+  private artBaseScale(): number {
+    if (this.isBigSword) return 3;
+    if (this.isFlame) return this.flameScale;
+    return 1;
+  }
+
+  /** 半径脉动：原先作用在圆的半径上，改纹理后等价表达为整体缩放 */
+  private artPulse(): number {
+    if (this.isFlame) return 1 + Math.sin(this.flightTime * 20) * 0.2;
+    if (this.isWaterFan) return 1 + Math.sin(this.flightTime * 12) * 0.2;
+    if (this.isWaterBubble) return 1 + Math.sin(this.flightTime * 8) * 0.15;
+    if (this.isEnemyWater) return 1 + Math.sin(this.flightTime * 10) * 0.2;
+    if (this.isFireballVisual) return 1 + Math.sin(this.flightTime * 18) * 0.12;
+    return 1;
+  }
+
+  /** 建立造型层（偏转后身份变了要重建，见 deflect） */
+  private buildArt(): void {
+    this.artResolved = true;
+    this.artKind = this.resolveArtKind();
+    const spec = BOLT_ART[this.artKind];
+    this.artKeys = boltArtKeys(this.scene, this.artKind, this.element);
+    this.artFrames = spec.frames;
+    this.artFps = spec.fps;
+    this.artFrame = -1;
+    this.art = this.scene.add.image(this.x, this.y, this.artKeys[0])
+      .setDepth(WORLD_DEPTH.PROJECTILE);
+  }
+
   private draw(): void {
     // 光晕：跟随位置，轻微脉动。用纹理而非每帧画圆，省指令也更柔和。
     // swordColor 由外部在构造后设置（万剑归宗的彩色飞剑），首帧补一次染色
@@ -632,462 +1145,27 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.aura.setPosition(this.x, this.y);
     this.aura.setScale(this.auraScale() * pulse);
 
-    this.gfx.clear();
-    const color = ELEMENT_COLORS[this.element];
-    const isFlame = this.isFlame;
-    const isPillar = this.isPillar;
+    // ===== 造型层：共享烘焙纹理，每帧只同步位置 / 旋转 / 缩放 / 帧号 =====
+    // 造型标记（isIceNeedle 等）由 GameScene 在构造之后设置，因此不能在构造里决定；
+    // 首帧解析一次即可 —— 这些标记一旦设置不会中途改变（偏转除外）。
+    if (!this.artResolved) this.buildArt();
+    if (!this.art || !this.artKeys) return;
 
-    if (isFlame) {
-      // 火焰：大光晕 + 脉动（半径 30 × flameScale；普通 1.0，神使反击放大）
-      const s = this.flameScale;
-      const pulse = 1 + Math.sin(this.flightTime * 20) * 0.2;
-      this.gfx.fillStyle(color, 0.5);
-      this.gfx.fillCircle(this.x, this.y, 30 * s * pulse);
-      this.gfx.fillStyle(color, 0.9);
-      this.gfx.fillCircle(this.x, this.y, 20 * s * pulse);
-      this.gfx.fillStyle(COLORS.LIGHTNING, 1);
-      this.gfx.fillCircle(this.x, this.y, 12 * s);
-    } else if (this.isBigIce) {
-      // 巨大黑色冰晶
-      this.gfx.fillStyle(COLORS.BLACK, 0.4);
-      this.gfx.fillCircle(this.x, this.y, 30);
-      this.gfx.fillStyle(COLORS.BLACK, 0.8);
-      this.gfx.fillCircle(this.x, this.y, 22);
-      this.gfx.fillStyle(0x1a237e, 1);
-      this.gfx.fillCircle(this.x, this.y, 15);
-      this.gfx.fillStyle(COLORS.INFO, 0.6);
-      this.gfx.fillCircle(this.x - 5, this.y - 5, 6);
-      this.gfx.fillStyle(COLORS.WHITE, 0.4);
-      this.gfx.fillCircle(this.x - 7, this.y - 7, 3);
-    } else if (this.isWaterBubble) {
-      // 丽塔水泡：蓝色泡泡
-      const pulse = 1 + Math.sin(this.flightTime * 8) * 0.15;
-      this.gfx.fillStyle(COLORS.INFO, 0.3);
-      this.gfx.fillCircle(this.x, this.y, 22 * pulse);
-      this.gfx.fillStyle(COLORS.INFO, 0.6);
-      this.gfx.fillCircle(this.x, this.y, 16 * pulse);
-      this.gfx.lineStyle(2, COLORS.WHITE, 0.8);
-      this.gfx.strokeCircle(this.x, this.y, 18 * pulse);
-      // 高光
-      this.gfx.fillStyle(COLORS.WHITE, 0.7);
-      this.gfx.fillCircle(this.x - 5, this.y - 5, 4);
-    } else if (this.isEnemyWater) {
-      // 敌方水弹：黑色圆形水弹
-      const pulse = 1 + Math.sin(this.flightTime * 10) * 0.2;
-      this.gfx.fillStyle(0x1a237e, 0.5);
-      this.gfx.fillCircle(this.x, this.y, 14 * pulse);
-      this.gfx.fillStyle(COLORS.BLACK, 0.9);
-      this.gfx.fillCircle(this.x, this.y, 10 * pulse);
-      this.gfx.fillStyle(COLORS.INFO, 0.6);
-      this.gfx.fillCircle(this.x - 3, this.y - 3, 3);
-    } else if (this.isEnemyMetal) {
-      // 敌方金行尖刺：白色尖刺
-      this.gfx.fillStyle(COLORS.WHITE, 0.4);
-      this.gfx.fillCircle(this.x, this.y, 12);
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      // 尖刺形状（沿飞行方向）
-      const len = 14;
-      const tx = this.x + Math.cos(this.angle2) * len;
-      const ty = this.y + Math.sin(this.angle2) * len;
-      const bx = this.x - Math.cos(this.angle2) * len * 0.5;
-      const by = this.y - Math.sin(this.angle2) * len * 0.5;
-      this.gfx.lineStyle(5, COLORS.WHITE, 1);
-      this.gfx.lineBetween(bx, by, tx, ty);
-      this.gfx.lineStyle(2, COLORS.TEXT_GOLD, 0.8);
-      this.gfx.lineBetween(bx, by, tx, ty);
-    } else if (this.isEarthBlade) {
-      // 夏山刃：黑色刀锋（沿飞行方向）
-      const len = 18;
-      const tx = this.x + Math.cos(this.angle2) * len;
-      const ty = this.y + Math.sin(this.angle2) * len;
-      const bx = this.x - Math.cos(this.angle2) * len * 0.4;
-      const by = this.y - Math.sin(this.angle2) * len * 0.4;
-      // 光晕
-      this.gfx.fillStyle(0x6d4c41, 0.3);
-      this.gfx.fillCircle(this.x, this.y, 12);
-      // 刀锋主体
-      this.gfx.lineStyle(6, COLORS.BLACK, 1);
-      this.gfx.lineBetween(bx, by, tx, ty);
-      this.gfx.lineStyle(2, 0x8d6e63, 0.8);
-      this.gfx.lineBetween(bx, by, tx, ty);
-      // 刀尖高光
-      this.gfx.fillStyle(COLORS.WHITE, 0.6);
-      this.gfx.fillCircle(tx, ty, 2);
-    } else if (this.isWaterFan) {
-      // 掠尘听影羽扇：蓝色弧形弹幕
-      const pulse = 1 + Math.sin(this.flightTime * 12) * 0.2;
-      this.gfx.fillStyle(COLORS.INFO, 0.3);
-      this.gfx.fillCircle(this.x, this.y, 16 * pulse);
-      this.gfx.fillStyle(COLORS.INFO, 0.7);
-      this.gfx.fillCircle(this.x, this.y, 10 * pulse);
-      // 弧形拖尾
-      const trailLen = 20;
-      const tx = this.x - Math.cos(this.angle2) * trailLen;
-      const ty = this.y - Math.sin(this.angle2) * trailLen;
-      this.gfx.lineStyle(4, COLORS.INFO, 0.6);
-      this.gfx.lineBetween(this.x, this.y, tx, ty);
-      this.gfx.lineStyle(2, COLORS.WHITE, 0.4);
-      this.gfx.lineBetween(this.x, this.y, tx, ty);
-    } else if (this.isFeather) {
-      // 冷羽：一根细长羽矢 + 尾羽开叉 + 金色羽轴
-      const cosA = Math.cos(this.angle2);
-      const sinA = Math.sin(this.angle2);
-      const tipX = this.x + cosA * 20;
-      const tipY = this.y + sinA * 20;
-      const tailX = this.x - cosA * 14;
-      const tailY = this.y - sinA * 14;
-      const nx = -sinA;
-      const ny = cosA;
-      // 拖尾
-      this.gfx.lineStyle(6, COLORS.ELEMENT_METAL, 0.16);
-      this.gfx.lineBetween(tailX - cosA * 22, tailY - sinA * 22, this.x, this.y);
-      // 尾羽：两片不对称的小三角
-      this.gfx.fillStyle(COLORS.ELEMENT_METAL, 0.95);
-      this.gfx.fillTriangle(
-        tailX + nx * 7, tailY + ny * 7,
-        tailX - cosA * 9, tailY - sinA * 9,
-        tailX - nx * 2, tailY - ny * 2,
-      );
-      this.gfx.fillTriangle(
-        tailX - nx * 7, tailY - ny * 7,
-        tailX - cosA * 9, tailY - sinA * 9,
-        tailX + nx * 2, tailY + ny * 2,
-      );
-      // 羽轴
-      this.gfx.lineStyle(2.4, 0xfff3c4, 0.95);
-      this.gfx.lineBetween(tailX, tailY, tipX, tipY);
-      // 羽尖高光
-      this.gfx.fillStyle(COLORS.WHITE, 0.85);
-      this.gfx.fillCircle(tipX, tipY, 2);
-    } else if (this.isIceNeedle) {
-      // 定身寒针：细长冰针 + 冷雾拖尾
-      const cosA = Math.cos(this.angle2);
-      const sinA = Math.sin(this.angle2);
-      const tipX = this.x + cosA * 26;
-      const tipY = this.y + sinA * 26;
-      const tailX = this.x - cosA * 16;
-      const tailY = this.y - sinA * 16;
-      // 拖尾：远端更淡更宽，近端收窄
-      this.gfx.lineStyle(7, COLORS.INFO, 0.14);
-      this.gfx.lineBetween(tailX - cosA * 20, tailY - sinA * 20, this.x, this.y);
-      this.gfx.lineStyle(3, COLORS.INFO, 0.4);
-      this.gfx.lineBetween(tailX, tailY, this.x, this.y);
-      // 针身
-      this.gfx.lineStyle(3, COLORS.WHITE, 0.95);
-      this.gfx.lineBetween(tailX, tailY, tipX, tipY);
-      this.gfx.lineStyle(1, COLORS.INFO, 1);
-      this.gfx.lineBetween(tailX, tailY, tipX, tipY);
-      // 针尖
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      this.gfx.fillCircle(tipX, tipY, 2.2);
-      // 针身两侧的冰晶碎点（固定偏移，避免每帧乱跳）
-      this.gfx.fillStyle(COLORS.INFO, 0.7);
-      for (let i = 0; i < 3; i++) {
-        const t = 0.25 + i * 0.25;
-        const bx = this.x + cosA * (26 * t) - sinA * (4 + (i % 2) * 2);
-        const by = this.y + sinA * (26 * t) + cosA * (4 + (i % 2) * 2);
-        this.gfx.fillCircle(bx, by, 1.4);
+    if (this.artFrames > 1) {
+      const f = Math.floor(this.flightTime * this.artFps) % this.artFrames;
+      if (f !== this.artFrame) {
+        this.artFrame = f;
+        this.art.setTexture(this.artKeys[f]);
       }
-    } else if (this.isFireballVisual) {
-      // 火焰漩涡弹：翻滚的三瓣外焰 + 明亮火核
-      const pulse = 1 + Math.sin(this.flightTime * 18) * 0.12;
-      const r = 22 * pulse;
-      const rot = this.flightTime * 6;
-      this.gfx.fillStyle(ELEMENT_COLORS.fire, 0.3);
-      for (let i = 0; i < 3; i++) {
-        const a = rot + (i / 3) * Math.PI * 2;
-        this.gfx.fillCircle(this.x + Math.cos(a) * r * 0.55, this.y + Math.sin(a) * r * 0.55, r * 0.62);
-      }
-      this.gfx.fillStyle(ELEMENT_COLORS.fire, 0.85);
-      this.gfx.fillCircle(this.x, this.y, r * 0.62);
-      this.gfx.fillStyle(COLORS.LIGHTNING, 0.9);
-      this.gfx.fillCircle(this.x, this.y, r * 0.34);
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      this.gfx.fillCircle(this.x, this.y, r * 0.16);
-    } else if (this.isBouncingSword) {
-      // 回旋炎波：旋转的三瓣火轮 + 白热核 + 火星拖尾。
-      // 用旋转而不是沿飞行方向画剑身 —— 它每 0.3 秒就可能改一次方向，
-      // 画成"剑尖朝前"会读成抽搐。
-      const rot = this.flightTime * 17;
-      const cosA = Math.cos(this.angle2);
-      const sinA = Math.sin(this.angle2);
-      // 外焰：一圈低透明度的火光，把弹体从宣纸底上"烘"出来
-      this.gfx.fillStyle(ELEMENT_COLORS.fire, 0.14);
-      this.gfx.fillCircle(this.x, this.y, 22);
-      this.gfx.fillStyle(0xffb74d, 0.22);
-      this.gfx.fillCircle(this.x, this.y, 15);
-      // 火星拖尾：沿飞行反方向掉三粒，横向随旋转摆动（读得出"在烧"）
-      for (let i = 0; i < 3; i++) {
-        const t = 0.4 + i * 0.28;
-        const wob = Math.sin(this.flightTime * 14 + i * 2.1) * 4;
-        this.gfx.fillStyle(i === 0 ? 0xffd54f : ELEMENT_COLORS.fire, 0.5 - i * 0.12);
-        this.gfx.fillCircle(
-          this.x - cosA * 24 * t - sinA * wob,
-          this.y - sinA * 24 * t + cosA * wob,
-          3.2 - i * 0.7,
-        );
-      }
-      // 三瓣焰舌：外层暗红打厚度，内层亮橙提亮度（都走不透明填充）
-      // 长度做轻微脉动、根部加一个小圆把三瓣连成火盘 —— 三根等长三角形会读成「橙色三叉星」
-      this.gfx.fillStyle(0xd84315, 0.9);
-      this.gfx.fillCircle(this.x, this.y, 9);
-      for (let i = 0; i < 3; i++) {
-        const a = rot + (i / 3) * Math.PI * 2;
-        const reach = 17 + Math.sin(this.flightTime * 10 + i * 2.1) * 2.5;
-        const bx = this.x + Math.cos(a) * 4;
-        const by = this.y + Math.sin(a) * 4;
-        const nx = -Math.sin(a) * 5;
-        const ny = Math.cos(a) * 5;
-        this.gfx.fillStyle(0xd84315, 0.95);
-        this.gfx.fillTriangle(
-          this.x + Math.cos(a) * reach, this.y + Math.sin(a) * reach,
-          bx + nx, by + ny, bx - nx, by - ny,
-        );
-        this.gfx.fillStyle(0xffa726, 0.95);
-        this.gfx.fillTriangle(
-          this.x + Math.cos(a) * (reach - 2), this.y + Math.sin(a) * (reach - 2),
-          bx + nx * 0.55, by + ny * 0.55, bx - nx * 0.55, by - ny * 0.55,
-        );
-      }
-      // 内焰 + 白热核
-      this.gfx.fillStyle(0xffb74d, 0.9);
-      this.gfx.fillCircle(this.x, this.y, 7);
-      this.gfx.fillStyle(0xfff3c4, 0.95);
-      this.gfx.fillCircle(this.x, this.y, 4.5);
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      this.gfx.fillCircle(this.x, this.y, 2.2);
-    } else if (this.isVolleyBlade) {
-      // 千机飞刃：双叶十字飞刃 + 金色中轴 + 风痕拖尾。
-      // 为什么不复用默认宝剑：3 秒一轮、每轮 3~10 枚齐射，细剑身在怪潮里
-      // 会和庚金剑气糊成一片，玩家读不出「这一波飞出来几枚」。这里给它
-      // **更宽的中段（±5）+ 两片横翼（±13）**，横向投影是普通飞剑的三倍。
-      const cosA = Math.cos(this.angle2);
-      const sinA = Math.sin(this.angle2);
-      const nx = -sinA;
-      const ny = cosA;
-
-      // 风痕：远端更淡更宽，近端收窄（1100 px/s 的弹体靠它读速度）
-      this.gfx.lineStyle(7, COLORS.ELEMENT_METAL, 0.12);
-      this.gfx.lineBetween(
-        this.x - cosA * 46, this.y - sinA * 46,
-        this.x - cosA * 10, this.y - sinA * 10,
-      );
-      this.gfx.lineStyle(2.5, COLORS.ELEMENT_METAL, 0.32);
-      this.gfx.lineBetween(
-        this.x - cosA * 30, this.y - sinA * 30,
-        this.x - cosA * 8, this.y - sinA * 8,
-      );
-
-      // 剑身：先描墨线再填亮色（浅色主体必须有一条墨线，否则在宣纸底上融掉）
-      const tipX = this.x + cosA * 22;
-      const tipY = this.y + sinA * 22;
-      const baseX = this.x - cosA * 13;
-      const baseY = this.y - sinA * 13;
-      const shoulderX = this.x + cosA * 3;
-      const shoulderY = this.y + sinA * 3;
-      for (const s of [1, -1]) {
-        this.gfx.fillStyle(COLORS.BLACK, 0.85);
-        this.gfx.fillTriangle(
-          tipX, tipY,
-          shoulderX + nx * 6.5 * s, shoulderY + ny * 6.5 * s,
-          baseX, baseY,
-        );
-        this.gfx.fillStyle(COLORS.ENEMY_RABBIT, 1);
-        this.gfx.fillTriangle(
-          tipX, tipY,
-          shoulderX + nx * 5 * s, shoulderY + ny * 5 * s,
-          baseX + cosA * 1.5, baseY + sinA * 1.5,
-        );
-      }
-      // 中脊高光
-      this.gfx.lineStyle(1.6, COLORS.WHITE, 0.92);
-      this.gfx.lineBetween(baseX, baseY, tipX, tipY);
-
-      // 横翼：左右各一片短刃，飞行中轻微开合（读的是「十字」而不是「一根」）
-      const flap = Math.sin(this.flightTime * 26) * 1.2;
-      for (const s of [1, -1]) {
-        const outX = this.x + nx * s * (13 + flap);
-        const outY = this.y + ny * s * (13 + flap);
-        this.gfx.fillStyle(COLORS.BLACK, 0.8);
-        this.gfx.fillTriangle(
-          this.x + cosA * 5, this.y + sinA * 5,
-          this.x - cosA * 6, this.y - sinA * 6,
-          outX + nx * s * 1.5, outY + ny * s * 1.5,
-        );
-        this.gfx.fillStyle(COLORS.ENEMY_RABBIT, 0.95);
-        this.gfx.fillTriangle(
-          this.x + cosA * 4, this.y + sinA * 4,
-          this.x - cosA * 5, this.y - sinA * 5,
-          outX, outY,
-        );
-      }
-
-      // 金心 + 高光：整枚飞刃的视觉重心
-      this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
-      this.gfx.fillCircle(this.x, this.y, 3.2);
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      this.gfx.fillCircle(this.x + cosA * 1.2, this.y + sinA * 1.2, 1.4);
-    } else if (this.isJadeBlade) {
-      // 青玉飞剑（剑灵随行）：叶形淡青剑身 + 玉色剑格 + 叶脉拖尾。
-      // 默认宝剑是银白身 + 金剑格，与青碧剑灵对不上；这里连轮廓一起换成墨绿，
-      // 淡青主体压在宣纸底 `#ded5c2` 上才不会融进背景。
-      const cosA = Math.cos(this.angle2);
-      const sinA = Math.sin(this.angle2);
-      const nx = -sinA;
-      const ny = cosA;
-      const tipX = this.x + cosA * 20;
-      const tipY = this.y + sinA * 20;
-      const baseX = this.x - cosA * 11;
-      const baseY = this.y - sinA * 11;
-      const midX = this.x + cosA * 4;
-      const midY = this.y + sinA * 4;
-
-      // 叶脉拖尾
-      this.gfx.lineStyle(6, ELEMENT_COLORS.wood, 0.14);
-      this.gfx.lineBetween(
-        this.x - cosA * 34, this.y - sinA * 34,
-        this.x - cosA * 6, this.y - sinA * 6,
-      );
-      this.gfx.lineStyle(2.4, 0xb9f0a8, 0.5);
-      this.gfx.lineBetween(
-        this.x - cosA * 22, this.y - sinA * 22,
-        this.x - cosA * 6, this.y - sinA * 6,
-      );
-
-      // 剑身：叶形（中段最宽，向两端收成尖）。先墨绿打底当轮廓，再压淡青
-      for (const s of [1, -1]) {
-        this.gfx.fillStyle(0x2f6b3a, 0.9);
-        this.gfx.fillTriangle(tipX, tipY, midX + nx * 6 * s, midY + ny * 6 * s, baseX, baseY);
-      }
-      for (const s of [1, -1]) {
-        this.gfx.fillStyle(0xdff3c6, 1);
-        this.gfx.fillTriangle(tipX, tipY, midX + nx * 4.4 * s, midY + ny * 4.4 * s, baseX, baseY);
-      }
-      // 中脊
-      this.gfx.lineStyle(1.4, 0xf3ffe4, 0.95);
-      this.gfx.lineBetween(baseX, baseY, tipX, tipY);
-      // 剑格：青玉短条
-      this.gfx.lineStyle(3, 0x8fd694, 1);
-      this.gfx.lineBetween(
-        baseX + nx * 6, baseY + ny * 6,
-        baseX - nx * 6, baseY - ny * 6,
-      );
-      // 剑尖一点灵光
-      this.gfx.fillStyle(COLORS.WHITE, 0.9);
-      this.gfx.fillCircle(tipX - cosA * 2, tipY - sinA * 2, 1.8);
-    } else if (this.isMetalSpear) {
-      // 金行神使副攻击：白色小长枪。
-      // 与主飞剑刻意分开画：主剑是银白大剑 + 金格，这对枪要读成「细、快、成对」，
-      // 所以枪身只有主剑的三分之一宽，没有剑格与剑首，只有一段短缨。
-      // 白色主体在宣纸底 `#ded5c2` 上会融掉 —— 先描一道低饱和墨线再压白色。
-      const cosA = Math.cos(this.angle2);
-      const sinA = Math.sin(this.angle2);
-      const nx = -sinA;
-      const ny = cosA;
-      const tipX = this.x + cosA * 26;
-      const tipY = this.y + sinA * 26;
-      const buttX = this.x - cosA * 12;
-      const buttY = this.y - sinA * 12;
-      const shoulderX = this.x + cosA * 10;
-      const shoulderY = this.y + sinA * 10;
-      // 风痕：远端更淡更宽
-      this.gfx.lineStyle(4, COLORS.WHITE, 0.1);
-      this.gfx.lineBetween(
-        this.x - cosA * 40, this.y - sinA * 40,
-        this.x - cosA * 4, this.y - sinA * 4,
-      );
-      // 墨线打底
-      this.gfx.lineStyle(5.2, 0x37474f, 0.5);
-      this.gfx.lineBetween(buttX, buttY, shoulderX, shoulderY);
-      // 枪杆
-      this.gfx.lineStyle(3, COLORS.WHITE, 1);
-      this.gfx.lineBetween(buttX, buttY, shoulderX, shoulderY);
-      // 枪尖：细长三角（外层墨线 + 内层白）
-      this.gfx.fillStyle(0x37474f, 0.55);
-      this.gfx.fillTriangle(
-        tipX + cosA * 1.6, tipY + sinA * 1.6,
-        shoulderX + nx * 4.8, shoulderY + ny * 4.8,
-        shoulderX - nx * 4.8, shoulderY - ny * 4.8,
-      );
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      this.gfx.fillTriangle(
-        tipX, tipY,
-        shoulderX + nx * 3.6, shoulderY + ny * 3.6,
-        shoulderX - nx * 3.6, shoulderY - ny * 3.6,
-      );
-      // 枪尾短缨：两片小白羽反向张开（读作「枪」而不是「针」）
-      this.gfx.fillStyle(COLORS.WHITE, 0.8);
-      this.gfx.fillTriangle(
-        buttX, buttY,
-        buttX - cosA * 8 + nx * 4, buttY - sinA * 8 + ny * 4,
-        buttX + nx * 1.4, buttY + ny * 1.4,
-      );
-      this.gfx.fillTriangle(
-        buttX, buttY,
-        buttX - cosA * 8 - nx * 4, buttY - sinA * 8 - ny * 4,
-        buttX - nx * 1.4, buttY - ny * 1.4,
-      );
-    } else if (isPillar) {
-      // 石柱：旋转的岩石块（视觉大小与碰撞体48一致）
-      const rot = this.flightTime * 8;
-      this.gfx.fillStyle(color, 0.3);
-      this.gfx.fillCircle(this.x, this.y, 48);  // 光晕与碰撞体一致
-      this.gfx.fillStyle(color, 0.6);
-      this.gfx.fillCircle(this.x, this.y, 36);
-      this.gfx.fillStyle(color, 1);
-      for (let i = 0; i < 6; i++) {
-        const a = rot + (i / 6) * Math.PI * 2;
-        this.gfx.fillCircle(this.x + Math.cos(a) * 16, this.y + Math.sin(a) * 16, 14);
-      }
-      this.gfx.fillStyle(0x6d4c41, 1);
-      this.gfx.fillCircle(this.x, this.y, 12);
-      this.gfx.fillStyle(0x8d6e63, 0.8);
-      this.gfx.fillCircle(this.x - 5, this.y - 4, 6);
-      this.gfx.fillCircle(this.x + 6, this.y + 3, 5);
-    } else {
-      // 默认：中式宝剑形状
-      const isBigSword = this.isBigSword;
-      const swordColor = this.swordColor ?? color;  // 万剑归宗彩色飞剑
-      const scale = isBigSword ? 3 : 1;
-      const ang = this.angle2;
-      const cosA = Math.cos(ang), sinA = Math.sin(ang);
-      // 剑尖方向（前方）
-      const tipX = this.x + cosA * 18 * scale;
-      const tipY = this.y + sinA * 18 * scale;
-      // 剑柄方向（后方）
-      const hiltX = this.x - cosA * 12 * scale;
-      const hiltY = this.y - sinA * 12 * scale;
-      // 剑身（银白色长条，从剑柄到剑尖）
-      this.gfx.lineStyle(5 * scale, COLORS.ENEMY_RABBIT, 1);
-      this.gfx.lineBetween(hiltX, hiltY, tipX, tipY);
-      // 剑刃高光（中间细线）
-      this.gfx.lineStyle(2 * scale, COLORS.WHITE, 1);
-      this.gfx.lineBetween(hiltX, hiltY, tipX, tipY);
-      // 剑尖（三角形）
-      this.gfx.fillStyle(COLORS.WHITE, 1);
-      this.gfx.beginPath();
-      this.gfx.moveTo(tipX, tipY);
-      this.gfx.lineTo(tipX - cosA * 6 * scale + sinA * 3 * scale, tipY - sinA * 6 * scale - cosA * 3 * scale);
-      this.gfx.lineTo(tipX - cosA * 6 * scale - sinA * 3 * scale, tipY - sinA * 6 * scale + cosA * 3 * scale);
-      this.gfx.closePath();
-      this.gfx.fillPath();
-      // 剑格（护手，金色横条）
-      const guardX = this.x - cosA * 2 * scale;
-      const guardY = this.y - sinA * 2 * scale;
-      this.gfx.lineStyle(3 * scale, COLORS.TEXT_GOLD, 1);
-      this.gfx.lineBetween(guardX + sinA * 6 * scale, guardY - cosA * 6 * scale, guardX - sinA * 6 * scale, guardY + cosA * 6 * scale);
-      // 剑柄（棕色）
-      this.gfx.lineStyle(3 * scale, 0x8d6e63, 1);
-      this.gfx.lineBetween(guardX, guardY, hiltX, hiltY);
-      // 剑首（金色圆球）
-      this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
-      this.gfx.fillCircle(hiltX, hiltY, 3 * scale);
     }
+    this.art.setPosition(this.x, this.y);
+    this.art.setRotation(this.angle2);
+    this.art.setScale(this.artBaseScale() * this.artPulse());
   }
 
   destroy(fromScene?: boolean): void {
     this.aura.destroy();
-    this.gfx.destroy();
+    this.art?.destroy();
     super.destroy(fromScene);
   }
 }

@@ -10,7 +10,7 @@ import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../syst
 import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
-  DebuffSystem, IDebuffable, RUST_DEBUFF,
+  DebuffSystem, IDebuffable, RUST_DEBUFF, DebuffType,
   BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
 } from '../systems/DebuffSystem';
 import {
@@ -145,12 +145,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    */
   public magicImmuneTimer = 0;
   /**
-   * 魔免（巨门化暗进化）的第二格：**命中神使 / 神之手**换来的 1 秒。
+   * 魔免（巨门化暗进化）的第二格：**命中神使 / 神之手**换来的 0.75 秒。
    *
-   * 与击杀池分开存，是因为两者的叠加规则不同：击杀可以一直累到 10 秒上限，
-   * 而这一格**只存在一层**（连打三名神使也只有 1 秒，绝不累成 3 秒）。
-   * 生效时间取两者的并集 —— 击杀攒的 5 秒不会被一次命中"压回" 1 秒，
-   * 命中给的 1 秒也不会把击杀池续上。
+   * 与击杀池分开存，是因为两者的叠加规则不同：击杀可以一直累到 4 秒上限，
+   * 而这一格**只存在一层**（连打三名神使也只有 0.75 秒，绝不累成 2.25 秒）。
+   * 生效时间取两者的并集 —— 击杀攒的 3 秒不会被一次命中"压回" 0.75 秒，
+   * 命中给的 0.75 秒也不会把击杀池续上。
    */
   public darkHitImmuneTimer = 0;
   /** 坚震甲胄进化后的额外防御（护盾存在期间才生效） */
@@ -456,7 +456,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.rustStacks = next;
     const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
     this.defense.defense = Math.max(0, this.rustBaseDefense - defReduction);
-    this.rustTimer = RUST_DEBUFF.duration;
+    this.rustTimer = this.debuffDuration(RUST_DEBUFF.duration);
     this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
   }
 
@@ -1171,8 +1171,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
-   * 命中强敌换来的 1 秒魔免（巨门化暗进化）。
-   * **只刷新不累加**：这一格永远是「最多 1 秒」，连打三名神使也不会堆成 3 秒。
+   * 命中强敌换来的 0.75 秒魔免（巨门化暗进化）。
+   * **只刷新不累加**：这一格永远是「最多 0.75 秒」，连打三名神使也不会堆成 2.25 秒。
    */
   public addDarkHitImmunity(seconds: number): void {
     if (seconds <= 0) return;
@@ -1218,17 +1218,39 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.hp = Math.min(this.stats.maxHp, this.hp + amount);
   }
 
+  /**
+   * 状态抗性：把「施加时长」按 `1 - 抗性` 缩短。
+   *
+   * 这里是**所有** debuff 时长的唯一来源（禁疗 / 中毒 / 减速 / 燃烧 / 锈蚀 /
+   * 眩晕类容器），新增 debuff 只要从这里取时长就自动吃抗性，不会再出现
+   * 「某一种状态忘了缩」这种只在特定敌人身上才发现的漏。
+   */
+  private debuffDuration(duration: number): number {
+    return duration * (1 - this.stats.statusResistance);
+  }
+
   /** 施加禁疗 */
   applyHealBlock(duration: number): void {
     if (this.magicImmune) return;
-    this.healBlockTimer = Math.max(this.healBlockTimer, duration);
+    this.healBlockTimer = Math.max(this.healBlockTimer, this.debuffDuration(duration));
+  }
+
+  /**
+   * 施加控制类 debuff（眩晕 / 撕裂 / 衰弱 / 重伤）。
+   *
+   * 与其余 debuff 方法一样在 Player 里收口：`GameScene.applyPlayerDebuff` 只做转发，
+   * 时长缩短不会散落到场景代码里，也就不会漏掉某一条施加路径。
+   */
+  applyControlDebuff(type: DebuffType, duration: number): void {
+    if (this.magicImmune) return;
+    DebuffSystem.applyDebuff(this.debuffContainer, type, this.debuffDuration(duration));
   }
 
   /** 施加中毒（每秒扣除 ratio × maxHp） */
   applyPoison(ratio: number, duration: number): void {
     if (this.magicImmune) return;
     this.poisonDpsRatio = Math.max(this.poisonDpsRatio, ratio);
-    this.poisonTimer = Math.max(this.poisonTimer, duration);
+    this.poisonTimer = Math.max(this.poisonTimer, this.debuffDuration(duration));
   }
 
   /** 施加减速（水行符箓） */
@@ -1256,7 +1278,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   applySlow(mul: number, duration: number): void {
     if (this.magicImmune) return;
     if (mul < this.slowMul) this.slowMul = mul;
-    this.slowTimer = Math.max(this.slowTimer, duration);
+    this.slowTimer = Math.max(this.slowTimer, this.debuffDuration(duration));
   }
 
   /**
@@ -1269,7 +1291,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    */
   applyBurn(dps: number, duration: number): void {
     if (this.magicImmune) return;
-    addBurnStack(this.burnStacks, dps, duration);
+    addBurnStack(this.burnStacks, dps, this.debuffDuration(duration));
   }
 
   /** 清空全部燃烧层（净化类效果走这里，避免只清掉一半状态） */

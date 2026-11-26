@@ -51,6 +51,8 @@ export const RECIPES: Recipe[] = [
   { materials: [{ id: 'e7', count: 2 }, { id: 'e1', count: 1 }], resultId: 't9', resultName: '绿日光阴' },
   // 击杀回复线：3 面噬魂幡 → 1 座移花接木龛（固定回复 → 百分比回复）
   { materials: [{ id: 'h9', count: 3 }], resultId: 'e9', resultName: '移花接木龛' },
+  // 击杀回复线的终点：3 座移花接木龛 → 1 件吞食天地（百分比回复 → 全伤害吸血）
+  { materials: [{ id: 'e9', count: 3 }], resultId: 't10', resultName: '吞食天地' },
   { materials: [
     { id: 'e1', count: 1 }, { id: 'e2', count: 1 }, { id: 'e3', count: 1 },
     { id: 'e4', count: 1 }, { id: 'e5', count: 1 },

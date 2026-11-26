@@ -194,9 +194,9 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   {
     // 只放大普攻打出的那颗雷弹；电弧 / 雷链是独立结算，不吃这张卡。
-    id: 'fist1', name: '拳头强化', desc: '普攻雷弹伤害 +20%',
+    id: 'fist1', name: '拳头强化', desc: '普攻雷弹伤害 +25%',
     rarity: 'rare', maxStacks: 5,
-    effect: { basicAttackDamageMul: 1.2 },
+    effect: { basicAttackDamageMul: 1.25 },
   },
   {
     id: 'move1', name: '御风而行', desc: '移动速度 +20',
@@ -392,17 +392,17 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       desc: '生成最大生命20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
-  // 土：巨门化暗 - 标记最近敌人，1秒后造成 70×层数 + 1.3倍基础土行伤害
+  // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.4倍基础土行伤害
   // damageMul 就是「面板写的倍数」，不要再藏一层固定系数（曾用 3.0 + 隐式 ×1.2，
   // 导致字段值与描述/实际伤害三者对不上）
   {
-    id: 'shop_earth2', name: '巨门化暗', desc: '化气为暗：70×层数 + 1.3倍伤害',
+    id: 'shop_earth2', name: '巨门化暗', desc: '化气为暗：90×层数 + 1.4倍伤害',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
-      range: 300, damageMul: 1.3,
-      desc: '化气为暗，对最近敌人造成 70×层数 + 1.3倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免',
+      range: 300, damageMul: 1.4,
+      desc: '化气为暗，对最近敌人造成 90×层数 + 1.4倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免',
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
@@ -575,6 +575,11 @@ export interface PlayerStats {
   hasShield: boolean;
   /** 五行减伤率（乘算叠加：1-(1-A)*(1-B)...） */
   elementReduction: number;
+  /**
+   * 状态抗性：施加到玩家身上的**所有 debuff 时长**按 `1 - 抗性` 缩短。
+   * 只缩短时长，不降层数、不降强度 —— 与「魔免（不受新 debuff）」是两回事。
+   */
+  statusResistance: number;
   /** 防御加成（升级提供） */
   defenseAdd: number;
   /** 已解锁的五行法术列表 */
@@ -610,6 +615,7 @@ export function createInitialStats(): PlayerStats {
     hasStorm: false,
     hasShield: false,
     elementReduction: 0,
+    statusResistance: 0,
     defenseAdd: 1,        // 初始防御 +1
     spells: [],
     spellStacks: {},
@@ -710,8 +716,13 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
     case 'wood':          // 青木长生诀：治疗
     case 'shop_earth':    // 坚震甲胄：护盾
       return null;
-    case 'shop_earth2':   // 巨门化暗：固定 70×法术等级 + damageMul 倍伤害（damageMul 即面板写的 1.3）
-      return 70 * (stats.spellStacks['shop_earth2'] ?? 1) + stats.damage * dmgMul;
+    case 'shop_earth2': { // 巨门化暗：固定 90×法术等级 + damageMul 倍伤害（damageMul 即面板写的 1.4）
+      const stacks = Math.max(1, Math.floor(stats.spellStacks['shop_earth2'] ?? 1));
+      // 固定部分与倍率部分**整条**乘法宝增伤（与化镜为刃同口径）。
+      // 只乘 stats.damage*dmgMul 的话，90×层数 会随法宝成长而相对缩水，
+      // 同一个法术的两半变成两套成长曲线。
+      return (90 * stacks + stats.damage * (spell.damageMul ?? 1)) * treasureBonus.damageMul;
+    }
     case 'shop_earth3': { // 化镜为刃：每叠一层，反弹飞剑伤害系数额外 +1.2
       const stacks = Math.max(1, Math.floor(stats.spellStacks['shop_earth3'] ?? 1));
       const mirrorMul = (spell.damageMul ?? 1.6) + (stacks - 1) * MIRROR_BLADE.stackDamageBonus;

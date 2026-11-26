@@ -21,7 +21,7 @@ import Phaser from 'phaser';
 import { Element, ELEMENT_COLORS } from './ElementSystem';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
-import { bakeArt } from '../utils/artCache';
+import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 
 /**
  * 粒子发射接口。由 GameScene 传入，对接其对象池（emitHitParticle），
@@ -389,6 +389,99 @@ export function playElementCast(
  * 弹体本身是在 SpellProjectile 里每帧矢量重绘的，加一层烘焙光晕
  * 比在弹体上叠更多图元更省，也更能把弹体从背景里"提"出来。
  */
+// ==================== 升级反馈 ====================
+
+/** 升级主色 / 高光色 */
+const LEVEL_UP_COLOR = COLORS.TEXT_GOLD;
+const LEVEL_UP_CORE = 0xfff8e1;
+/** 光柱画布尺寸（底部对齐玩家，向上生长） */
+const BEAM_W = 120;
+const BEAM_H = 280;
+
+/**
+ * 升级光柱纹理。
+ *
+ * 必须走 Canvas：柱体是**垂直渐变**（底部亮、顶端透明），
+ * `Graphics` 的 `fillGradientStyle` 在 `generateTexture` 走的 Canvas 路径里会被静默丢弃。
+ */
+export function levelUpBeamTexture(scene: Phaser.Scene): string {
+  return bakeCanvasTexture(scene, 'fx/levelup/beam', BEAM_W, BEAM_H, (ctx, w, h) => {
+    // 主柱体：下宽上窄的梯形 + 垂直衰减
+    const body = ctx.createLinearGradient(0, h, 0, 0);
+    body.addColorStop(0, 'rgba(255, 213, 79, 0.72)');
+    body.addColorStop(0.35, 'rgba(255, 213, 79, 0.30)');
+    body.addColorStop(1, 'rgba(255, 213, 79, 0)');
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - w * 0.42, h);
+    ctx.lineTo(w * 0.5 - w * 0.13, 0);
+    ctx.lineTo(w * 0.5 + w * 0.13, 0);
+    ctx.lineTo(w * 0.5 + w * 0.42, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // 中央亮芯：更窄、衰减更快，让柱体有"实体感"
+    const core = ctx.createLinearGradient(0, h, 0, 0);
+    core.addColorStop(0, 'rgba(255, 255, 240, 0.85)');
+    core.addColorStop(0.5, 'rgba(255, 255, 240, 0.35)');
+    core.addColorStop(1, 'rgba(255, 255, 240, 0)');
+    ctx.fillStyle = core;
+    ctx.fillRect(w * 0.5 - 7, 0, 14, h);
+
+    // 两侧细光带：打破纯梯形，增加"能量流动"的质感
+    ctx.fillStyle = 'rgba(255, 245, 200, 0.22)';
+    ctx.fillRect(w * 0.5 - 26, 0, 3, h);
+    ctx.fillRect(w * 0.5 + 23, 0, 3, h);
+  });
+}
+
+/**
+ * 升级瞬间的表现：光柱 + 双层冲击环 + 爆闪 + 上飘金光。
+ *
+ * 为什么单独做一个函数：升级是这类游戏最高频的成就感节点，
+ * 而 `GameScene.gainXP()` 原先只做 `level++` 就弹三选一，玩家感知不到"变强"。
+ *
+ * 注意 `pauseForOverlay()` 只置 `paused` + 停物理、**不暂停场景时钟**，
+ * 所以本函数创建的所有补间在三选一弹出后仍会播完，不需要延迟弹窗。
+ */
+export function playLevelUpBurst(
+  scene: Phaser.Scene, emit: EmitParticle,
+  x: number, y: number, radius = 72,
+): void {
+  const beam = scene.add.image(x, y, levelUpBeamTexture(scene))
+    .setOrigin(0.5, 1)
+    .setDepth(WORLD_DEPTH.FX_LOW)
+    .setAlpha(0)
+    .setScale(0.55, 0.18);
+
+  scene.tweens.add({
+    targets: beam,
+    scaleX: 1.05,
+    scaleY: 1,
+    alpha: { from: 0.95, to: 0 },
+    duration: 780,
+    ease: 'Cubic.easeOut',
+    onComplete: () => beam.destroy(),
+  });
+
+  // 地面冲击环（单环即可，多了会和光柱抢注意力）
+  spawnRing(scene, x, y, radius, LEVEL_UP_COLOR, LEVEL_UP_CORE, { duration: 520 });
+  spawnFlash(scene, x, y, LEVEL_UP_COLOR, LEVEL_UP_CORE, 18);
+
+  // 上飘金光：y 速度带负偏置，读作"升腾"
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + Math.random() * 0.25;
+    const spd = 80 + Math.random() * 130;
+    emit(
+      x, y,
+      Math.cos(a) * spd, Math.sin(a) * spd - 170,
+      i % 4 === 0 ? COLORS.WHITE : LEVEL_UP_COLOR,
+      0.7 + Math.random() * 0.2,
+      1.15 + Math.random() * 0.55,
+    );
+  }
+}
+
 export function boltAuraTexture(scene: Phaser.Scene, element: Element): string {
   const color = ELEMENT_COLORS[element] ?? COLORS.TEXT_GOLD;
   return bakeArt(scene, `spell/aura/${element}`, 64, (g, cx, cy) => {

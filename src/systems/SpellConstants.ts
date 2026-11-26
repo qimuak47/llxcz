@@ -314,13 +314,13 @@ export const EVOLVED = {
   frostBurstMissingHpMul: 0.8,
   /** 巨门化暗：进化后每次击杀增加的魔免秒数 */
   darkKillImmunity: 0.2,
-  /** 巨门化暗：魔免可叠加的上限（秒） */
-  darkKillImmunityCap: 10,
+  /** 巨门化暗：击杀换来的魔免可叠加的上限（秒）；命中池不走这条上限 */
+  darkKillImmunityCap: 4,
   /**
    * 巨门化暗：进化后**命中**神使 / 神之手换来的魔免秒数。
-   * 独立一格、只存在一层 —— 连打三名强敌也只有 1 秒，不与击杀池累加（见 `Player.darkHitImmuneTimer`）。
+   * 独立一格、只存在一层 —— 连打三名强敌也只有 0.75 秒，不与击杀池累加（见 `Player.darkHitImmuneTimer`）。
    */
-  darkHitImmunity: 1,
+  darkHitImmunity: 0.75,
   /** 剑灵随行：进化后的数量上限（未进化 3） */
   spiritEvolvedMaxCount: 5,
   /** 剑灵随行：生命低于该比例时献祭一只剑灵 */

@@ -43,12 +43,27 @@ export interface TreasureEffect {
    * 后期生命上限涨到上千时，按百分比结算才不会随强度失效。
    */
   healPerKillPct?: number;
+  /**
+   * 状态抗性（0.15 = 15%）：玩家身上**所有 debuff 的时长**按 `1 - 抗性` 缩短。
+   * 与五行减伤分开：一个管「掉多少」，一个管「难受多久」。
+   */
+  statusResistance?: number;
+  /**
+   * 吸血系数（0.1 = 实际伤害的 10% 转化为生命）。
+   * 挂在 `DamageStats` 的统一埋点上，所以普攻 / 法术 / 法宝 / 灵宝 / DoT 全都吃。
+   */
+  lifestealRatio?: number;
   /** 稀有特效 ID */
   special?: string;
   /** 稀有特效参数 */
   specialValue?: number;
   /** 稀有特效冷却（秒） */
   specialCooldown?: number;
+  /**
+   * 只能合成获得，不进任何掉落池。
+   * 用于「由 3 件 X 合成」的进阶件：它在图鉴里要有条目，但不该把天品掉落池稀释掉。
+   */
+  synthesizeOnly?: boolean;
 }
 
 export interface Treasure {
@@ -130,8 +145,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e2', name: '玄冰寒玉', grade: 'earth', element: 'water',
-    desc: '水行法术伤害 +26%，频率 +10%，生命上限 +150',
-    effect: { elementBonus: { water: { damageMul: 1.26, speedMul: 1.1 } }, maxHpAdd: 150 },
+    desc: '水行法术伤害 +26%，频率 +10%，状态抗性 +15%',
+    effect: { elementBonus: { water: { damageMul: 1.26, speedMul: 1.1 } }, statusResistance: 0.15 },
   },
   {
     id: 'e3', name: '九转火丹', grade: 'earth', element: 'fire',
@@ -140,8 +155,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
-    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +10%',
-    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.1 },
+    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +18%',
+    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.18 },
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
@@ -179,8 +194,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't2', name: '混沌玄冰', grade: 'heaven', element: 'water',
-    desc: '水行法术伤害 +65%，范围 +15%，频率 +22%，生命上限 +300',
-    effect: { elementBonus: { water: { damageMul: 1.65, rangeMul: 1.15, speedMul: 1.22 } }, maxHpAdd: 300 },
+    desc: '水行法术伤害 +65%，范围 +15%，频率 +22%，状态抗性 +33%',
+    effect: { elementBonus: { water: { damageMul: 1.65, rangeMul: 1.15, speedMul: 1.22 } }, statusResistance: 0.33 },
   },
   {
     id: 't3', name: '焚天火莲', grade: 'heaven', element: 'fire',
@@ -189,8 +204,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
-    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +25%',
-    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.25 },
+    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +45%',
+    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.45 },
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
@@ -210,13 +225,19 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每5秒对全屏敌人发射彩色飞剑，造成33倍伤害。所有法术伤害+30%，生命上限+200，每秒生命恢复+15，防御+12，移速+40',
-    effect: { special: 'sword_circle', specialValue: 33, specialCooldown: 5, spellDamageMul: 1.3, maxHpAdd: 200, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40 },
+    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成28倍伤害。所有法术伤害+25%，生命上限+200，每秒生命恢复+15，防御+12，移速+40',
+    effect: { special: 'sword_circle', specialValue: 28, specialCooldown: 6, spellDamageMul: 1.25, maxHpAdd: 200, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
     desc: `每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 ${GREEN_TIME_FIXED_SPEED} 移速（不受加减速影响）`,
     effect: { special: 'stun_all', specialValue: 2, specialCooldown: 6 },
+  },
+  {
+    // 唯一的「合成专用」天品：只能由 3 件移花接木龛合成，不进任何掉落表
+    id: 't10', name: '吞食天地', grade: 'heaven', element: 'none',
+    desc: '每击杀 1 个单位恢复 1 点生命 + 2% 生命上限；造成的所有伤害额外吸取 10% 作为生命（普攻 / 法术 / 法宝均生效）',
+    effect: { healPerKill: 1, healPerKillPct: 0.02, lifestealRatio: 0.1, synthesizeOnly: true },
   },
 ];
 
@@ -227,7 +248,10 @@ export const TREASURE_POOL: Treasure[] = [
  *                若该品级下无对应五行法宝，回退为按品级随机
  */
 export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): Treasure {
-  const pool = TREASURE_POOL.filter(t => t.grade === grade);
+  // 合成专用件不参与抽取：否则「3 件移花接木龛合成」就成了一句废话，
+  // 神之手直接掉一件反而更快。过滤后池子空了才回退（防呆）。
+  let pool = TREASURE_POOL.filter(t => t.grade === grade && !t.effect.synthesizeOnly);
+  if (pool.length === 0) pool = TREASURE_POOL.filter(t => t.grade === grade);
   if (element && element !== 'none') {
     const matched = pool.filter(t => t.element === element);
     if (matched.length > 0) return matched[Math.floor(Math.random() * matched.length)];
@@ -237,6 +261,8 @@ export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): 
 
 /** 法宝品级名称 */
 export const GRADE_NAMES: Record<TreasureGrade, string> = {
+  // ⚠ 值里**已经带「品」**（人品 / 地品 / 天品），拼文案时直接接「法宝」，
+  // 不要再写 `${GRADE_NAMES[g]}品法宝` —— 那就是「人品品法宝」。
   human: '人品',
   earth: '地品',
   heaven: '天品',
@@ -319,12 +345,15 @@ export function canSynthesize(treasures: Treasure[]): { index: number; treasure:
     counts[key].indices.push(i);
   }
   // 找到3个相同的，且有更高品级版本
+  // ⚠ 注意：法宝池里**没有任何 id 横跨两个品级**（人 h* / 地 e* / 天 t* 前缀不同），
+  // 所以这条「同 id 升级」规则现在恒为 false —— 真正生效的合成表在
+  // `SynthesisSystem.RECIPES`（按 id 数量匹配、可跨 id 产出）。这段保留是因为
+  // `trySynthesize()` 仍是收集法宝后的兜底调用，删掉会连带改动调用方。
   for (const key in counts) {
     if (counts[key].indices.length >= 3) {
       const t = counts[key].treasure;
       const higherGrade = GRADE_UPGRADE[t.grade];
       if (higherGrade) {
-        // 检查是否存在更高品级的同类型法宝
         const higherExists = TREASURE_POOL.some(
           tp => tp.id === t.id && tp.grade === higherGrade
         );
@@ -384,6 +413,10 @@ export interface TreasurePassiveBonus {
   spirit: number;
   /** 普攻雷弹倍率（乘算叠加，初始 1） */
   basicAttackDamageMul: number;
+  /** 状态抗性（加法叠加，0.15 + 0.33 = 0.48） */
+  statusResistance: number;
+  /** 吸血系数（加法叠加；多件吸血法宝相加） */
+  lifestealRatio: number;
 }
 
 /**
@@ -393,6 +426,7 @@ export interface TreasurePassiveBonus {
 export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): TreasurePassiveBonus {
   const total: TreasurePassiveBonus = {
     moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
+    statusResistance: 0, lifestealRatio: 0,
   };
   for (const t of equipped) {
     if (!t) continue;
@@ -404,6 +438,8 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.damageAdd) total.damage += e.damageAdd;
     if (e.spiritAdd) total.spirit += e.spiritAdd;
     if (e.basicAttackDamageMul) total.basicAttackDamageMul *= e.basicAttackDamageMul;
+    if (e.statusResistance) total.statusResistance += e.statusResistance;
+    if (e.lifestealRatio) total.lifestealRatio += e.lifestealRatio;
   }
   return total;
 }

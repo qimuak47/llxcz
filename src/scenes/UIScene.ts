@@ -871,6 +871,22 @@ export class UIScene extends Phaser.Scene {
     if (shield > 0) shieldParts.push(`土+${shield}`);
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
     const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
+    const statusResist = Math.round((stats.statusResistance ?? 0) * 100);
+
+    // ===== 核心数值：数值卡（原来是一整段多行文字）=====
+    // 必须在算面板高度之前建好 —— 行数由 chips.length 决定，写死 8 会在
+    // 新增一项后撑出框外。
+    const chips = [
+      { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
+      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
+      { label: '防御', value: String(defense), color: 0x90a4ae },
+      { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
+      { label: '攻速', value: `${stats.attackSpeed.toFixed(1)}/s`, color: COLORS.LIGHTNING },
+      { label: '移速', value: String(moveSpeed), color: COLORS.PLAYER },
+      { label: '生命回复', value: `${hpRegen}/s`, color: COLORS.GREEN },
+      { label: '五行减伤', value: `${elemReduce}%`, color: COLORS.MAGNETIC },
+      { label: '状态抗性', value: `${statusResist}%`, color: COLORS.INFO },
+    ];
 
     // 高度按「实际要显示的行数」算：
     // 法术 / 法宝改成整宽多列网格后，行数 = ceil(条目数 / 列数)，条目再多也是线性增长，
@@ -879,7 +895,7 @@ export class UIScene extends Phaser.Scene {
     const equippedAll = (stats.equippedTreasures as any[]).filter((t: any) => t !== null);
     const frameW0 = Math.min(560, viewW(this) - 56);
     const gridCols0 = frameW0 < 470 ? 2 : 3;
-    const chipRows0 = Math.ceil(8 / (frameW0 < 470 ? 2 : 4));
+    const chipRows0 = Math.ceil(chips.length / (frameW0 < 470 ? 2 : 4));
     const spellRows0 = Math.max(1, Math.ceil(spellsAll.length / gridCols0));
     const eqRows0 = Math.max(1, Math.ceil(equippedAll.length / gridCols0));
     // 行高 22 起，条目特别多时退到 20 / 18，尽量把全部条目塞进一屏
@@ -911,18 +927,6 @@ export class UIScene extends Phaser.Scene {
     // 窄屏（手机竖屏）用 2 列 4 行放数值卡，否则 4 列 2 行
     const narrow = frame.width < 470;
     const chipCols = narrow ? 2 : 4;
-
-    // ===== 八项核心数值：数值卡（原来是一整段多行文字）=====
-    const chips = [
-      { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
-      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
-      { label: '防御', value: String(defense), color: 0x90a4ae },
-      { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
-      { label: '攻速', value: `${stats.attackSpeed.toFixed(1)}/s`, color: COLORS.LIGHTNING },
-      { label: '移速', value: String(moveSpeed), color: COLORS.PLAYER },
-      { label: '生命回复', value: `${hpRegen}/s`, color: COLORS.GREEN },
-      { label: '五行减伤', value: `${elemReduce}%`, color: COLORS.MAGNETIC },
-    ];
 
     const gap = 8;
     const chipW = (frame.width - 44 - gap * (chipCols - 1)) / chipCols;
@@ -1128,7 +1132,7 @@ export class UIScene extends Phaser.Scene {
           cellW, gc, toGlyphKind(t.element),
           t.name, '', GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES],
           () => this.showPanelPopup(frame, t.name,
-            `【${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES]}品法宝】\n${t.desc}`, gc),
+            `【${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES]}法宝】\n${t.desc}`, gc),
         );
       }
       if (equippedAll.length > visible) {
@@ -1486,7 +1490,7 @@ export class UIScene extends Phaser.Scene {
       fontStyle: 'bold',
     }));
     this.treasureSlots.push(this.add.text(-blockW / 2 + blockW - 12, cy - blockH / 2 + 12,
-      `${gradeName}品 · ${elemName}行 · ${isEquipped ? '已装备' : '背包中'}`, {
+      `${gradeName} · ${elemName}行 · ${isEquipped ? '已装备' : '背包中'}`, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '11px',
         color: '#90a4ae',
@@ -1655,7 +1659,7 @@ export class UIScene extends Phaser.Scene {
     if (!frame || frame.isClosed) return;
     const gc = GRADE_COLORS[treasure.grade as keyof typeof GRADE_COLORS];
     const gradeName = GRADE_NAMES[treasure.grade as keyof typeof GRADE_NAMES];
-    this.showPanelPopup(frame, `${treasure.name} · ${gradeName}品`, treasure.desc, gc);
+    this.showPanelPopup(frame, `${treasure.name} · ${gradeName}`, treasure.desc, gc);
   }
 
   /** 关闭法宝面板 */

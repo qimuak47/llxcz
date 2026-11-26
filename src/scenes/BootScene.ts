@@ -8,6 +8,8 @@ import Phaser from 'phaser';
 
 import { COLORS } from '../utils/colors';
 import { prewarmPlayerArt } from '../entities/PlayerArt';
+import { prewarmBoltArt } from '../entities/SpellProjectile';
+import { prewarmGodHandArt } from '../entities/GodHand';
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
@@ -28,6 +30,11 @@ export class BootScene extends Phaser.Scene {
     // 主角的 8 帧纹理（6 行走 + 2 待机）+ 影子，提前烘掉。
     // 放到进场第一帧烘会触发 8 次建画布 + GPU 上传，开局必掉一帧。
     prewarmPlayerArt(this);
+    // 弹体造型（含石柱 / 火球 / 回旋剑 / 飞刃的多帧动画）也一次烘完：
+    // 懒烘的话第一次出现会连做 8 次纹理上传，正好卡在最激烈的那一帧。
+    prewarmBoltArt(this);
+    // 终局 boss 的两张手掌 + 法印：懒烘会把建画布挪到「神之手降临」那一帧
+    prewarmGodHandArt(this);
 
     // 适配缩放
     this.scale.refresh();

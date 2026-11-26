@@ -48,3 +48,6 @@ CRLF：`GameScene / GameOverScene / ArenaScene / SpellProjectile / UpgradeSystem
 - 烘焙画布必须**等于最终宽高比**，否则 `setDisplaySize` 会把内容压扁（横幅曾是 620×92 内容画进 256²，渲染成 21.6 px 细条）。
 - 同一物体只能有一个缩放来源：容器 `setScale` 与子对象 `setDisplaySize` 二选一；`setScale` 会覆盖先前的 `setDisplaySize`。
 - **容器的 `scrollFactor` 不传给子对象**（`GetCalcMatrix.multiplyWithOffset` 仍按子对象自己的值再减一次相机滚动），固定屏幕要 `root.list.forEach(c => c.setScrollFactor(0))`。
+- **多帧烘焙的帧率按「视觉对称周期」算**，不按整圈：三瓣造型 120°、六块岩环 60°、正弦振翅 2π，`fps = 帧数 / 周期秒数`。用整圈算会因对称性出现**反向跳帧**；正弦开合在 8 个等距采样点上只有 5 种不同形状（f 与 4−f 相同），属正常。
+- **`setTexture` 的 key 必须已烘焙**：受击闪白这类状态图要和常态**一起烘**，否则运行时拿到 `__MISSING`（一张空白纹理，不报错）。
+- 每帧只同步「位置 / 旋转 / 缩放 / 贴图」的层不要留在 `Graphics` 里；但**懒重绘**（血条、空集合的装饰）仍用 Graphics —— 判据是「内容有没有变」，不是「是不是 Graphics」。

@@ -146,6 +146,18 @@ export class DamageStats {
   /** 当前明细槽位；只在 `'none'` 时可为 -1。 */
   private detailIdx = -1;
 
+  /**
+   * 吸血系数（0 = 关闭）。由 `GameScene.applyTreasurePassiveStats()` 按已装备法宝写入。
+   *
+   * 挂在这里而不是各 `takeDamage` 里，是因为 `recordRaw` 已经是**玩家造成伤害的唯一
+   * 统一记录点**：它拿到的 `dealt` 是扣除五行/防御/减伤/护盾后的实际落地值，
+   * 而且 `'none'` 标签（敌方误伤、玩家自己受伤）在此**已被提前排除**。
+   * 于是「所有伤害都能吸血」天然成立，不需要在每个法术里各写一遍。
+   */
+  public lifestealRatio = 0;
+  /** 吸血回调：参数为本次应回复的生命（已乘系数）。无回调时只累加不生效。 */
+  public onLifesteal: ((heal: number) => void) | null = null;
+
   constructor() {
     // 先注册每类的 unknown：保证任何没带 key 的伤害都有落点，
     // 「类值 = 明细之和」不依赖调用方是否补齐 key。
@@ -161,6 +173,8 @@ export class DamageStats {
     this.detailTotals.fill(0);
     this.tag = 'other';
     this.detailIdx = this.unknownSlot[SRC_IDX.other];
+    // 吸血是「这一局的装备状态」，不跟统计快照走；新的一局必须从 0 开始
+    this.lifestealRatio = 0;
   }
 
   setEnabled(value: boolean): void {
@@ -255,7 +269,7 @@ export class DamageStats {
 
     const dealt = Math.min(Math.max(0, amount), Math.max(0, hpBefore));
     if (!Number.isFinite(dealt) || dealt <= 0) return;
-    this.add(dealt, tag, this.detailIdx);
+    this.addDealt(dealt, tag, this.detailIdx);
   }
 
   /**
@@ -272,14 +286,14 @@ export class DamageStats {
     if (!Number.isFinite(dealt) || dealt <= 0) return;
 
     if (key !== undefined) {
-      this.add(dealt, t ?? (current as DamageSource), this.registerDetail(t ?? (current as DamageSource), key, label ?? key));
+      this.addDealt(dealt, t ?? (current as DamageSource), this.registerDetail(t ?? (current as DamageSource), key, label ?? key));
       return;
     }
     if (t === undefined) {
-      this.add(dealt, current as DamageSource, this.detailIdx);
+      this.addDealt(dealt, current as DamageSource, this.detailIdx);
       return;
     }
-    this.add(dealt, t, this.unknownSlot[SRC_IDX[t]]);
+    this.addDealt(dealt, t, this.unknownSlot[SRC_IDX[t]]);
   }
 
   snapshot(): DamageSnapshot {
@@ -306,6 +320,16 @@ export class DamageStats {
 
   private encodeCurrent(): TagSnapshot {
     return TAG_CODE[this.tag] * TAG_SHIFT + this.detailIdx + 1;
+  }
+
+  /**
+   * 记账 + 吸血。两条落地路径（`recordRaw` / `recordDealt`）共用一个出口，
+   * 否则「秒杀折算」那一路（灭世雷劫 / 召雷符）会静默不吃吸血。
+   */
+  private addDealt(dealt: number, tag: DamageSource, slot: number): void {
+    this.add(dealt, tag, slot);
+    // 高频路径：ratio 为 0 时只多一次浮点比较
+    if (this.lifestealRatio > 0 && this.onLifesteal) this.onLifesteal(dealt * this.lifestealRatio);
   }
 
   private add(dealt: number, tag: DamageSource, slot: number): void {

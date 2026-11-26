@@ -11,6 +11,7 @@ import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
+import { bakeArt } from '../utils/artCache';
 
 /** 神之手基础参数（图鉴与局内共用） */
 export const GOD_HAND_STATS = {
@@ -39,6 +40,96 @@ export const GOD_HAND_STATS = {
 /** 最终决战（第三只）神之手的五行减伤（普通 40% → 决战 80%） */
 export const FINAL_GOD_HAND_ELEMENT_REDUCTION = 0.8;
 
+/** 手掌绘制半径：手掌本体、五指、光晕全部按它换算 */
+const PALM_RADIUS = 50;
+/**
+ * 手掌 + 光晕的烘焙画布边长。
+ * 最外沿是光晕 `radius + 25 = 75`，取 160（半宽 80）留 5px 余量。
+ */
+const PALM_ART_SIZE = 160;
+/** 法印画布边长：外圈半径 17.5，旋转时不能裁到边，取 64 */
+const SIGIL_ART_SIZE = 64;
+
+function palmTextureKey(flashing: boolean): string {
+  return `godhand/palm/${flashing ? 'flash' : 'normal'}`;
+}
+
+/**
+ * 手掌 + 外层光晕。
+ *
+ * 原先这部分在 `draw()` 里每帧重画 12 个椭圆 + 2 个光晕，占了 Boss 单帧
+ * 绘制指令的三成 —— 而它**只随受击闪白变化**，所以烘成常态 / 闪白两张纹理，
+ * 受击时切贴图即可。
+ */
+function drawPalmArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, flashing: boolean): void {
+  const r = PALM_RADIUS;
+  const palmColor = flashing ? COLORS.WHITE : 0xfff8e1;  // 淡黄色
+  const palmShadow = flashing ? COLORS.WHITE : COLORS.SKIN;
+
+  // 外层神圣光晕
+  g.fillStyle(COLORS.WHITE, 0.08);
+  g.fillCircle(cx, cy, r + 25);
+  g.fillStyle(COLORS.TEXT_GOLD, 0.12);
+  g.fillCircle(cx, cy, r + 15);
+
+  // 手掌主体（竖向椭圆，模拟手掌）
+  g.fillStyle(palmColor, 0.95);
+  g.fillEllipse(cx, cy + 5, r * 1.4, r * 1.6);
+  // 手掌阴影
+  g.fillStyle(palmShadow, 0.5);
+  g.fillEllipse(cx - 5, cy + 8, r * 1.2, r * 1.4);
+
+  // 无畏印：五指向上张开（食指/中指/无名指/小指+拇指）
+  // 拇指（左侧，稍短）
+  g.fillStyle(palmColor, 1);
+  g.fillEllipse(cx - r * 0.7, cy - r * 0.2, r * 0.35, r * 0.7);
+  // 食指（左上，伸直）
+  g.fillEllipse(cx - r * 0.45, cy - r * 0.9, r * 0.28, r * 0.9);
+  // 中指（中上，最高）
+  g.fillEllipse(cx, cy - r * 1.0, r * 0.28, r * 1.0);
+  // 无名指（右上）
+  g.fillEllipse(cx + r * 0.45, cy - r * 0.9, r * 0.28, r * 0.9);
+  // 小指（右侧，稍短）
+  g.fillEllipse(cx + r * 0.75, cy - r * 0.5, r * 0.25, r * 0.7);
+
+  // 手指关节高光
+  g.fillStyle(COLORS.WHITE, 0.4);
+  g.fillEllipse(cx - r * 0.45, cy - r * 1.1, r * 0.1, r * 0.3);
+  g.fillEllipse(cx, cy - r * 1.2, r * 0.1, r * 0.3);
+  g.fillEllipse(cx + r * 0.45, cy - r * 1.1, r * 0.1, r * 0.3);
+}
+
+/**
+ * 掌心的旋转法印（金色符文圈 + 8 条放射线 + 中心点）。
+ *
+ * 烘成一张后运行时只有 `setRotation(phase * 0.3)` —— 圆本身旋转不变，
+ * 8 条放射线正好等价于原先"每条线各自加相位"。
+ */
+function drawSigilArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+  const r = PALM_RADIUS;
+  g.lineStyle(2, COLORS.TEXT_GOLD, 0.9);
+  g.strokeCircle(cx, cy, r * 0.35);
+  g.lineStyle(1.5, 0xff8f00, 0.7);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    g.lineBetween(cx, cy, cx + Math.cos(a) * r * 0.3, cy + Math.sin(a) * r * 0.3);
+  }
+  g.fillStyle(COLORS.TEXT_GOLD, 1);
+  g.fillCircle(cx, cy, r * 0.12);
+}
+
+/**
+ * 预烘神之手的三张纹理（BootScene 调用）。
+ *
+ * 懒烘的代价出现在「神之手降临」那一刻：横幅 + 震屏的同时还要建两张 160² 画布。
+ * 虽然只有几毫秒，但那是整局最该稳的一帧，提前付掉更划算。
+ */
+export function prewarmGodHandArt(scene: Phaser.Scene): void {
+  bakeArt(scene, palmTextureKey(false), PALM_ART_SIZE, (g, cx, cy) => drawPalmArt(g, cx, cy, false));
+  bakeArt(scene, palmTextureKey(true), PALM_ART_SIZE, (g, cx, cy) => drawPalmArt(g, cx, cy, true));
+  bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt);
+}
+
 export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
@@ -51,9 +142,25 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   }
   public element: Element = 'none';
   public name = '神之手';
-  public radius = 50;
-  private gfx: Phaser.GameObjects.Graphics;
+  public radius = PALM_RADIUS;
+  /** 手掌 + 光晕：常态 / 受击闪白两张烘焙纹理，闪白 = 切贴图 */
+  private palm: Phaser.GameObjects.Image;
+  /** 两张手掌纹理的 key（闪白时只换 key，不重画） */
+  private palmNormalKey: string;
+  private palmFlashKey: string;
+  /** 法印：单张纹理，靠 setRotation(phase * 0.3) 转 */
+  private sigil: Phaser.GameObjects.Image;
+  /** 狂暴红环：单个 Arc，只改 alpha，不重建几何 */
+  private ring: Phaser.GameObjects.Arc;
+  /** 巨石：形状随机 + 自转，无法烘焙；没有巨石时保持清空且不再 clear */
+  private rocksGfx: Phaser.GameObjects.Graphics;
+  private rocksDrawn = false;
   private hpBar: Phaser.GameObjects.Graphics;
+  /** 血条上次绘制时的血量 / 上限：两者都没变就只挪位置，不重绘 */
+  private drawnHp = -1;
+  private drawnMaxHp = -1;
+  /** 当前是否正在用闪白贴图（避免每帧重复 setTexture） */
+  private flashing = false;
   private phase = 0;
   private hitFlash = 0;
   /** 当前攻击五行（轮换） */
@@ -96,8 +203,25 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.setCollideWorldBounds(true);
     this.setDepth(WORLD_DEPTH.PLAYER);
 
-    this.gfx = scene.add.graphics();
-    this.gfx.setDepth(WORLD_DEPTH.PLAYER);
+    // 分层：手掌 / 法印 / 狂暴环 / 巨石 / 血条各自独立。
+    // 同一 depth 下按创建顺序叠放，顺序必须与原先单张 Graphics 的绘制顺序一致。
+    // 两张手掌纹理一起烘：闪白是最高频的反馈，不能等到第一次挨打才建纹理
+    this.palmNormalKey = bakeArt(scene, palmTextureKey(false), PALM_ART_SIZE,
+      (g, cx, cy) => drawPalmArt(g, cx, cy, false));
+    this.palmFlashKey = bakeArt(scene, palmTextureKey(true), PALM_ART_SIZE,
+      (g, cx, cy) => drawPalmArt(g, cx, cy, true));
+    this.palm = scene.add.image(x, y, this.palmNormalKey)
+      .setDepth(WORLD_DEPTH.PLAYER);
+    this.sigil = scene.add.image(x, y + 5, bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt))
+      .setDepth(WORLD_DEPTH.PLAYER);
+    // 只描边不填充：alpha 直接作用在描边上，不必每帧重建 strokeStyle
+    this.ring = scene.add.circle(x, y, this.radius + 20)
+      .setFillStyle()
+      .setStrokeStyle(4, COLORS.DANGER, 1)
+      .setDepth(WORLD_DEPTH.PLAYER)
+      .setVisible(false);
+    this.rocksGfx = scene.add.graphics();
+    this.rocksGfx.setDepth(WORLD_DEPTH.PLAYER);
     this.hpBar = scene.add.graphics();
     this.hpBar.setDepth(WORLD_DEPTH.WORLD_TOP_2);
   }
@@ -300,64 +424,48 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.rockTimer = 10;
   }
 
-  private draw(): void {
-    this.gfx.clear();
+  /**
+   * 每帧只做「同步」：位置 / 旋转 / 贴图切换，不做任何重绘。
+   * 手掌本体与光晕、法印、狂暴红环原先都是每帧 clear 后重画的固定内容，
+   * 其中真正在变的只有「闪白与否 / 法印角度 / 红环透明度」。
+   */
+  private syncArt(): void {
     const flashing = this.hitFlash > 0;
-    const r = this.radius;
-    const palmColor = flashing ? COLORS.WHITE : 0xfff8e1;  // 淡黄色
-    const palmShadow = flashing ? COLORS.WHITE : COLORS.SKIN;
-
-    // 外层神圣光晕
-    this.gfx.fillStyle(COLORS.WHITE, 0.08);
-    this.gfx.fillCircle(this.x, this.y, r + 25);
-    this.gfx.fillStyle(COLORS.TEXT_GOLD, 0.12);
-    this.gfx.fillCircle(this.x, this.y, r + 15);
-
-    // 手掌主体（竖向椭圆，模拟手掌）
-    this.gfx.fillStyle(palmColor, 0.95);
-    this.gfx.fillEllipse(this.x, this.y + 5, r * 1.4, r * 1.6);
-    // 手掌阴影
-    this.gfx.fillStyle(palmShadow, 0.5);
-    this.gfx.fillEllipse(this.x - 5, this.y + 8, r * 1.2, r * 1.4);
-
-    // 无畏印：五指向上张开（食指/中指/无名指/小指+拇指）
-    // 拇指（左侧，稍短）
-    this.gfx.fillStyle(palmColor, 1);
-    this.gfx.fillEllipse(this.x - r * 0.7, this.y - r * 0.2, r * 0.35, r * 0.7);
-    // 食指（左上，伸直）
-    this.gfx.fillEllipse(this.x - r * 0.45, this.y - r * 0.9, r * 0.28, r * 0.9);
-    // 中指（中上，最高）
-    this.gfx.fillEllipse(this.x, this.y - r * 1.0, r * 0.28, r * 1.0);
-    // 无名指（右上）
-    this.gfx.fillEllipse(this.x + r * 0.45, this.y - r * 0.9, r * 0.28, r * 0.9);
-    // 小指（右侧，稍短）
-    this.gfx.fillEllipse(this.x + r * 0.75, this.y - r * 0.5, r * 0.25, r * 0.7);
-
-    // 手指关节高光
-    this.gfx.fillStyle(COLORS.WHITE, 0.4);
-    this.gfx.fillEllipse(this.x - r * 0.45, this.y - r * 1.1, r * 0.1, r * 0.3);
-    this.gfx.fillEllipse(this.x, this.y - r * 1.2, r * 0.1, r * 0.3);
-    this.gfx.fillEllipse(this.x + r * 0.45, this.y - r * 1.1, r * 0.1, r * 0.3);
-
-    // 手掌中心法印（旋转的金色符文）
-    this.gfx.lineStyle(2, COLORS.TEXT_GOLD, 0.9);
-    this.gfx.strokeCircle(this.x, this.y + 5, r * 0.35);
-    this.gfx.lineStyle(1.5, 0xff8f00, 0.7);
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2 + this.phase * 0.3;
-      this.gfx.lineBetween(this.x, this.y + 5, this.x + Math.cos(a) * r * 0.3, this.y + 5 + Math.sin(a) * r * 0.3);
+    if (flashing !== this.flashing) {
+      this.flashing = flashing;
+      this.palm.setTexture(flashing ? this.palmFlashKey : this.palmNormalKey);
     }
-    // 中心点
-    this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
-    this.gfx.fillCircle(this.x, this.y + 5, r * 0.12);
+    this.palm.setPosition(this.x, this.y);
 
-    // 狂暴状态：红色光环
-    if (this.enraged) {
-      this.gfx.lineStyle(4, COLORS.DANGER, 0.6 + Math.sin(this.phase * 3) * 0.2);
-      this.gfx.strokeCircle(this.x, this.y, r + 20);
+    this.sigil.setPosition(this.x, this.y + 5);
+    this.sigil.setRotation(this.phase * 0.3);
+
+    this.ring.setPosition(this.x, this.y);
+    this.ring.setVisible(this.enraged);
+    if (this.enraged) this.ring.setAlpha(0.6 + Math.sin(this.phase * 3) * 0.2);
+  }
+
+  private draw(): void {
+    this.syncArt();
+    this.drawRocks();
+    this.drawHpBar();
+  }
+
+  /**
+   * 巨石：七边形岩块（投影 + 暗面 + 亮面 + 裂纹），每块自转 + 环绕。
+   * 形状随机、自转相位独立，烘焙不划算；但只在「有巨石」时才重绘，
+   * 其余时间保持最后一帧清空后的空 Graphics（Phaser 不会渲染空命令列表）。
+   */
+  private drawRocks(): void {
+    if (this.rocks.length === 0) {
+      if (this.rocksDrawn) {
+        this.rocksGfx.clear();
+        this.rocksDrawn = false;
+      }
+      return;
     }
-
-    // 巨石：七边形岩块（投影 + 暗面 + 亮面 + 裂纹），自转
+    this.rocksDrawn = true;
+    this.rocksGfx.clear();
     const ROCK_R = 17;
     for (const rock of this.rocks) {
       const rx = this.x + Math.cos(rock.angle) * rock.dist;
@@ -369,37 +477,52 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
         pts.push(new Phaser.Geom.Point(rx + Math.cos(a) * rr, ry + Math.sin(a) * rr));
       }
       // 投影
-      this.gfx.fillStyle(COLORS.BLACK, 0.3);
-      this.gfx.fillPoints(pts.map(p => new Phaser.Geom.Point(p.x + 2, p.y + 3)), true);
+      this.rocksGfx.fillStyle(COLORS.BLACK, 0.3);
+      this.rocksGfx.fillPoints(pts.map(p => new Phaser.Geom.Point(p.x + 2, p.y + 3)), true);
       // 主体（深赭石，与地面拉开）
-      this.gfx.fillStyle(0x6d4c41, 1);
-      this.gfx.fillPoints(pts, true);
+      this.rocksGfx.fillStyle(0x6d4c41, 1);
+      this.rocksGfx.fillPoints(pts, true);
       // 背光面（左下暗一档）
       const dark = pts.map(p => new Phaser.Geom.Point(rx + (p.x - rx) * 0.66 - 3, ry + (p.y - ry) * 0.66 + 3));
-      this.gfx.fillStyle(0x2e1b16, 0.6);
-      this.gfx.fillPoints(dark, true);
+      this.rocksGfx.fillStyle(0x2e1b16, 0.6);
+      this.rocksGfx.fillPoints(dark, true);
       // 受光面（右上提亮）
       const lit = pts.map(p => new Phaser.Geom.Point(rx + (p.x - rx) * 0.46 + 4, ry + (p.y - ry) * 0.46 - 4));
-      this.gfx.fillStyle(0xc4a493, 0.55);
-      this.gfx.fillPoints(lit, true);
+      this.rocksGfx.fillStyle(0xc4a493, 0.55);
+      this.rocksGfx.fillPoints(lit, true);
       // 裂纹
-      this.gfx.lineStyle(1.4, 0x2e1b16, 0.85);
-      this.gfx.beginPath();
-      this.gfx.moveTo(rx - 6, ry - 8);
-      this.gfx.lineTo(rx - 1, ry - 1);
-      this.gfx.lineTo(rx - 5, ry + 5);
-      this.gfx.strokePath();
+      this.rocksGfx.lineStyle(1.4, 0x2e1b16, 0.85);
+      this.rocksGfx.beginPath();
+      this.rocksGfx.moveTo(rx - 6, ry - 8);
+      this.rocksGfx.lineTo(rx - 1, ry - 1);
+      this.rocksGfx.lineTo(rx - 5, ry + 5);
+      this.rocksGfx.strokePath();
       // 外轮廓
-      this.gfx.lineStyle(1.6, 0x2e1b16, 0.7);
-      this.gfx.strokePoints(pts, true, true);
+      this.rocksGfx.lineStyle(1.6, 0x2e1b16, 0.7);
+      this.rocksGfx.strokePoints(pts, true, true);
     }
 
-    // 血条：黑底红条 + 金色端帽（去掉原先 5 条 1px 手画"五彩边框"）
+  }
+
+  /**
+   * 血条：黑底红条 + 金色端帽（去掉原先 5 条 1px 手画"五彩边框"）。
+   *
+   * 位置每帧同步，**内容只在血量或上限变化时重绘** —— 原先每帧 11 次
+   * fill/stroke，而血量 99% 的帧是没变的。上限一起比较是因为天劫倍率会改它，
+   * 只看 hp 会让比例画错。
+   */
+  private drawHpBar(): void {
+    this.hpBar.setPosition(this.x, this.y - this.radius - 30);
+    if (this.hp === this.drawnHp && this.maxHp === this.drawnMaxHp) return;
+    this.drawnHp = this.hp;
+    this.drawnMaxHp = this.maxHp;
+
     this.hpBar.clear();
     const bw = 120;
     const bh = 6;
-    const bx = this.x - bw / 2;
-    const by = this.y - r - 30;
+    // 局部坐标：以血条中心为原点，位置由 setPosition 负责
+    const bx = -bw / 2;
+    const by = -bh / 2;
     const ratio = Math.max(0, this.hp / this.maxHp);
     // 外框
     this.hpBar.fillStyle(COLORS.BLACK, 0.55);
@@ -476,7 +599,10 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   }
 
   destroy(fromScene?: boolean): void {
-    this.gfx.destroy();
+    this.palm.destroy();
+    this.sigil.destroy();
+    this.ring.destroy();
+    this.rocksGfx.destroy();
     this.hpBar.destroy();
     super.destroy(fromScene);
   }
