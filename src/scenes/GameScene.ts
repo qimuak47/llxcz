@@ -8471,7 +8471,7 @@ export class GameScene extends Phaser.Scene {
     // 玩家身上的 debuff 附着特效（常驻形状只改属性，粒子走上面这个共享池）
     this.debuffAura.update(dt, this.player);
 
-    // 磁场领域持续伤害（对妖兽、弟子、神使都生效；伤害随境界等级成长）
+    // 磁场领域持续伤害（对妖兽、弟子、老祖、神使都生效；伤害随境界等级成长）
     const auraDmg = this.stats.auraDamage * levelAuraScale(this.level) * dt;
     if (auraDmg > 0) {
       /**
@@ -8502,6 +8502,7 @@ export class GameScene extends Phaser.Scene {
       try {
         applyAura(enemies, auraDmg, (e) => this.onEnemyDeath(e));
         applyAura(disciples, auraDmg, (d) => this.onDiscipleDeath(d));
+        applyAura(ancestors, auraDmg, (a) => this.onAncestorDeath(a));
         // 神使的 takeDamage 第二参数表示无视减伤
         applyAura(envoys, auraDmg, () => this.onEnvoyDeath(), true);
       } finally {
