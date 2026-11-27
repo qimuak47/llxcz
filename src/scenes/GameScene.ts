@@ -44,6 +44,7 @@ import {
 import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, getTreasureSpellBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
+import { PauseController } from '../systems/PauseController';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
@@ -443,7 +444,10 @@ export class GameScene extends Phaser.Scene {
   private bossTimer = 0;
   private bossSpawned = false;
   private currentBoss: Enemy | null = null;
-  private paused = false;
+  /** 暂停 / HUD / ESC 遮罩（见 systems/PauseController.ts）；字段经 getter 转发，外部读法不变 */
+  private pauseCtl!: PauseController;
+  private get paused(): boolean { return this.pauseCtl.paused; }
+  private set paused(v: boolean) { this.pauseCtl.paused = v; }
 
   /** 纯表现层：粒子池 / 飘字池 / 弧光 / 震屏（见 systems/FxSystem.ts） */
   private fx!: FxSystem;
@@ -590,15 +594,22 @@ export class GameScene extends Phaser.Scene {
   private outerDiscipleKills = 0;
 
   // ===== 暂停 =====
-  private pauseOverlay?: Phaser.GameObjects.Container;
+  private get pauseOverlay(): Phaser.GameObjects.Container | undefined { return this.pauseCtl.pauseOverlay; }
+  private set pauseOverlay(v: Phaser.GameObjects.Container | undefined) { this.pauseCtl.pauseOverlay = v; }
   /** HUD（UIScene）是否可见；与输入开关联动，见 setHudVisible */
-  private hudVisible = true;
+  private get hudVisible(): boolean { return this.pauseCtl.hudVisible; }
+  private set hudVisible(v: boolean) { this.pauseCtl.hudVisible = v; }
 
   constructor() {
     super('Game');
   }
 
   create(): void {
+    this.pauseCtl = new PauseController({
+      scene: this.scene, add: this.add, physics: this.physics,
+      getCameraCenter: () => this.getCameraCenter(),
+      canTogglePause: () => !this.gameOver && !this.upgradeOverlay,
+    });
     const W = WORLD_W;
     const H = WORLD_H;
 
@@ -7021,16 +7032,12 @@ export class GameScene extends Phaser.Scene {
    * 所以这里必须连输入一起关。
    */
   private setHudVisible(v: boolean): void {
-    this.hudVisible = v;
-    if (this.scene.isActive('UI')) this.scene.setVisible(v, 'UI');
-    this.applyUiInput();
+    this.pauseCtl.setHudVisible(v);
   }
 
   /** 根据「HUD 是否显示 + 是否有暂停遮罩」同步 UIScene 的输入开关 */
   private applyUiInput(): void {
-    if (!this.scene.isActive('UI')) return;
-    const ui = this.scene.get('UI');
-    ui.input.enabled = this.hudVisible && !this.pauseOverlay;
+    this.pauseCtl.applyUiInput();
   }
 
   /**
@@ -7159,16 +7166,12 @@ export class GameScene extends Phaser.Scene {
    * 就是「按 ESC 出现遮罩但游戏仍在跑」的成因。
    */
   private clearPauseOverlay(): void {
-    this.pauseOverlay?.destroy(true);
-    this.pauseOverlay = undefined;
-    this.applyUiInput();
+    this.pauseCtl.clearPauseOverlay();
   }
 
   /** 弹窗接管暂停：先收掉 ESC 暂停遮罩，避免两层遮罩叠在一起 */
   private pauseForOverlay(): void {
-    this.clearPauseOverlay();
-    this.paused = true;
-    this.physics.pause();
+    this.pauseCtl.pauseForOverlay();
   }
 
   /**
@@ -7184,45 +7187,12 @@ export class GameScene extends Phaser.Scene {
 
   /** 恢复游戏：所有弹窗关闭统一走这里，保证不留下孤儿暂停遮罩 */
   private resumeGame(): void {
-    this.paused = false;
-    this.physics.resume();
-    this.clearPauseOverlay();
+    this.pauseCtl.resumeGame();
   }
 
   /** 切换暂停 */
   private togglePause(): void {
-    // 有升级/商店/天劫奖励overlay时不响应ESC暂停
-    if (this.gameOver || this.upgradeOverlay) return;
-    // 已被其它系统暂停（且不是 ESC 暂停）：不接管
-    if (this.paused && !this.pauseOverlay) return;
-
-    if (this.paused) {
-      this.resumeGame();
-    } else {
-      // 走 pauseForOverlay：顺带清掉可能残留的孤儿遮罩（自愈）
-      this.pauseForOverlay();
-      this.showPauseOverlay();
-    }
-  }
-
-  private showPauseOverlay(): void {
-    const { cx, cy, w, h } = this.getCameraCenter();
-    const mask = this.add.rectangle(cx, cy, w, h, COLORS.BLACK, 0.6);
-    const text = this.add.text(cx, cy, '暂  停', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '48px',
-      color: COLOR_STR.WHITE,
-      fontStyle: 'bold',
-    }).setOrigin(0.5);
-    const hint = this.add.text(cx, cy + 50, '按 ESC 继续', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '16px',
-      color: COLOR_STR.DIM,
-    }).setOrigin(0.5);
-    this.pauseOverlay = this.add.container(0, 0, [mask, text, hint]);
-    this.pauseOverlay.setDepth(UI_DEPTH.TOP);
-    // 暂停遮罩同样在 GameScene 里，必须关掉上层 UIScene 的输入，否则暂停中还能点爆种
-    this.applyUiInput();
+    this.pauseCtl.togglePause();
   }
 
   /** 入场提示 */
