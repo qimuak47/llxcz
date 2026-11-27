@@ -2050,12 +2050,7 @@ export class GameScene extends Phaser.Scene {
       const tickCount = Math.floor(duration);
       for (let i = 0; i < tickCount; i++) {
         this.time.delayedCall(i * 1000, () => {
-          const allEnemies = [
-            ...this.enemies.getChildren() as Enemy[],
-            ...this.disciples.getChildren() as Disciple[],
-            ...this.ancestors.getChildren() as Ancestor[],
-            ...this.envoys.getChildren() as Envoy[],
-          ];
+          const allEnemies = this.collectTargets();
           let totalDmg = 0;
           for (const e of this.snapshotOf(allEnemies)) {
             if (!e.active) continue;
@@ -2172,12 +2167,7 @@ export class GameScene extends Phaser.Scene {
         });
 
         // 对范围内所有敌人造成土行伤害
-        const allTargets = [
-          ...this.enemies.getChildren() as Enemy[],
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-          ...this.envoys.getChildren() as Envoy[],
-        ];
+        const allTargets = this.collectTargets();
         for (const e of allTargets) {
           const dist = Phaser.Math.Distance.Between(tx, ty, e.x, e.y);
           if (dist < range) {
@@ -2233,12 +2223,7 @@ export class GameScene extends Phaser.Scene {
       x: number, y: number, dmg: number, playFx = true,
     ) => {
       // 对周围敌人造成反弹伤害
-      const allEnemies = [
-        ...this.enemies.getChildren() as Enemy[],
-        ...this.disciples.getChildren() as Disciple[],
-        ...this.ancestors.getChildren() as Ancestor[],
-        ...this.envoys.getChildren() as Envoy[],
-      ];
+      const allEnemies = this.collectTargets();
       // 口径：护盾反弹属于「其他·派生」（它不是玩家主动打出的法术）。
       // 显式设置 —— 反弹由 Player.takeDamage 触发，可能发生在某段带标签的调用栈里。
       const prevTag = damageStats.setTag('other', 'shield_reflect', '护盾反弹');
@@ -2581,12 +2566,7 @@ export class GameScene extends Phaser.Scene {
       // 读不出"寒流扩散"的形态；半径直接用实际作用范围，让视觉与判定一致。
       playElementCast(this, this.emitParticle, 'water', x, y, range);
       // 对范围内所有敌人施加减速 + 水行伤害
-      const allTargets = [
-        ...this.enemies.getChildren() as Enemy[],
-        ...this.disciples.getChildren() as Disciple[],
-        ...this.ancestors.getChildren() as Ancestor[],
-        ...this.envoys.getChildren() as Envoy[],
-      ];
+      const allTargets = this.collectTargets();
       if (this.godHand) allTargets.push(this.godHand as any);
       allTargets.push(...this.woodDragons as any[]);
       for (const e of allTargets) {
@@ -2624,12 +2604,7 @@ export class GameScene extends Phaser.Scene {
       // 加上随机撒布的圆点；现改为按实际半径绘制、靠 scale 0.55→1 模拟扩散。
       playElementCast(this, this.emitParticle, 'fire', x, y, range);
       // 范围伤害 + 击退（对所有敌人）
-      const allTargets = [
-        ...this.enemies.getChildren() as Enemy[],
-        ...this.disciples.getChildren() as Disciple[],
-        ...this.ancestors.getChildren() as Ancestor[],
-        ...this.envoys.getChildren() as Envoy[],
-      ];
+      const allTargets = this.collectTargets();
       allTargets.push(...this.woodDragons as any[]);
       for (const e of allTargets) {
         const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
@@ -3015,12 +2990,7 @@ export class GameScene extends Phaser.Scene {
    * 只负责「选目标」，不结算伤害 —— 落雷取单点主目标、千机飞刃取多点，都复用它。
    */
   private nearestTargets(x: number, y: number, count: number, radius: number): SpiritTarget[] {
-    const all: SpiritTarget[] = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-    ];
+    const all: SpiritTarget[] = this.collectTargets();
     const scored: { t: SpiritTarget; d: number }[] = [];
     for (const t of this.snapshotOf(all)) {
       if (!t.active || (t as unknown as { isDead?: boolean }).isDead) continue;
@@ -3313,12 +3283,7 @@ export class GameScene extends Phaser.Scene {
         const tickCount = Math.floor(effect.duration);
         for (let i = 0; i < tickCount; i++) {
           this.time.delayedCall(i * 1000, () => {
-            const allEnemies = [
-              ...this.enemies.getChildren() as Enemy[],
-              ...this.disciples.getChildren() as Disciple[],
-              ...this.ancestors.getChildren() as Ancestor[],
-              ...this.envoys.getChildren() as Envoy[],
-            ];
+            const allEnemies = this.collectTargets();
             // 草根汲取的每秒 tick 走计时器，不属于 spell-effects 的同步栈：
             // 在回调边界恢复 `spell`，否则整段持续伤害会落进「其他·派生」。
             const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
@@ -3703,12 +3668,7 @@ export class GameScene extends Phaser.Scene {
       bonusDamage?: (e: SpiritTarget, hpBefore: number) => number;
     } = {},
   ): number {
-    const all: SpiritTarget[] = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-    ];
+    const all: SpiritTarget[] = this.collectTargets();
     let hits = 0;
     for (const e of this.snapshotOf(all)) {
       if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
@@ -3886,12 +3846,7 @@ export class GameScene extends Phaser.Scene {
       return along >= 0 && along <= length && Math.abs(perp) <= halfW;
     };
 
-    const all: SpiritTarget[] = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-    ];
+    const all: SpiritTarget[] = this.collectTargets();
     let hits = 0;
     for (const e of this.snapshotOf(all)) {
       if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
@@ -3961,12 +3916,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => ring.destroy(),
     });
 
-    const all: SpiritTarget[] = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-    ];
+    const all: SpiritTarget[] = this.collectTargets();
     // 归父法术（回旋炎波）：身份从弹体取，不写死 id
     const prevTag = damageStats.setTag('spell', p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
     try {
@@ -4275,6 +4225,22 @@ export class GameScene extends Phaser.Scene {
       }
     }
     return dealt;
+  }
+
+  /**
+   * 收集四类可伤害目标：妖兽 → 弟子 → 老祖 → 神使（GameScene 拆分第 3 步）。
+   *
+   * 每次返回**新数组**，调用方可以直接 push 神之手 / 木行游龙，也可以再走 snapshotOf。
+   * 顺序与原先各处手写的列表一致，最近目标的并列判定不受影响。
+   * 不含神之手与木行游龙：它们的减伤 / 不屈规则不同，需要的地方各自显式追加。
+   */
+  private collectTargets(): SpiritTarget[] {
+    return [
+      ...this.enemies.getChildren() as Enemy[],
+      ...this.disciples.getChildren() as Disciple[],
+      ...this.ancestors.getChildren() as Ancestor[],
+      ...this.envoys.getChildren() as Envoy[],
+    ];
   }
 
   /**
@@ -5716,12 +5682,7 @@ export class GameScene extends Phaser.Scene {
       }
       case 'freeze_area': {
         const range = 1000;  // 停云风波锁范围1000
-        const all = [
-          ...this.enemies.getChildren() as Enemy[],
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-          ...this.envoys.getChildren() as Envoy[],
-        ];
+        const all = this.collectTargets();
         for (const e of all) {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range) e.applySlow(0.01, 3);
@@ -5740,12 +5701,7 @@ export class GameScene extends Phaser.Scene {
       }
       case 'lightning_storm': {
         const range = 300;
-        const all = [
-          ...this.enemies.getChildren() as Enemy[],
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-          ...this.envoys.getChildren() as Envoy[],
-        ];
+        const all = this.collectTargets();
         for (const e of this.snapshotOf(all)) {
           if (!e.active) continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
@@ -5769,12 +5725,7 @@ export class GameScene extends Phaser.Scene {
         const dmgMul = t.effect.specialValue ?? 50;
         const dmg = this.stats.damage * dmgMul;
         const colors = [COLORS.DANGER, COLORS.LIGHTNING, COLORS.GREEN, COLORS.INFO, COLORS.MAGNETIC_GLOW, 0xff80ab, COLORS.PLAYER, COLORS.TEXT_GOLD];
-        const allTargets = [
-          ...this.enemies.getChildren() as Enemy[],
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-          ...this.envoys.getChildren() as Envoy[],
-        ];
+        const allTargets = this.collectTargets();
         if (this.godHand) allTargets.push(this.godHand as any);
         allTargets.push(...this.woodDragons as any[]);
         // 按距离排序，最多发射20把飞剑（防止性能问题）
@@ -5813,12 +5764,7 @@ export class GameScene extends Phaser.Scene {
         this.playHealBurst(this.player.x, this.player.y);
         // 3 秒固定移速：覆盖减速/加速（旧版是 ×1.9 倍率，被减速乘掉就没了）
         this.player.applyFixedSpeed(GREEN_TIME_FIXED_SPEED, GREEN_TIME_BUFF_SECONDS);
-        const allTargets = [
-          ...this.enemies.getChildren() as Enemy[],
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-          ...this.envoys.getChildren() as Envoy[],
-        ];
+        const allTargets = this.collectTargets();
         allTargets.push(...this.woodDragons as any[]);
         for (const e of allTargets) {
           if (!e.active || (e as any).isDead) continue;
