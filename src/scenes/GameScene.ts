@@ -2017,10 +2017,7 @@ export class GameScene extends Phaser.Scene {
             const dead = e.takeDamage(dmg * mul);
             this.onEnemyHit(e as any, ELEMENT_COLORS.metal, mul, 'metal');
             if (dead) {
-              if (e instanceof Enemy) this.onEnemyDeath(e);
-              else if (e instanceof Disciple) this.onDiscipleDeath(e);
-              else if (e instanceof Envoy) this.onEnvoyDeath();
-              else if (e instanceof Ancestor) this.onAncestorDeath(e);
+              this.dispatchDeath(e);
             }
           }
         }
@@ -2190,10 +2187,7 @@ export class GameScene extends Phaser.Scene {
             const dead = e.takeDamage(dmg * mul);
             this.onEnemyHit(e as any, ELEMENT_COLORS.earth, mul, 'earth');
             if (dead) {
-              if (e instanceof Enemy) this.onEnemyDeath(e);
-              else if (e instanceof Disciple) this.onDiscipleDeath(e);
-              else if (e instanceof Ancestor) this.onAncestorDeath(e);
-              else if (e instanceof Envoy) this.onEnvoyDeath();
+              this.dispatchDeath(e);
             }
           }
         }
@@ -2519,10 +2513,7 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(main as any, ELEMENT_COLORS.metal, mul, 'metal');
         (main as any).applySlow?.(0.15, stunDur);
         if (dead) {
-          if (main instanceof Enemy) this.onEnemyDeath(main);
-          else if (main instanceof Disciple) this.onDiscipleDeath(main);
-          else if (main instanceof Ancestor) this.onAncestorDeath(main);
-          else if (main instanceof Envoy) this.onEnvoyDeath();
+          this.dispatchDeath(main);
         }
       }
       this.damageInRadius(tx, ty, splash, dmg * 0.5, 'metal', { exclude: main ? [main] : [] });
@@ -2624,10 +2615,7 @@ export class GameScene extends Phaser.Scene {
             (e as any).rustTimer = 10;  // 刷新持续时间
           }
           if (dead) {
-            if (e instanceof Enemy) this.onEnemyDeath(e);
-            else if (e instanceof Disciple) this.onDiscipleDeath(e);
-            else if (e instanceof Ancestor) this.onAncestorDeath(e);
-            else if (e instanceof Envoy) this.onEnvoyDeath();
+            this.dispatchDeath(e);
           }
         }
       }
@@ -2660,10 +2648,7 @@ export class GameScene extends Phaser.Scene {
           }
           this.onEnemyHit(e as any, ELEMENT_COLORS.fire, mul, 'fire');
           if (dead) {
-            if (e instanceof Enemy) this.onEnemyDeath(e);
-            else if (e instanceof Disciple) this.onDiscipleDeath(e);
-            else if (e instanceof Ancestor) this.onAncestorDeath(e);
-            else if (e instanceof Envoy) this.onEnvoyDeath();
+            this.dispatchDeath(e);
           }
         }
       }
@@ -3397,10 +3382,7 @@ export class GameScene extends Phaser.Scene {
           (main as unknown as { applySlow?: (m: number, d: number) => void })
             .applySlow?.(0.15, effect.stunDuration);
           if (dead) {
-            if (main instanceof Enemy) this.onEnemyDeath(main);
-            else if (main instanceof Disciple) this.onDiscipleDeath(main);
-            else if (main instanceof Ancestor) this.onAncestorDeath(main);
-            else if (main instanceof Envoy) this.onEnvoyDeath();
+            this.dispatchDeath(main);
           }
         }
         this.damageInRadius(
@@ -3629,10 +3611,7 @@ export class GameScene extends Phaser.Scene {
       if (e instanceof Envoy) e.setAttackElement('water');
       const dead = e.takeDamage(amount * mul);
       if (dead) {
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
+        this.dispatchDeath(e);
       }
     } finally {
       damageStats.restoreTag(prevTag);
@@ -3773,10 +3752,7 @@ export class GameScene extends Phaser.Scene {
       opts.onHit?.(e);
       if (dead) {
         opts.onKill?.();
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
+        this.dispatchDeath(e);
       }
     }
     return hits;
@@ -3865,10 +3841,7 @@ export class GameScene extends Phaser.Scene {
           const overkill = dealt - hpBefore;
           if (overkill > 0.5) this.splashOverflow(e.x, e.y, overkill, element, sourceKey, sourceLabel);
         }
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
+        this.dispatchDeath(e);
       }
     }
     if (this.godHand && this.godHand.active && !this.godHand.isDead) {
@@ -3942,10 +3915,7 @@ export class GameScene extends Phaser.Scene {
           .applySlow?.(opts.slow.mul, opts.slow.duration);
       }
       if (dead) {
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
+        this.dispatchDeath(e);
       }
     }
 
@@ -4011,10 +3981,7 @@ export class GameScene extends Phaser.Scene {
         const dead = e.takeDamage(dmg);
         this.onEnemyHit(e as unknown as Enemy, color, 1, 'earth');
         if (dead) {
-          if (e instanceof Enemy) this.onEnemyDeath(e);
-          else if (e instanceof Disciple) this.onDiscipleDeath(e);
-          else if (e instanceof Ancestor) this.onAncestorDeath(e);
-          else if (e instanceof Envoy) this.onEnvoyDeath();
+          this.dispatchDeath(e);
         }
       }
       this.damageGodHandIfInRange(x, y, r, dmg, 'earth');
@@ -4069,10 +4036,7 @@ export class GameScene extends Phaser.Scene {
         const dead = e.takeDamage(amount);
         this.onEnemyHit(e as unknown as Enemy, color, 1, element);
         if (dead) {
-          if (e instanceof Enemy) this.onEnemyDeath(e);
-          else if (e instanceof Disciple) this.onDiscipleDeath(e);
-          else if (e instanceof Ancestor) this.onAncestorDeath(e);
-          else if (e instanceof Envoy) this.onEnvoyDeath();
+          this.dispatchDeath(e);
         }
       }
       if (this.godHand && this.godHand.active && !this.godHand.isDead
@@ -4115,10 +4079,7 @@ export class GameScene extends Phaser.Scene {
       const dead = e.takeDamage(base * mul);
       this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.fire, mul, 'fire');
       if (dead) {
-        if (e instanceof Enemy) this.onEnemyDeath(e);
-        else if (e instanceof Disciple) this.onDiscipleDeath(e);
-        else if (e instanceof Ancestor) this.onAncestorDeath(e);
-        else if (e instanceof Envoy) this.onEnvoyDeath();
+        this.dispatchDeath(e);
       }
     } finally {
       damageStats.restoreTag(prevTag);
@@ -4319,6 +4280,20 @@ export class GameScene extends Phaser.Scene {
       }
     }
     return dealt;
+  }
+
+  /**
+   * 按目标类型分派死亡结算（GameScene 拆分第 3 步）。
+   *
+   * 原先多处各手写一份 `instanceof Enemy / Disciple / Ancestor / Envoy` 四连分支，
+   * 新增敌种时必须逐处补齐，漏一处就是「击杀不计数 / 不掉落」。现在统一收在这里。
+   * 神之手不走这里：它自带不屈与死亡接管（见 onGodHandDeath）。
+   */
+  private dispatchDeath(e: unknown): void {
+    if (e instanceof Enemy) this.onEnemyDeath(e);
+    else if (e instanceof Disciple) this.onDiscipleDeath(e);
+    else if (e instanceof Ancestor) this.onAncestorDeath(e);
+    else if (e instanceof Envoy) this.onEnvoyDeath();
   }
 
   private onEnemyHit(e: MarkTarget, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element): void {
@@ -4701,10 +4676,7 @@ export class GameScene extends Phaser.Scene {
       const dead = target.takeDamage(dmg);
       this.onEnemyHit(target as unknown as Enemy, COLORS.LIGHTNING);
       if (!dead) return;
-      if (target instanceof Disciple) this.onDiscipleDeath(target);
-      else if (target instanceof Ancestor) this.onAncestorDeath(target);
-      else if (target instanceof Envoy) this.onEnvoyDeath();
-      else this.onEnemyDeath(target as Enemy);
+      this.dispatchDeath(target);
     } finally {
       damageStats.restoreTag(prevTag);
     }
