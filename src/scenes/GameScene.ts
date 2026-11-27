@@ -4979,96 +4979,107 @@ export class GameScene extends Phaser.Scene {
     this.godHandKills++;
     this.events.emit('envoy-dead');
 
-    const { cx, cy } = this.getCameraCenter();
+    if (this.godHandKills === 1) this.enterDesolationAge(gh);
+    else if (this.godHandKills === 2) this.enterFinalBattle(gh);
+    else if (this.godHandKills >= 3) this.winRun();
+  }
 
-    if (this.godHandKills === 1) {
-      // 第一个神之手被击杀：开启末法魔化 + 特殊坊市
-      this.magicDesolation = true;
-      // 背景变暗渐变（2秒过渡）
-      if (this.desolationOverlay) {
-        this.tweens.add({ targets: this.desolationOverlay, alpha: 0.7, duration: 2000, ease: 'Sine.easeInOut' });
-      }
-      // 同时改变相机背景色为深色
-      this.cameras.main.setBackgroundColor('#0a0a1a');
-      showEventBanner(this, {
-        title: '末法时代降临 · 敌人魔化', subtitle: '妖邪沾染魔气，谨慎应对', color: COLORS.DANGER, yOffset: 80,
-      });
-      this.tribulationTimer = this.getTribulationInterval();
-      this.time.delayedCall(2500, () => this.showTribulationReward());
-      // 在神之手死亡位置生成特殊坊市入口（持续30秒）+ 旁边并排一个普通坊市
-      this.time.delayedCall(3000, () => {
-        const specialShop = new Shop(this, gh.x, gh.y, true);
-        this.shops.add(specialShop);
-        // 红色闪烁箭头指示方向
-        this.showShopArrow(gh.x, gh.y, COLORS.DANGER);
-        this.spawnShopBeside(gh.x, gh.y);
-      });
-    } else if (this.godHandKills === 2) {
-      // 第二个神之手被击杀：停止所有刷新 + 特殊坊市 + 独立最终波
-      this.finalPhase = 'finalBattle';
-      this.deathStrifeTime = 0;
-      this.deathStrifeStacks = 0;
-      showEventBanner(this, {
-        title: '末法终章 · 最终决战', subtitle: '五行齐至，了结此局', color: COLORS.TEXT_GOLD, yOffset: 80,
-      });
-      // 在神之手死亡位置生成特殊坊市入口（持续30秒）+ 旁边并排一个普通坊市
-      this.time.delayedCall(3000, () => {
-        const specialShop = new Shop(this, gh.x, gh.y, true);
-        this.shops.add(specialShop);
-        // 红色闪烁箭头指示方向
-        this.showShopArrow(gh.x, gh.y, COLORS.DANGER);
-        this.spawnShopBeside(gh.x, gh.y);
-      });
-      // 3秒后5个五行神使一起出现
-      this.time.delayedCall(6000, () => {
-        if (this.finalPhase !== 'finalBattle') return;
-        const elements: Element[] = ['metal', 'wood', 'water', 'fire', 'earth'];
-        for (const el of elements) {
-          const cam = this.cameras.main;
-          const x = Phaser.Math.Clamp(this.player.x + (Math.random() - 0.5) * 400, 50, WORLD_W - 50);
-          const y = Phaser.Math.Clamp(cam.scrollY - 60, 50, WORLD_H - 50);
-          // 最终决战：五名神使统一 15000 生命，不随时间 / 天劫次数成长
-          const envoy = new Envoy(this, x, y, el, 1);
-          envoy.maxHp = FINAL_ENVOY_HP;
-          envoy.hp = FINAL_ENVOY_HP;
-          envoy.damage = Math.round(envoy.damage * envoyAtkScale(this.elapsed));
-          envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
-          envoy.defense.defense += defenseBonusAt(this.elapsed);
-          envoy.magicDesolation = this.magicDesolation;
-          // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 5 秒节拍再补，
-          // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
-          // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
-          envoy.finalBattleDamageMul = this.deathStrifeMul();
-          envoy.elementReduction = this.deathStrifeElementReduction(ENVOY_ELEMENT_REDUCTION);
-          // 同生共死：血条清零后不死，受到的伤害转嫁给其余神使与神之手
-          envoy.canShareFate = true;
-          envoy.onSharedDamage = (dmg) => this.distributeSharedFateDamage(envoy, dmg);
-          this.envoys.add(envoy);
-        }
-        this.tribulationActive = true;
-        this.createTribulationWalls(1500);
-      });
-      // 再过3秒第三个神之手出现
-      this.time.delayedCall(9000, () => {
-        if (this.finalPhase !== 'finalBattle') return;
-        const timeScale = tribulationTimeScale(this.elapsed);
-        // 最终决战的神之手固定 20000 生命（= 不屈血量上限）
-        const hp = GOD_HAND_STATS.hpCap;
-        const cam = this.cameras.main;
-        const x = Phaser.Math.Clamp(this.player.x, 100, WORLD_W - 100);
-        const y = Phaser.Math.Clamp(cam.scrollY + 100, 100, WORLD_H - 100);
-        this.godHand = new GodHand(this, x, y, hp);
-        this.godHand.magicDesolation = this.magicDesolation;
-        this.godHand.damage = Math.round(this.godHand.damage * timeScale);
-        this.godHand.finalBattleDamageMul = this.deathStrifeMul();
-        // 决战神之手基础减伤 80%，再叠当前死战层数（生成时可能已经有 1 层）
-        this.godHand.elementReduction = this.deathStrifeElementReduction(FINAL_GOD_HAND_ELEMENT_REDUCTION);
-      });
-    } else if (this.godHandKills >= 3) {
-      // 第三个神之手被击杀：胜利
-      this.finalPhase = 'victory';
-      this.showVictory();
+  /** 第一个神之手被击杀：开启末法魔化 + 特殊坊市 + 天劫奖励 */
+  private enterDesolationAge(gh: GodHand): void {
+    // 第一个神之手被击杀：开启末法魔化 + 特殊坊市
+    this.magicDesolation = true;
+    // 背景变暗渐变（2秒过渡）
+    if (this.desolationOverlay) {
+      this.tweens.add({ targets: this.desolationOverlay, alpha: 0.7, duration: 2000, ease: 'Sine.easeInOut' });
     }
+    // 同时改变相机背景色为深色
+    this.cameras.main.setBackgroundColor('#0a0a1a');
+    showEventBanner(this, {
+      title: '末法时代降临 · 敌人魔化', subtitle: '妖邪沾染魔气，谨慎应对', color: COLORS.DANGER, yOffset: 80,
+    });
+    this.tribulationTimer = this.getTribulationInterval();
+    this.time.delayedCall(2500, () => this.showTribulationReward());
+    this.scheduleGodHandShops(gh.x, gh.y);
+  }
+
+  /** 第二个神之手被击杀：停止所有刷新 + 特殊坊市 + 独立最终波（五行神使 → 决战神之手） */
+  private enterFinalBattle(gh: GodHand): void {
+    // 第二个神之手被击杀：停止所有刷新 + 特殊坊市 + 独立最终波
+    this.finalPhase = 'finalBattle';
+    this.deathStrifeTime = 0;
+    this.deathStrifeStacks = 0;
+    showEventBanner(this, {
+      title: '末法终章 · 最终决战', subtitle: '五行齐至，了结此局', color: COLORS.TEXT_GOLD, yOffset: 80,
+    });
+    this.scheduleGodHandShops(gh.x, gh.y);
+    // 3秒后5个五行神使一起出现
+    this.time.delayedCall(6000, () => this.spawnFinalEnvoys());
+    // 再过3秒第三个神之手出现
+    this.time.delayedCall(9000, () => this.spawnFinalGodHand());
+  }
+
+  /** 最终决战第一波：五名五行神使，同生共死，固定生命 */
+  private spawnFinalEnvoys(): void {
+    if (this.finalPhase !== 'finalBattle') return;
+    const elements: Element[] = ['metal', 'wood', 'water', 'fire', 'earth'];
+    for (const el of elements) {
+      const cam = this.cameras.main;
+      const x = Phaser.Math.Clamp(this.player.x + (Math.random() - 0.5) * 400, 50, WORLD_W - 50);
+      const y = Phaser.Math.Clamp(cam.scrollY - 60, 50, WORLD_H - 50);
+      // 最终决战：五名神使统一 15000 生命，不随时间 / 天劫次数成长
+      const envoy = new Envoy(this, x, y, el, 1);
+      envoy.maxHp = FINAL_ENVOY_HP;
+      envoy.hp = FINAL_ENVOY_HP;
+      envoy.damage = Math.round(envoy.damage * envoyAtkScale(this.elapsed));
+      envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
+      envoy.defense.defense += defenseBonusAt(this.elapsed);
+      envoy.magicDesolation = this.magicDesolation;
+      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 5 秒节拍再补，
+      // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
+      // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
+      envoy.finalBattleDamageMul = this.deathStrifeMul();
+      envoy.elementReduction = this.deathStrifeElementReduction(ENVOY_ELEMENT_REDUCTION);
+      // 同生共死：血条清零后不死，受到的伤害转嫁给其余神使与神之手
+      envoy.canShareFate = true;
+      envoy.onSharedDamage = (dmg) => this.distributeSharedFateDamage(envoy, dmg);
+      this.envoys.add(envoy);
+    }
+    this.tribulationActive = true;
+    this.createTribulationWalls(1500);
+  }
+
+  /** 最终决战第二波：决战神之手（固定生命，继承当前死战层数） */
+  private spawnFinalGodHand(): void {
+    if (this.finalPhase !== 'finalBattle') return;
+    const timeScale = tribulationTimeScale(this.elapsed);
+    // 最终决战的神之手固定 20000 生命（= 不屈血量上限）
+    const hp = GOD_HAND_STATS.hpCap;
+    const cam = this.cameras.main;
+    const x = Phaser.Math.Clamp(this.player.x, 100, WORLD_W - 100);
+    const y = Phaser.Math.Clamp(cam.scrollY + 100, 100, WORLD_H - 100);
+    this.godHand = new GodHand(this, x, y, hp);
+    this.godHand.magicDesolation = this.magicDesolation;
+    this.godHand.damage = Math.round(this.godHand.damage * timeScale);
+    this.godHand.finalBattleDamageMul = this.deathStrifeMul();
+    // 决战神之手基础减伤 80%，再叠当前死战层数（生成时可能已经有 1 层）
+    this.godHand.elementReduction = this.deathStrifeElementReduction(FINAL_GOD_HAND_ELEMENT_REDUCTION);
+  }
+
+  /** 第三个神之手被击杀：胜利 */
+  private winRun(): void {
+    // 第三个神之手被击杀：胜利
+    this.finalPhase = 'victory';
+    this.showVictory();
+  }
+
+  /** 神之手死亡 3 秒后：死亡点生成特殊坊市（持续 30 秒）+ 并排一个普通坊市 + 红色指引箭头 */
+  private scheduleGodHandShops(x: number, y: number): void {
+    this.time.delayedCall(3000, () => {
+      const specialShop = new Shop(this, x, y, true);
+      this.shops.add(specialShop);
+      this.showShopArrow(x, y, COLORS.DANGER);
+      this.spawnShopBeside(x, y);
+    });
   }
 
   /** 显示胜利 */
