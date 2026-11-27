@@ -45,6 +45,7 @@ import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
+import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
@@ -221,7 +222,6 @@ const GREEN_TIME_BUFF_SECONDS = 3;
  * 先天灵宝的范围判定需要同时读取坐标、生命上限并施加伤害，
  * 因此这里必须是有这些成员的实体类型，而不是只带 x/y 的结构类型。
  */
-type SpiritTarget = Enemy | Disciple | Ancestor | Envoy;
 /**
  * 可承载「引雷印」的目标。
  * 五行反应仍只挂妖兽（`Enemy`）；引雷印是命中叠层规则，
@@ -451,6 +451,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 纯表现层：粒子池 / 飘字池 / 弧光 / 震屏（见 systems/FxSystem.ts） */
   private fx!: FxSystem;
+  /** 战斗目标查询（见 systems/CombatResolver.ts） */
+  private combat!: CombatResolver;
 
   /** 玩家本体 debuff 附着特效（中毒雾 / 眩晕星环 / 减速霜环 等） */
   private debuffAura!: DebuffAura;
@@ -479,23 +481,6 @@ export class GameScene extends Phaser.Scene {
   private vortexTargetBuf: any[] = [];
   /** 投射物缓冲（每帧复用，供多处碰撞检测共享） */
   private projBuf: (Projectile | SpellProjectile)[] = [];
-  /**
-   * 遍历快照缓冲（复用，避免每帧分配）。
-   *
-   * 用于「一边遍历实体组、一边可能触发实体销毁」的循环。Phaser 的
-   * Group.getChildren() 返回的是内部数组 entries 的**引用**（不复制），
-   * 而 destroy() 会经 Group.remove → Set.delete → entries.splice 把元素前移。
-   * 若直接 for...of 遍历该引用，被击杀元素之后的元素会整体前移一格，
-   * 循环索引却继续自增，导致**紧跟其后的实体被跳过**（实测 12 只同帧只结算 7 只）。
-   *
-   * 因此这类循环必须先拷进本缓冲再遍历：快照里的元素即使已销毁，
-   * 也只会在后续帧被过滤掉，不会影响本帧的遍历完整性。
-   */
-  private iterBuf: unknown[] = [];
-  /** 嵌套快照用的次级缓冲（按深度惰性创建，见 snapshotOf） */
-  private iterBufs: unknown[][] = [];
-  /** 当前快照嵌套深度 */
-  private iterDepth = 0;
   private gameOver = false;
 
   // ===== 天劫系统 =====
@@ -609,6 +594,15 @@ export class GameScene extends Phaser.Scene {
       scene: this.scene, add: this.add, physics: this.physics,
       getCameraCenter: () => this.getCameraCenter(),
       canTogglePause: () => !this.gameOver && !this.upgradeOverlay,
+    });
+    // 实体组在 create() 后段才创建，host 用 getter 现取，避免捕获到 undefined
+    const scene = this;
+    this.combat = new CombatResolver({
+      get enemies() { return scene.enemies; },
+      get disciples() { return scene.disciples; },
+      get ancestors() { return scene.ancestors; },
+      get envoys() { return scene.envoys; },
+      getGodHand: () => this.godHand,
     });
     const W = WORLD_W;
     const H = WORLD_H;
@@ -2761,17 +2755,7 @@ export class GameScene extends Phaser.Scene {
    * @returns 复用缓冲；同层连续调用会互相覆盖，遍历完再调用下一次
    */
   private snapshotOf<T>(list: T[]): T[] {
-    const depth = this.iterDepth++;
-    try {
-      const buf = (depth === 0
-        ? this.iterBuf
-        : (this.iterBufs[depth - 1] ??= [])) as T[];
-      buf.length = 0;
-      for (let i = 0; i < list.length; i++) buf.push(list[i]);
-      return buf;
-    } finally {
-      this.iterDepth--;
-    }
+    return this.combat.snapshotOf(list);
   }
 
   /** 填充投射物缓冲（每帧调用一次） */
@@ -2990,15 +2974,7 @@ export class GameScene extends Phaser.Scene {
    * 只负责「选目标」，不结算伤害 —— 落雷取单点主目标、千机飞刃取多点，都复用它。
    */
   private nearestTargets(x: number, y: number, count: number, radius: number): SpiritTarget[] {
-    const all: SpiritTarget[] = this.collectTargets();
-    const scored: { t: SpiritTarget; d: number }[] = [];
-    for (const t of this.snapshotOf(all)) {
-      if (!t.active || (t as unknown as { isDead?: boolean }).isDead) continue;
-      const d = Phaser.Math.Distance.Between(x, y, t.x, t.y);
-      if (d < radius) scored.push({ t, d });
-    }
-    scored.sort((a, b) => a.d - b.d);
-    return scored.slice(0, count).map(o => o.t);
+    return this.combat.nearestTargets(x, y, count, radius);
   }
 
   /**
@@ -3617,21 +3593,7 @@ export class GameScene extends Phaser.Scene {
    * 「数了 6 个、只打了 5 个」这种数值与表现对不上的情况。
    */
   private countEnemiesInRadius(x: number, y: number, radius: number): number {
-    const r2 = radius * radius;
-    let n = 0;
-    const probe = (e: { active: boolean; isDead?: boolean; x: number; y: number }): void => {
-      if (!e.active || e.isDead) return;
-      const dx = e.x - x;
-      const dy = e.y - y;
-      if (dx * dx + dy * dy >= r2) return;
-      n++;
-    };
-    for (const e of this.enemies.getChildren() as Enemy[]) probe(e);
-    for (const e of this.disciples.getChildren() as Disciple[]) probe(e);
-    for (const e of this.ancestors.getChildren() as Ancestor[]) probe(e);
-    for (const e of this.envoys.getChildren() as Envoy[]) probe(e);
-    if (this.godHand) probe(this.godHand);
-    return n;
+    return this.combat.countEnemiesInRadius(x, y, radius);
   }
 
   private damageInRadius(
@@ -4235,12 +4197,7 @@ export class GameScene extends Phaser.Scene {
    * 不含神之手与木行游龙：它们的减伤 / 不屈规则不同，需要的地方各自显式追加。
    */
   private collectTargets(): SpiritTarget[] {
-    return [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-    ];
+    return this.combat.collectTargets();
   }
 
   /**
