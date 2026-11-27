@@ -46,6 +46,7 @@ import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
 import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
+import { ThunderMarkSystem, MarkTarget } from '../systems/ThunderMarkSystem';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
@@ -126,20 +127,6 @@ const BOSS_DEATH_BURST_TIME_MUL = 0.3;
 const ARMAGEDDON_BOSS_RATIO = 0.12;
 /** 火焰漩涡（商店火行）每秒伤害相对火球面板伤害的系数 */
 const VORTEX_DPS_RATIO = 1.2;
-/**
- * 引雷印「死亡殉爆」的伤害系数：伤害 = 定时引爆公式 × 该系数。
- * 0.5 → 0.3（2026-11-21）：殉爆覆盖一整片，且能与定时引爆、传导同时结算，
- * 是引雷印在统计里占比过高的主要来源。
- */
-const THUNDER_DEATH_BLAST_DAMAGE_MUL = 0.3;
-/**
- * 引雷印「死亡殉爆」半径相对传导半径的比例。
- * 0.6 → 0.42（削弱 30%）：195 px → 136 px。
- * 小于传导半径是为了避免一次死亡把整屏清空。
- */
-const THUNDER_DEATH_BLAST_RATIO = 0.42;
-/** 引雷印「死亡引爆」半径（像素）：传导半径 × 上面的比例 */
-const THUNDER_DEATH_BLAST_RADIUS = Math.round(MARK_TUNING.thunderChainRadius * THUNDER_DEATH_BLAST_RATIO);
 /** 千机飞刃的搜索半径（像素）：超出这个距离就不选它当目标 */
 const VOLLEY_SEARCH_RADIUS = 520;
 /**
@@ -227,7 +214,6 @@ const GREEN_TIME_BUFF_SECONDS = 3;
  * 五行反应仍只挂妖兽（`Enemy`）；引雷印是命中叠层规则，
  * 精英 / 神使 / 神之手 / 游龙也要能叠，否则 BOSS 战里这条法术完全空转。
  */
-type MarkTarget = Enemy | Disciple | Ancestor | Envoy | GodHand | WoodDragon;
 
 interface UpgradeChoice {
   upgrade: Upgrade;
@@ -453,6 +439,8 @@ export class GameScene extends Phaser.Scene {
   private fx!: FxSystem;
   /** 战斗目标查询（见 systems/CombatResolver.ts） */
   private combat!: CombatResolver;
+  /** 引雷印（见 systems/ThunderMarkSystem.ts） */
+  private thunder!: ThunderMarkSystem;
 
   /** 玩家本体 debuff 附着特效（中毒雾 / 眩晕星环 / 减速霜环 等） */
   private debuffAura!: DebuffAura;
@@ -538,12 +526,6 @@ export class GameScene extends Phaser.Scene {
   private shopTipCooldown = 0;
   /** 特殊坊市离开冷却 */
   private specialShopCooldown = 0;
-  /**
-   * 引雷死亡引爆的重入闸门。
-   * 死亡引爆造成的击杀不再触发第二次死亡引爆（连锁封顶），
-   * 否则一大群带印杂兵会连环炸穿整局。
-   */
-  private thunderDeathBlastActive = false;
   /** 弟子击杀计数（每10个刷新老祖） */
   private discipleKills = 0;
   /** 当前天劫轮次的神使顺序（金木水火土） */
@@ -604,6 +586,18 @@ export class GameScene extends Phaser.Scene {
       get envoys() { return scene.envoys; },
       getGodHand: () => this.godHand,
     });
+    this.thunder = new ThunderMarkSystem({
+      add: this.add, tweens: this.tweens,
+      get fx() { return scene.fx; },
+      combat: this.combat,
+      getPlayer: () => this.player,
+      getGodHand: () => this.godHand,
+      getWoodDragons: () => this.woodDragons,
+      onEnemyDeath: (e) => this.onEnemyDeath(e),
+      damageInRadius: (x, y, r, d, el) => this.damageInRadius(x, y, r, d, el),
+      damageGodHandIfInRange: (x, y, r, d, el) => this.damageGodHandIfInRange(x, y, r, d, el),
+      damageWoodDragons: (x, y, r, d, el) => this.damageWoodDragons(x, y, r, d, el),
+    });
     const W = WORLD_W;
     const H = WORLD_H;
 
@@ -661,7 +655,7 @@ export class GameScene extends Phaser.Scene {
     this.blueShopAnnounce = [];
     this.shopIntervalBonus = 0;
     this.shopCost = SHOP_COST_INIT;
-    this.thunderDeathBlastActive = false;
+    // 殉爆闸门随 ThunderMarkSystem 每局重建自动复位
     this.discipleKills = 0;
     this.envoyQueue = [];
     this.envoyRoundKills = 0;
@@ -2655,53 +2649,7 @@ export class GameScene extends Phaser.Scene {
    * 用一个 Graphics 一次性绘制、淡出后销毁，视觉上和所有普通命中都不同。
    */
   private drawThunderBurst(x: number, y: number, radius: number): void {
-    const g = this.add.graphics();
-    g.setDepth(WORLD_DEPTH.FX_TOP);
-    const core = Math.max(10, radius * 0.28);
-
-    // 中心亮芯：三层同心圆，青雷色向外递减
-    g.fillStyle(COLORS.WHITE, 0.95);
-    g.fillCircle(x, y, core * 0.32);
-    g.fillStyle(COLORS.JADE_LIGHTNING, 0.55);
-    g.fillCircle(x, y, core * 0.62);
-    g.lineStyle(2, COLORS.JADE_LIGHTNING, 0.85);
-    g.strokeCircle(x, y, core);
-
-    // 放射电弧：6 道带折角的青雷，长度按半径取 60%~90%，每道随机偏转
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2 + Math.random() * 0.3;
-      const len = radius * (0.6 + Math.random() * 0.3);
-      const midA = a + (Math.random() - 0.5) * 0.5;
-      const mx = x + Math.cos(midA) * len * 0.55;
-      const my = y + Math.sin(midA) * len * 0.55;
-      const ex = x + Math.cos(a) * len;
-      const ey = y + Math.sin(a) * len;
-      g.lineStyle(3, COLORS.JADE_LIGHTNING, 0.75);
-      g.beginPath();
-      g.moveTo(x + Math.cos(a) * core, y + Math.sin(a) * core);
-      g.lineTo(mx, my);
-      g.lineTo(ex, ey);
-      g.strokePath();
-      g.lineStyle(1, COLORS.WHITE, 0.9);
-      g.beginPath();
-      g.moveTo(mx, my);
-      g.lineTo(ex, ey);
-      g.strokePath();
-    }
-
-    // 双层冲击环：内环实、外环虚，扩散中淡出
-    g.lineStyle(3, COLORS.JADE_LIGHTNING, 0.8);
-    g.strokeCircle(x, y, radius * 0.5);
-    g.lineStyle(1.5, COLORS.WHITE, 0.5);
-    g.strokeCircle(x, y, radius * 0.78);
-
-    this.tweens.add({
-      targets: g,
-      alpha: 0,
-      duration: 340,
-      ease: 'Quad.easeOut',
-      onComplete: () => g.destroy(),
-    });
+    this.thunder.drawThunderBurst(x, y, radius);
   }
 
   /** 绘制雷电弧光（短暂特效） */
@@ -4284,11 +4232,7 @@ export class GameScene extends Phaser.Scene {
    * 但引雷印必须对它们生效 —— 否则这个法术在 BOSS 战里等于不存在。
    */
   private applyThunderMark(target: MarkTarget, element: Element): void {
-    if (element === 'none') return;
-    const host = target as unknown as { marks?: MarkState };
-    if (!host.marks) return;
-    const thunder = this.player?.getThunderMarkSpell();
-    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder), false);
+    this.thunder.applyThunderMark(target, element);
   }
 
   /**
@@ -4297,7 +4241,7 @@ export class GameScene extends Phaser.Scene {
    * `addThunderMark`，`MarkSystem` 不反向依赖 `SpellDef`。
    */
   private thunderStackCap(spell: { evolved?: boolean }): number {
-    return spell.evolved ? EVOLVED.thunderMaxStacks : MARK_TUNING.thunderMaxStacks;
+    return this.thunder.thunderStackCap(spell);
   }
 
   /**
@@ -4309,11 +4253,7 @@ export class GameScene extends Phaser.Scene {
    * 五行反应仍只对妖兽判定。
    */
   private applyBasicAttackThunderMark(e: MarkTarget): void {
-    const spell = this.player?.getThunderMarkSpell();
-    if (!spell?.evolved) return;
-    if (!e.marks) return;
-    // 普攻叠层不刷新引信：层数继续涨，但 1.4 秒倒计时照原样走。
-    addThunderMark(e.marks, 1, undefined, this.thunderStackCap(spell), false);
+    this.thunder.applyBasicAttackThunderMark(e);
   }
 
   /**
@@ -4404,75 +4344,7 @@ export class GameScene extends Phaser.Scene {
    * 而不是一次命中同时炸掉一整片。目标身上已有印记时同样接收（叠加一层并刷新计时）。
    */
   private consumeThunderMark(e: MarkTarget): void {
-    const stacks = e.thunderPopPending;
-    if (stacks <= 0) return;
-    e.thunderPopPending = 0;
-
-    const spell = this.player?.getThunderMarkSpell();
-    if (!spell) return;
-
-    const base = this.player?.stats.damage ?? 20;
-    // 引雷印是**木行**伤害：按五行相克结算（木克土 ×2 / 被金克 ×0.5），
-    // 与其它木行法术同一把尺子。取 `spell.element` 而不是写死 'wood'，
-    // 这样面板上标什么五行，落地就是什么五行。
-    const mul = elementMultiplier(spell.element, e.element);
-    const damage = base * (spell.damageMul ?? 0.8) * stacks * mul;
-    // 引爆发生在每帧的敌人更新循环里（见 update 的 consumeThunderMark 调用点），
-    // 早已脱离 spell-effects 的同步栈 —— 必须在这里恢复 `spell`。
-    // 明细归「引雷印」本身（spell 就是查出来的那个法术定义）。
-    const prevTag = damageStats.setTag('spell', spell.id, spell.name);
-    try {
-      let dead = false;
-      if (e instanceof WoodDragon) {
-        dead = e.takeDamage(damage, spell.element);
-      } else if (e instanceof Envoy) {
-        e.setAttackElement(spell.element);
-        dead = e.takeDamage(damage);
-      } else if (e instanceof GodHand) {
-        e.setAttackElement(spell.element);
-        dead = e.takeDamage(damage);
-      } else {
-        // Enemy / Disciple / Ancestor 的 takeDamage 前三参一致
-        dead = e.takeDamage(damage);
-      }
-      // 引雷专属爆炸：不再复用通用命中火花换色（那效果在每发弹体上都出现）
-      this.drawThunderBurst(e.x, e.y, 42);
-      this.emitFloatText(e.x, e.y - 48, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
-        size: 14, life: 0.8, vy: -40,
-      });
-      // 非妖兽的死亡由各自 update 循环 / 死亡清理统一处理，避免同一帧二次回调。
-      if (dead && e instanceof Enemy) this.onEnemyDeath(e);
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-
-    // 传导：向 325 px 内最近的若干个目标各传 1 层，**不再排除已挂印的目标**
-    // （v0.7.8 之后）：命中带印的敌人就是叠加一层并刷新计时，密集怪群里能更快堆到上限。
-    //
-    // 代价是这条链**不再天然收敛**：A 引爆清空自己 → 传给 B；B 引爆清空自己 → 传回 A。
-    // 两个相邻目标就会以 `thunderDuration`（1.4 秒）的节奏一直互相传下去，直到其中一方死亡。
-    // 这是「允许叠加」的直接后果，不是 bug：单层引爆基础只有 0.5 系数，读作「引雷在敌群里持续放电」。
-    // 传导范围覆盖所有敌人类别；五行反应仍然只挂妖兽。
-    const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
-    const candidates: { e: MarkTarget; d2: number }[] = [];
-    const all: MarkTarget[] = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-      ...(this.godHand ? [this.godHand] : []),
-      ...this.woodDragons,
-    ];
-    for (const other of this.snapshotOf(all)) {
-      if (!other.active || other.isDead || other === e) continue;
-      const d2 = Phaser.Math.Distance.Between(e.x, e.y, other.x, other.y) ** 2;
-      if (d2 > channelR2) continue;
-      candidates.push({ e: other, d2 });
-    }
-    candidates.sort((a, b) => a.d2 - b.d2);
-    for (const c of candidates.slice(0, MARK_TUNING.thunderChainTargets)) {
-      addThunderMark(c.e.marks, 1, undefined, this.thunderStackCap(spell));
-    }
+    this.thunder.consumeThunderMark(e);
   }
 
   /**
@@ -4486,56 +4358,7 @@ export class GameScene extends Phaser.Scene {
    * 但仍会照常传导层数给邻近目标，让雷链继续以 1.4 秒节奏铺开。
    */
   private detonateThunderOnDeath(e: MarkTarget): void {
-    if (this.thunderDeathBlastActive) return;
-    const stacks = e.marks?.thunder?.stacks ?? 0;
-    if (stacks <= 0) return;
-    const spell = this.player?.getThunderMarkSpell();
-    if (!spell) return;
-
-    // 先清印记再结算，避免同一次死亡在别的入口被重复引爆
-    e.marks!.thunder = null;
-    const base = this.player?.stats.damage ?? 20;
-    // 与 1.4 秒定时引爆共用同一条公式：基础伤害 × 每层倍率 × 层数（殉爆另乘 `THUNDER_DEATH_BLAST_DAMAGE_MUL`）。
-    // 范围伤害里 damageInRadius 会逐目标乘五行相克，这里不预先乘。
-    const damage = base * (spell.damageMul ?? 0.4) * stacks * THUNDER_DEATH_BLAST_DAMAGE_MUL;
-    const bx = e.x;
-    const by = e.y;
-    const prevTag = damageStats.setTag('spell', spell.id, spell.name);
-    this.thunderDeathBlastActive = true;
-    try {
-      this.damageInRadius(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
-      this.damageGodHandIfInRange(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
-      this.damageWoodDragons(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
-      this.drawThunderBurst(bx, by, THUNDER_DEATH_BLAST_RADIUS);
-      this.emitFloatText(bx, by - 40, `引雷殉爆 ×${stacks}`, COLORS.JADE_LIGHTNING, {
-        size: 14, life: 0.9, vy: -40,
-      });
-    } finally {
-      this.thunderDeathBlastActive = false;
-      damageStats.restoreTag(prevTag);
-    }
-
-    // 传导：向邻近目标各传 1 层，保持雷链节奏；与定时引爆同一半径与目标数。
-    const channelR2 = MARK_TUNING.thunderChainRadius ** 2;
-    const all: MarkTarget[] = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-      ...this.envoys.getChildren() as Envoy[],
-      ...(this.godHand ? [this.godHand] : []),
-      ...this.woodDragons,
-    ];
-    const candidates: { e: MarkTarget; d2: number }[] = [];
-    for (const other of this.snapshotOf(all)) {
-      if (!other.active || other.isDead || other === e) continue;
-      const d2 = Phaser.Math.Distance.Between(bx, by, other.x, other.y) ** 2;
-      if (d2 > channelR2) continue;
-      candidates.push({ e: other, d2 });
-    }
-    candidates.sort((a, b) => a.d2 - b.d2);
-    for (const c of candidates.slice(0, MARK_TUNING.thunderChainTargets)) {
-      addThunderMark(c.e.marks, 1, undefined, this.thunderStackCap(spell));
-    }
+    this.thunder.detonateThunderOnDeath(e);
   }
 
   /**
