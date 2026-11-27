@@ -2053,10 +2053,12 @@ export class GameScene extends Phaser.Scene {
           const allEnemies = [
             ...this.enemies.getChildren() as Enemy[],
             ...this.disciples.getChildren() as Disciple[],
+            ...this.ancestors.getChildren() as Ancestor[],
             ...this.envoys.getChildren() as Envoy[],
           ];
           let totalDmg = 0;
-          for (const e of allEnemies) {
+          for (const e of this.snapshotOf(allEnemies)) {
+            if (!e.active) continue;
             const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
             if (dist < range) {
               const mul = elementMultiplier('wood', e.element);
@@ -2066,11 +2068,8 @@ export class GameScene extends Phaser.Scene {
               const dead = e.takeDamage(dmgPerTick);
               const actualDmg = Math.max(0, hpBefore - e.hp);
               totalDmg += actualDmg;  // 根据实际伤害吸血
-              if (dead) {
-                if (e instanceof Enemy) this.onEnemyDeath(e);
-                else if (e instanceof Disciple) this.onDiscipleDeath(e);
-                else if (e instanceof Envoy) this.onEnvoyDeath();
-              }
+              this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.wood, mul, 'wood');
+              if (dead) this.dispatchDeath(e);
             }
           }
           // 吸血：按实际造成的伤害 × 法术吸血系数（spell.value，面板同源）
@@ -2237,6 +2236,7 @@ export class GameScene extends Phaser.Scene {
       const allEnemies = [
         ...this.enemies.getChildren() as Enemy[],
         ...this.disciples.getChildren() as Disciple[],
+        ...this.ancestors.getChildren() as Ancestor[],
         ...this.envoys.getChildren() as Envoy[],
       ];
       // 口径：护盾反弹属于「其他·派生」（它不是玩家主动打出的法术）。
@@ -2255,11 +2255,7 @@ export class GameScene extends Phaser.Scene {
               ? e.takeDamage(dmg, false, opts)
               : e.takeDamage(dmg, false, false, opts);
             this.onEnemyHit(e as any, ELEMENT_COLORS.earth, 1.0, 'earth');
-            if (dead) {
-              if (e instanceof Enemy) this.onEnemyDeath(e);
-              else if (e instanceof Disciple) this.onDiscipleDeath(e);
-              else if (e instanceof Envoy) this.onEnvoyDeath();
-            }
+            if (dead) this.dispatchDeath(e);
           }
         }
       } finally {
@@ -3320,6 +3316,7 @@ export class GameScene extends Phaser.Scene {
             const allEnemies = [
               ...this.enemies.getChildren() as Enemy[],
               ...this.disciples.getChildren() as Disciple[],
+              ...this.ancestors.getChildren() as Ancestor[],
               ...this.envoys.getChildren() as Envoy[],
             ];
             // 草根汲取的每秒 tick 走计时器，不属于 spell-effects 的同步栈：
@@ -3327,18 +3324,16 @@ export class GameScene extends Phaser.Scene {
             const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
             let totalDmg = 0;
             try {
-              for (const e of allEnemies) {
+              for (const e of this.snapshotOf(allEnemies)) {
+                if (!e.active) continue;
                 const dist = Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y);
                 if (dist >= effect.radius) continue;
                 const mul = elementMultiplier(effect.element, e.element);
                 const hpBefore = e.hp;
                 const dead = e.takeDamage(effect.damage * mul);
                 totalDmg += Math.max(0, hpBefore - e.hp);
-                if (dead) {
-                  if (e instanceof Enemy) this.onEnemyDeath(e);
-                  else if (e instanceof Disciple) this.onDiscipleDeath(e);
-                  else if (e instanceof Envoy) this.onEnvoyDeath();
-                }
+                this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[effect.element], mul, effect.element);
+                if (dead) this.dispatchDeath(e);
               }
             } finally {
               damageStats.restoreTag(prevTag);
@@ -5610,6 +5605,7 @@ export class GameScene extends Phaser.Scene {
           }
         }
         // 对弟子老祖造成40%最大生命伤害
+        // 有意不含神使：按最大生命百分比的伤害不打天劫 BOSS（2026-11-27 核查确认）
         const elites = [
           ...this.disciples.getChildren() as Disciple[],
           ...this.ancestors.getChildren() as Ancestor[],
@@ -5622,10 +5618,7 @@ export class GameScene extends Phaser.Scene {
             // 40% 最大生命是描述里写死的，穿透末法魔化（否则末法时代只剩 2%）
             const dead = e.takeDamage(e.maxHp * 0.4, false, true);
             this.onEnemyHit(e as unknown as Enemy, COLORS.INFO);
-            if (dead) {
-              if (e instanceof Disciple) this.onDiscipleDeath(e);
-              else if (e instanceof Ancestor) this.onAncestorDeath(e);
-            }
+            if (dead) this.dispatchDeath(e);
           }
         }
         const ring = this.add.circle(x, y, 10, COLORS.INFO, 0.5).setStrokeStyle(5, COLORS.WHITE, 1);
@@ -5654,6 +5647,7 @@ export class GameScene extends Phaser.Scene {
           e.isDead = true;
           this.onEnemyDeath(e);
         }
+        // 有意不含神使：按最大生命百分比的伤害不打天劫 BOSS（2026-11-27 核查确认）
         const elites = [
           ...this.disciples.getChildren() as Disciple[],
           ...this.ancestors.getChildren() as Ancestor[],
@@ -5666,10 +5660,7 @@ export class GameScene extends Phaser.Scene {
             // 80% 最大生命同上：穿透末法魔化，否则观感等于没伤害
             const dead = e.takeDamage(e.maxHp * 0.8, false, true);
             this.onEnemyHit(e as unknown as Enemy, COLORS.DANGER);
-            if (dead) {
-              if (e instanceof Disciple) this.onDiscipleDeath(e);
-              else if (e instanceof Ancestor) this.onAncestorDeath(e);
-            }
+            if (dead) this.dispatchDeath(e);
           }
         }
         // 对木行游龙造成80%最大生命伤害
@@ -5729,6 +5720,7 @@ export class GameScene extends Phaser.Scene {
           ...this.enemies.getChildren() as Enemy[],
           ...this.disciples.getChildren() as Disciple[],
           ...this.ancestors.getChildren() as Ancestor[],
+          ...this.envoys.getChildren() as Envoy[],
         ];
         for (const e of all) {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
@@ -5752,17 +5744,15 @@ export class GameScene extends Phaser.Scene {
           ...this.enemies.getChildren() as Enemy[],
           ...this.disciples.getChildren() as Disciple[],
           ...this.ancestors.getChildren() as Ancestor[],
+          ...this.envoys.getChildren() as Envoy[],
         ];
-        for (const e of all) {
+        for (const e of this.snapshotOf(all)) {
+          if (!e.active) continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range) {
             const dead = e.takeDamage(this.stats.damage * 3);
             this.onEnemyHit(e as any, COLORS.LIGHTNING);
-            if (dead) {
-              if (e instanceof Enemy) this.onEnemyDeath(e);
-              else if (e instanceof Disciple) this.onDiscipleDeath(e);
-              else if (e instanceof Ancestor) this.onAncestorDeath(e);
-            }
+            if (dead) this.dispatchDeath(e);
           }
         }
         for (let i = 0; i < 8; i++) {
@@ -6003,7 +5993,7 @@ export class GameScene extends Phaser.Scene {
             const dead = e.takeDamage(this.stats.damage * 45);
             (e as any).grievousTimer = 5;
             this.onEnemyHit(e as any, COLORS.DANGER);
-            if (dead) { if (e instanceof Enemy) this.onEnemyDeath(e); else if (e instanceof Disciple) this.onDiscipleDeath(e); else if (e instanceof Ancestor) this.onAncestorDeath(e); else if (e instanceof Envoy) this.onEnvoyDeath(); }
+            if (dead) this.dispatchDeath(e);
           }
         } finally {
           damageStats.restoreTag(prev);
@@ -6077,7 +6067,7 @@ export class GameScene extends Phaser.Scene {
                 damageStats.recordDealt(hpBeforeCut - e.hp, 'spirit', entity.id, entity.name);
                 const dead = e.takeDamage(this.stats.damage * 60);  // 60倍无属性伤害
                 this.onEnemyHit(e as any, COLORS.DANGER);
-                if (dead) { if (e instanceof Enemy) this.onEnemyDeath(e); else if (e instanceof Disciple) this.onDiscipleDeath(e); else if (e instanceof Ancestor) this.onAncestorDeath(e); else if (e instanceof Envoy) this.onEnvoyDeath(); }
+                if (dead) this.dispatchDeath(e);
               } finally {
                 damageStats.restoreTag(prevSpirit);
               }
@@ -7977,6 +7967,7 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => ring.destroy(),
     });
 
+    // 有意不含神使：天劫战场里的神使不该被小怪的符箓误伤（2026-11-27 核查确认）
     const allEnemies = [
       ...this.enemies.getChildren() as Enemy[],
       ...this.disciples.getChildren() as Disciple[],
@@ -7990,11 +7981,7 @@ export class GameScene extends Phaser.Scene {
         const d = Phaser.Math.Distance.Between(t.x, t.y, e.x, e.y);
         if (d < FIRE_BLAST_RANGE) {
           const dead = e.takeDamage(t.dmg);
-          if (dead) {
-            if (e instanceof Enemy) this.onEnemyDeath(e);
-            else if (e instanceof Disciple) this.onDiscipleDeath(e);
-            else if (e instanceof Ancestor) this.onAncestorDeath(e);
-          }
+          if (dead) this.dispatchDeath(e);
         }
       }
     } finally {
