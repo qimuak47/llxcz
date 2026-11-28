@@ -562,10 +562,13 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
 
   takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤；护盾反弹连这一层一起无视
+    // 末法魔化减伤；护盾反弹连这一层一起无视。
+    // **只有** ignoreAllReduction 能跳过它 —— 千机飞刃进化的 ignoreDefense /
+    // ignoreElementReduction 刻意不含这一层：末法魔化是阶段规则，不是防御数值。
     if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
-    // 五行减伤（护盾反弹无视）
-    if (this.lastAttackElement !== 'none' && !opts?.ignoreAllReduction) {
+    // 五行减伤（进化飞刃直接跳过；护盾反弹连这一层一起无视）
+    if (this.lastAttackElement !== 'none'
+      && !opts?.ignoreAllReduction && !opts?.ignoreElementReduction) {
       amount = ElementReductionSystem.applyReduction(amount, this.elementReduction);
     }
     // 不屈·单次上限：不管这一击原始伤害多高，本次结算最多按 300 点计算
@@ -582,8 +585,10 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       return false;
     }
     this.damageThisSecond += amount;
-    // 防御减免（护盾反弹无视）
-    if (!opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
+    // 防御减免（进化飞刃直接跳过；护盾反弹连这一层一起无视）
+    if (!opts?.ignoreAllReduction && !opts?.ignoreDefense) {
+      amount = DefenseSystem.applyDefense(this.defense, amount);
+    }
     // 伤害统计：不屈 / 五行减伤 / 防御都已结算完，记录实际扣血
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;

@@ -78,6 +78,35 @@ export class CombatResolver {
     ];
   }
 
+  /**
+   * 索敌（**含神之手**）：只回答「往哪打」，不参与伤害结算。
+   *
+   * 为什么单独开一个：`nearestTargets` 返回的是 `SpiritTarget`（妖兽 / 弟子 /
+   * 老祖 / 神使四类），神之手不在这个联合里 —— 它的减伤与「不屈」规则不同，
+   * 伤害必须走 `takeDamage` 的独立路径（见 damageGodHandIfInRange）。
+   *
+   * 但**瞄准**不该受这个限制：千机飞刃、九霄雷引这类「朝最近目标打」的法术，
+   * 若用 SpiritTarget 索敌，最终战场上只有神之手时会一枚都不射 ——
+   * 法术位等于凭空消失。所以这里只返回坐标，命中判定仍由调用方各自完成。
+   */
+  nearestAimPoints(
+    x: number, y: number, count: number, radius: number,
+  ): { x: number; y: number }[] {
+    const scored: { x: number; y: number; d: number }[] = [];
+    for (const t of this.snapshotOf(this.collectTargets())) {
+      if (!t.active || (t as unknown as { isDead?: boolean }).isDead) continue;
+      const d = Phaser.Math.Distance.Between(x, y, t.x, t.y);
+      if (d < radius) scored.push({ x: t.x, y: t.y, d });
+    }
+    const gh = this.host.getGodHand();
+    if (gh && gh.active && !gh.isDead) {
+      const d = Phaser.Math.Distance.Between(x, y, gh.x, gh.y);
+      if (d < radius) scored.push({ x: gh.x, y: gh.y, d });
+    }
+    scored.sort((a, b) => a.d - b.d);
+    return scored.slice(0, count).map(o => ({ x: o.x, y: o.y }));
+  }
+
   /** 半径内按距离升序取最近的 count 个存活目标 */
   nearestTargets(x: number, y: number, count: number, radius: number): SpiritTarget[] {
     const scored: { t: SpiritTarget; d: number }[] = [];

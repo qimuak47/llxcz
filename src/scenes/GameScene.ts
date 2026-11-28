@@ -90,8 +90,13 @@ const FINAL_ENVOY_HP = 15000;
 const BOSS_DEATH_BURST_BASE = 50;
 /** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
 const BOSS_DEATH_BURST_TIME_MUL = 0.3;
-/** 千机飞刃的搜索半径（像素）：超出这个距离就不选它当目标 */
-const VOLLEY_SEARCH_RADIUS = 520;
+/**
+ * 神之手·火命中的燃烧系数（dps = 该次伤害 × 此值，持续 5 秒）。
+ * 0.3 → 0.45（2026-11-28）：火焰是神之手唯一「打完还在掉血」的形态，
+ * 0.3 时 5 秒只烧 1.5 倍，玩家停手就能扛过去。
+ * **不要**与神使火焰弹的 0.3 合并：那套是 7 发扇形高频叠层，抬上去会失控。
+ */
+const GOD_HAND_FIRE_BURN_RATIO = 0.45;
 /**
  * 弹体出屏销毁的额外边距（像素）。
  * 60 → 300：敌方神使 / 精英的慢速弹体在玩家拉开距离时，
@@ -2252,7 +2257,9 @@ export class GameScene extends Phaser.Scene {
       const dist = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (dist < fireRange) {
         this.player.takeDamage(dmg, { x, y });
-        this.player.applyBurn?.(dmg * 0.3, 5);
+        // 燃烧系数 0.3 → 0.45（2026-11-28）：神之手火的压迫感主要来自「打完之后还在烧」，
+        // 5 秒烧 1.5 倍 → 2.25 倍。与神使火焰弹的 0.3 分开调，避免把神使一起抬上去。
+        this.player.applyBurn?.(dmg * GOD_HAND_FIRE_BURN_RATIO, 5);
       }
       this.cameras.main.shake(300, 0.015);
     });
@@ -4898,11 +4905,13 @@ export class GameScene extends Phaser.Scene {
               try {
                 p.onHit(gh as any);
                 gh.setAttackElement(p.element);
-                const dead = gh.takeDamage(p.damage);
+                // 进化飞刃的无视防御 / 无视五行减伤同样对神之手生效；
+                // 末法魔化不在这两个开关里（GodHand.takeDamage 只让 ignoreAllReduction 跳过它）
+                const dead = gh.takeDamage(p.damage, false, this.pierceOpts(p));
                 this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
                 if (!dead && wasRooted && (gh.lastHitDamage ?? 0) > 0) {
                   gh.setAttackElement(p.element);
-                  gh.takeDamage(p.damage);
+                  gh.takeDamage(p.damage, false, this.pierceOpts(p));
                   this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
                   this.emitFloatText(gh.x, gh.y - 60, '寒针追伤', ELEMENT_COLORS[p.element], {
                     size: 12, life: 0.6, vy: -42,

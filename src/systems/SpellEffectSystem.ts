@@ -47,8 +47,8 @@ import { spawnThornBurst } from './ThornBurst';
 import { spawnCounterPalm } from './CounterPalm';
 import { DebuffType } from './DebuffSystem';
 
-/** 千机飞刃的索敌半径（原先定义在 GameScene，随效果落地一起迁来） */
-export const VOLLEY_SEARCH_RADIUS = 420;
+/** 千机飞刃的索敌半径（像素）：超出这个距离就不选它当目标 */
+export const VOLLEY_SEARCH_RADIUS = 520;
 
 export interface SpellEffectHost {
   scene: Phaser.Scene;
@@ -238,7 +238,10 @@ export class SpellEffectSystem {
         // 分配规则见 SpellRuntime.planVolleyShots：先一名一发，**目标不够时
         // 剩下的全部压给最近那名**。原实现只取 count 名目标各射一枚，
         // 场上只有 boss 时叠到 8 层也只飞出一枚 —— 层数在单体战里等于消失。
-        const targets = h.combat.nearestTargets(effect.x, effect.y, effect.count, VOLLEY_SEARCH_RADIUS);
+        // 用 nearestAimPoints 而不是 nearestTargets：后者只认 SpiritTarget 四类，
+        // 神之手不在其中 —— 最终战只有神之手时 targets 为空，飞刃一枚都不射。
+        // 这里只要「往哪打」，命中判定由各自的目标侧完成（神之手见 updateGodHand）。
+        const targets = h.combat.nearestAimPoints(effect.x, effect.y, effect.count, VOLLEY_SEARCH_RADIUS);
         if (targets.length === 0) break;
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
         for (const shot of planVolleyShots(targets.length, effect.count)) {
@@ -374,8 +377,25 @@ export class SpellEffectSystem {
           targets: ring, scale: effect.splash / 10, alpha: 0, duration: 320,
           onComplete: () => ring.destroy(),
         });
-        // 主目标：落点 70px 内最近的一只吃满伤并麻痹；其余只吃 50% 溅射
+        // 主目标：落点 70px 内最近的一只吃满伤并麻痹；其余只吃 50% 溅射。
+        // 神之手同样可以当主目标 —— 它不在 SpiritTarget 联合里，所以单独比一次距离，
+        // 取两者中更近的那个。否则最终战里落雷的主伤害对神之手永远打不中。
         const main = h.combat.nearestTargets(effect.tx, effect.ty, 1, 70)[0] ?? null;
+        const mainDist = main
+          ? Phaser.Math.Distance.Between(effect.tx, effect.ty, main.x, main.y)
+          : Infinity;
+        const gh = h.getGodHand();
+        const ghDist = gh && gh.active && !gh.isDead
+          ? Phaser.Math.Distance.Between(effect.tx, effect.ty, gh.x, gh.y)
+          : Infinity;
+        // 神之手当主目标：满伤 + 麻痹，且不再吃下面那一发 50% 溅射（否则等于双重结算）
+        const godHandIsMain = !!gh && ghDist < 70 && ghDist < mainDist;
+        if (godHandIsMain && gh) {
+          const mul = elementMultiplier(effect.element, 'none');
+          gh.takeDamage(effect.damage * mul);
+          h.onEnemyHit(gh, ELEMENT_COLORS[effect.element], mul, effect.element);
+          if (!gh.isDead) gh.applySlow(0.15, effect.stunDuration);
+        }
         if (main) {
           const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
           const dead = main.takeDamage(effect.damage * mul);
@@ -388,7 +408,9 @@ export class SpellEffectSystem {
           effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element,
           { exclude: main ? [main] : [] },
         );
-        this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
+        if (!godHandIsMain) {
+          this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
+        }
         h.shakeSpell(90, 0.004);
         break;
       }
