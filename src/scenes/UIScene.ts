@@ -4,7 +4,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
  * 显示：血条、经验条、等级、计时、击杀数、boss 血条、五行法术、天劫倒计时、神使血条
  */
 import Phaser from 'phaser';
-import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION } from '../systems/PlayerGrowth';
+import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf } from '../systems/PlayerGrowth';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
@@ -872,6 +872,17 @@ export class UIScene extends Phaser.Scene {
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
     const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
     const statusResist = Math.round((stats.statusResistance ?? 0) * 100);
+    /**
+     * 普攻雷弹的实际伤害（一发打出去的数）。
+     *
+     * 与 Player.fireLightning 共用 PlayerGrowth.basicAttackDamageOf —— 上面那项
+     * 「伤害」是基础值，不含等级倍率（+2%/级）与拳头强化（×1.25/层），
+     * 两者差好几倍，只显示基础值玩家会以为升级卡没生效。
+     * 磁场转动（×4）是临时增益，不计入面板。
+     */
+    const basicAtk = Math.round(basicAttackDamageOf(
+      stats, level, player ? player.treasureBasicAttackDamageMul : 1,
+    ));
 
     // ===== 核心数值：数值卡（原来是一整段多行文字）=====
     // 必须在算面板高度之前建好 —— 行数由 chips.length 决定，写死 8 会在
@@ -881,6 +892,7 @@ export class UIScene extends Phaser.Scene {
       { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
       { label: '防御', value: String(defense), color: 0x90a4ae },
       { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
+      { label: '普攻伤害', value: String(basicAtk), color: COLORS.LIGHTNING },
       { label: '攻速', value: `${stats.attackSpeed.toFixed(1)}/s`, color: COLORS.LIGHTNING },
       { label: '移速', value: String(moveSpeed), color: COLORS.PLAYER },
       { label: '生命回复', value: `${hpRegen}/s`, color: COLORS.GREEN },
@@ -1226,7 +1238,7 @@ export class UIScene extends Phaser.Scene {
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
     // 千机飞刃同理：枚数 = 基础枚数 + 层数 − 1
     if (sp.type === 'volley') parts.push(`飞刃 ${volleyCountFor(sp, stats)} 枚`);
-    // 沧溟引潮的净化间隔随层数缩短：面板必须写实时值，否则弹窗永远是「4 秒」
+    // 沧溟引潮的净化间隔随层数缩短：面板必须写实时值，否则弹窗永远是「3.3 秒」
     if (sp.type === 'pullField') parts.push(`净化 ${fmtNum(pullDispelIntervalFor(sp, stats))} 秒/次`);
     if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
     if (sp.duration) parts.push(`持续 ${fmtNum(sp.duration)} 秒`);

@@ -7,7 +7,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../systems/UpgradeSystem';
-import { levelDamageScale, chainDamageOf, arcDamageOf } from '../systems/PlayerGrowth';
+import { levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf } from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
   DebuffSystem, IDebuffable, RUST_DEBUFF, DebuffType,
@@ -798,7 +798,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 注意：基础 dmg 同时是电弧 / 雷链的输入，那两者不吃雷弹专属倍率，
     // 因此只在 emit 的弹体伤害上乘，不在这里改 dmg 本身。
     const dmg = this.stats.damage * magneticBoost * levelDamageScale(this.level);
-    const boltDmg = dmg * this.stats.basicAttackDamageMul * this.treasureBasicAttackDamageMul;
+    // 雷弹伤害与属性栏「普攻伤害」共用同一处公式（PlayerGrowth.basicAttackDamageOf），
+    // 面板与实际打出不可能各算一套
+    const boltDmg = basicAttackDamageOf(
+      this.stats, this.level, this.treasureBasicAttackDamageMul, magneticBoost,
+    );
     // 电弧：开火瞬间打到目标那一下，是真的伤害（旧版只是装饰）
     const arcDmg = arcDamageOf(dmg, this.level);
     // 雷链：主弹的 60% + 每级固定值（雷链没有任何升级卡能强化，只能靠等级补）
@@ -1299,18 +1303,42 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.burnStacks.length = 0;
   }
 
-  /** 应用升级后刷新最大生命 */
-  onUpgrade(): void {
+  /**
+   * 境界升级：每涨一级的固定成长。
+   *
+   * **只有真正涨境界时才调**（GameScene.gainXP 里 level 自增的那一处）。
+   * 拿升级卡 / 天劫奖励 / 坊市买法术 / 神使馈赠都**不再**走这里 ——
+   * 那些是「换构筑」，不该顺带白送生命、防御、伤害与拾取范围，
+   * 否则买得越多、属性涨得越离谱，与境界等级彻底脱钩。
+   */
+  onLevelUp(): void {
     const hpRatio = this.hp / this.stats.maxHp;
-    // 每升一级增加15最大生命
+    // 每级 +15 最大生命，并按「当前比例 +10%」补一口血
     this.stats.maxHp += 15;
     this.hp = this.stats.maxHp * Math.min(1, hpRatio + 0.1);
-    // 每升一级增加0.5防御
+    // 每级 +0.5 防御
     this.defense.defense += 0.5;
-    // 每升一级+1基础伤害
+    // 每级 +1 基础伤害
     this.stats.damage += 1;
-    // 每升一级+10拾取范围
+    // 每级 +10 拾取范围
     this.stats.pickupRange += 10;
+  }
+
+  /**
+   * 拿到升级卡 / 天劫奖励 / 坊市法术后的同步（**不含**境界成长）。
+   *
+   * 派生值本身每帧现读 stats（光环半径、拾取范围、防御汇总见
+   * GameScene.applyTreasurePassiveStats），这里只处理「上限变了，当前血量要跟上」：
+   * 加生命上限的卡不该让玩家凭空变虚 —— 与法宝同一口径，只补差额。
+   *
+   * @param maxHpBefore 应用这张卡之前的生命上限；不传则只做上限夹取
+   */
+  onUpgrade(maxHpBefore?: number): void {
+    if (maxHpBefore !== undefined) {
+      const diff = this.stats.maxHp - maxHpBefore;
+      if (diff > 0) this.hp += diff;
+    }
+    this.hp = Math.min(this.hp, this.stats.maxHp);
   }
 
   /** 销毁 */

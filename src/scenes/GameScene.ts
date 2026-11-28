@@ -47,6 +47,10 @@ import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
 import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
 import { ThunderMarkSystem, MarkTarget } from '../systems/ThunderMarkSystem';
+import { DeathRewardSystem } from '../systems/DeathRewardSystem';
+import { LevelUpSystem } from '../systems/LevelUpSystem';
+import { ShopSystem } from '../systems/ShopSystem';
+import { SpellEffectSystem } from '../systems/SpellEffectSystem';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
 import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
@@ -375,7 +379,7 @@ export class GameScene extends Phaser.Scene {
   private pullFields: PullField[] = [];
   /**
    * 沧溟引潮的净化计时：站在自己的场里，每隔 `field.dispelInterval` 秒
-   * 驱散一层 debuff（4 秒起，每叠加一层 −0.5 秒）。
+   * 驱散一层 debuff（3.3 秒起，每叠加一层 −0.4 秒）。
    * 只有一份 —— 多个场是「仍然只驱散一次」，不是按场数叠加。
    */
   private pullDispelAcc = 0;
@@ -437,10 +441,18 @@ export class GameScene extends Phaser.Scene {
 
   /** 纯表现层：粒子池 / 飘字池 / 弧光 / 震屏（见 systems/FxSystem.ts） */
   private fx!: FxSystem;
+  /** 死亡处理 / 掉落 / 击杀计数（见 systems/DeathRewardSystem.ts） */
+  private deathReward!: DeathRewardSystem;
+  /** 升级三选一展示 / 选择结算（见 systems/LevelUpSystem.ts） */
+  private levelUp!: LevelUpSystem;
+  /** 坊市开店 / 生成 / 箭头 / 购买（见 systems/ShopSystem.ts） */
+  private shopSystem!: ShopSystem;
   /** 战斗目标查询（见 systems/CombatResolver.ts） */
   private combat!: CombatResolver;
   /** 引雷印（见 systems/ThunderMarkSystem.ts） */
   private thunder!: ThunderMarkSystem;
+  /** 法术 / 法宝效果落地（见 systems/SpellEffectSystem.ts） */
+  private spellEffects!: SpellEffectSystem;
 
   /** 玩家本体 debuff 附着特效（中毒雾 / 眩晕星环 / 减速霜环 等） */
   private debuffAura!: DebuffAura;
@@ -597,6 +609,104 @@ export class GameScene extends Phaser.Scene {
       damageInRadius: (x, y, r, d, el) => this.damageInRadius(x, y, r, d, el),
       damageGodHandIfInRange: (x, y, r, d, el) => this.damageGodHandIfInRange(x, y, r, d, el),
       damageWoodDragons: (x, y, r, d, el) => this.damageWoodDragons(x, y, r, d, el),
+    });
+    this.spellEffects = new SpellEffectSystem({
+      scene: this, add: this.add, tweens: this.tweens, time: this.time, cameras: this.cameras,
+      combat: this.combat,
+      emitParticle: this.emitParticle,
+      getPlayer: () => this.player,
+      getStats: () => this.stats,
+      getGodHand: () => this.godHand,
+      getWoodDragons: () => this.woodDragons,
+      getElapsed: () => this.elapsed,
+      get enemies() { return scene.enemies; },
+      get disciples() { return scene.disciples; },
+      get ancestors() { return scene.ancestors; },
+      get envoys() { return scene.envoys; },
+      get spells() { return scene.spellProjectiles; },
+      get earthWalls() { return scene.earthWalls; },
+      get fireVortices() { return scene.fireVortices; },
+      get swordSpirits() { return scene.swordSpirits; },
+      getFrostPatches: () => this.frostPatches,
+      getCounterMarks: () => this.counterMarks,
+      getPullFields: () => this.pullFields,
+      getPullDispelAcc: () => this.pullDispelAcc,
+      setPullDispelAcc: (v) => { this.pullDispelAcc = v; },
+      getEvolvedDrainZones: () => this.evolvedDrainZones,
+      onEnemyHit: (e, color, mul, element) => this.onEnemyHit(e as never, color, mul, element),
+      dispatchDeath: (e) => this.dispatchDeath(e),
+      applyThunderMark: (target, element) => this.applyThunderMark(target as never, element),
+      emitFloatText: (x, y, content, color, opts) => this.emitFloatText(x, y, content, color, opts),
+      showHealFloat: (x, y, amount, big) => this.showHealFloat(x, y, amount, big),
+      shakeSpell: (d, i) => this.shakeSpell(d, i),
+      drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
+    });
+    this.deathReward = new DeathRewardSystem({
+      scene: this, add: this.add, tweens: this.tweens, cameras: this.cameras, time: this.time, events: this.events,
+      get fx() { return scene.fx; },
+      get thunder() { return scene.thunder; },
+      get enemies() { return scene.enemies; },
+      get disciples() { return scene.disciples; },
+      get ancestors() { return scene.ancestors; },
+      get gems() { return scene.gems; },
+      getPlayer: () => this.player,
+      getStats: () => this.stats,
+      getCameraCenter: () => this.getCameraCenter(),
+      dropTreasure: (x, y, grade, element) => this.dropTreasure(x, y, grade, element as never),
+      spawnAncestor: () => this.spawnAncestor(),
+      spawnInnerDisciple: () => this.spawnInnerDisciple(),
+      endTribulation: () => this.endTribulation(),
+      getTribulationInterval: () => this.getTribulationInterval(),
+      get kills() { return scene.kills; }, set kills(v) { scene.kills = v; },
+      get coin() { return scene.coin; }, set coin(v) { scene.coin = v; },
+      get discipleKills() { return scene.discipleKills; }, set discipleKills(v) { scene.discipleKills = v; },
+      get outerDiscipleKills() { return scene.outerDiscipleKills; }, set outerDiscipleKills(v) { scene.outerDiscipleKills = v; },
+      get elapsed() { return scene.elapsed; },
+      get envoyRoundKills() { return scene.envoyRoundKills; }, set envoyRoundKills(v) { scene.envoyRoundKills = v; },
+      get currentBoss() { return scene.currentBoss; }, set currentBoss(v) { scene.currentBoss = v; },
+      get bossSpawned() { return scene.bossSpawned; }, set bossSpawned(v) { scene.bossSpawned = v; },
+      get currentEnvoy() { return scene.currentEnvoy; }, set currentEnvoy(v) { scene.currentEnvoy = v as never; },
+      get tribulationTimer() { return scene.tribulationTimer; }, set tribulationTimer(v) { scene.tribulationTimer = v; },
+      get takenUpgrades() { return scene.takenUpgrades; }, set takenUpgrades(v) { scene.takenUpgrades = v; },
+      get healFloatPending() { return scene.healFloatPending; }, set healFloatPending(v) { scene.healFloatPending = v; },
+      get healFloatAt() { return scene.healFloatAt; }, set healFloatAt(v) { scene.healFloatAt = v; },
+    });
+    this.levelUp = new LevelUpSystem({
+      scene: this, add: this.add, tweens: this.tweens,
+      getCameraCenter: () => this.getCameraCenter(),
+      pauseForOverlay: () => this.pauseForOverlay(),
+      resumeGame: () => this.resumeGame(),
+      setHudVisible: (v) => this.setHudVisible(v),
+      getStats: () => this.stats,
+      getPlayer: () => this.player,
+      get level() { return scene.level; },
+      get upgradeOverlay() { return scene.upgradeOverlay; }, set upgradeOverlay(v) { scene.upgradeOverlay = v; },
+      get takenUpgrades() { return scene.takenUpgrades; }, set takenUpgrades(v) { scene.takenUpgrades = v; },
+      get pendingLevelUps() { return scene.pendingLevelUps; }, set pendingLevelUps(v) { scene.pendingLevelUps = v; },
+    });
+    this.shopSystem = new ShopSystem({
+      scene: this, add: this.add, tweens: this.tweens, input: this.input,
+      get gameOver() { return scene.gameOver; },
+      get paused() { return scene.paused; },
+      getPlayer: () => this.player,
+      getStats: () => this.stats,
+      getCameraCenter: () => this.getCameraCenter(),
+      pauseForOverlay: () => this.pauseForOverlay(),
+      resumeGame: () => this.resumeGame(),
+      setHudVisible: (v) => this.setHudVisible(v),
+      get levelUp() { return scene.levelUp; },
+      get shops() { return scene.shops; }, set shops(v) { scene.shops = v; },
+      get shopArrows() { return scene.shopArrows; }, set shopArrows(v) { scene.shopArrows = v; },
+      get blueShopAnnounce() { return scene.blueShopAnnounce; }, set blueShopAnnounce(v) { scene.blueShopAnnounce = v; },
+      get shopCost() { return scene.shopCost; }, set shopCost(v) { scene.shopCost = v; },
+      get shopTipCooldown() { return scene.shopTipCooldown; }, set shopTipCooldown(v) { scene.shopTipCooldown = v; },
+      get specialShopCooldown() { return scene.specialShopCooldown; }, set specialShopCooldown(v) { scene.specialShopCooldown = v; },
+      get shopTimer() { return scene.shopTimer; }, set shopTimer(v) { scene.shopTimer = v; },
+      get shopIntervalBonus() { return scene.shopIntervalBonus; }, set shopIntervalBonus(v) { scene.shopIntervalBonus = v; },
+      get spiritTreasureEntities() { return scene.spiritTreasureEntities; }, set spiritTreasureEntities(v) { scene.spiritTreasureEntities = v; },
+      get upgradeOverlay() { return scene.upgradeOverlay; }, set upgradeOverlay(v) { scene.upgradeOverlay = v; },
+      get takenUpgrades() { return scene.takenUpgrades; }, set takenUpgrades(v) { scene.takenUpgrades = v; },
+      get coin() { return scene.coin; }, set coin(v) { scene.coin = v; },
     });
     const W = WORLD_W;
     const H = WORLD_H;
@@ -2801,745 +2911,33 @@ export class GameScene extends Phaser.Scene {
     this.fx.updateFloatTexts(dt);
   }
 
-  /** 磁暴冲击波 */
-  private emitStorm(x: number, y: number, range: number, dmg: number): void {
-    // ===== 视觉：三段式冲击 =====
-    // 原实现只有一个 circle + strokeStyle 的扩散环，读作「一个圈变大」；
-    // 现改为「主环（三层描边）+ 回响环 + 中心爆闪 + 电弧碎屑 + 边缘粒子」，
-    // 与 SpellFx 的冲击环共用同一套视觉语言。
-    const ring = (
-      start: number, end: number, alpha: number,
-      dur: number, delay: number, width: number,
-    ): void => {
-      const g = this.add.graphics().setDepth(WORLD_DEPTH.FX);
-      g.setPosition(x, y);
-      // 极淡填充：让范围内有「被磁暴扫过」的体感
-      g.fillStyle(COLORS.MAGNETIC, 0.05);
-      g.fillCircle(0, 0, range);
-      // 余光
-      g.lineStyle(Math.max(14, range * 0.09), COLORS.MAGNETIC, 0.24);
-      g.strokeCircle(0, 0, range);
-      // 主环
-      g.lineStyle(width, COLORS.MAGNETIC_GLOW, 0.95);
-      g.strokeCircle(0, 0, range);
-      // 白芯（压在环内侧）
-      g.lineStyle(2, COLORS.WHITE, 0.95);
-      g.strokeCircle(0, 0, Math.max(1, range - 4));
-      g.setScale(start).setAlpha(alpha);
-      this.tweens.add({
-        targets: g, scale: end, alpha: 0, delay, duration: dur,
-        ease: 'Cubic.easeOut', onComplete: () => g.destroy(),
-      });
-    };
-    ring(0.42, 1.02, 1, 460, 0, Math.max(6, range * 0.03));
-    // 回响环：更小、更慢、更淡，制造余韵
-    ring(0.18, 0.74, 0.5, 560, 90, 2.5);
-
-    // 中心爆闪（两层：亮核 + 迟到的余晖，读作一次「炸开」而非一个圆淡出）
-    const flash = this.add.circle(x, y, 22, COLORS.WHITE, 0.95).setDepth(WORLD_DEPTH.FX_TOP);
-    this.tweens.add({
-      targets: flash, scale: 2.6, alpha: 0, duration: 200,
-      ease: 'Quad.easeOut', onComplete: () => flash.destroy(),
-    });
-    const halo = this.add.circle(x, y, 34, COLORS.MAGNETIC_GLOW, 0.5).setDepth(WORLD_DEPTH.FX);
-    this.tweens.add({
-      targets: halo, scale: 3.2, alpha: 0, duration: 320, delay: 60,
-      ease: 'Cubic.easeOut', onComplete: () => halo.destroy(),
-    });
-
-    // 电弧碎屑：从圆心向外的短折线，一次性绘制后整体淡出
-    const sparks = this.add.graphics().setDepth(WORLD_DEPTH.FX);
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.4;
-      const len = 40 + Math.random() * range * 0.35;
-      const segs = 3;
-      const pts: number[][] = [[x, y]];
-      for (let k = 1; k <= segs; k++) {
-        const t = k / segs;
-        pts.push([
-          x + Math.cos(a) * len * t + (Math.random() - 0.5) * 14,
-          y + Math.sin(a) * len * t + (Math.random() - 0.5) * 14,
-        ]);
-      }
-      sparks.lineStyle(3.5, COLORS.MAGNETIC_GLOW, 0.7);
-      sparks.beginPath();
-      sparks.moveTo(pts[0][0], pts[0][1]);
-      for (let k = 1; k < pts.length; k++) sparks.lineTo(pts[k][0], pts[k][1]);
-      sparks.strokePath();
-      sparks.lineStyle(1.4, COLORS.WHITE, 0.9);
-      sparks.beginPath();
-      sparks.moveTo(pts[0][0], pts[0][1]);
-      for (let k = 1; k < pts.length; k++) sparks.lineTo(pts[k][0], pts[k][1]);
-      sparks.strokePath();
-    }
-    this.tweens.add({
-      targets: sparks, alpha: 0, duration: 280,
-      onComplete: () => sparks.destroy(),
-    });
-
-    // 边缘碎屑粒子（走共享池，不新建 GameObject）
-    for (let i = 0; i < 22; i++) {
-      const a = (i / 22) * Math.PI * 2 + Math.random() * 0.2;
-      const r = range * (0.8 + Math.random() * 0.18);
-      const spd = 60 + Math.random() * 90;
-      this.emitHitParticle(
-        x + Math.cos(a) * r, y + Math.sin(a) * r,
-        Math.cos(a) * spd, Math.sin(a) * spd,
-        i % 3 === 0 ? COLORS.WHITE : COLORS.MAGNETIC_GLOW, 0.42, 1.15,
-      );
-    }
-
-    // 范围伤害
-    // 口径：磁暴既不是普攻弹体也不是雷链，归「其他·派生」。显式设置而不是依赖
-    // 默认值 —— `player-storm` 可能在某段已带标签的调用栈里被 Player emit。
-    const prevTag = damageStats.setTag('other', 'storm', '磁暴');
-    try {
-      // 遍历快照：命中致死会 destroy 并从组里移除（见 snapshotOf 注释）
-      for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-        if (dist < range) {
-          const dead = e.takeDamage(dmg);
-          this.onEnemyHit(e);
-          if (dead) this.onEnemyDeath(e);
-        }
-      }
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-    this.shakeSpell(120, 0.008);
-  }
-
-  /** 敌人受击特效
-   * @param color 特效颜色（按五行）
-   * @param mul 五行倍率（>1.5 显示"克制!"）
-   */
-  // color 必须显式标注 number：COLORS 是 `as const`，默认值会把参数类型收窄成单个字面量，
-  // 导致传入其它颜色时类型报错。
-  // ==================== 范围结算助手（新增法术共用） ====================
-
   /**
-   * 取以 (x,y) 为心、radius 内最近的 count 个可攻击目标（按距离升序）。
-   * 只负责「选目标」，不结算伤害 —— 落雷取单点主目标、千机飞刃取多点，都复用它。
+   * 冰面：收一块新冰面，超出上限时淘汰最老的一块（实现见 systems/SpellEffectSystem.ts）。
    */
-  private nearestTargets(x: number, y: number, count: number, radius: number): SpiritTarget[] {
-    return this.combat.nearestTargets(x, y, count, radius);
+  private pushFrostPatch(patch: FrostPatch): void {
+    this.spellEffects.pushFrostPatch(patch);
   }
 
   /**
-   * 对圆范围内的可攻击目标统一结算一次元素伤害。
-   *
-   * 抽成一处的原因：新法术有 6 个，每个都要走「遍历 → 距离 → 五行倍率 → takeDamage →
-   * 命中飘字 → 死亡回调」这套二十行；各写一遍迟早会有分支漏掉死亡回调（历史上漏过）。
-   *
-   * 神之手不在范围内处理：它不是 SpiritTarget，走 damageGodHandIfInRange。
-   *
-   * @returns 实际结算到的目标数
-   */
-  /**
-   * 世界效果落地（唯一入口）。
+   * 世界效果落地（唯一入口，实现见 systems/SpellEffectSystem.ts）。
    *
    * 审计后：法术分发只发生在 `SpellRuntime.planSpell`（按 type）；
    * 这里不再读取 `spell.id`，只按 effect.kind 调用实体 API。
    * 竞技场用同一套 effect 语义，落地到它自己的实体。
    */
   private applySpellEffects(effects: WorldSpellEffect[]): void {
-    for (const effect of effects) this.applySpellEffect(effect);
+    this.spellEffects.applySpellEffects(effects);
   }
 
-  /**
-   * 收下一块冰面，并按上限淘汰最老的一块。
-   *
-   * 实测正常节奏下同屏只有约 12 块（0.25 秒一块 × 3 秒存活），到不了 24；
-   * 这个上限是防御性的 —— 万一某一帧 dt 异常，也不会让数组无限增长。
-   */
-  private pushFrostPatch(patch: FrostPatch): void {
-    if (this.frostPatches.length >= FROST_TRAIL.maxPatches) {
-      const oldest = this.frostPatches.shift();
-      if (oldest) {
-        this.meltFrostPatch(oldest);
-        oldest.destroy();
-      }
-    }
-    this.frostPatches.push(patch);
+  private emitStorm(x: number, y: number, range: number, dmg: number): void {
+    this.spellEffects.emitStorm(x, y, range, dmg);
   }
 
-  /**
-   * 冰面融化：在原位结算一次霜爆伤害。
-   *
-   * 范围用冰面自身半径（46px）而非静止霜爆的 range（130~276px）：
-   * 稳态每 0.25s 就有一块自然到期，套大圈等于全屏持续伤害。
-   * 伤害、进化附加、减速与三条落点全部与静止霜爆同源，
-   * 避免「同一种法术的两种形态各算各的」；差异只有作用半径。
-   *
-   * 参数由冰面对象携带（生成时快照），不回查当前法术 —— 冰面活 3 秒，
-   * 期间玩家升级会让回查值漂移。`melted` 防止自然到期与淘汰同帧撞车时结算两次。
-   */
-  private meltFrostPatch(p: FrostPatch): void {
-    if (p.melted) return;
-    p.melted = true;
-    const element: Element = 'water';
-    const damage = p.damage * FROST_TRAIL.meltBurstDamageMul;
-    if (damage <= 0) return;
-
-    const bonus = p.evolved
-      ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
-      : undefined;
-    const slow = { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration };
-    const prevTag = damageStats.setTag('spell', p.spellId, p.spellName);
-    try {
-      this.damageInRadius(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
-      this.damageGodHandIfInRange(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
-      this.damageWoodDragons(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-
-    playElementCast(this, this.emitParticle, element, p.x, p.y, p.radius);
+  /** 取以 (x,y) 为心、radius 内最近的 count 个可攻击目标（委托 CombatResolver） */
+  private nearestTargets(x: number, y: number, count: number, radius: number): SpiritTarget[] {
+    return this.combat.nearestTargets(x, y, count, radius);
   }
 
-  private applySpellEffect(effect: WorldSpellEffect): void {
-    switch (effect.kind) {
-      case 'projectile': {
-        const proj = new SpellProjectile(
-          this, effect.x, effect.y, effect.vx, effect.vy,
-          effect.damage, effect.element, effect.poisonRatio ?? 0, effect.poisonDuration ?? 0,
-        );
-        // 法术身份随弹体走：命中在若干帧之后，那时 emit 栈早已出栈
-        proj.sourceKey = effect.spellId ?? null;
-        proj.sourceLabel = effect.spellName ?? null;
-        // 回旋炎波：反弹次数 + 重复命中冷却。这两个字段缺省为 0，
-        // 因此所有既有法术仍走原来的「永久去重 + 穿透数」路径。
-        if (effect.bounces && effect.bounces > 0) {
-          proj.setHitRadius(BOUNCE_SWORD.hitRadius);
-          proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
-          // 进化：玩家触碰也能拍回，且每次反弹伤害 ×1.1
-          proj.bounceEvolved = effect.bounceEvolved === true;
-        } else if (effect.hitRadius) {
-          proj.setHitRadius(effect.hitRadius);
-        }
-        // 青玉飞剑（剑灵随行的弹体）：配色跟着剑灵走，不跟 element 隐式绑定
-        if (effect.jadeBlade) proj.isJadeBlade = true;
-        this.spellProjectiles.add(proj);
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
-        break;
-      }
-      case 'aoe': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius);
-        // 双层元素环：保留寒流 / 烈焰「扩散」的读感，半径与判定一致
-        for (let i = 0; i < 2; i++) {
-          const ring = this.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], i === 0 ? 0.28 : 0)
-            .setStrokeStyle(6 - i * 2, ELEMENT_COLORS[effect.element], 0.9 - i * 0.35)
-            .setDepth(WORLD_DEPTH.FX);
-          this.tweens.add({
-            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 400 + i * 160,
-            onComplete: () => ring.destroy(),
-          });
-        }
-        // 进化（残影寒潭）：霜爆**造成伤害时**对每个命中目标附加一次
-        // 「命中前缺失血量 ×0.8」的水行伤害。冰面（移动形态）零伤害，不参与进化。
-        // 三类落点共用同一份算法，避免神之手 / 游龙出现「同一次霜爆两种规则」。
-        const frostBonus = effect.frostBurstBonus
-          ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
-          : undefined;
-        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
-          // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
-          afterDamage: effect.counterEvolved
-            ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
-            : undefined,
-          bonusDamage: frostBonus,
-        });
-        // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
-        if (effect.element === 'water') {
-          this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-            slow: effect.slow, bonusDamage: frostBonus,
-          });
-        }
-        this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: effect.slow, knockback: effect.knockback, bonusDamage: frostBonus,
-        });
-        break;
-      }
-      case 'counterPalm': {
-        // 白色手掌：从老雷脚下朝攻击者拍出。视觉与判定共用同一组参数
-        // （起点 / 朝向 / 长度），所以「看到的掌路」就是「实际打到的范围」。
-        spawnCounterPalm(this, {
-          x: effect.x, y: effect.y,
-          angle: effect.angle, length: effect.length,
-        });
-        // 判定在出手瞬间结算，不等掌飞到：与其它法术同一口径，
-        // 玩家读到的因果是「被打了 → 还手」，而不是「掌飞到哪伤害到哪」。
-        this.damageInRect(
-          effect.x, effect.y, effect.angle, effect.length, effect.width,
-          effect.damage, effect.element,
-          {
-            slow: effect.slow,
-            // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
-            afterDamage: effect.counterEvolved
-              ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
-              : undefined,
-          },
-        );
-        break;
-      }
-      case 'cone': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
-        spawnAxeSwing(this, this.emitParticle, {
-          x: effect.x, y: effect.y, angle: effect.angle,
-          halfAngle: effect.halfAngle, range: effect.radius,
-        });
-        this.damageCone(
-          effect.x, effect.y, effect.angle, effect.halfAngle, effect.radius,
-          effect.damage, effect.element, effect.evolved === true,
-          effect.spellId, effect.spellName,
-        );
-        this.shakeSpell(100, 0.008);
-        break;
-      }
-      case 'freeze': {
-        for (let i = 0; i < effect.directions; i++) {
-          const a = (i / effect.directions) * Math.PI * 2;
-          const proj = new SpellProjectile(
-            this, effect.x, effect.y,
-            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
-            effect.damage, effect.element, 0, 0,
-          );
-          proj.sourceKey = effect.spellId ?? null;
-          proj.sourceLabel = effect.spellName ?? null;
-          proj.freezeOnHit = true;
-          proj.freezeDuration = effect.freezeDuration;
-          proj.isIceNeedle = true;
-          // 进化：对「命中前就已定身」的目标追加一次伤害（判定在 onHit 之前取，见弹体侧注释）
-          proj.bonusVsRooted = effect.bonusVsRooted === true;
-          proj.setHitRadius(effect.hitRadius);
-          proj.maxPierceOverride = 999;
-          this.spellProjectiles.add(proj);
-        }
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 60, 'muzzle');
-        break;
-      }
-      case 'volley': {
-        // 分配规则见 SpellRuntime.planVolleyShots：先一名一发，**目标不够时
-        // 剩下的全部压给最近那名**。原实现只取 `count` 名目标各射一枚，
-        // 场上只有 boss 时叠到 8 层也只飞出一枚 —— 层数在单体战里等于消失。
-        const targets = this.nearestTargets(effect.x, effect.y, effect.count, VOLLEY_SEARCH_RADIUS);
-        if (targets.length === 0) break;
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
-        for (const shot of planVolleyShots(targets.length, effect.count)) {
-          const t = targets[shot.targetIndex];
-          const a = Phaser.Math.Angle.Between(effect.x, effect.y, t.x, t.y) + shot.angleOffset;
-          const proj = new SpellProjectile(
-            this, effect.x, effect.y,
-            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
-            effect.damage, effect.element, 0, 0,
-          );
-          proj.sourceKey = effect.spellId ?? null;
-          proj.sourceLabel = effect.spellName ?? null;
-          // 默认穿透 3；不要写 1（见 SpellProjectile.onHit 的 hitSet 判定）。
-          // 判定半径由 effect 带下来（VOLLEY.hitRadius），两场景同一口径。
-          proj.setHitRadius(effect.hitRadius);
-          proj.isVolleyBlade = true;
-          // 进化：这一发无视防御与五行减伤（末法魔化仍生效，见各 takeDamage）
-          proj.pierceDefense = effect.evolved === true;
-          this.spellProjectiles.add(proj);
-        }
-        break;
-      }
-      case 'wall': {
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          const wx = effect.x + Math.cos(a) * effect.radius;
-          const wy = effect.y + Math.sin(a) * effect.radius;
-          const wall = new EarthWall(
-            this, wx, wy, effect.duration, effect.charges, effect.damage, this.emitParticle,
-          );
-          // 接触伤害在后续帧结算，身份随墙携带（归「厚土壁垒」）
-          wall.sourceKey = effect.spellId ?? null;
-          wall.sourceLabel = effect.spellName ?? null;
-          this.earthWalls.add(wall);
-          for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-            const dist = Phaser.Math.Distance.Between(wx, wy, e.x, e.y);
-            if (dist < 40) {
-              const mul = elementMultiplier(effect.element, e.element);
-              const dead = e.takeDamage(effect.damage * mul);
-              this.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
-              if (dead) this.onEnemyDeath(e);
-            }
-          }
-        }
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius);
-        break;
-      }
-      case 'vortex': {
-        const proj = new SpellProjectile(
-          this, effect.x, effect.y, effect.vx, effect.vy,
-          effect.damage, effect.element, 0, 0,
-        );
-        proj.sourceKey = effect.spellId ?? null;
-        proj.sourceLabel = effect.spellName ?? null;
-        proj.isFireball = true;
-        proj.isFireballVisual = true;
-        proj.vortexRange = effect.radius;
-        proj.vortexDuration = effect.duration;
-        proj.vortexDps = effect.damage * effect.dpsRatio;
-        // 进化标记随弹体带到落地的漩涡上（普攻追加火行伤害只认这个）
-        proj.vortexEvolved = effect.evolved === true;
-        proj.setHitRadius(effect.hitRadius);
-        this.spellProjectiles.add(proj);
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 80, 'muzzle');
-        break;
-      }
-      case 'drain': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.9);
-        spawnWoodDrainField(
-          this, this.emitParticle, effect.x, effect.y, effect.radius, effect.duration,
-          () => (this.player?.active ? this.player : null),
-        );
-        // 进化：登记这块领域的位置，用来判断「老雷是否站在自己的领域里」→ 投射物闪避
-        if (effect.evolved) {
-          this.evolvedDrainZones.push({
-            x: effect.x, y: effect.y, radius: effect.radius,
-            until: this.elapsed + effect.duration,
-            regenPerSecond: effect.regenPerSecond ?? 0,
-          });
-        }
-        // 持续伤害 + 吸血：沿用既有每秒 tick 实现（TODO：后续改为 update(dt) 驱动的场域实体）
-        const tickCount = Math.floor(effect.duration);
-        for (let i = 0; i < tickCount; i++) {
-          this.time.delayedCall(i * 1000, () => {
-            const allEnemies = this.collectTargets();
-            // 草根汲取的每秒 tick 走计时器，不属于 spell-effects 的同步栈：
-            // 在回调边界恢复 `spell`，否则整段持续伤害会落进「其他·派生」。
-            const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
-            let totalDmg = 0;
-            try {
-              for (const e of this.snapshotOf(allEnemies)) {
-                if (!e.active) continue;
-                const dist = Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y);
-                if (dist >= effect.radius) continue;
-                const mul = elementMultiplier(effect.element, e.element);
-                const hpBefore = e.hp;
-                const dead = e.takeDamage(effect.damage * mul);
-                totalDmg += Math.max(0, hpBefore - e.hp);
-                this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[effect.element], mul, effect.element);
-                if (dead) this.dispatchDeath(e);
-              }
-            } finally {
-              damageStats.restoreTag(prevTag);
-            }
-            if (totalDmg > 0) {
-              const hpBefore = this.player.hp;
-              this.player.heal(totalDmg * effect.ratio);
-              this.showHealFloat(this.player.x, this.player.y, this.player.hp - hpBefore);
-            }
-          });
-        }
-        break;
-      }
-      case 'strike': {
-        for (let i = 0; i < 3; i++) {
-          this.drawLightningArc(
-            effect.tx + (Math.random() - 0.5) * 18, effect.ty - 420, effect.tx, effect.ty,
-            i === 0 ? COLORS.WHITE : COLORS.ELEMENT_METAL,
-            i === 0 ? 1 : 0.65,
-            160 + i * 60,
-          );
-        }
-        const flash = this.add.circle(effect.tx, effect.ty, 14, COLORS.WHITE, 0.9)
-          .setDepth(WORLD_DEPTH.FX_TOP);
-        this.tweens.add({
-          targets: flash, scale: 2.6, alpha: 0, duration: 220,
-          onComplete: () => flash.destroy(),
-        });
-        const ring = this.add.circle(effect.tx, effect.ty, 10, COLORS.ELEMENT_METAL, 0)
-          .setStrokeStyle(4, COLORS.ELEMENT_METAL, 0.95).setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({
-          targets: ring, scale: effect.splash / 10, alpha: 0, duration: 320,
-          onComplete: () => ring.destroy(),
-        });
-        // 主目标：落点 70px 内最近的一只吃满伤并麻痹；其余只吃 50% 溅射
-        const main = this.nearestTargets(effect.tx, effect.ty, 1, 70)[0] ?? null;
-        if (main) {
-          const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
-          const dead = main.takeDamage(effect.damage * mul);
-          this.onEnemyHit(main as unknown as Enemy, ELEMENT_COLORS[effect.element], mul, effect.element);
-          (main as unknown as { applySlow?: (m: number, d: number) => void })
-            .applySlow?.(0.15, effect.stunDuration);
-          if (dead) {
-            this.dispatchDeath(main);
-          }
-        }
-        this.damageInRadius(
-          effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element,
-          { exclude: main ? [main] : [] },
-        );
-        this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
-        this.shakeSpell(90, 0.004);
-        break;
-      }
-      case 'root': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
-        const burst = spawnThornBurst(
-          this, this.emitParticle, effect.x, effect.y, effect.radius, effect.rootDuration,
-        );
-        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: { mul: 0, duration: effect.rootDuration },
-          onHit: (e) => {
-            const r = (e as unknown as { radius?: number }).radius ?? 14;
-            burst.bind(e.x, e.y, Math.max(15, r * 1.5));
-          },
-        });
-        this.damageGodHandIfInRange(
-          effect.x, effect.y, effect.radius, effect.damage, effect.element,
-          { slow: { mul: 0, duration: effect.rootDuration } },
-        );
-        this.damageWoodDragons(
-          effect.x, effect.y, effect.radius, effect.damage, effect.element,
-          { slow: { mul: 0, duration: effect.rootDuration } },
-        );
-        break;
-      }
-      case 'mark': {
-        const doorGfx = this.add.graphics();
-        doorGfx.setDepth(WORLD_DEPTH.FX);
-        doorGfx.fillStyle(COLORS.BLACK, 0.8);
-        doorGfx.fillRect(effect.x - 20, effect.y - 40, 40, 80);
-        doorGfx.lineStyle(3, COLORS.PLAYER, 0.6);
-        doorGfx.strokeRect(effect.x - 20, effect.y - 40, 40, 80);
-        doorGfx.fillStyle(COLORS.PLAYER, 0.4);
-        doorGfx.fillCircle(effect.x, effect.y - 15, 4);
-        doorGfx.fillCircle(effect.x, effect.y + 15, 4);
-        doorGfx.fillRect(effect.x - 2, effect.y - 10, 4, 20);
-
-        this.time.delayedCall(1000, () => {
-          doorGfx.destroy();
-          for (let i = 0; i < 20; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const d = Math.random() * effect.radius * 0.8;
-            const fx = this.add.circle(effect.x, effect.y, Math.random() * 6 + 3, COLORS.BLACK, 0.8);
-            fx.setDepth(WORLD_DEPTH.FX_TOP);
-            this.tweens.add({
-              targets: fx,
-              x: effect.x + Math.cos(a) * d,
-              y: effect.y + Math.sin(a) * d,
-              alpha: 0,
-              scale: 0.2,
-              duration: 600,
-              onComplete: () => fx.destroy(),
-            });
-          }
-          const ring = this.add.circle(effect.x, effect.y, 10, COLORS.BLACK, 0.5)
-            .setStrokeStyle(5, COLORS.PLAYER, 0.8);
-          ring.setDepth(WORLD_DEPTH.FX);
-          this.tweens.add({
-            targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
-            onComplete: () => ring.destroy(),
-          });
-          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 4 秒）；
-          // 命中神使 / 神之手 → 额外的 0.75 秒（独立一格，只存在一层）。
-          // 落雷延迟 1 秒执行，已不在 spell-effects 的同步栈内 —— 在回调边界恢复 `spell`。
-          let darkKills = 0;
-          let darkEliteHit = false;
-          // 神之手不在 SpiritTarget 联合里，命中判定与 damageGodHandIfInRange 同口径
-          const gh = this.godHand;
-          if (gh && gh.active && !gh.isDead
-            && Phaser.Math.Distance.Between(effect.x, effect.y, gh.x, gh.y) < effect.radius) {
-            darkEliteHit = true;
-          }
-          const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
-          try {
-            this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-              onKill: () => { darkKills++; },
-              onHit: (e) => { if (e instanceof Envoy) darkEliteHit = true; },
-            });
-            this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-            this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-          } finally {
-            damageStats.restoreTag(prevTag);
-          }
-          this.shakeSpell(100, 0.008);
-          if (effect.evolved && this.player?.active) {
-            let darkShielded = false;
-            if (darkKills > 0) {
-              this.player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
-              darkShielded = true;
-            }
-            if (darkEliteHit) {
-              // 命中强敌的 1 秒：走独立计时器，不与击杀池相加（多打几个也只有 1 秒）
-              this.player.addDarkHitImmunity(EVOLVED.darkHitImmunity);
-              darkShielded = true;
-            }
-            if (darkShielded) {
-              this.emitFloatText(this.player.x, this.player.y - 58, '魔免', COLORS.PLAYER, {
-                size: 13, life: 0.7, vy: -42,
-              });
-            }
-          }
-        });
-        break;
-      }
-      case 'buffFx': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 96);
-        this.showHealFloat(effect.x, effect.y, effect.heal);
-        break;
-      }
-      case 'shieldFx': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 72);
-        break;
-      }
-      case 'sacrifice': {
-        // 自损爆发：屏幕级表现，不做「从落点扩散的元素环」（半径是全屏，扩散动画会失真）
-        this.cameras.main.flash(160, 255, 96, 32, false);
-        this.shakeSpell(180, 0.012);
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 260);
-        // 回血按「本次结算的击杀数」算，不走全局击杀计数：
-        // 它必须是这一发焚血符的战果，否则余烬里的补刀也会给回血。
-        let kills = 0;
-        // 进化：把**实际**造成的伤害按目标档位折成火焰护盾
-        let shieldGain = 0;
-        const shieldRatio = (t: unknown): number => {
-          if (t instanceof Envoy) return EVOLVED.sacrificeShieldRatio.envoy;
-          if (t instanceof Disciple || t instanceof Ancestor) {
-            return EVOLVED.sacrificeShieldRatio.elite;
-          }
-          return EVOLVED.sacrificeShieldRatio.minion;
-        };
-        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          onKill: () => { kills++; },
-          onDamage: (t, dealt) => { shieldGain += dealt * shieldRatio(t); },
-        });
-        const godHandDealt = this.damageGodHandIfInRange(
-          effect.x, effect.y, effect.radius, effect.damage, effect.element,
-        );
-        shieldGain += godHandDealt * EVOLVED.sacrificeShieldRatio.envoy;
-        const dragonDealt = this.damageWoodDragons(
-          effect.x, effect.y, effect.radius, effect.damage, effect.element,
-        );
-        shieldGain += dragonDealt * EVOLVED.sacrificeShieldRatio.minion;
-        if (kills > 0 && this.player?.active) {
-          const before = this.player.hp;
-          this.player.heal(this.player.stats.maxHp * effect.healOnKillRatio * kills);
-          const healed = this.player.hp - before;
-          if (healed >= 1) this.showHealFloat(this.player.x, this.player.y, healed);
-        }
-        if (effect.evolved && shieldGain >= 1 && this.player?.active) {
-          const beforeShield = this.player.fireShield;
-          this.player.applyFireShield(shieldGain);
-          const gained = Math.round(this.player.fireShield - beforeShield);
-          if (gained >= 1) {
-            this.emitFloatText(
-              this.player.x, this.player.y - 62, `火盾 +${gained}`,
-              ELEMENT_COLORS.fire, { size: 13, life: 0.7, vy: -40 },
-            );
-          }
-          playElementCast(this, this.emitParticle, 'fire', this.player.x, this.player.y, 90);
-        }
-        break;
-      }
-      case 'frostPatch': {
-        // 冰面：贴地场域，存活期零伤害只减速；**融化瞬间**才结算一次霜爆伤害。
-        // 同屏上限由 pushFrostPatch 统一截断，伤害参数随对象带走。
-        this.pushFrostPatch(new FrostPatch(
-          this, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
-          effect.damage, effect.evolved === true, effect.spellId, effect.spellName,
-        ));
-        break;
-      }
-      case 'summon': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, 110);
-        this.swordSpirits.summon(
-          effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
-          effect.maxCount, effect.evolved === true,
-          // 剑灵飞剑不经 planSpell，身份在这里随对象下发（供伤害明细归项）
-          effect.spellId ?? '', effect.spellName ?? '',
-        );
-        break;
-      }
-      case 'pullField': {
-        playElementCast(this, this.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
-        const field = new PullField(
-          this, effect.x, effect.y, effect.radius, effect.duration,
-          effect.pull, effect.tangentMul, this.emitParticle,
-          effect.dps, effect.dispelInterval, this.pullFieldDamage,
-        );
-        // 5 Hz tick 在后续帧结算，身份随场域携带（归「沧溟引潮」）
-        field.sourceKey = effect.spellId ?? null;
-        field.sourceLabel = effect.spellName ?? null;
-        this.pullFields.push(field);
-        // 进化（沧溟引潮）：落地一瞬间按范围内敌人数量爆发一次
-        if (effect.evolved) {
-          this.pullFieldBurst(
-            effect.x, effect.y, effect.radius, effect.element,
-            effect.spellId, effect.spellName,
-          );
-        }
-        break;
-      }
-    }
-  }
-
-  /**
-   * 沧溟引潮 tick 伤害的落地：五行乘算 + 击杀回调，但**不挂五行印记**。
-   * 场域是 5 Hz 的持续伤害，若每次 tick 都算一次「显式五行命中」，
-   * 玩家只要站进场里就能白嫖满屏五行反应（见 `applyHitMarks` 的语义约束）。
-   */
-  private pullFieldDamage = (t: PullTarget, amount: number, field: PullField): void => {
-    const e = t as unknown as SpiritTarget & { isDead?: boolean; element?: Element };
-    if (!e.active || e.isDead) return;
-    const mul = elementMultiplier('water', e.element ?? 'none');
-    // 沧溟引潮的 5 Hz tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
-    // 所以来源要在这里恢复。它虽然是「场域」，但确实是沧溟引潮这个法术在持续输出。
-    const prevTag = damageStats.setTag('spell', field.sourceKey ?? undefined, field.sourceLabel ?? undefined);
-    try {
-      // 神使同属性吸收 / 五行减伤要读本次攻击的五行
-      if (e instanceof Envoy) e.setAttackElement('water');
-      const dead = e.takeDamage(amount * mul);
-      if (dead) {
-        this.dispatchDeath(e);
-      }
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-  };
-
-  /**
-   * 进化（沧溟引潮）：场域落地的瞬间结算一次范围爆发。
-   *
-   * 每个敌人承受 `EVOLVED.pullBurstBase + 范围内敌人数量 × pullBurstPerEnemy`
-   * —— **绝对值**，不吃玩家攻击力 / 法术倍率，但**吃水行法宝的伤害加成**，
-   * 也吃五行相克与防御。
-   * 它衡量的是「这一网兜住了多少」，不是「这一局面板多高」。
-   *
-   * 数量在结算**之前**统计：结算本身会打死人，边打边数会让同一发伤害
-   * 因为顺手秒掉几只而变小（密度越高反而越弱，与设计相反）。
-   */
-  private pullFieldBurst(
-    x: number, y: number, radius: number, element: Element,
-    sourceKey?: string, sourceLabel?: string,
-  ): void {
-    const count = this.countEnemiesInRadius(x, y, radius);
-    // 仍不吃攻击力与法术倍率，但吃**水行法宝伤害加成** —— 固定 1000 在成型期会被面板甩开，
-    // 让进化收益跟着构筑走，才不至于在 8 分钟后变成一张废卡。
-    const treasureMul = getTreasureSpellBonus(this.stats.equippedTreasures, element).damageMul;
-    const amount = (EVOLVED.pullBurstBase + count * EVOLVED.pullBurstPerEnemy) * treasureMul;
-    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
-    try {
-      this.damageInRadius(x, y, radius, amount, element);
-      // 神之手不在 SpiritTarget 联合里，范围伤害要单独结算一次
-      this.damageGodHandIfInRange(x, y, radius, amount, element);
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-    this.emitFloatText(x, y - 34, `潮涌 ${Math.round(amount)}`, ELEMENT_COLORS[element], {
-      size: 15, life: 0.8, vy: -46,
-    });
-  }
-
-  /**
-   * 统计半径内的敌人数量（妖兽 / 弟子 / 老祖 / 神使 / 神之手）。
-   * 判定口径与 `damageInRadius` 一致（`>= radius` 不计），否则会出现
-   * 「数了 6 个、只打了 5 个」这种数值与表现对不上的情况。
-   */
   private countEnemiesInRadius(x: number, y: number, radius: number): number {
     return this.combat.countEnemiesInRadius(x, y, radius);
   }
@@ -3559,68 +2957,15 @@ export class GameScene extends Phaser.Scene {
       onHit?: (e: SpiritTarget) => void;
       /** 本次结算造成的击杀（供「按击杀回血」这类效果使用） */
       onKill?: () => void;
-      /**
-       * 每个目标**实际**承受的伤害（取 `lastHitDamage`，已过防御 / 减伤 / 护盾）。
-       * 焚血符进化按它折火焰护盾 —— 用面板值会把「被护盾挡掉的部分」也算成输出。
-       */
+      /** 每个目标**实际**承受的伤害（已过防御 / 减伤 / 护盾） */
       onDamage?: (e: SpiritTarget, dealt: number) => void;
-      /**
-       * 主伤害结算后、判定死亡前的额外结算（罡气反震进化）。
-       * 返回「该目标是否因此死亡」，让击杀回调只走一次。
-       */
+      /** 主伤害结算后、判定死亡前的额外结算（罡气反震进化） */
       afterDamage?: (e: SpiritTarget) => boolean;
-      /**
-       * 主伤害结算后的**额外伤害数值**（残影寒潭进化）。
-       * 传入命中前的 hp，回调据此用「缺失血量」快照算数；返回 0 表示不追加。
-       * 落地（takeDamage）与击杀合并统一由本函数做，回调只负责算数 ——
-       * 三个伤害落点因此可以共用同一份算法，不会出现两套「附加多少」的规则。
-       */
+      /** 主伤害结算后的额外伤害数值（残影寒潭进化） */
       bonusDamage?: (e: SpiritTarget, hpBefore: number) => number;
     } = {},
   ): number {
-    const all: SpiritTarget[] = this.collectTargets();
-    let hits = 0;
-    for (const e of this.snapshotOf(all)) {
-      if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
-      if (opts.exclude && opts.exclude.includes(e)) continue;
-      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) continue;
-      hits++;
-      const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
-      const mul = elementMultiplier(element, targetEl);
-      // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
-      if (e instanceof Envoy) e.setAttackElement(element);
-      // 命中前血量快照：附加伤害按「当前缺失血量」算，不能把这一发主伤害
-      // 刚打掉的血也算进去，否则附加伤害会跟着主伤害一起变大（隐含二次加成）。
-      const hpBefore = (e as unknown as { hp?: number }).hp ?? 0;
-      const mainDead = e.takeDamage(damage * mul);
-      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
-      if (opts.onDamage) {
-        const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
-        opts.onDamage(e, dealt);
-      }
-      // 附加伤害是独立乘区、不二次挂印记（不调 onEnemyHit）；但击杀必须合并，
-      // 否则「被补刀打死」的目标不会走 onEnemyDeath，玩家拿不到经验。
-      let bonusDead = false;
-      if (opts.bonusDamage && !(e as unknown as { isDead?: boolean }).isDead) {
-        const bonus = opts.bonusDamage(e, hpBefore);
-        if (bonus > 0) bonusDead = e.takeDamage(bonus);
-      }
-      const extraDead = opts.afterDamage?.(e) ?? false;
-      const dead = mainDead || bonusDead || extraDead;
-      if (opts.rust) this.applyRust(e);
-      if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
-      if (opts.knockback) {
-        const a = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-        (e as unknown as { applyKnockback?: (vx: number, vy: number) => void })
-          .applyKnockback?.(Math.cos(a) * opts.knockback, Math.sin(a) * opts.knockback);
-      }
-      opts.onHit?.(e);
-      if (dead) {
-        opts.onKill?.();
-        this.dispatchDeath(e);
-      }
-    }
-    return hits;
+    return this.spellEffects.damageInRadius(x, y, radius, damage, element, opts);
   }
 
   /** 神之手单独吃一发范围伤害（它不在 SpiritTarget 联合里，也不吃击退/减速） */
@@ -3631,468 +2976,7 @@ export class GameScene extends Phaser.Scene {
       bonusDamage?: (e: unknown, hpBefore: number) => number;
     } = {},
   ): number {
-    const gh = this.godHand;
-    if (!gh || !gh.active || gh.isDead) return 0;
-    if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return 0;
-    const hpBefore = (gh as unknown as { hp?: number }).hp ?? 0;
-    gh.takeDamage(damage * elementMultiplier(element, 'none'));
-    let dealt = gh.lastHitDamage ?? 0;
-    if (opts.bonusDamage && !gh.isDead) {
-      const bonus = opts.bonusDamage(gh, hpBefore);
-      if (bonus > 0) {
-        gh.takeDamage(bonus);
-        dealt += gh.lastHitDamage ?? 0;
-      }
-    }
-    // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
-    // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
-    if (opts.slow) gh.applySlow(opts.slow.mul, opts.slow.duration);
-    this.onEnemyHit(gh as unknown as Enemy, ELEMENT_COLORS[element], 1.0, element);
-    return dealt;
-  }
-
-  /**
-   * 水行削防（锈蚀）：命中叠 1 层、上限 10 层，每层 -4 防御，持续 10 秒。
-   * 数值取自原 spell-water 内联实现，未改动；抽成方法是为了让所有水行落点共用一条规则。
-   */
-  private applyRust(e: SpiritTarget): void {
-    const def = (e as unknown as { defense?: { defense: number } }).defense;
-    if (!def) return;
-    const carrier = e as unknown as {
-      rustStacks?: number;
-      rustBaseDefense?: number;
-      rustTimer?: number;
-    };
-    if (carrier.rustStacks === undefined) {
-      carrier.rustStacks = 0;
-      carrier.rustBaseDefense = def.defense;
-    }
-    if (carrier.rustStacks < 10) {
-      carrier.rustStacks++;
-      def.defense = Math.max(0, (carrier.rustBaseDefense ?? 0) - carrier.rustStacks * 4);
-    }
-    carrier.rustTimer = 10;
-  }
-
-  /** 扇形范围伤害（杀伐之斧）：含神之手，命中判定与视觉共用同一半角 */
-  private damageCone(
-    x: number, y: number, angle: number, halfAngle: number, radius: number,
-    damage: number, element: Element, evolved = false,
-    sourceKey?: string, sourceLabel?: string,
-  ): void {
-    const all = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.envoys.getChildren() as Envoy[],
-      ...this.ancestors.getChildren() as Ancestor[],
-    ];
-    for (const e of all) {
-      if (!e.active) continue;
-      // 溢出溅射可能在这一轮里提前打死后面的目标，已死的不再结算（否则会二次计击杀）
-      if ((e as unknown as { isDead?: boolean }).isDead) continue;
-      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) continue;
-      const ang = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-      if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) > halfAngle) continue;
-      const mul = elementMultiplier(element, (e as unknown as { element?: Element }).element ?? 'none');
-      const hpBefore = Math.max(0, (e as unknown as { hp: number }).hp);
-      const dead = e.takeDamage(damage * mul);
-      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
-      if (dead) {
-        // 进化（杀伐之斧）：溢出伤害溅射 400 范围。
-        // 溢出量 = 实际打进去的伤害 − 击杀前剩余生命；`lastHitDamage` 已经过防御，
-        // 用它算才不会把「被防御削掉的那部分」也当成溢出。
-        if (evolved) {
-          const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
-          const overkill = dealt - hpBefore;
-          if (overkill > 0.5) this.splashOverflow(e.x, e.y, overkill, element, sourceKey, sourceLabel);
-        }
-        this.dispatchDeath(e);
-      }
-    }
-    if (this.godHand && this.godHand.active && !this.godHand.isDead) {
-      const d = Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y);
-      if (d < radius) {
-        const ang = Phaser.Math.Angle.Between(x, y, this.godHand.x, this.godHand.y);
-        if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) <= halfAngle) {
-          this.godHand.takeDamage(damage);
-          if (!this.godHand.isDead) this.applyThunderMark(this.godHand, element);
-        }
-      }
-    }
-  }
-
-  /**
-   * 定向矩形范围伤害（罡气反震的掌路）。
-   *
-   * 判定方式：把目标相对起点的位移分解成「沿掌路」与「垂直掌路」两个分量，
-   * 前者在 `[0, length]`、后者绝对值不超过 `width / 2` 即命中。
-   * 比「先算夹角再比距离」精确：扇形在贴脸处几乎必然漏判（角度抖动被距离放大），
-   * 而贴脸正是罡气反震最主要的触发场景。
-   *
-   * 目标判定沿用项目既有口径 = **中心点**（与 `damageInRadius` / `damageCone` 一致），
-   * 不按碰撞半径放宽 —— 否则会按碰撞半径把实际宽度放大，玩家读不出「宽」这个数。
-   *
-   * 结算顺序与 `damageInRadius` 保持一致：相克 → takeDamage → 受击反馈 →
-   * 进化追伤 → 减速 → 击杀回调。主循环覆盖妖兽 / 弟子 / 老祖 / 神使；
-   * 神之手 / 游龙在主循环之后单独结算，但不走 `afterDamage` ——
-   * 罡气印记只对四类主目标生效，神之手 / 游龙只吃主伤害。
-   */
-  private damageInRect(
-    x: number, y: number, angle: number, length: number, width: number,
-    damage: number, element: Element,
-    opts: {
-      slow?: { mul: number; duration: number };
-      afterDamage?: (e: SpiritTarget) => boolean;
-    } = {},
-  ): number {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const halfW = width / 2;
-    const inside = (tx: number, ty: number): boolean => {
-      const dx = tx - x;
-      const dy = ty - y;
-      const along = dx * cos + dy * sin;
-      const perp = -dx * sin + dy * cos;
-      return along >= 0 && along <= length && Math.abs(perp) <= halfW;
-    };
-
-    const all: SpiritTarget[] = this.collectTargets();
-    let hits = 0;
-    for (const e of this.snapshotOf(all)) {
-      if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
-      if (!inside(e.x, e.y)) continue;
-      hits++;
-      const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
-      const mul = elementMultiplier(element, targetEl);
-      // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
-      if (e instanceof Envoy) e.setAttackElement(element);
-      const mainDead = e.takeDamage(damage * mul);
-      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS[element], mul, element);
-      const extraDead = opts.afterDamage?.(e) ?? false;
-      const dead = mainDead || extraDead;
-      if (opts.slow) {
-        (e as unknown as { applySlow?: (m: number, d: number) => void })
-          .applySlow?.(opts.slow.mul, opts.slow.duration);
-      }
-      if (dead) {
-        this.dispatchDeath(e);
-      }
-    }
-
-    const gh = this.godHand;
-    if (gh && gh.active && !gh.isDead && inside(gh.x, gh.y)) {
-      hits++;
-      gh.takeDamage(damage);
-      if (opts.slow && !gh.isDead) gh.applySlow?.(opts.slow.mul, opts.slow.duration);
-    }
-
-    for (const d of [...this.woodDragons]) {
-      if (!d.active || d.isDead) continue;
-      if (!inside(d.x, d.y)) continue;
-      hits++;
-      d.takeDamage(damage, element);
-      if (opts.slow && !d.isDead) d.applySlow(opts.slow.mul, opts.slow.duration);
-    }
-    return hits;
-  }
-
-  /**
-   * 回旋炎波 · 每次撞击的土行余波。
-   *
-   * 口径：在撞击点炸一次半径 150 的【土行】伤害，数值 = **本次撞击伤害的 50%**。
-   * 三条边界：
-   * - 只在**命中目标**时结算（撞墙 / 被玩家拍回不结算）：墙角两帧一弹，
-   *   墙也炸的话一圈墙就是常驻 AoE，反弹次数会从「活得更久」变成「刷伤害」。
-   * - **不二次乘相克**：本次撞击的伤害已经过火行相克，再按土行算一遍，
-   *   打水行敌人就是隐含 100%（与 `splashOverflow` 同一口径）。
-   * - 吃防御 / 末法魔化 / 同属性吸收（走 `takeDamage`），与其它派生伤害一致。
-   */
-  private bounceEarthBurst(p: SpellProjectile, collisionDamage: number): void {
-    // 撞击点取弹体当前位置：物理步进还没把速度写成位移，这一帧的坐标就是接触点。
-    // 不取被打目标的坐标 —— 目标可能已被主伤害打死并销毁。
-    const x = p.x;
-    const y = p.y;
-    const r = BOUNCE_SWORD.earthBurstRadius;
-    const dmg = collisionDamage * BOUNCE_SWORD.earthBurstRatio;
-    if (dmg < 1) return;
-    const color = ELEMENT_COLORS.earth;
-    // 表现：一圈土色冲击环。150 px 半径接近半个屏幕宽，落点必须有反馈，
-    // 否则玩家只会看到主目标掉血，读不出「这一发还带了范围」。
-    const ring = this.add.circle(x, y, 10, color, 0)
-      .setStrokeStyle(4, color, 0.8)
-      .setDepth(WORLD_DEPTH.FX);
-    this.tweens.add({
-      targets: ring, scale: r / 10, alpha: 0, duration: 260,
-      onComplete: () => ring.destroy(),
-    });
-
-    const all: SpiritTarget[] = this.collectTargets();
-    // 归父法术（回旋炎波）：身份从弹体取，不写死 id
-    const prevTag = damageStats.setTag('spell', p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
-    try {
-      for (const e of this.snapshotOf(all)) {
-        if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
-        if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
-        const dead = e.takeDamage(dmg);
-        this.onEnemyHit(e as unknown as Enemy, color, 1, 'earth');
-        if (dead) {
-          this.dispatchDeath(e);
-        }
-      }
-      this.damageGodHandIfInRange(x, y, r, dmg, 'earth');
-      this.damageWoodDragons(x, y, r, dmg, 'earth');
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-  }
-
-  /**
-   * 杀伐之斧 · 进化：溢出伤害溅射。
-   *
-   * 只在「本技能击杀」时被调用一次，且**不递归** —— 这里打死的目标不会再触发溅射，
-   * 对应文档里的「溢出伤害击杀不再溅射」。所以它是一个独立函数而不是把
-   * `damageInRadius` 再调一遍：后者会带上相克乘区与二次溅射的可能。
-   *
-   * 溅射量直接用溢出值（已经过防御的实际伤害），不再乘五行相克 ——
-   * 再乘一次等于对同一份伤害做两次相克结算。
-   */
-  private splashOverflow(
-    x: number, y: number, amount: number, element: Element,
-    sourceKey?: string, sourceLabel?: string,
-  ): void {
-    const r = EVOLVED.axeOverflowRadius;
-    const color = ELEMENT_COLORS[element];
-    // 表现：一圈快速扩散的冲击环 + 中心飘字（400 半径接近半个屏幕，必须给反馈）
-    const ring = this.add.circle(x, y, 12, color, 0)
-      .setStrokeStyle(5, color, 0.85)
-      .setDepth(WORLD_DEPTH.FX);
-    this.tweens.add({
-      targets: ring, scale: r / 12, alpha: 0, duration: 320,
-      onComplete: () => ring.destroy(),
-    });
-    this.emitFloatText(x, y - 30, `溢出 ${Math.round(amount)}`, color, {
-      size: 13, life: 0.7, vy: -44,
-    });
-
-    const all = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.envoys.getChildren() as Envoy[],
-      ...this.ancestors.getChildren() as Ancestor[],
-    ];
-    // 溢出溅射由杀伐之斧派生，即便调用栈已回到别的标签，也必须记 `spell`。
-    // 明细归父法术，身份沿 damageCone 透传下来。
-    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
-    try {
-      for (const e of this.snapshotOf(all)) {
-        if (!e.active) continue;
-        if ((e as unknown as { isDead?: boolean }).isDead) continue;
-        if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
-        const dead = e.takeDamage(amount);
-        this.onEnemyHit(e as unknown as Enemy, color, 1, element);
-        if (dead) {
-          this.dispatchDeath(e);
-        }
-      }
-      if (this.godHand && this.godHand.active && !this.godHand.isDead
-        && Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y) < r) {
-        this.godHand.takeDamage(amount);
-        if (!this.godHand.isDead) this.applyThunderMark(this.godHand, element);
-      }
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-  }
-
-  /**
-   * 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害。
-   *
-   * 「多个漩涡不叠加」= 这里只判「是否在**任意一个**进化漩涡内」，命中一次加一次；
-   * 不是按漩涡数量乘倍率。普攻的火弧那一段（`applyArcDamage`）不重复加 ——
-   * 那是对同一次攻击的另一种结算，两边都加等于一次普攻吃两倍。
-   */
-  private applyVortexBasicBonus(e: SpiritTarget): void {
-    // 命中多个漩涡时只归一个明细项 —— 它们都属于「火焰漩涡」这个法术，
-    // key 相同，取任意一个都不影响统计；这里取第一个命中的，避免多一次遍历。
-    let inside: FireVortex | null = null;
-    for (const v of this.fireVortices.getChildren() as FireVortex[]) {
-      if (!v.active || v.kind !== 'fire' || !v.evolved) continue;
-      if (Phaser.Math.Distance.Between(v.x, v.y, e.x, e.y) <= v.radius) {
-        inside = v;
-        break;
-      }
-    }
-    if (!inside) return;
-
-    const base = this.player.stats.damage * EVOLVED.vortexBasicAttackMul;
-    const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
-    const mul = elementMultiplier('fire', targetEl);
-    // 这一发是「漩涡进化追加的火行伤害」，不是弹体本体：调用点在普攻的 `basic`
-    // 标签内，必须显式改成 `spell`，否则会被算成普通攻击。明细归「火焰漩涡」。
-    const prevTag = damageStats.setTag('spell', inside.sourceKey ?? undefined, inside.sourceLabel ?? undefined);
-    try {
-      const dead = e.takeDamage(base * mul);
-      this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.fire, mul, 'fire');
-      if (dead) {
-        this.dispatchDeath(e);
-      }
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-  }
-
-  /**
-   * 「已处于定身状态」的唯一判定。
-   * 本项目两种定身写法都落在减速倍率上：`applySlow(0, …)`（完全停住）与
-   * `applySlow(0.01, …)`（定身寒针 / 99% 减速，玩法上等价），所以统一按 ≤0.02 判。
-   */
-  private isRooted(e: { slowMul?: number }): boolean {
-    return (e.slowMul ?? 1) <= 0.02;
-  }
-
-  /** 老雷是否站在自己（进化后）的草根汲取领域里 —— 决定投射物闪避是否生效 */
-  private playerInEvolvedDrain(): boolean {
-    if (this.evolvedDrainZones.length === 0) return false;
-    const px = this.player.x;
-    const py = this.player.y;
-    for (const z of this.evolvedDrainZones) {
-      if (this.elapsed > z.until) continue;
-      if (Phaser.Math.Distance.Between(z.x, z.y, px, py) <= z.radius) return true;
-    }
-    return false;
-  }
-
-  /**
-   * 进化（草根汲取）：站在自己的领域里每秒回复 `4 × 堆叠等级` 的生命。
-   *
-   * 多个领域重叠时取**最大值**而不是相加：一次施法只铺一个场，
-   * 连续施法叠在一起就变成「站原地回血翻倍」，那不是这条进化想卖的东西。
-   * 回血走 `Player.heal`，因此禁疗照常生效。
-   */
-  private tickEvolvedDrainRegen(dt: number): void {
-    if (!this.player?.active) return;
-    const px = this.player.x;
-    const py = this.player.y;
-    let regen = 0;
-    for (const z of this.evolvedDrainZones) {
-      if (this.elapsed > z.until) continue;
-      if (Phaser.Math.Distance.Between(z.x, z.y, px, py) > z.radius) continue;
-      if (z.regenPerSecond > regen) regen = z.regenPerSecond;
-    }
-    if (regen <= 0) return;
-    this.player.heal(regen * dt);
-  }
-
-  /**
-   * 进化（罡气反震）：先按**命中前**的印记层数追加金行伤害，再叠一层印记。
-   *
-   * 顺序不能反：先叠的话本发自己挂的那层会被算进追伤，等于每层白送 500。
-   * 追伤是独立乘区，不二次挂五行印记，也不叠罡气印记。
-   */
-  private resolveCounterMark(
-    e: SpiritTarget, sourceKey?: string, sourceLabel?: string,
-  ): boolean {
-    if ((e as unknown as { isDead?: boolean }).isDead) return false;
-    const prev = this.counterMarks.get(e)?.stacks ?? 0;
-    // 追伤由法术命中派生（`damageInRadius` 的 afterDamage 回调），归五行法术；
-    // 显式恢复标签，避免"法术的追伤被记到触发它的那一发法宝/普攻上"。
-    // 明细归父法术（罡气反震），身份由 aoe 效果带下来。
-    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
-    try {
-      if (prev > 0) {
-        const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
-        if (e instanceof Envoy) e.setAttackElement('metal');
-        const dead = e.takeDamage(prev * EVOLVED.counterMarkDamagePerStack * mul);
-        if (dead) {
-          this.counterMarks.delete(e);
-          return true;
-        }
-      }
-      // 层数上限 10，每次命中刷新 5 秒（不是每层单独计时，否则永远叠不满）
-      this.counterMarks.set(e, {
-        stacks: Math.min(EVOLVED.counterMarkMaxStacks, prev + 1),
-        timer: EVOLVED.counterMarkDuration,
-      });
-      return false;
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
-  }
-
-  /**
-   * 进化（残影寒潭）：**寒潭造成伤害时**，按「命中前缺失血量 ×0.8」算一次附加水行伤害。
-   *
-   * 触发点是寒潭自己的伤害命中，不是「敌人掉了多少血」——所以不需要记档位、
-   * 不需要 WeakMap、也不需要防滚雪球：一发霜爆对每个目标只附加一次。
-   * 移动形态的冰面是零伤害场域，自然触发不了「造成伤害」，不参与进化。
-   *
-   * 缺失血量取**命中前**快照：否则这一发主伤害刚打掉的血会被算进「当前缺失」，
-   * 附加伤害会跟着主伤害一起变大，变成隐含的二次加成（同项目「先读后写」的口径）。
-   *
-   * 只返回数值；落地（takeDamage）与击杀合并由 damageInRadius /
-   * damageGodHandIfInRange / damageWoodDragons 统一做，三个落点共用这一份算法。
-   */
-  private frostBurstBonus(e: unknown, hpBefore: number): number {
-    const q = e as {
-      maxHp?: number; hp?: number; element?: Element; isDead?: boolean;
-    };
-    const maxHp = q.maxHp ?? 0;
-    if (!(maxHp > 0) || q.isDead) return 0;
-    const missing = Math.max(0, maxHp - Math.max(0, hpBefore));
-    if (missing <= 0) return 0;
-    // 附加的是水行伤害，与其它水行伤害一样吃五行相克
-    return missing * EVOLVED.frostBurstMissingHpMul
-      * elementMultiplier('water', q.element ?? 'none');
-  }
-
-  /**
-   * 给玩家挂 debuff 的**唯一入口**（stun / tear / weaken / grievous）。
-   *
-   * 魔免（巨门化暗进化）只挡「新施加」，不清已有的 —— 已经挂上的燃烧 / 撕裂
-   * 照常跳完，否则它同时是一键净化，和「不受 debuff 影响」是两回事。
-   *
-   * 状态抗性的时长缩短在 `Player.debuffDuration` 里，这里只转发。
-   */
-  private applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
-    p.applyControlDebuff(type, duration);
-  }
-
-  /**
-   * 沧溟引潮：老雷站在**自己的**场里时，每隔 `field.dispelInterval` 秒
-   * 随机驱散一层 debuff（1 层 4 秒，每叠加一层 −0.5 秒，8 层满 0.5 秒）。
-   * **基础机制，不需要进化** —— 进化换成了落地爆发（见 `pullFieldBurst`）。
-   *
-   * 判定是布尔量（「是否站在任意一个场里」）而不是按场累加计时器 ——
-   * 两个场叠在一起仍然只有一份节奏，否则连放两次就能把 debuff 瞬间清空。
-   * 离场时计时清零：再进去要重新等满一个间隔，不能靠进出刷驱散。
-   */
-  private updatePullFieldDispel(dt: number): void {
-    if (!this.player?.active || this.pullFields.length === 0) {
-      this.pullDispelAcc = 0;
-      return;
-    }
-    let interval = 0;
-    const px = this.player.x;
-    const py = this.player.y;
-    for (const f of this.pullFields) {
-      if (!f.active) continue;
-      if (Phaser.Math.Distance.Between(f.x, f.y, px, py) > f.radius) continue;
-      // 所有场都来自同一个法术、同一份叠加层数，间隔本来相同；
-      // 取最小值只是「万一以后出现两种场」时不至于突然变慢。
-      interval = interval === 0 ? f.dispelInterval : Math.min(interval, f.dispelInterval);
-    }
-    if (interval <= 0) {
-      this.pullDispelAcc = 0;
-      return;
-    }
-    this.pullDispelAcc += dt;
-    if (this.pullDispelAcc < interval) return;
-    this.pullDispelAcc -= interval;
-    if (this.player.dispelOneDebuff()) {
-      this.emitFloatText(px, py - 48, '净化', ELEMENT_COLORS.water, {
-        size: 13, life: 0.6, vy: -44,
-      });
-    }
+    return this.spellEffects.damageGodHandIfInRange(x, y, radius, damage, element, opts);
   }
 
   /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次（返回实际伤害总和） */
@@ -4103,38 +2987,73 @@ export class GameScene extends Phaser.Scene {
       bonusDamage?: (e: unknown, hpBefore: number) => number;
     } = {},
   ): number {
-    const dragons = this.woodDragons;
-    if (dragons.length === 0) return 0;
-    let dealt = 0;
-    for (const d of [...dragons]) {
-      if (!d.active) continue;
-      if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
-      const hpBefore = d.hp;
-      d.takeDamage(damage, element);
-      // WoodDragon 没有 lastHitDamage：用血量差取实际伤害。
-      // 免疫本行 / 土行时 takeDamage 直接返回，差值为 0，与「没打中」同义。
-      dealt += Math.max(0, hpBefore - d.hp);
-      if (opts.bonusDamage && !d.isDead) {
-        const bonus = opts.bonusDamage(d, hpBefore);
-        if (bonus > 0) {
-          const hp2 = d.hp;
-          // 附加伤害是水行：水行蛟龙免疫水行，这里会和主伤害一样被正确挡下
-          d.takeDamage(bonus, 'water');
-          dealt += Math.max(0, hp2 - d.hp);
-        }
-      }
-      if (!d.isDead && !d.isImmuneTo(element)) this.applyThunderMark(d, element);
-      if (opts.slow) {
-        (d as unknown as { applySlow?: (m: number, dur: number) => void })
-          .applySlow?.(opts.slow.mul, opts.slow.duration);
-      }
-      if (opts.knockback) {
-        const a = Phaser.Math.Angle.Between(x, y, d.x, d.y);
-        (d as unknown as { applyKnockback?: (vx: number, vy: number) => void })
-          .applyKnockback?.(Math.cos(a) * opts.knockback, Math.sin(a) * opts.knockback);
-      }
-    }
-    return dealt;
+    return this.spellEffects.damageWoodDragons(x, y, radius, damage, element, opts);
+  }
+
+  /** 扇形范围伤害（杀伐之斧）：实现见 systems/SpellEffectSystem.ts */
+  private damageCone(
+    x: number, y: number, angle: number, halfAngle: number, radius: number,
+    damage: number, element: Element, evolved = false,
+    sourceKey?: string, sourceLabel?: string,
+  ): void {
+    this.spellEffects.damageCone(x, y, angle, halfAngle, radius, damage, element, evolved, sourceKey, sourceLabel);
+  }
+
+  /** 定向矩形范围伤害（罡气反震的掌路）：实现见 systems/SpellEffectSystem.ts */
+  private damageInRect(
+    x: number, y: number, angle: number, length: number, width: number,
+    damage: number, element: Element,
+    opts: {
+      slow?: { mul: number; duration: number };
+      afterDamage?: (e: SpiritTarget) => boolean;
+    } = {},
+  ): number {
+    return this.spellEffects.damageInRect(x, y, angle, length, width, damage, element, opts);
+  }
+
+  /** 回旋炎波 · 撞击点的土行余波（实现见 systems/SpellEffectSystem.ts） */
+  private bounceEarthBurst(p: SpellProjectile, collisionDamage: number): void {
+    this.spellEffects.bounceEarthBurst(p, collisionDamage);
+  }
+
+  /** 水行削防（锈蚀）：命中叠 1 层、上限 10 层，每层 -4 防御，持续 10 秒 */
+  private applyRust(e: SpiritTarget): void {
+    this.spellEffects.applyRust(e);
+  }
+
+  /** 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害 */
+  private applyVortexBasicBonus(e: SpiritTarget): void {
+    this.spellEffects.applyVortexBasicBonus(e);
+  }
+
+  /** 「已处于定身状态」的唯一判定（减速倍率 ≤0.02） */
+  private isRooted(e: { slowMul?: number }): boolean {
+    return this.spellEffects.isRooted(e);
+  }
+
+  /** 老雷是否站在自己（进化后）的草根汲取领域里 —— 决定投射物闪避是否生效 */
+  private playerInEvolvedDrain(): boolean {
+    return this.spellEffects.playerInEvolvedDrain();
+  }
+
+  /** 进化（草根汲取）：站在自己的领域里每秒回血（实现见 systems/SpellEffectSystem.ts） */
+  private tickEvolvedDrainRegen(dt: number): void {
+    this.spellEffects.tickEvolvedDrainRegen(dt);
+  }
+
+  /** 给玩家挂 debuff 的唯一入口：魔免只挡「新施加」，不清已有的 */
+  private applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
+    this.spellEffects.applyPlayerDebuff(p, type, duration);
+  }
+
+  /** 沧溟引潮：站在自己的场里周期性驱散一层 debuff */
+  private updatePullFieldDispel(dt: number): void {
+    this.spellEffects.updatePullFieldDispel(dt);
+  }
+
+  /** 冰面融化：在原位结算一次霜爆伤害（实现见 systems/SpellEffectSystem.ts） */
+  private meltFrostPatch(p: FrostPatch): void {
+    this.spellEffects.meltFrostPatch(p);
   }
 
   /**
@@ -4565,9 +3484,7 @@ export class GameScene extends Phaser.Scene {
    * 两者必须一起加 —— 统一入口可避免以后新增击杀点只加统计不加钱。
    */
   private addKill(): void {
-    this.kills++;
-    this.coin++;
-    this.healOnKill();
+    this.deathReward.addKill();
   }
 
   /**
@@ -4581,24 +3498,7 @@ export class GameScene extends Phaser.Scene {
    * 所以按 0.4 秒的窗口聚合，只显示这段时间累计回复量。
    */
   private healOnKill(): void {
-    let flat = 0;
-    let pct = 0;
-    for (const t of this.stats.equippedTreasures) {
-      if (!t) continue;
-      if (t.effect.healPerKill) flat += t.effect.healPerKill;
-      if (t.effect.healPerKillPct) pct += t.effect.healPerKillPct;
-    }
-    if (flat <= 0 && pct <= 0) return;
-    const amount = flat + this.stats.maxHp * pct;
-    if (amount <= 0) return;
-
-    const before = this.player.hp;
-    // heal 内部会处理禁疗与上限夹取，这里只按「实际回复量」做反馈
-    this.player.heal(amount);
-    const gained = this.player.hp - before;
-    if (gained <= 0) return;
-
-    this.queueHealFloat(gained);
+    this.deathReward.healOnKill();
   }
 
   /**
@@ -4608,152 +3508,17 @@ export class GameScene extends Phaser.Scene {
    * 合并成「这段时间一共回了多少」既省飘字池，读数也更像"总量"而不是抖动。
    */
   private queueHealFloat(gained: number): void {
-    if (gained <= 0) return;
-    this.healFloatPending += gained;
-    const now = this.time.now;
-    if (now - this.healFloatAt < 400) return;
-    this.healFloatAt = now;
-    const total = Math.round(this.healFloatPending);
-    this.healFloatPending = 0;
-    if (total <= 0) return;
-    if (!this.player?.active) return;
-    this.emitFloatText(
-      this.player.x + (Math.random() - 0.5) * 14, this.player.y - 34,
-      `+${total}`, COLORS.GREEN,
-      { size: 12, life: 0.62, vy: -40, drift: 8 },
-    );
+    this.deathReward.queueHealFloat(gained);
   }
 
   /** 敌人死亡 */
   private onEnemyDeath(e: Enemy): void {
-    this.detonateThunderOnDeath(e);
-    this.player?.notifySpellTrigger('onKill', { x: e.x, y: e.y });
-    this.addKill();
-    // 妖兽统领死亡：500范围黑色爆发，对玩家施加3秒80%减速+3秒禁疗
-    if (e.kind === 'boss') {
-      const burstRange = 500;
-      // 黑色爆发特效
-      const burst = this.add.circle(e.x, e.y, 10, COLORS.BLACK, 0.8).setStrokeStyle(8, COLORS.ENEMY_BOSS, 1);
-      burst.setDepth(WORLD_DEPTH.FX);
-      this.tweens.add({ targets: burst, scale: burstRange / 10, alpha: 0, duration: 600, onComplete: () => burst.destroy() });
-      // 黑色粒子（走统一粒子池）
-      for (let i = 0; i < 20; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const d = Math.random() * burstRange * 0.8;
-        this.emitHitParticle(
-          e.x, e.y, (Math.cos(a) * d) / 0.8, (Math.sin(a) * d) / 0.8,
-          COLORS.BLACK, 0.8, 1 + Math.random() * 1.6,
-        );
-      }
-      // 对范围内玩家施加debuff + 一发对应五行的爆发伤害
-      const dist = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
-      if (dist < burstRange) {
-        this.player.applySlow(0.2, 3);  // 80%减速3秒
-        this.player.applyHealBlock(3);  // 禁疗3秒
-        // 五行爆发：50 + 存活秒数 × 0.3（走 takeDamage，五行减伤 / 防御 / 无敌帧照常生效）
-        const burstDamage = BOSS_DEATH_BURST_BASE + this.elapsed * BOSS_DEATH_BURST_TIME_MUL;
-        this.player.takeDamage(burstDamage);
-        // 元素飘字：让「挨了一下五行爆发」有明确归因，而不是只看到血条掉
-        this.emitFloatText(
-          this.player.x, this.player.y - 42,
-          `${ELEMENT_NAMES[e.element]}行爆发 ${Math.round(burstDamage)}`,
-          ELEMENT_COLORS[e.element],
-          { size: 14, life: 0.9, vy: -40 },
-        );
-      }
-    }
-    // 泥沼蟾死亡：喷出毒瘴（范围中毒 + 减速）—— 让「清怪顺序」变成需要判断的事
-    if (e.kind === 'toad') {
-      const cloudRange = TOAD_DEATH_CLOUD_RANGE;
-      const cloud = this.add.circle(e.x, e.y, 12, COLORS.ELEMENT_WOOD, 0.35)
-        .setStrokeStyle(3, COLORS.ELEMENT_WOOD, 0.85);
-      cloud.setDepth(WORLD_DEPTH.FX);
-      this.tweens.add({
-        targets: cloud, scale: cloudRange / 12, alpha: 0, duration: 700, ease: 'Cubic.out',
-        onComplete: () => cloud.destroy(),
-      });
-      for (let i = 0; i < 16; i++) {
-        const a = Math.random() * Math.PI * 2;
-        const d = Math.random() * cloudRange * 0.7;
-        this.emitHitParticle(
-          e.x, e.y, (Math.cos(a) * d) / 0.7, (Math.sin(a) * d) / 0.7,
-          COLORS.ELEMENT_WOOD, 0.7, 1 + Math.random() * 0.8,
-        );
-      }
-      const dist = Phaser.Math.Distance.Between(e.x, e.y, this.player.x, this.player.y);
-      if (dist < cloudRange) {
-        this.player.applyPoison(TOAD_DEATH_POISON_RATIO, TOAD_DEATH_POISON_SECONDS);
-        this.player.applySlow(0.7, 2.5);
-      }
-    }
-    // 死亡爆裂特效（走统一粒子池：原先每次击杀新建 8 个对象 + 8 个补间）
-    const deathColor = e.kind === 'boss' ? COLORS.DANGER : COLORS.LIGHTNING;
-    for (let i = 0; i < 8; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const d = Math.random() * 25 + 5;
-      this.emitHitParticle(e.x, e.y, (Math.cos(a) * d) / 0.4, (Math.sin(a) * d) / 0.4, deathColor, 0.4, 1.1);
-    }
-    // 掉落灵石
-    const gemCount = e.kind === 'boss' ? BOSS_DROP_GEMS : BEAST_DROP_GEMS;
-    for (let i = 0; i < gemCount; i++) {
-      const ox = (Math.random() - 0.5) * 20;
-      const oy = (Math.random() - 0.5) * 20;
-      const gem = new XPGem(this, e.x + ox, e.y + oy, e.xp);
-      this.gems.add(gem);
-    }
-    // boss 死亡
-    if (e.kind === 'boss') {
-      this.currentBoss = null;
-      this.bossSpawned = false;
-      this.cameras.main.shake(300, 0.015);
-      this.events.emit('boss-dead');
-    }
-    e.destroy();
+    this.deathReward.onEnemyDeath(e);
   }
 
   /** 弟子死亡 */
   private onDiscipleDeath(d: Disciple): void {
-    this.detonateThunderOnDeath(d);
-    this.addKill();
-    this.discipleKills++;
-    const isInner = d.tier === 'inner';
-    if (!isInner) this.outerDiscipleKills++;
-    // 死亡爆裂特效（金色，比普通敌人更华丽；走统一粒子池）
-    // 执事额外补一圈青蓝：一眼能分清"死的是普通弟子还是执事"
-    const burstCount = isInner ? 22 : 14;
-    for (let i = 0; i < burstCount; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const dist = Math.random() * (isInner ? 48 : 35) + 5;
-      const color = isInner && i % 2 === 0 ? COLORS.INFO : COLORS.TEXT_GOLD;
-      this.emitHitParticle(d.x, d.y, (Math.cos(a) * dist) / 0.6, (Math.sin(a) * dist) / 0.6, color, 0.6, 1.35);
-    }
-    // 掉落更多灵石：执事 8 颗（每颗 70 经验）
-    const gemCount = isInner ? INNER_DISCIPLE_DROP_GEMS : DISCIPLE_DROP_GEMS;
-    for (let i = 0; i < gemCount; i++) {
-      const ox = (Math.random() - 0.5) * 30;
-      const oy = (Math.random() - 0.5) * 30;
-      const gem = new XPGem(this, d.x + ox, d.y + oy, d.xp);
-      this.gems.add(gem);
-    }
-    // 掉落法宝：弟子 30% 人品 / 5% 地品，执事 45% / 5%，其余空手（见 TREASURE_DROP）
-    const discipleDrop = rollTreasureGrade(isInner ? TREASURE_DROP.innerDisciple : TREASURE_DROP.disciple);
-    if (discipleDrop) this.dropTreasure(d.x, d.y, discipleDrop);
-    this.cameras.main.shake(isInner ? 200 : 120, isInner ? 0.009 : 0.006);
-    d.destroy();
-
-    // 每击杀5个弟子刷新宗门老祖
-    if (this.discipleKills % ANCESTOR_KILLS_PER_SPAWN === 0) {
-      this.time.delayedCall(1500, () => this.spawnAncestor());
-    }
-    // 每击杀 3 名外门弟子刷新一名内门执事（70 秒后才开始，同场上限 2 名）
-    if (this.outerDiscipleKills % INNER_DISCIPLE_KILLS_PER_SPAWN === 0
-      && this.elapsed >= INNER_DISCIPLE_UNLOCK_SECONDS) {
-      const aliveInner = this.disciples.getChildren()
-        .filter(c => c.active && (c as Disciple).tier === 'inner').length;
-      if (aliveInner < MAX_ACTIVE_INNER_DISCIPLES) {
-        this.time.delayedCall(1200, () => this.spawnInnerDisciple());
-      }
-    }
+    this.deathReward.onDiscipleDeath(d);
   }
 
   /** 生成宗门老祖 */
@@ -4792,29 +3557,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 老祖死亡 */
   private onAncestorDeath(a: Ancestor): void {
-    this.detonateThunderOnDeath(a);
-    this.addKill();
-    // 死亡爆裂特效（紫色华丽；走统一粒子池）
-    for (let i = 0; i < 25; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const dist = Math.random() * 50 + 10;
-      this.emitHitParticle(
-        a.x, a.y, (Math.cos(ang) * dist) / 0.8, (Math.sin(ang) * dist) / 0.8,
-        i % 2 ? COLORS.MAGNETIC_GLOW : COLORS.TEXT_GOLD, 0.8, 1.65,
-      );
-    }
-    // 掉落大量灵石
-    for (let i = 0; i < ANCESTOR_DROP_GEMS; i++) {
-      const ox = (Math.random() - 0.5) * 40;
-      const oy = (Math.random() - 0.5) * 40;
-      const gem = new XPGem(this, a.x + ox, a.y + oy, a.xp);
-      this.gems.add(gem);
-    }
-    // 掉落法宝：25% 人品 / 70% 地品 / 5% 天品（合计 100%，必掉）
-    const ancestorDrop = rollTreasureGrade(TREASURE_DROP.ancestor);
-    if (ancestorDrop) this.dropTreasure(a.x, a.y, ancestorDrop);
-    this.cameras.main.shake(300, 0.015);
-    a.destroy();
+    this.deathReward.onAncestorDeath(a);
   }
 
   /**
@@ -4824,119 +3567,16 @@ export class GameScene extends Phaser.Scene {
    * `maxStacks` 过滤与稀有度权重，与正常升级三选一同口径；整池叠满时返回空数组，
    * 这里静默跳过（不弹窗、不报错）。
    *
-   * `player.onUpgrade()` 必须调：属性/法术变化后要重算派生数值，
-   * 否则 HUD 与磁场范围还停在旧值（与 `selectUpgrade` 走同一路径）。
+   * 必须调 `player.onUpgrade(maxHpBefore)`：它不是境界升级，**不给**固定成长，
+   * 只把「生命上限变化」同步到当前血量，避免拿了 +生命上限的奖励反而显得更虚。
    */
   private grantEnvoyReward(x: number, y: number): void {
-    const reward = rollUpgrades(this.takenUpgrades, 1)[0];
-    if (!reward) return;
-    applyUpgrade(this.stats, reward);
-    this.takenUpgrades[reward.id] = (this.takenUpgrades[reward.id] ?? 0) + 1;
-    this.player.onUpgrade();
-
-    const { cx, cy } = this.getCameraCenter();
-    const title = this.add.text(cx, cy - 150, `神使馈赠 · ${reward.name}`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '22px', color: '#ffd54f', fontStyle: 'bold',
-      stroke: '#000', strokeThickness: 5,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const sub = this.add.text(cx, cy - 118, reward.desc, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '14px', color: '#efe8d8',
-      stroke: '#000', strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.tweens.add({
-      targets: [title, sub],
-      alpha: 1,
-      duration: 380,
-      yoyo: true,
-      hold: 1900,
-      onComplete: () => {
-        if (title.active) title.destroy();
-        if (sub.active) sub.destroy();
-      },
-    });
-    // 陨落点再飘一次名字：镜头跟着玩家走时，中央公告可能已经滑出视野
-    this.emitFloatText(x, y - 40, reward.name, 0xffd54f, { size: 16, life: 1.4 });
+    this.deathReward.grantEnvoyReward(x, y);
   }
 
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
   private onEnvoyDeath(): void {
-    if (this.currentEnvoy) this.detonateThunderOnDeath(this.currentEnvoy);
-    const envoy = this.currentEnvoy;
-    if (!envoy) return;
-    // 神使也是「敌人」：击杀回复照算（不走 addKill —— 神使不计入妖兽击杀数）
-    this.healOnKill();
-    this.envoyRoundKills++;
-    // 每击败一个神使，当前存活的妖兽 / 弟子 / 老祖 +3 防御；
-    // 新神使在 spawnEnvoy 里按已击杀神使数获得累计防御。
-    const allEnemies = [
-      ...this.enemies.getChildren() as Enemy[],
-      ...this.disciples.getChildren() as Disciple[],
-      ...this.ancestors.getChildren() as Ancestor[],
-    ];
-    for (const e of allEnemies) {
-      if (e.defense) e.defense.defense += 3;
-    }
-    // 死亡爆裂特效
-    const elemColor = ELEMENT_COLORS[envoy.element];
-    for (let i = 0; i < 40; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const dist = Math.random() * 60 + 10;
-      this.emitHitParticle(
-        envoy.x, envoy.y, (Math.cos(a) * dist) / 0.9, (Math.sin(a) * dist) / 0.9,
-        i % 2 ? elemColor : COLORS.WHITE, 0.9, 1 + Math.random() * 1.6,
-      );
-    }
-    // 掉落灵石
-    for (let i = 0; i < ENVOY_DROP_GEMS; i++) {
-      const ox = (Math.random() - 0.5) * 50;
-      const oy = (Math.random() - 0.5) * 50;
-      const gem = new XPGem(this, envoy.x + ox, envoy.y + oy, ENVOY_DROP_GEM_XP);
-      this.gems.add(gem);
-    }
-    this.cameras.main.shake(600, 0.025);
-
-    // 掉落对应五行的地品法宝（rollTreasure 内部按 element 过滤，无匹配时回退按品级随机）
-    this.dropTreasure(envoy.x, envoy.y, 'earth', envoy.element);
-
-    // 神使馈赠：白送一项尚未叠满的 UPGRADE_POOL 升级（不弹三选一、不发经验）
-    this.grantEnvoyReward(envoy.x, envoy.y);
-
-    // 解除封锁
-    this.endTribulation();
-    this.currentEnvoy = null;
-    envoy.destroy();
-
-    // 判断是否本轮神使都击败
-    if (this.envoyRoundKills >= ENVOYS_PER_ROUND) {
-      // 5 名神使清空：只重置天劫倒计时，下次天劫抽到「神之手」。
-      // 这里**不发横幅** —— 神之手要等倒计时结束才真正生成，提前喊一次「神之手降临」
-      // 会让玩家以为它已经在场（0.8.1 的回归，横幅由 spawnGodHand 独占）。
-      this.tribulationTimer = this.getTribulationInterval();
-    } else {
-      // 未集齐5个，等下次天劫生成下一个神使
-      const { cx, cy } = this.getCameraCenter();
-      const text = this.add.text(cx, cy - 80,
-        `神使陨落 · 余 ${5 - this.envoyRoundKills} 位`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '24px',
-          color: '#ffd54f',
-          fontStyle: 'bold',
-          stroke: '#000',
-          strokeThickness: 4,
-        }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      this.tweens.add({
-        targets: text,
-        alpha: 1,
-        duration: 400,
-        yoyo: true,
-        hold: 1200,
-        onComplete: () => text.destroy(),
-      });
-      // 重置天劫倒计时，等下次天劫
-      this.tribulationTimer = this.getTribulationInterval();
-    }
+    this.deathReward.onEnvoyDeath();
   }
 
   /** 神之手死亡 */
@@ -5227,14 +3867,14 @@ export class GameScene extends Phaser.Scene {
 
     // 生成三个特殊法术
     const tribulationUpgrades = this.rollTribulationUpgrades();
-    const { cardW, cardH, gap } = this.calcCardSize();
+    const { cardW, cardH, gap } = this.levelUp.calcCardSize();
     const totalW = cardW * 3 + gap * 2;
     const startX = cx - totalW / 2 + cardW / 2;
     const cardY = cy + 40;
 
     const cards: UpgradeChoice[] = tribulationUpgrades.map((upg, i) => {
       const x = startX + i * (cardW + gap);
-      const card = this.createUpgradeCard(x, cardY, cardW, cardH, upg, i);
+      const card = this.levelUp.createUpgradeCard(x, cardY, cardW, cardH, upg, i);
       card.setDepth(UI_DEPTH.OVERLAY_2);
       return { upgrade: upg, card };
     });
@@ -5244,16 +3884,18 @@ export class GameScene extends Phaser.Scene {
 
     for (const choice of cards) {
       choice.card.on('pointerdown', () => {
-        this.confirmUpgradeCard(choice.card, () => this.selectTribulationUpgrade(choice.upgrade));
+        this.levelUp.confirmUpgradeCard(choice.card, () => this.selectTribulationUpgrade(choice.upgrade));
       });
     }
   }
 
   /** 选择天劫奖励（不消耗 pendingLevelUps，选完后发经验触发普通升级） */
   private selectTribulationUpgrade(upg: Upgrade): void {
+    // 天劫奖励不是境界升级，不给固定成长；只同步生命上限变化
+    const maxHpBefore = this.stats.maxHp;
     applyUpgrade(this.stats, upg);
     this.takenUpgrades[upg.id] = (this.takenUpgrades[upg.id] ?? 0) + 1;
-    this.player.onUpgrade();
+    this.player.onUpgrade(maxHpBefore);
 
     // 销毁天劫奖励 UI
     this.upgradeOverlay?.destroy(true);
@@ -5830,651 +4472,19 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 购买先天灵宝 */
+  /** 购买先天灵宝（见 systems/ShopSystem.ts） */
   private buySpiritTreasure(id: SpiritTreasureId): boolean {
-    const t = SPIRIT_TREASURE_POOL.find(t => t.id === id);
-    if (!t || this.stats.spiritTreasures.includes(id) || this.stats.karma < t.price) return false;
-    this.stats.karma -= t.price;
-    this.stats.spiritTreasures.push(id);
-    this.spiritTreasureEntities.push(new SpiritTreasureEntity(this, this.player.x, this.player.y, id));
-    // 常驻被动（例如不顾破法之责的生命上限）：到手即生效
-    const bonusHp = t.passive?.maxHp ?? 0;
-    if (bonusHp > 0) {
-      this.stats.maxHp += bonusHp;
-      this.player.hp = Math.min(this.stats.maxHp, this.player.hp + bonusHp);
-    }
-    return true;
+    return this.shopSystem.buySpiritTreasure(id);
   }
 
-  /** 熔铸法宝为业 */
-  private meltTreasure(source: 'equip' | 'bag', index: number): number {
-    let t: any;
-    if (source === 'equip') { t = this.stats.equippedTreasures[index]; if (!t) return 0; this.stats.equippedTreasures[index] = null; }
-    else { t = this.stats.treasures[index]; if (!t) return 0; this.stats.treasures.splice(index, 1); }
-    const v = MELT_VALUES[t.grade] ?? 10;
-    this.stats.karma += v;
-    return v;
-  }
-
-  /**
-   * 打开特殊坊市（熔铸灵宝）。
-   *
-   * **残留 UI 的成因**（本次修复）：本方法原先没有任何「已经在弹窗中」的守卫，
-   * 而 `physics.overlap` 的回调在同一帧内可能被触发两次（两个红色坊市重叠站位，
-   * 或暂停在 physics 步进末尾才生效）。于是会叠出两层面板，
-   * 而「离开」只销毁了自己那一层 —— 剩下的一层就是玩家看到的"残留坊市 UI"。
-   * 现在：① 有 `paused / gameOver / upgradeOverlay` 三重守卫；
-   *       ② 面板统一挂到 `this.upgradeOverlay`（与升级三选一共用同一个"有弹窗"标记，
-   *          ESC 暂停、天劫奖励都会正确让路）；③ 关闭时同步销毁，不再延迟 10ms。
-   */
+  /** 打开特殊坊市（见 systems/ShopSystem.ts） */
   private openSpecialShop(shop: Shop): void {
-    if (this.paused || this.gameOver || this.upgradeOverlay) return;
-    shop.opened = true;
-
-    this.pauseForOverlay();
-    this.setHudVisible(false);
-
-    const { cx, cy, w, h } = this.getCameraCenter();
-    const portrait = w < 520;
-    const accent = COLORS.DANGER;
-
-    // ===== 先按内容反算框体高度，再建框 =====
-    // 旧版固定 600 高：宽屏下熔铸区下面空掉近 200px，竖屏则要拉满 740 高才勉强放下，
-    // 而实际内容只有三张灵宝卡 + 一行熔铸格，两边都不合身。
-    const available = SPIRIT_TREASURE_POOL.filter(t => !this.stats.spiritTreasures.includes(t.id));
-    const gap = 10;
-    const tCardH = portrait ? 78 : 100;
-    // 竖屏用「整行横卡」：420 宽下三张 126px 的竖卡会把描述挤成两行省略号
-    const cols = portrait ? 1 : Math.max(1, Math.min(3, available.length || 1));
-    const tRows = available.length === 0 ? 0 : Math.ceil(available.length / cols);
-    const cardsH = tRows === 0 ? 24 : tRows * tCardH + (tRows - 1) * gap;
-
-    const mCols = portrait ? 4 : 8;
-    const meltCount = this.stats.equippedTreasures.filter(Boolean).length + this.stats.treasures.length;
-    const meltRows = meltCount > mCols ? 2 : 1;
-    const meltH = Math.max(56, meltRows * 46 + (meltRows - 1) * 8 + 8);
-    const footerH = portrait ? 62 : 70;
-    // 88 标题带+副标题 / 34 段标到卡 / 22 卡到熔铸段标 / 16 段标到格子 / 6 底距 / 8 页脚上距
-    const wantedH = 88 + 34 + cardsH + 22 + 16 + meltH + 6 + footerH + 8;
-
-    const panel = createShopPanel(this, {
-      cx, cy, w, h,
-      height: wantedH,
-      accent,
-      title: '特殊坊市 · 熔铸灵宝',
-      subtitle: '点击灵宝购买 · 选中法宝后熔铸',
-      currency: `业值 ${this.stats.karma}`,
-      portrait,
-    });
-    this.upgradeOverlay = panel.root;
-
-    const contentW = panel.width - 32;
-    const left = cx - contentW / 2;
-
-    // ===== 先天灵宝 =====
-    panel.add(createSectionTitle(this, left, panel.contentTop + 10, '先天灵宝', COLORS.TEXT_GOLD));
-    const tCardW = portrait ? contentW : (contentW - gap * (cols - 1)) / cols;
-    const tRowY = panel.contentTop + 34 + tCardH / 2;
-    available.forEach((t, i) => {
-      const tx = portrait ? cx : left + tCardW / 2 + (i % cols) * (tCardW + gap);
-      const ty = tRowY + Math.floor(i / cols) * (tCardH + gap);
-      const card = this.createTreasureCard(tx, ty, tCardW, tCardH, t, () => {
-        if (this.stats.karma >= t.price) {
-          this.buySpiritTreasure(t.id);
-          panel.setCurrency(`业值 ${this.stats.karma}`);
-          panel.tip(this, `获得先天灵宝：${t.name}`);
-          card.setSold();
-        } else {
-          panel.tip(this, `业值不足：需要 ${t.price}，当前 ${this.stats.karma}`);
-        }
-      }, portrait);
-      panel.add(card.container);
-    });
-    if (available.length === 0) {
-      panel.add(this.add.text(cx, panel.contentTop + 34 + 12, '本期先天灵宝已售罄', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '12px',
-        color: '#546e7a',
-      }).setOrigin(0.5));
-    }
-
-    // ===== 法宝熔铸 =====
-    const meltTop = panel.contentTop + 34 + cardsH + 22;
-    panel.add(createSectionTitle(this, left, meltTop, '法宝熔铸', COLORS.INFO));
-    const melt = this.createMeltSection(panel, cx, left, contentW, {
-      top: meltTop, portrait, subtitle: '点击灵宝购买 · 选中法宝后熔铸',
-    });
-
-    // ===== 页脚 =====
-    const bw = portrait ? (contentW - 12) / 2 : 200;
-    const gapB = 12;
-    const meltBtn = createShopButton(this, cx - (bw + gapB) / 2, panel.footerY, {
-      label: '熔铸选中', width: bw, color: COLORS.DANGER, primary: true,
-      onClick: () => { melt.meltSelected(); },
-    });
-    panel.add(meltBtn.container);
-
-    let closed = false;
-    const closeShop = (): void => {
-      if (closed) return;
-      closed = true;
-      this.input.keyboard?.off('keydown-ESC', closeShop);
-      this.closeSpecialShop(shop);
-    };
-    const leaveBtn = createShopButton(this, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '✕ 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
-      onClick: closeShop,
-    });
-    panel.add(leaveBtn.container);
-    this.input.keyboard?.on('keydown-ESC', closeShop);
+    this.shopSystem.openSpecialShop(shop);
   }
 
-  /**
-   * 关闭红 / 蓝坊市面板。
-   *
-   * **不销毁坊市**：它按自己的寿命继续挂在场上（红 30 s / 蓝 40 s），
-   * 只挂 `SHOP_REENTER_CD` 秒的再进入冷却 —— 玩家常会先清完身边的怪再回来，
-   * 「离开即没收这次机会」不是代价，是手感事故。
-   */
-  private closeSpecialShop(shop: Shop): void {
-    // 同步销毁：原来延迟 10ms 再 destroy，期间若再次打开就会叠层
-    this.upgradeOverlay?.destroy(true);
-    this.upgradeOverlay = undefined;
-    this.resumeGame();
-    this.setHudVisible(true);
-    // 两层冷却：场景级（跨坊市，防「关掉这座又撞上另一座」）+ 坊市自身（贴着这一座）
-    this.specialShopCooldown = SHOP_REENTER_CD;
-    shop.opened = false;
-    shop.reenterCd = SHOP_REENTER_CD;
-  }
-
-  /**
-   * 打开蓝色坊市：熔铸法宝换业 + 用业值升阶**已获得**的五行法术。
-   *
-   * 与红坊的差别只有「卖什么」：
-   *   · 红坊卖先天灵宝，业值只出不进（除非熔铸）；
-   *   · 蓝坊不卖新东西，只把已有法术往深里做，熔铸与升阶共用同一条业值。
-   * 所以熔铸区直接复用 `createMeltSection`，法术升阶是这里独有的上半区。
-   */
+  /** 打开蓝色坊市（见 systems/ShopSystem.ts） */
   private openBlueShop(shop: Shop): void {
-    if (this.paused || this.gameOver || this.upgradeOverlay) return;
-    shop.opened = true;
-
-    // 玩家可能在看板出现后两秒内就冲进来，先把「现世」提示收掉再铺面板
-    this.clearBlueShopAnnounce();
-    this.pauseForOverlay();
-    this.setHudVisible(false);
-
-    const { cx, cy, w, h } = this.getCameraCenter();
-    const portrait = w < 520;
-    const accent = COLORS.INFO;
-
-    /**
-     * 可升阶法术 = 身上已有 + 反查得到上限 + 还没叠满。
-     * 每次重建都重新取：升到上限后这一行必须立刻消失，不能留在列表里点不动。
-     */
-    const collectUpgradable = (): { spell: SpellDef; upg: Upgrade; stacks: number; cap: number }[] =>
-      this.stats.spells
-        .map(spell => ({
-          spell,
-          upg: findSpellUpgrade(spell.id),
-          stacks: this.stats.spellStacks[spell.id] ?? 1,
-          cap: spellStackCap(spell.id),
-        }))
-        .filter((x): x is { spell: SpellDef; upg: Upgrade; stacks: number; cap: number } =>
-          x.upg !== undefined && x.cap > 0 && x.stacks < x.cap);
-    let upgradable = collectUpgradable();
-
-    // ===== 先按内容反算框体高度 =====
-    const rowH = portrait ? 38 : 34;
-    const mCols = portrait ? 4 : 8;
-    const meltCount = this.stats.equippedTreasures.filter(Boolean).length + this.stats.treasures.length;
-    const meltRows = meltCount > mCols ? 2 : 1;
-    const meltH = Math.max(56, meltRows * 46 + (meltRows - 1) * 8 + 8);
-    const footerH = portrait ? 62 : 70;
-    /**
-     * 168 = 88（标题带 + 副标题）+ 10（段标上距）+ 22（段标到列表）
-     *     + 18（段距）+ 16（段标到格子）+ 6（底距）+ 8（页脚上距）。
-     * 与下面的 layout 一起改动，别只改一边 —— 改错的表现是熔铸格子被页脚压住。
-     */
-    const maxPanelH = h - (portrait ? 16 : 48);
-    const fitRows = Math.max(1, Math.floor((maxPanelH - meltH - footerH - 168) / rowH));
-    // 一屏最多 4 行；再高就只能靠翻页（坊市面板不做滚动，与熔铸区同一套做法）
-    const perPage = Math.max(1, Math.min(4, fitRows));
-    const shownRows = Math.min(perPage, Math.max(1, upgradable.length));
-    const wantedH = meltH + footerH + 168 + shownRows * rowH;
-
-    const panel = createShopPanel(this, {
-      cx, cy, w, h,
-      height: wantedH,
-      accent,
-      title: '自选坊市',
-      subtitle: '熔铸法宝得业 · 业值升阶法术',
-      currency: `业值 ${this.stats.karma}`,
-      portrait,
-    });
-    this.upgradeOverlay = panel.root;
-
-    const contentW = panel.width - 32;
-    const left = cx - contentW / 2;
-    const right = left + contentW;
-
-    // ===== 法术升阶 =====
-    const spellTop = panel.contentTop + 10;
-    panel.add(createSectionTitle(this, left, spellTop, '法术升阶', COLORS.INFO));
-    const listTop = spellTop + 22;
-    const listH = shownRows * rowH;
-    const spellContainer = this.add.container(0, 0);
-    panel.add(spellContainer);
-    let page = 0;
-
-    const rebuildSpells = (): void => {
-      spellContainer.removeAll(true);
-      upgradable = collectUpgradable();
-      const pages = Math.max(1, Math.ceil(upgradable.length / perPage));
-      page = Phaser.Math.Clamp(page, 0, pages - 1);
-
-      if (upgradable.length === 0) {
-        spellContainer.add(this.add.text(cx, listTop + listH / 2, '身上没有可升阶的五行法术', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '12px',
-          color: '#546e7a',
-        }).setOrigin(0.5));
-        return;
-      }
-
-      const items = upgradable.slice(page * perPage, page * perPage + perPage);
-      for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        const y = listTop + rowH / 2 + i * rowH;
-        const cost = spellUpgradeCost(it.stacks);
-        const elemColor = ELEMENT_COLORS[it.spell.element] ?? COLORS.TEXT_DIM;
-        const isEvolve = it.stacks + 1 === 5;
-        const affordable = this.stats.karma >= cost;
-        const chipW = 58;
-        const chipX = right - 8 - chipW;
-
-        const g = this.add.graphics();
-        const paint = (hovered: boolean): void => {
-          g.clear();
-          g.fillStyle(COLORS.BLACK, 0.32);
-          g.fillRoundedRect(left, y - rowH / 2 + 2, contentW, rowH - 4, 8);
-          g.fillStyle(hovered ? COLORS.CARD_HOVER : COLORS.BG_DARK, hovered ? 0.96 : 0.92);
-          g.fillRoundedRect(left, y - rowH / 2, contentW, rowH - 4, 8);
-          // 五行色左条：一眼分清这条是哪个属性的法术
-          g.fillStyle(elemColor, hovered ? 1 : 0.85);
-          g.fillRoundedRect(left + 1, y - rowH / 2 + 5, 3, rowH - 14, 1.5);
-          // 业值徽标：买不起时整块转红，别让玩家点下去才看到提示
-          g.fillStyle(affordable ? COLORS.TEXT_GOLD : COLORS.DANGER, affordable ? 0.16 : 0.12);
-          g.fillRoundedRect(chipX, y - 11, chipW, 22, 11);
-          g.lineStyle(1, affordable ? COLORS.TEXT_GOLD : COLORS.DANGER, affordable ? 0.6 : 0.5);
-          g.strokeRoundedRect(chipX, y - 11, chipW, 22, 11);
-          g.lineStyle(hovered ? 1.8 : 1.2, elemColor, hovered ? 0.9 : 0.42);
-          g.strokeRoundedRect(left, y - rowH / 2, contentW, rowH - 4, 8);
-        };
-        paint(false);
-
-        const name = this.add.text(left + 16, y, it.spell.name, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: portrait ? '13px' : '14px',
-          color: '#ffffff',
-          fontStyle: 'bold',
-        }).setOrigin(0, 0.5);
-        const parts: Phaser.GameObjects.GameObject[] = [g, name];
-        if (isEvolve) {
-          parts.push(this.add.text(left + 16 + name.width + 8, y, '进化', {
-            fontFamily: 'Microsoft YaHei, sans-serif',
-            fontSize: '10px',
-            color: '#b388ff',
-            fontStyle: 'bold',
-          }).setOrigin(0, 0.5));
-        }
-        parts.push(this.add.text(chipX - 10, y, `Lv.${it.stacks}/${it.cap}`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '11px',
-          color: '#90a4ae',
-        }).setOrigin(1, 0.5));
-        parts.push(this.add.text(chipX + chipW / 2, y, `${cost} 业`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '12px',
-          color: affordable ? '#ffd54f' : '#ff8a80',
-          fontStyle: 'bold',
-        }).setOrigin(0.5));
-
-        const hit = this.add.rectangle(left + contentW / 2, y, contentW, rowH - 4, COLORS.BLACK, 0)
-          .setInteractive({ useHandCursor: true });
-        hit.on('pointerover', () => paint(true));
-        hit.on('pointerout', () => paint(false));
-        hit.on('pointerdown', () => {
-          // 以**点击当下**的层数计价：同一帧里连点两次也不会按旧价多买一层
-          const before = this.stats.spellStacks[it.spell.id] ?? 1;
-          const price = spellUpgradeCost(before);
-          if (this.stats.karma < price) {
-            panel.tip(this, `业值不足：需要 ${price}，当前 ${this.stats.karma}`);
-            return;
-          }
-          this.stats.karma -= price;
-          applyUpgrade(this.stats, it.upg);
-          // 与普通坊市 / 升级三选一共用同一套计数：商店池按 takenUpgrades 过滤，
-          // 不同步的话蓝坊升满的法术还会在普通坊市里按「未满」再出现一次
-          this.takenUpgrades[it.upg.id] = (this.takenUpgrades[it.upg.id] ?? 0) + 1;
-          panel.setCurrency(`业值 ${this.stats.karma}`);
-          panel.tip(this, `${it.spell.name} 升至 Lv.${before + 1}${before + 1 === 5 ? ' · 进化' : ''}`);
-          rebuildSpells();
-        });
-        parts.push(hit);
-        spellContainer.add(parts);
-      }
-
-      if (pages > 1) {
-        spellContainer.add(createPager(this, right, spellTop, page, pages,
-          () => { page--; rebuildSpells(); },
-          () => { page++; rebuildSpells(); }));
-      }
-    };
-    rebuildSpells();
-
-    // ===== 法宝熔铸（与红坊同一份实现）=====
-    const meltTop = listTop + listH + 18;
-    panel.add(createSectionTitle(this, left, meltTop, '法宝熔铸', COLORS.INFO));
-    const melt = this.createMeltSection(panel, cx, left, contentW, {
-      top: meltTop, portrait, subtitle: '选中法宝后点页脚熔铸',
-    });
-
-    // ===== 页脚 =====
-    const bw = portrait ? (contentW - 12) / 2 : 200;
-    const gapB = 12;
-    const meltBtn = createShopButton(this, cx - (bw + gapB) / 2, panel.footerY, {
-      label: '熔铸选中', width: bw, color: COLORS.TEXT_GOLD, primary: true,
-      onClick: () => { melt.meltSelected(); },
-    });
-    panel.add(meltBtn.container);
-
-    let closed = false;
-    const closeShop = (): void => {
-      if (closed) return;
-      closed = true;
-      this.input.keyboard?.off('keydown-ESC', closeShop);
-      this.closeSpecialShop(shop);
-    };
-    const leaveBtn = createShopButton(this, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '✕ 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
-      onClick: closeShop,
-    });
-    panel.add(leaveBtn.container);
-    this.input.keyboard?.on('keydown-ESC', closeShop);
-  }
-
-  /**
-   * 法宝熔铸区（红色坊市与蓝色坊市共用）。
-   *
-   * 抽出来的理由：两处面板的网格、翻页、选中态与熔铸提示完全一致，
-   * 各写一份必然分叉 —— 红坊「翻页后才看得见后面的法宝」这个修复，
-   * 蓝坊再抄一遍就等于把这个 bug 也抄一遍。
-   *
-   * 宿主只给出段标位置与默认副标题；选中态 / 页码 / 重绘都在内部，
-   * 对外只暴露「重绘」与「熔铸选中」两个动作。
-   */
-  private createMeltSection(
-    panel: ShopPanelHandle, cx: number, left: number, contentW: number,
-    cfg: { top: number; portrait: boolean; subtitle: string },
-  ): { refresh(): void; meltSelected(): boolean } {
-    const { top: meltTop, portrait, subtitle } = cfg;
-    const mCols = portrait ? 4 : 8;
-    const container = this.add.container(0, 0);
-    panel.add(container);
-    const areaTop = meltTop + 16;
-    const areaH = Math.max(50, panel.contentBottom - areaTop - 6);
-    let selSrc: 'equip' | 'bag' | null = null;
-    let selIdx = -1;
-    /** 当前页：超出一屏的法宝按页切，旧实现会把它们藏起来 */
-    let page = 0;
-    let selRepaint: ((on: boolean) => void) | null = null;
-
-    const refresh = (): void => {
-      container.removeAll(true);
-      selSrc = null; selIdx = -1; selRepaint = null;
-      // 重绘即代表「没有选中项」（翻页 / 熔铸后都会重置），副标题同步回落，
-      // 否则翻页后还会停在「已选中：XXX」
-      panel.setSubtitle(subtitle);
-      const allT: { treasure: any; source: 'equip' | 'bag'; index: number }[] = [];
-      for (let i = 0; i < this.stats.equippedTreasures.length; i++) {
-        if (this.stats.equippedTreasures[i]) {
-          allT.push({ treasure: this.stats.equippedTreasures[i], source: 'equip', index: i });
-        }
-      }
-      for (let i = 0; i < this.stats.treasures.length; i++) {
-        allT.push({ treasure: this.stats.treasures[i], source: 'bag', index: i });
-      }
-      if (allT.length === 0) {
-        container.add(this.add.text(cx, areaTop + areaH / 2, '暂无可熔铸的法宝', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '12px',
-          color: '#546e7a',
-        }).setOrigin(0.5));
-        return;
-      }
-      // 单元格尺寸按可用区域算，竖屏 4 列、横屏 8 列，最多两行；超出部分翻页
-      const mGap = 8;
-      const cellW = Math.min(84, (contentW - mGap * (mCols - 1)) / mCols);
-      const rows = Math.max(1, Math.min(2, Math.floor(areaH / 52)));
-      const cellH = Math.min(46, (areaH - mGap * (rows - 1)) / rows);
-      const perPage = Math.max(1, mCols * rows);
-      const pageCount = Math.max(1, Math.ceil(allT.length / perPage));
-      page = Phaser.Math.Clamp(page, 0, pageCount - 1);
-      const pageStart = page * perPage;
-      const pageItems = allT.slice(pageStart, pageStart + perPage);
-      for (let i = 0; i < pageItems.length; i++) {
-        const t = pageItems[i];
-        const mv = MELT_VALUES[t.treasure.grade] ?? 10;
-        const gc = GRADE_COLORS[t.treasure.grade as keyof typeof GRADE_COLORS];
-        const mx = left + cellW / 2 + (i % mCols) * (cellW + mGap);
-        const my = areaTop + cellH / 2 + Math.floor(i / mCols) * (cellH + mGap);
-
-        const g = this.add.graphics();
-        const paint = (on: boolean): void => {
-          g.clear();
-          g.fillStyle(COLORS.BLACK, 0.35);
-          g.fillRoundedRect(mx - cellW / 2, my - cellH / 2 + 2, cellW, cellH, 7);
-          g.fillStyle(on ? COLORS.CARD_HOVER : COLORS.BG_DARK, on ? 0.95 : 0.92);
-          g.fillRoundedRect(mx - cellW / 2, my - cellH / 2, cellW, cellH, 7);
-          g.fillStyle(gc, on ? 1 : 0.7);
-          g.fillRoundedRect(mx - cellW / 2 + 1, my - cellH / 2 + 5, 3, cellH - 10, 1.5);
-          g.lineStyle(on ? 2.2 : 1.3, on ? COLORS.WHITE : gc, on ? 1 : 0.55);
-          g.strokeRoundedRect(mx - cellW / 2, my - cellH / 2, cellW, cellH, 7);
-        };
-        paint(false);
-        const name = this.add.text(mx, my - cellH * 0.14, t.treasure.name.slice(0, 4), {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '10px',
-          color: '#ffffff',
-        }).setOrigin(0.5);
-        const val = this.add.text(mx, my + cellH * 0.26, `${mv}业`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: '9px',
-          color: '#ffd54f',
-        }).setOrigin(0.5);
-        const hit = this.add.rectangle(mx, my, cellW, cellH, COLORS.BLACK, 0)
-          .setInteractive({ useHandCursor: true });
-        hit.on('pointerdown', () => {
-          if (selRepaint) selRepaint(false);
-          selSrc = t.source; selIdx = t.index; selRepaint = paint;
-          paint(true);
-          panel.setSubtitle(`已选中：${t.treasure.name}（熔铸得 ${mv} 业）`);
-        });
-        container.add([g, name, val, hit]);
-      }
-
-      // ---- 分页器（只有装不下时才出现；与段标同一行，不额外吃高度）----
-      if (pageCount > 1) {
-        container.add(createPager(this, left + contentW, meltTop, page, pageCount,
-          () => { page--; refresh(); },
-          () => { page++; refresh(); }));
-      }
-    };
-    refresh();
-
-    return {
-      refresh,
-      meltSelected: (): boolean => {
-        if (!selSrc || selIdx < 0) { panel.tip(this, '请先选择要熔铸的法宝'); return false; }
-        const v = this.meltTreasure(selSrc, selIdx);
-        if (v <= 0) { panel.tip(this, '熔铸失败'); return false; }
-        panel.setCurrency(`业值 ${this.stats.karma}`);
-        panel.setSubtitle(subtitle);
-        panel.tip(this, `熔铸成功，获得 ${v} 业`);
-        refresh();
-        return true;
-      },
-    };
-  }
-
-  /**
-   * 先天灵宝商品卡（特殊坊市上区）。
-   * 竖屏下每张只有 118px 宽，所以采用「图标 → 名称 → 价格 → 两行描述」的纵向排布，
-   * 描述按卡宽折行后只取两行，超出用省略号，避免像旧版那样直接截断成 6 个字。
-   */
-  private createTreasureCard(
-    x: number, y: number, w: number, h: number,
-    t: { id: string; name: string; desc: string; price: number },
-    onBuy: () => void,
-    row = false,
-  ): { container: Phaser.GameObjects.Container; setSold: () => void } {
-    const accent = COLORS.DANGER;
-    const g = this.add.graphics();
-    let hovered = false;
-    const paint = (): void => {
-      g.clear();
-      g.fillStyle(COLORS.BLACK, 0.35);
-      g.fillRoundedRect(-w / 2, -h / 2 + 3, w, h, 9);
-      g.fillStyle(hovered ? COLORS.CARD_HOVER : COLORS.CARD_BG, hovered ? 0.95 : 0.92);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h, 9);
-      g.fillStyle(COLORS.WHITE, 0.05);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h * 0.42, 9);
-      g.fillStyle(COLORS.TEXT_GOLD, 0.9);
-      if (row) {
-        // 行卡：金色品阶条竖着贴左端，和普通坊市的行卡同一套语言
-        g.fillRoundedRect(-w / 2 + 1, -h / 2 + 6, 4, h - 12, 2);
-      } else {
-        g.fillRoundedRect(-w / 2 + 8, -h / 2 + 3, w - 16, 3, 1.5);
-      }
-      g.lineStyle(hovered ? 2 : 1.4, accent, hovered ? 1 : 0.6);
-      g.strokeRoundedRect(-w / 2, -h / 2, w, h, 9);
-    };
-    paint();
-
-    if (row) {
-      // ===== 竖屏行卡：图标在左、名称+价格一行、描述占满剩余宽度 =====
-      const iconX = -w / 2 + 32;
-      const iconR = 17;
-      const tray = this.add.graphics();
-      tray.fillStyle(COLORS.BLACK, 0.4);
-      tray.fillCircle(iconX, 0, iconR + 3);
-      tray.fillStyle(COLORS.TEXT_GOLD, 0.12);
-      tray.fillCircle(iconX, 0, iconR + 1);
-      tray.lineStyle(1.6, COLORS.TEXT_GOLD, 0.55);
-      tray.strokeCircle(iconX, 0, iconR + 1);
-
-      const textLeft = iconX + iconR + 12;
-      const name = this.add.text(textLeft, -h / 2 + 21, t.name, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '14px',
-        color: '#ffffff',
-        fontStyle: 'bold',
-      }).setOrigin(0, 0.5);
-      const price = this.add.text(w / 2 - 14, -h / 2 + 21, `${t.price} 业`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '12px',
-        color: '#ffd54f',
-        fontStyle: 'bold',
-      }).setOrigin(1, 0.5);
-      const descCols = Math.max(8, Math.floor((w / 2 - 14 - textLeft) / 11));
-      const lines = wrapByChars(t.desc, descCols).split('\n');
-      const desc = this.add.text(textLeft, -h / 2 + 36, lines.slice(0, 2).join('\n') + (lines.length > 2 ? '…' : ''), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '11px',
-        color: '#90a4ae',
-        lineSpacing: 2,
-      }).setOrigin(0, 0);
-
-      const icon = this.add.image(iconX, 0, spiritTreasureIconTexture(this, t.id as SpiritTreasureId))
-        .setDisplaySize(30, 30);
-      const hit = this.add.rectangle(0, 0, w, h, COLORS.BLACK, 0).setInteractive({ useHandCursor: true });
-      hit.on('pointerover', () => { hovered = true; paint(); });
-      hit.on('pointerout', () => { hovered = false; paint(); });
-      hit.on('pointerdown', onBuy);
-
-      const c = this.add.container(x, y, [g, tray, icon, name, price, desc, hit]);
-      c.setDepth(UI_DEPTH.OVERLAY_2);
-      c.setSize(w, h);
-      return {
-        container: c,
-        setSold: () => {
-          hovered = false;
-          hit.disableInteractive();
-          price.setText('已获得').setColor('#66bb6a');
-          c.setAlpha(0.45);
-        },
-      };
-    }
-
-    const icon = this.add.image(0, -h / 2 + 16, spiritTreasureIconTexture(this, t.id as SpiritTreasureId))
-      .setDisplaySize(24, 24);
-    const name = this.add.text(0, -h / 2 + 33, t.name, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '12px',
-      color: '#ffffff',
-      fontStyle: 'bold',
-    }).setOrigin(0.5);
-    const price = this.add.text(0, -h / 2 + 50, `${t.price} 业`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '11px',
-      color: '#ffd54f',
-      fontStyle: 'bold',
-    }).setOrigin(0.5);
-    const descCols = Math.max(5, Math.floor((w - 14) / 9.5));
-    const descLines = wrapByChars(t.desc, descCols).split('\n');
-    const desc = this.add.text(0, h / 2 - 22, descLines.slice(0, 2).join('\n') + (descLines.length > 2 ? '…' : ''), {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '9px',
-      color: '#90a4ae',
-      align: 'center',
-      lineSpacing: 2,
-    }).setOrigin(0.5);
-
-    const hit = this.add.rectangle(0, 0, w, h, COLORS.BLACK, 0).setInteractive({ useHandCursor: true });
-    hit.on('pointerover', () => { hovered = true; paint(); });
-    hit.on('pointerout', () => { hovered = false; paint(); });
-    hit.on('pointerdown', onBuy);
-
-    const c = this.add.container(x, y, [g, icon, name, price, desc, hit]);
-    c.setDepth(UI_DEPTH.OVERLAY_2);
-    c.setSize(w, h);
-
-    return {
-      container: c,
-      // 已购卡：整卡压暗 + 撤掉点击区域（容器本身不可交互，真正吃点击的是 hit 矩形）
-      setSold: () => {
-        hovered = false;
-        hit.disableInteractive();
-        price.setText('已获得').setColor('#66bb6a');
-        c.setAlpha(0.45);
-      },
-    };
-  }
-
-  /** 计算三选一卡片尺寸（适配移动端竖屏） */
-  private calcCardSize(): { cardW: number; cardH: number; gap: number } {
-    const screenW = viewW(this);
-    if (screenW < 500) {
-      // 移动端竖屏：小卡片
-      return { cardW: Math.min(150, screenW * 0.28), cardH: 220, gap: 12 };
-    } else if (screenW < 800) {
-      // 移动端横屏/小平板
-      return { cardW: 180, cardH: 260, gap: 16 };
-    }
-    // 桌面
-    return { cardW: 220, cardH: 300, gap: 30 };
+    this.shopSystem.openBlueShop(shop);
   }
 
   /** 收集灵石 */
@@ -6501,6 +4511,10 @@ export class GameScene extends Phaser.Scene {
     if (this.level > levelBefore) this.playLevelUpFx(levelBefore, this.level);
     // 等级影响基础输出（放电 / 磁场领域），见 systems/PlayerGrowth.ts
     this.player.level = this.level;
+    // 境界成长：每涨一级 +15 生命 / +0.5 防御 / +1 伤害 / +10 拾取范围。
+    // 连升多级时逐级结算（血量按每级各补一次），与单级升级的口径完全一致。
+    // 注意：拿卡 / 买法术 / 神使馈赠**不走这里**，只调 player.onUpgrade() 做血量同步。
+    for (let lv = levelBefore; lv < this.level; lv++) this.player.onLevelUp();
     if (this.pendingLevelUps > 0 && !this.paused) {
       this.showUpgradeChoices();
     }
@@ -6547,143 +4561,14 @@ export class GameScene extends Phaser.Scene {
       onComplete: () => txt.destroy(),
     });
   }
-
-  /** 显示升级三选一 */
+  /** 显示升级三选一（见 systems/LevelUpSystem.ts） */
   private showUpgradeChoices(): void {
-    // 确保旧 overlay 被销毁
-    this.upgradeOverlay?.destroy(true);
-    this.upgradeOverlay = undefined;
-
-    this.pauseForOverlay();
-    // 竖屏三张卡会排到「缓钟」按钮与天劫倒计时下面：整层 HUD 先收起来，
-    // 三选一期间不需要血条/道具入口（与坊市弹窗同一套处理）
-    this.setHudVisible(false);
-
-    const initialChoices = rollUpgrades(this.takenUpgrades, 3);
-    if (initialChoices.length === 0) {
-      // 没有可选升级，直接恢复
-      this.pendingLevelUps--;
-      this.resumeGame();
-      this.setHudVisible(true);
-      if (this.pendingLevelUps > 0) this.showUpgradeChoices();
-      return;
-    }
-
-    const { cx, cy, w, h } = this.getCameraCenter();
-
-    // 整块（标题 + 副标题 + 三张卡 + 免费刷新）垂直居中；旧版用 h*0.32 定位，
-    // 竖屏 800 高时卡片下方会空掉两百多 px，HUD 收起来之后尤其明显。
-    const { cardW, cardH, gap } = this.calcCardSize();
-    // 卡下再给「每次升级一次」的免费刷新按钮留 52px。
-    const blockH = 36 + 44 + 52 + cardH + 52;
-    const blockTop = cy - blockH / 2;
-
-    // 半透明遮罩（覆盖相机视野）
-    const mask = this.add.rectangle(cx, cy, w, h, COLORS.BLACK, 0.7);
-
-    // 标题
-    const title = this.add.text(cx, blockTop + 18, `境界突破 · 筑基 ${this.level} 层`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '36px',
-      color: COLOR_STR.GOLD,
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
-
-    const subtitle = this.add.text(cx, blockTop + 62, '三选其一，凝练磁场之道', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '16px',
-      color: COLOR_STR.DIM,
-    }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
-
-    // 三张卡（自适应尺寸）
-    const totalW = cardW * 3 + gap * 2;
-    const startX = cx - totalW / 2 + cardW / 2;
-    const cardY = blockTop + 132 + cardH / 2;
-    const cards: UpgradeChoice[] = [];
-    let freeRefreshAvailable = true;
-
-    const bindCardClick = (choice: UpgradeChoice): void => {
-      choice.card.on('pointerdown', () => {
-        this.confirmUpgradeCard(choice.card, () => this.selectUpgrade(choice.upgrade));
-      });
-    };
-    const rebuildCards = (upgrades: Upgrade[]): void => {
-      for (const old of cards) old.card.destroy(true);
-      cards.length = 0;
-      upgrades.forEach((upg, i) => {
-        const x = startX + i * (cardW + gap);
-        const card = this.createUpgradeCard(x, cardY, cardW, cardH, upg, i);
-        card.setDepth(UI_DEPTH.OVERLAY_2);
-        const choice: UpgradeChoice = { upgrade: upg, card };
-        cards.push(choice);
-        this.upgradeOverlay?.add(card);
-        bindCardClick(choice);
-      });
-    };
-
-    // 每次升级只给一次免费刷新：用掉后按钮直接消失，不叠加到下一轮奖励。
-    const refreshBtn = createShopButton(this, cx, blockTop + 132 + cardH + 26, {
-      label: '↻ 免费刷新 (1)',
-      width: Math.min(220, w - 40),
-      color: COLORS.INFO,
-      primary: true,
-      fontSize: w < 500 ? 14 : 16,
-      onClick: () => {
-        if (!freeRefreshAvailable || !this.upgradeOverlay) return;
-        const next = rollUpgrades(this.takenUpgrades, initialChoices.length);
-        if (next.length === 0) return;
-        freeRefreshAvailable = false;
-        rebuildCards(next);
-        this.tweens.add({
-          targets: refreshBtn.container,
-          alpha: 0,
-          duration: 180,
-          onComplete: () => refreshBtn.container.destroy(true),
-        });
-      },
-    });
-
-    this.upgradeOverlay = this.add.container(0, 0, [mask, title, subtitle, refreshBtn.container]);
-    this.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
-    rebuildCards(initialChoices);
+    this.levelUp.showUpgradeChoices();
   }
 
-  /** 创建升级卡（竖版；竖屏坊市改用横版行卡，见 openShop） */
-  private createUpgradeCard(
-    x: number, y: number, w: number, h: number, upg: Upgrade, index = 0,
-  ): Phaser.GameObjects.Container {
-    return buildUpgradeCard(this, {
-      x, y, w, h, upg, index,
-      taken: this.takenUpgrades[upg.id] ?? 0,
-      depth: UI_DEPTH.OVERLAY_2,
-    });
-  }
-
-  /** 选中卡片：先播 200ms 放大 + 白光扫过，再结算 */
-  private confirmUpgradeCard(card: Phaser.GameObjects.Container, onConfirm: () => void): void {
-    playCardConfirm(this, card, onConfirm);
-  }
-
-  /** 选择升级 */
+  /** 选择升级（见 systems/LevelUpSystem.ts） */
   private selectUpgrade(upg: Upgrade): void {
-    applyUpgrade(this.stats, upg);
-    this.takenUpgrades[upg.id] = (this.takenUpgrades[upg.id] ?? 0) + 1;
-    this.player.onUpgrade();
-
-    // 销毁升级 UI
-    this.upgradeOverlay?.destroy(true);
-    this.upgradeOverlay = undefined;
-    this.pendingLevelUps--;
-
-    if (this.pendingLevelUps > 0) {
-      // 继续下一个升级
-      this.showUpgradeChoices();
-    } else {
-      this.resumeGame();
-      this.setHudVisible(true);
-    }
+    this.levelUp.selectUpgrade(upg);
   }
 
   /** 获取玩家当前 debuff 列表 */
@@ -7083,407 +4968,34 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: text, alpha: 1, duration: 400, yoyo: true, hold: 1200, onComplete: () => text.destroy() });
   }
 
-  /**
-   * 显示坊市指引箭头。
-   *
-   * 只登记一条「指向哪个坊市」的记录，位置与朝向由 updateShopArrows 每帧重算：
-   *   · 落点恒定在玩家身后 → 玩家与坊市之间的连线方向 180px 处；
-   *   · 玩家移动 / 坊市在另一侧时，箭头自动绕到正确的一侧并重新指向。
-   * 旧实现把坐标算死再闪 5 秒，玩家一走箭头就留在原地 —— 这是本次要修的核心。
-   */
+  /** 显示坊市指引箭头（见 systems/ShopSystem.ts） */
   private showShopArrow(shopX: number, shopY: number, color: number): void {
-    this.shopArrows.push({
-      handle: createShopArrow(this, color),
-      shopX, shopY, color,
-      life: SHOP_ARROW_SECONDS,
-      t: 0,
-    });
+    this.shopSystem.showShopArrow(shopX, shopY, color);
   }
 
-  /**
-   * 撤掉指向某个坐标的箭头（坊市被买走时立即用，省掉一帧延迟）。
-   * 容差 8px：同一位置不会有两个坊市，不必更精细。
-   * 其它消失路径（过期 / 红色坊市打开后淡出）由 `updateShopArrows` 的目标校验兜底。
-   */
-  private clearShopArrowAt(x: number, y: number): void {
-    for (let i = this.shopArrows.length - 1; i >= 0; i--) {
-      const a = this.shopArrows[i];
-      if (Math.hypot(a.shopX - x, a.shopY - y) < 8) {
-        a.handle.destroy();
-        this.shopArrows.splice(i, 1);
-      }
-    }
-  }
-
-  /**
-   * 坊市箭头每帧推进：先校验目标还在 → 重算落点 → 重绘 → 到点销毁。
-   *
-   * 用 dt 而不是 delayedCall：暂停 / 掉帧时箭头的存活时间与游戏内时间一致，
-   * 不会出现"暂停回来箭头已经过期"（与火行符箓同一套约定）。
-   *
-   * 目标校验是**唯一**的消失收口：红色坊市打开后 life 被压到 0.45s 淡出、
-   * 坊市自然过期、used 被买走后销毁，都会让 group 里不再有这个坐标的活坊市，
-   * 箭头随之在**同一帧**撤掉（坊市 s.update(dt) 在 update 里先于本方法执行）。
-   * 不在每个销毁点各补一次 clearShopArrowAt，避免漏掉某条路径又指着空地闪 15 秒。
-   */
-  private updateShopArrows(dt: number): void {
-    if (this.shopArrows.length === 0) return;
-    const shops = this.shops.getChildren() as Shop[];
-    for (let i = this.shopArrows.length - 1; i >= 0; i--) {
-      const a = this.shopArrows[i];
-      let targetAlive = false;
-      for (const s of shops) {
-        if (!s.active) continue;
-        // 与 clearShopArrowAt 同容差：同一位置不会有两个坊市
-        if (Math.hypot(s.x - a.shopX, s.y - a.shopY) < 8) { targetAlive = true; break; }
-      }
-      if (!targetAlive) {
-        a.handle.destroy();
-        this.shopArrows.splice(i, 1);
-        continue;
-      }
-      a.life -= dt;
-      if (a.life <= 0) {
-        a.handle.destroy();
-        this.shopArrows.splice(i, 1);
-        continue;
-      }
-      a.t += dt;
-      this.updateShopArrowTransform(a);
-    }
-  }
-
-  /** 只更新箭头的 transform（纹理已烘焙，不再每帧 clear 重绘） */
-  private updateShopArrowTransform(a: ShopArrow): void {
-    const dx = a.shopX - this.player.x;
-    const dy = a.shopY - this.player.y;
-    const dist = Math.hypot(dx, dy);
-    // 已经站在坊市判定圈里：透明度归零（不再指方向）
-    if (dist < 70) {
-      a.handle.root.setAlpha(0);
-      return;
-    }
-    const ang = Math.atan2(dy, dx);
-    // 固定 180；坊市更近时收在两者之间，避免"指过头"
-    const r = Math.min(SHOP_ARROW_RADIUS, dist - 50);
-    const fade = a.life < SHOP_ARROW_FADE ? a.life / SHOP_ARROW_FADE : 1;
-    // 呼吸而非硬闪：0.78~1.0 之间正弦脉动，约 1.15Hz
-    const pulse = 0.78 + 0.22 * Math.sin(a.t * 7.2);
-    a.handle.update(this.player.x, this.player.y, ang, r, dist, fade * pulse, a.t);
-  }
-
-  /**
-   * 在指定位置旁边开一个普通坊市（红色坊市专属位不留空）。
-   *
-   * 横向错开 SHOP_PAIR_GAP；靠世界右边界放不下就翻到左边，
-   * 两端都被夹取时取「离红坊市更远」的那一侧，保证两个判定圈不重叠。
-   */
+  /** 在指定位置旁边开一个普通坊市（见 systems/ShopSystem.ts） */
   private spawnShopBeside(x: number, y: number): void {
-    const clampX = (v: number): number => Phaser.Math.Clamp(v, 80, WORLD_W - 80);
-    const right = clampX(x + SHOP_PAIR_GAP);
-    const left = clampX(x - SHOP_PAIR_GAP);
-    const px = Math.abs(right - x) >= Math.abs(left - x) ? right : left;
-    const py = Phaser.Math.Clamp(y, 80, WORLD_H - 80);
-    this.shops.add(new Shop(this, px, py));
-    // 不再单独给普通坊市画箭头：两个坊市只差 130px，两支箭头会叠在同一方向显得像 bug，
-    // 红色箭头指过去就能同时看到它们。
+    this.shopSystem.spawnShopBeside(x, y);
   }
 
-  /** 生成商店（随机地点，距玩家适中） */
+  /** 更新坊市指引箭头（见 systems/ShopSystem.ts） */
+  private updateShopArrows(dt: number): void {
+    this.shopSystem.updateShopArrows(dt);
+  }
+
+  /** 生成商店（见 systems/ShopSystem.ts） */
   private spawnShop(): void {
-    // 在玩家周围 400 像素左右生成（350~450）：比原先 300~600 更集中，
-    // 避免坊市刷在视野外导致玩家来回空跑。
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 350 + Math.random() * 100;
-    let x = this.player.x + Math.cos(angle) * dist;
-    let y = this.player.y + Math.sin(angle) * dist;
-    x = Phaser.Math.Clamp(x, 80, WORLD_W - 80);
-    y = Phaser.Math.Clamp(y, 80, WORLD_H - 80);
-    const shop = new Shop(this, x, y);
-    this.shops.add(shop);
-    // 金色闪烁箭头指示方向
-    this.showShopArrow(x, y, COLORS.TEXT_GOLD);
-
-    // 商店出现提示（用相机中心）
-    const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy - 100, '坊市现世', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '24px',
-      color: '#ffd54f',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.tweens.add({
-      targets: text,
-      alpha: 1,
-      duration: 300,
-      yoyo: true,
-      hold: 1200,
-      onComplete: () => text.destroy(),
-    });
+    this.shopSystem.spawnShop();
   }
 
-  /**
-   * 生成蓝色坊市：玩家周围 300 像素内，蓝色箭头指引。
-   *
-   * 不合并进 `spawnShop`：两者的距离策略（300 内 vs 300~600）、时长与提示文案都不同，
-   * 合在一起后每个分支都要再判一次「这次是哪一种」。
-   */
+  /** 生成蓝色商店（见 systems/ShopSystem.ts） */
   private spawnBlueShop(): void {
-    const angle = Math.random() * Math.PI * 2;
-    // 240~300：落在「300 范围附近」，又不至于贴脸出生直接触发
-    const dist = BLUE_SHOP_SPAWN_RADIUS * (0.8 + Math.random() * 0.2);
-    const x = Phaser.Math.Clamp(this.player.x + Math.cos(angle) * dist, 80, WORLD_W - 80);
-    const y = Phaser.Math.Clamp(this.player.y + Math.sin(angle) * dist, 80, WORLD_H - 80);
-    this.shops.add(new Shop(this, x, y, false, true));
-    this.showShopArrow(x, y, COLORS.SHOP_BLUE);
-
-    const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy - 100, '自选坊市现世', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '24px',
-      color: '#4fc3f7',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const sub = this.add.text(cx, cy - 72, '熔铸法宝得业 · 业值升阶法术', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '14px',
-      color: '#b3e5fc',
-      stroke: '#000',
-      strokeThickness: 3,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.blueShopAnnounce = [text, sub];
-    this.tweens.add({
-      targets: [text, sub],
-      alpha: 1,
-      duration: 300,
-      yoyo: true,
-      hold: 1400,
-      onComplete: () => {
-        text.destroy();
-        sub.destroy();
-        if (this.blueShopAnnounce[0] === text) this.blueShopAnnounce = [];
-      },
-    });
+    this.shopSystem.spawnBlueShop();
   }
 
-  /**
-   * 收掉「自选坊市现世」提示。
-   *
-   * 提示在 ANNOUNCE(150) 层，坊市面板在 OVERLAY(100)：玩家在提示淡出前走进坊市时，
-   * 字会压在面板标题上。打开面板时先杀补间再销毁，避免补间继续操作已销毁对象。
-   */
-  private clearBlueShopAnnounce(): void {
-    if (this.blueShopAnnounce.length === 0) return;
-    this.tweens.killTweensOf(this.blueShopAnnounce);
-    for (const t of this.blueShopAnnounce) t.destroy();
-    this.blueShopAnnounce = [];
-  }
-
-  /**
-   * 记录一次「在普通坊市消费」。
-   *
-   * 每次消费把后续坊市的刷新间隔 +1 秒，并把**当前**倒计时也推后 1 秒，
-   * 让惩罚当场兑现（否则要等下一轮重置才生效，玩家感知不到因果）。
-   * 累计值封顶 SHOP_SPAWN_INTERVAL_MAX - SHOP_SPAWN_INTERVAL。
-   */
-  private addShopIntervalPenalty(): void {
-    const cap = SHOP_SPAWN_INTERVAL_MAX - SHOP_SPAWN_INTERVAL;
-    if (this.shopIntervalBonus >= cap) return;
-    this.shopIntervalBonus = Math.min(cap, this.shopIntervalBonus + SHOP_BUY_INTERVAL_PENALTY);
-    this.shopTimer += SHOP_BUY_INTERVAL_PENALTY;
-  }
-
-  /**
-   * 打开坊市（普通：两个五行法术 + 一个普通法术三选一）。
-   * 竖屏改成「三条横向商品行」：420px 宽下三张竖卡每张只剩 117px，
-   * 名称要折行、描述挤到卡外，而横版行卡能把整行宽度让给文字。
-   */
+  /** 打开商店（见 systems/ShopSystem.ts） */
   private openShop(shop: Shop): void {
-    if (this.paused || this.gameOver || this.upgradeOverlay) return;
-    if (this.shopTipCooldown > 0) return;
-
-    const { cx, cy, w, h } = this.getCameraCenter();
-    const portrait = w < 520;
-
-    if (this.coin < this.shopCost) {
-      this.shopTipCooldown = 3;
-      const tip = this.add.text(cx, cy, `${COIN_NAME}不足！需要 ${this.shopCost}，当前 ${this.coin}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '20px',
-        color: '#ff5252',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      this.tweens.add({ targets: tip, alpha: 1, duration: 200, yoyo: true, hold: 1200, onComplete: () => tip.destroy() });
-      return;
-    }
-
-    this.pauseForOverlay();
-    this.setHudVisible(false);
-
-    // 竖屏：1 列 × 3 行横版行卡；横屏：3 列竖版卡。
-    // 先按卡片算面板高度，让框体紧贴内容 —— 固定 600 高会在 720p 上顶到 HUD 血条。
-    const gap = portrait ? 12 : 16;
-    // 竖屏行高随屏高浮动：800 高的手机上 100px 的行只占屏幕三分之一，上下各空一百多 px，
-    // 看着像"没铺满"；按可用高度反算并夹在 92~124，小屏不至于挤、大屏不至于飘。
-    const cardH = portrait
-      ? Math.round(Math.min(124, Math.max(92, (h - 292) / 3)))
-      : Math.min(300, h - 300);
-    const rowsH = portrait ? cardH * 3 + gap * 2 : cardH;
-    const panel = createShopPanel(this, {
-      cx, cy, w, h,
-      height: 88 + rowsH + 26 + (portrait ? 62 : 70),
-      accent: COLORS.TEXT_GOLD,
-      title: '坊　市',
-      subtitle: `每件商品消耗 ${this.shopCost} ${COIN_NAME}`,
-      currency: `${COIN_NAME} ${this.coin}`,
-      portrait,
-    });
-    this.upgradeOverlay = panel.root;
-
-    const contentW = panel.width - 32;
-    const contentH = panel.contentBottom - panel.contentTop;
-    const cardW = portrait ? contentW : Math.min(224, (contentW - 32) / 3);
-    // 竖屏三行整体垂直居中（原来贴顶排会留一大片空）
-    const rowsTop = panel.contentTop + Math.max(0, (contentH - rowsH) / 2);
-
-    const cards: UpgradeChoice[] = [];
-
-    const rollChoices = (): Upgrade[] => {
-      const shopAvailable = SHOP_SPELL_POOL.filter(u => (this.takenUpgrades[u.id] ?? 0) < u.maxStacks);
-      const normalSpellPool = UPGRADE_POOL.filter(u => {
-        if (!u.effect.unlockSpell) return false;
-        return (this.takenUpgrades[u.id] ?? 0) < u.maxStacks;
-      });
-      return [
-        ...[...shopAvailable].sort(() => Math.random() - 0.5).slice(0, 2),
-        ...[...normalSpellPool].sort(() => Math.random() - 0.5).slice(0, 1),
-      ];
-    };
-
-    const bindCardClick = (choice: UpgradeChoice): void => {
-      choice.card.on('pointerdown', () => {
-        if (this.coin < this.shopCost) {
-          panel.tip(this, `${COIN_NAME}不足：需要 ${this.shopCost}，当前 ${this.coin}`);
-          return;
-        }
-        this.confirmUpgradeCard(choice.card, () => {
-          this.coin -= this.shopCost;
-          this.shopCost = Math.min(SHOP_COST_MAX, Math.ceil(this.shopCost * SHOP_COST_GROWTH));
-          this.addShopIntervalPenalty();
-          this.selectShopUpgrade(choice.upgrade);
-          shop.used = true;
-          // 坊市被买走：指向它的箭头立刻撤掉，否则会指着空地继续闪十来秒
-          this.clearShopArrowAt(shop.x, shop.y);
-          shop.destroy();
-        });
-      });
-    };
-
-    const addCard = (upg: Upgrade, i: number): void => {
-      let card: Phaser.GameObjects.Container;
-      if (portrait) {
-        const y = rowsTop + cardH / 2 + i * (cardH + gap);
-        card = createUpgradeRow(this, {
-          x: cx, y, w: cardW, h: cardH, upg,
-          taken: this.takenUpgrades[upg.id] ?? 0,
-          index: i,
-          depth: UI_DEPTH.OVERLAY_2,
-        });
-      } else {
-        const totalW = cardW * 3 + gap * 2;
-        const sx = cx - totalW / 2 + cardW / 2 + i * (cardW + gap);
-        card = this.createUpgradeCard(sx, panel.contentTop + contentH / 2, cardW, cardH, upg, i);
-      }
-      panel.add(card);
-      const choice: UpgradeChoice = { upgrade: upg, card };
-      cards.push(choice);
-      bindCardClick(choice);
-    };
-
-    // 货架复用：首次开门才掷，离开再进沿用同一批。
-    // 0.7.8 起普通坊市「离开不销毁」，若每次开门都重掷，走出去再进来就是一次免费刷新。
-    if (!shop.stock) shop.stock = rollChoices();
-    // 期间被神使馈赠 / 三选一升到上限的卡要剔掉；全被剔空才重掷（属于补货，不是刷新）
-    const keptStock = shop.stock.filter(u => (this.takenUpgrades[u.id] ?? 0) < u.maxStacks);
-    const stock = keptStock.length > 0 ? keptStock : rollChoices();
-    shop.stock = stock;
-    for (const upg of stock) addCard(upg, cards.length);
-
-    // ===== 页脚按钮 =====
-    // 每次进入普通坊市先给一次免费刷新；用完后同一按钮切换为收费刷新。
-    // 收费刷新只换货不涨价：收「当前售价的三分之一」。
-    // 与购买同价（旧值）会让"刷三次"等于"买两次"，刷新几乎没有性价比；
-    // 三分之一让玩家愿意为「等一张想要的卡」付出小代价。
-    const refreshCost = Math.ceil(this.shopCost / 3);
-    const bw = portrait ? (contentW - 12) / 2 : 200;
-    const gapB = 12;
-    const refreshBtn = createShopButton(this, cx - (bw + gapB) / 2, panel.footerY, {
-      // 免费刷新只给一次，且跨「离开 → 再进」保留（挂在 shop 上），否则重进就能白嫖
-      label: shop.freeRefreshUsed ? `↻ 刷新 (${refreshCost})` : '↻ 免费刷新 (1)',
-      width: bw,
-      color: COLORS.INFO,
-      primary: true,
-      onClick: () => {
-        const freeRefresh = !shop.freeRefreshUsed;
-        if (!freeRefresh && this.coin < refreshCost) {
-          panel.tip(this, `刷新需要 ${refreshCost} ${COIN_NAME}，当前 ${this.coin}`);
-          return;
-        }
-        const next = rollChoices();
-        if (next.length === 0) return;
-        shop.stock = next;
-        if (freeRefresh) {
-          shop.freeRefreshUsed = true;
-          refreshBtn.setLabel(`↻ 刷新 (${refreshCost})`);
-        } else {
-          this.coin -= refreshCost;
-          this.addShopIntervalPenalty();
-          panel.setCurrency(`${COIN_NAME} ${this.coin}`);
-        }
-        for (const c of cards) c.card.destroy(true);
-        cards.length = 0;
-        for (const upg of next) addCard(upg, cards.length);
-        refreshBtn.container.setAlpha(0.6);
-        this.tweens.add({ targets: refreshBtn.container, alpha: 1, duration: 220 });
-      },
-    });
-    panel.add(refreshBtn.container);
-
-    const closeShop = (): void => {
-      this.input.keyboard?.off('keydown-ESC', closeShop);
-      this.upgradeOverlay?.destroy(true);
-      this.upgradeOverlay = undefined;
-      this.resumeGame();
-      this.setHudVisible(true);
-      // 离开后给 1.5s 冷却：否则人还站在坊市上，物理一恢复就又被弹开一次
-      this.shopTipCooldown = 1.5;
-    };
-    const closeBtn = createShopButton(this, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '✕ 离开坊市',
-      width: bw,
-      color: COLORS.ENEMY_WOLF,
-      onClick: closeShop,
-    });
-    panel.add(closeBtn.container);
-    this.input.keyboard?.on('keydown-ESC', closeShop);
-  }
-
-  /** 选择商店法术 */
-  private selectShopUpgrade(upg: Upgrade): void {
-    applyUpgrade(this.stats, upg);
-    this.takenUpgrades[upg.id] = (this.takenUpgrades[upg.id] ?? 0) + 1;
-    this.player.onUpgrade();
-
-    this.upgradeOverlay?.destroy(true);
-    this.upgradeOverlay = undefined;
-    this.resumeGame();
-    this.setHudVisible(true);
+    this.shopSystem.openShop(shop);
   }
 
   /** 生成 boss（妖兽统领，保留原逻辑） */

@@ -328,7 +328,7 @@ type SpellEffectBody =
       dps: number;
       /**
        * 净化间隔（秒）：基础机制，站在自己的场里每隔这么久驱散**一层** debuff。
-       * 由 `pullDispelIntervalFor` 统一算（4 − 0.5 × (层数−1)），场景不自己算。
+       * 由 `pullDispelIntervalFor` 统一算（3.3 − 0.4 × (层数−1)），场景不自己算。
        */
       dispelInterval: number;
       /**
@@ -421,11 +421,11 @@ export function volleyCountFor(spell: SpellDef, stats: PlayerStats): number {
 }
 
 /**
- * 沧溟引潮的净化间隔（秒）= 4 − 0.5 × (叠加层数 − 1)，下限 0.5。
+ * 沧溟引潮的净化间隔（秒）= 3.3 − 0.4 × (叠加层数 − 1)，下限 0.5。
  *
  * 净化是**基础机制**（不需要进化），所以这里只看层数、不看 `spell.evolved`：
- * 1 层 4 秒、5 层 2 秒、8 层满 0.5 秒。场景读这个值、卡面文案也写这个值，
- * 两处不同步就会出现「面板说 2 秒、实际 4 秒」。
+ * 1 层 3.3 秒、5 层 1.7 秒、8 层满 0.5 秒。场景读这个值、卡面文案也写这个值，
+ * 两处不同步就会出现「面板说 1.7 秒、实际 3.3 秒」。
  */
 export function pullDispelIntervalFor(spell: SpellDef, stats: PlayerStats): number {
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));

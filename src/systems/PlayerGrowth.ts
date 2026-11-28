@@ -90,6 +90,28 @@ export function levelAuraScale(level: number): number {
   return 1 + Math.max(0, level - 1) * PLAYER_LEVEL_AURA_GROWTH;
 }
 
+/**
+ * 普攻雷弹的**实际伤害**（面板口径）。
+ *
+ * 玩家真正开火（`Player.fireLightning`）与属性栏「普攻伤害」共用这一处，
+ * 避免两边各写一遍公式 —— 以前属性栏只显示 `stats.damage`，
+ * 玩家看着 119 却打出 574，读不出等级倍率与拳头强化到底生效了没有。
+ *
+ * @param stats 取 `damage`（基础伤害）与 `basicAttackDamageMul`（拳头强化）
+ * @param level 境界等级，走 `levelDamageScale`
+ * @param treasureMul 法宝提供的普攻倍率（无则 1）
+ * @param tempMul 临时增益（磁场转动 = 4）；属性栏显示时传 1
+ */
+export function basicAttackDamageOf(
+  stats: { damage: number; basicAttackDamageMul: number },
+  level: number,
+  treasureMul = 1,
+  tempMul = 1,
+): number {
+  return stats.damage * tempMul * levelDamageScale(level)
+    * stats.basicAttackDamageMul * treasureMul;
+}
+
 /** 等级 → 雷链的固定伤害加成（1 级 = 0） */
 export function chainFlatDamage(level: number): number {
   return Math.max(0, level - 1) * CHAIN_LEVEL_FLAT_DAMAGE;

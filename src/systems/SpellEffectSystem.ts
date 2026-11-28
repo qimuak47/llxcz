@@ -1,0 +1,1430 @@
+/**
+ * SpellEffectSystem —— 法宝 / 法术的效果落地（GameScene 拆分第 7 步）。
+ *
+ * 迁入的是一整块「效果怎么算」的逻辑：
+ *   - 世界效果分发 applySpellEffects / applySpellEffect（SpellRuntime.planSpell 的下游）；
+ *   - 四类范围结算落点 damageInRadius / damageCone / damageInRect / damageGodHandIfInRange；
+ *   - 派生伤害 emitStorm / splashOverflow / bounceEarthBurst / damageWoodDragons；
+ *   - 状态与进化附加 applyRust / applyPlayerDebuff / resolveCounterMark / frostBurstBonus；
+ *   - 场域与冰面 pushFrostPatch / meltFrostPatch / pullFieldDamage / pullFieldBurst /
+ *     playerInEvolvedDrain / tickEvolvedDrainRegen / updatePullFieldDispel；
+ *   - 普攻与漩涡联动 applyVortexBasicBonus / isRooted。
+ *
+ * 边界：本系统只负责「算多少、打谁、按什么顺序结算」。受击反馈、死亡分派、
+ * 掉落与统计仍由 GameScene 提供，经 host 回调注入 —— 与 ThunderMarkSystem 同一口径，
+ * 这样本模块不会反向依赖死亡奖励 / 天劫推进。
+ *
+ * 字段归属：frostPatches / counterMarks / pullFields / pullDispelAcc / evolvedDrainZones
+ * 仍留在 GameScene（create / shutdown 要清空它们，与其它持续对象同一套约定），
+ * 这里通过 host 的 getter 读写。
+ */
+import Phaser from 'phaser';
+import { COLORS } from '../utils/colors';
+import { WORLD_DEPTH } from '../utils/depth';
+import { Enemy } from '../entities/Enemy';
+import { Disciple } from '../entities/Disciple';
+import { Ancestor } from '../entities/Ancestor';
+import { Envoy } from '../entities/Envoy';
+import { GodHand } from '../entities/GodHand';
+import { WoodDragon } from '../entities/WoodDragon';
+import { Player } from '../entities/Player';
+import { EarthWall } from '../entities/EarthWall';
+import { SpellProjectile } from '../entities/SpellProjectile';
+import { FireVortex } from '../entities/FireVortex';
+import { PullField, PullTarget } from '../entities/PullField';
+import { FrostPatch } from './FrostPatch';
+import { SwordSpiritGroup } from '../entities/SwordSpirit';
+import { Element, elementMultiplier, ELEMENT_COLORS } from './ElementSystem';
+import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED } from './SpellConstants';
+import { WorldSpellEffect, planVolleyShots } from './SpellRuntime';
+import { getTreasureSpellBonus } from './TreasureSystem';
+import { damageStats } from './DamageStats';
+import { CombatResolver, SpiritTarget } from './CombatResolver';
+import { playElementCast } from './SpellFx';
+import { spawnAxeSwing } from './AxeSwing';
+import { spawnWoodDrainField } from './WoodDrainField';
+import { spawnThornBurst } from './ThornBurst';
+import { spawnCounterPalm } from './CounterPalm';
+import { DebuffType } from './DebuffSystem';
+
+/** 千机飞刃的索敌半径（原先定义在 GameScene，随效果落地一起迁来） */
+export const VOLLEY_SEARCH_RADIUS = 420;
+
+export interface SpellEffectHost {
+  scene: Phaser.Scene;
+  add: Phaser.GameObjects.GameObjectFactory;
+  tweens: Phaser.Tweens.TweenManager;
+  time: Phaser.Time.Clock;
+  cameras: Phaser.Cameras.Scene2D.CameraManager;
+
+  readonly combat: CombatResolver;
+  /** 粒子发射（绑定共享粒子池），供 SpellFx / 斧光 / 荆棘等外部模块使用 */
+  emitParticle: (
+    x: number, y: number, vx: number, vy: number,
+    color: number, life?: number, scale?: number, grow?: boolean, alphaMul?: number,
+  ) => void;
+
+  getPlayer(): Player;
+  getStats(): { damage: number; equippedTreasures: unknown[] };
+  getGodHand(): GodHand | null;
+  getWoodDragons(): WoodDragon[];
+  /** 存活秒数（草根汲取领域到期判定） */
+  getElapsed(): number;
+  readonly enemies: Phaser.GameObjects.Group;
+  readonly disciples: Phaser.GameObjects.Group;
+  readonly ancestors: Phaser.GameObjects.Group;
+  readonly envoys: Phaser.GameObjects.Group;
+  readonly spells: Phaser.GameObjects.Group;
+  readonly earthWalls: Phaser.GameObjects.Group;
+  readonly fireVortices: Phaser.GameObjects.Group;
+  readonly swordSpirits: SwordSpiritGroup;
+
+  /** 冰面 / 罡气印记 / 牵引场域 / 草根汲取领域：字段仍在 GameScene */
+  getFrostPatches(): FrostPatch[];
+  getCounterMarks(): Map<object, { stacks: number; timer: number }>;
+  getPullFields(): PullField[];
+  getPullDispelAcc(): number;
+  setPullDispelAcc(v: number): void;
+  getEvolvedDrainZones(): { x: number; y: number; radius: number; until: number; regenPerSecond: number }[];
+
+  onEnemyHit(e: unknown, color?: number, mul?: number, element?: Element): void;
+  dispatchDeath(e: unknown): void;
+  applyThunderMark(target: unknown, element: Element): void;
+  emitFloatText(
+    x: number, y: number, content: string, color: number,
+    opts?: { size?: number; life?: number; vy?: number; drift?: number },
+  ): void;
+  showHealFloat(x: number, y: number, amount: number, big?: boolean): void;
+  shakeSpell(durationMs: number, intensity: number): void;
+  drawLightningArc(
+    x1: number, y1: number, x2: number, y2: number,
+    color: number, alpha: number, duration: number,
+  ): void;
+}
+
+export class SpellEffectSystem {
+  constructor(private readonly h: SpellEffectHost) {}
+
+  // ==================== 世界效果分发 ====================
+
+  /** 世界效果落地（唯一入口）：只按 effect.kind 调用实体 API，不读 spell.id。 */
+  applySpellEffects(effects: WorldSpellEffect[]): void {
+    for (const effect of effects) this.applySpellEffect(effect);
+  }
+
+  applySpellEffect(effect: WorldSpellEffect): void {
+    const h = this.h;
+    switch (effect.kind) {
+      case 'projectile': {
+        const proj = new SpellProjectile(
+          h.scene, effect.x, effect.y, effect.vx, effect.vy,
+          effect.damage, effect.element, effect.poisonRatio ?? 0, effect.poisonDuration ?? 0,
+        );
+        // 法术身份随弹体走：命中在若干帧之后，那时 emit 栈早已出栈
+        proj.sourceKey = effect.spellId ?? null;
+        proj.sourceLabel = effect.spellName ?? null;
+        // 回旋炎波：反弹次数 + 重复命中冷却。这两个字段缺省为 0，
+        // 因此所有既有法术仍走原来的「永久去重 + 穿透数」路径。
+        if (effect.bounces && effect.bounces > 0) {
+          proj.setHitRadius(BOUNCE_SWORD.hitRadius);
+          proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
+          // 进化：玩家触碰也能拍回，且每次反弹伤害 ×1.1
+          proj.bounceEvolved = effect.bounceEvolved === true;
+        } else if (effect.hitRadius) {
+          proj.setHitRadius(effect.hitRadius);
+        }
+        // 青玉飞剑（剑灵随行的弹体）：配色跟着剑灵走，不跟 element 隐式绑定
+        if (effect.jadeBlade) proj.isJadeBlade = true;
+        h.spells.add(proj);
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
+        break;
+      }
+      case 'aoe': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
+        // 双层元素环：保留寒流 / 烈焰「扩散」的读感，半径与判定一致
+        for (let i = 0; i < 2; i++) {
+          const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], i === 0 ? 0.28 : 0)
+            .setStrokeStyle(6 - i * 2, ELEMENT_COLORS[effect.element], 0.9 - i * 0.35)
+            .setDepth(WORLD_DEPTH.FX);
+          h.tweens.add({
+            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 400 + i * 160,
+            onComplete: () => ring.destroy(),
+          });
+        }
+        // 进化（残影寒潭）：霜爆**造成伤害时**对每个命中目标附加一次
+        // 「命中前缺失血量 ×0.8」的水行伤害。冰面（移动形态）零伤害，不参与进化。
+        // 三类落点共用同一份算法，避免神之手 / 游龙出现「同一次霜爆两种规则」。
+        const frostBonus = effect.frostBurstBonus
+          ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
+          : undefined;
+        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
+          // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
+          afterDamage: effect.counterEvolved
+            ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
+            : undefined,
+          bonusDamage: frostBonus,
+        });
+        // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
+        if (effect.element === 'water') {
+          this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+            slow: effect.slow, bonusDamage: frostBonus,
+          });
+        }
+        this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: effect.slow, knockback: effect.knockback, bonusDamage: frostBonus,
+        });
+        break;
+      }
+      case 'counterPalm': {
+        // 白色手掌：从老雷脚下朝攻击者拍出。视觉与判定共用同一组参数
+        // （起点 / 朝向 / 长度），所以「看到的掌路」就是「实际打到的范围」。
+        spawnCounterPalm(h.scene, {
+          x: effect.x, y: effect.y,
+          angle: effect.angle, length: effect.length,
+        });
+        // 判定在出手瞬间结算，不等掌飞到：与其它法术同一口径，
+        // 玩家读到的因果是「被打了 → 还手」，而不是「掌飞到哪伤害到哪」。
+        this.damageInRect(
+          effect.x, effect.y, effect.angle, effect.length, effect.width,
+          effect.damage, effect.element,
+          {
+            slow: effect.slow,
+            // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
+            afterDamage: effect.counterEvolved
+              ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
+              : undefined,
+          },
+        );
+        break;
+      }
+      case 'cone': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        spawnAxeSwing(h.scene, h.emitParticle, {
+          x: effect.x, y: effect.y, angle: effect.angle,
+          halfAngle: effect.halfAngle, range: effect.radius,
+        });
+        this.damageCone(
+          effect.x, effect.y, effect.angle, effect.halfAngle, effect.radius,
+          effect.damage, effect.element, effect.evolved === true,
+          effect.spellId, effect.spellName,
+        );
+        h.shakeSpell(100, 0.008);
+        break;
+      }
+      case 'freeze': {
+        for (let i = 0; i < effect.directions; i++) {
+          const a = (i / effect.directions) * Math.PI * 2;
+          const proj = new SpellProjectile(
+            h.scene, effect.x, effect.y,
+            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
+            effect.damage, effect.element, 0, 0,
+          );
+          proj.sourceKey = effect.spellId ?? null;
+          proj.sourceLabel = effect.spellName ?? null;
+          proj.freezeOnHit = true;
+          proj.freezeDuration = effect.freezeDuration;
+          proj.isIceNeedle = true;
+          // 进化：对「命中前就已定身」的目标追加一次伤害（判定在 onHit 之前取，见弹体侧注释）
+          proj.bonusVsRooted = effect.bonusVsRooted === true;
+          proj.setHitRadius(effect.hitRadius);
+          proj.maxPierceOverride = 999;
+          h.spells.add(proj);
+        }
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 60, 'muzzle');
+        break;
+      }
+      case 'volley': {
+        // 分配规则见 SpellRuntime.planVolleyShots：先一名一发，**目标不够时
+        // 剩下的全部压给最近那名**。原实现只取 count 名目标各射一枚，
+        // 场上只有 boss 时叠到 8 层也只飞出一枚 —— 层数在单体战里等于消失。
+        const targets = h.combat.nearestTargets(effect.x, effect.y, effect.count, VOLLEY_SEARCH_RADIUS);
+        if (targets.length === 0) break;
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
+        for (const shot of planVolleyShots(targets.length, effect.count)) {
+          const t = targets[shot.targetIndex];
+          const a = Phaser.Math.Angle.Between(effect.x, effect.y, t.x, t.y) + shot.angleOffset;
+          const proj = new SpellProjectile(
+            h.scene, effect.x, effect.y,
+            Math.cos(a) * effect.speed, Math.sin(a) * effect.speed,
+            effect.damage, effect.element, 0, 0,
+          );
+          proj.sourceKey = effect.spellId ?? null;
+          proj.sourceLabel = effect.spellName ?? null;
+          // 默认穿透 3；不要写 1（见 SpellProjectile.onHit 的 hitSet 判定）。
+          // 判定半径由 effect 带下来（VOLLEY.hitRadius），两场景同一口径。
+          proj.setHitRadius(effect.hitRadius);
+          proj.isVolleyBlade = true;
+          // 进化：这一发无视防御与五行减伤（末法魔化仍生效，见各 takeDamage）
+          proj.pierceDefense = effect.evolved === true;
+          h.spells.add(proj);
+        }
+        break;
+      }
+      case 'wall': {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          const wx = effect.x + Math.cos(a) * effect.radius;
+          const wy = effect.y + Math.sin(a) * effect.radius;
+          const wall = new EarthWall(
+            h.scene, wx, wy, effect.duration, effect.charges, effect.damage, h.emitParticle,
+          );
+          // 接触伤害在后续帧结算，身份随墙携带（归「厚土壁垒」）
+          wall.sourceKey = effect.spellId ?? null;
+          wall.sourceLabel = effect.spellName ?? null;
+          h.earthWalls.add(wall);
+          for (const e of h.combat.snapshotOf(h.enemies.getChildren() as Enemy[])) {
+            const dist = Phaser.Math.Distance.Between(wx, wy, e.x, e.y);
+            if (dist < 40) {
+              const mul = elementMultiplier(effect.element, e.element);
+              const dead = e.takeDamage(effect.damage * mul);
+              h.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
+              if (dead) h.dispatchDeath(e);
+            }
+          }
+        }
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
+        break;
+      }
+      case 'vortex': {
+        const proj = new SpellProjectile(
+          h.scene, effect.x, effect.y, effect.vx, effect.vy,
+          effect.damage, effect.element, 0, 0,
+        );
+        proj.sourceKey = effect.spellId ?? null;
+        proj.sourceLabel = effect.spellName ?? null;
+        proj.isFireball = true;
+        proj.isFireballVisual = true;
+        proj.vortexRange = effect.radius;
+        proj.vortexDuration = effect.duration;
+        proj.vortexDps = effect.damage * effect.dpsRatio;
+        // 进化标记随弹体带到落地的漩涡上（普攻追加火行伤害只认这个）
+        proj.vortexEvolved = effect.evolved === true;
+        proj.setHitRadius(effect.hitRadius);
+        h.spells.add(proj);
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 80, 'muzzle');
+        break;
+      }      case 'drain': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.9);
+        spawnWoodDrainField(
+          h.scene, h.emitParticle, effect.x, effect.y, effect.radius, effect.duration,
+          () => (h.getPlayer()?.active ? h.getPlayer() : null),
+        );
+        // 进化：登记这块领域的位置，用来判断「老雷是否站在自己的领域里」→ 投射物闪避
+        if (effect.evolved) {
+          h.getEvolvedDrainZones().push({
+            x: effect.x, y: effect.y, radius: effect.radius,
+            until: h.getElapsed() + effect.duration,
+            regenPerSecond: effect.regenPerSecond ?? 0,
+          });
+        }
+        // 持续伤害 + 吸血：沿用既有每秒 tick 实现（TODO：后续改为 update(dt) 驱动的场域实体）
+        const tickCount = Math.floor(effect.duration);
+        for (let i = 0; i < tickCount; i++) {
+          h.time.delayedCall(i * 1000, () => {
+            const allEnemies = h.combat.collectTargets();
+            // 草根汲取的每秒 tick 走计时器，不属于 spell-effects 的同步栈：
+            // 在回调边界恢复 spell，否则整段持续伤害会落进「其他·派生」。
+            const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
+            let totalDmg = 0;
+            try {
+              for (const e of h.combat.snapshotOf(allEnemies)) {
+                if (!e.active) continue;
+                const dist = Phaser.Math.Distance.Between(effect.x, effect.y, e.x, e.y);
+                if (dist >= effect.radius) continue;
+                const mul = elementMultiplier(effect.element, e.element);
+                const hpBefore = e.hp;
+                const dead = e.takeDamage(effect.damage * mul);
+                totalDmg += Math.max(0, hpBefore - e.hp);
+                h.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
+                if (dead) h.dispatchDeath(e);
+              }
+            } finally {
+              damageStats.restoreTag(prevTag);
+            }
+            if (totalDmg > 0) {
+              const player = h.getPlayer();
+              if (!player?.active) return;
+              const hpBefore = player.hp;
+              player.heal(totalDmg * effect.ratio);
+              h.showHealFloat(player.x, player.y, player.hp - hpBefore);
+            }
+          });
+        }
+        break;
+      }
+      case 'strike': {
+        for (let i = 0; i < 3; i++) {
+          h.drawLightningArc(
+            effect.tx + (Math.random() - 0.5) * 18, effect.ty - 420, effect.tx, effect.ty,
+            i === 0 ? COLORS.WHITE : COLORS.ELEMENT_METAL,
+            i === 0 ? 1 : 0.65,
+            160 + i * 60,
+          );
+        }
+        const flash = h.add.circle(effect.tx, effect.ty, 14, COLORS.WHITE, 0.9)
+          .setDepth(WORLD_DEPTH.FX_TOP);
+        h.tweens.add({
+          targets: flash, scale: 2.6, alpha: 0, duration: 220,
+          onComplete: () => flash.destroy(),
+        });
+        const ring = h.add.circle(effect.tx, effect.ty, 10, COLORS.ELEMENT_METAL, 0)
+          .setStrokeStyle(4, COLORS.ELEMENT_METAL, 0.95).setDepth(WORLD_DEPTH.FX);
+        h.tweens.add({
+          targets: ring, scale: effect.splash / 10, alpha: 0, duration: 320,
+          onComplete: () => ring.destroy(),
+        });
+        // 主目标：落点 70px 内最近的一只吃满伤并麻痹；其余只吃 50% 溅射
+        const main = h.combat.nearestTargets(effect.tx, effect.ty, 1, 70)[0] ?? null;
+        if (main) {
+          const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
+          const dead = main.takeDamage(effect.damage * mul);
+          h.onEnemyHit(main, ELEMENT_COLORS[effect.element], mul, effect.element);
+          (main as unknown as { applySlow?: (m: number, d: number) => void })
+            .applySlow?.(0.15, effect.stunDuration);
+          if (dead) h.dispatchDeath(main);
+        }
+        this.damageInRadius(
+          effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element,
+          { exclude: main ? [main] : [] },
+        );
+        this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
+        h.shakeSpell(90, 0.004);
+        break;
+      }
+      case 'root': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        const burst = spawnThornBurst(
+          h.scene, h.emitParticle, effect.x, effect.y, effect.radius, effect.rootDuration,
+        );
+        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: { mul: 0, duration: effect.rootDuration },
+          onHit: (e) => {
+            const r = (e as unknown as { radius?: number }).radius ?? 14;
+            burst.bind(e.x, e.y, Math.max(15, r * 1.5));
+          },
+        });
+        this.damageGodHandIfInRange(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+          { slow: { mul: 0, duration: effect.rootDuration } },
+        );
+        this.damageWoodDragons(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+          { slow: { mul: 0, duration: effect.rootDuration } },
+        );
+        break;
+      }
+      case 'mark': {
+        const doorGfx = h.add.graphics();
+        doorGfx.setDepth(WORLD_DEPTH.FX);
+        doorGfx.fillStyle(COLORS.BLACK, 0.8);
+        doorGfx.fillRect(effect.x - 20, effect.y - 40, 40, 80);
+        doorGfx.lineStyle(3, COLORS.PLAYER, 0.6);
+        doorGfx.strokeRect(effect.x - 20, effect.y - 40, 40, 80);
+        doorGfx.fillStyle(COLORS.PLAYER, 0.4);
+        doorGfx.fillCircle(effect.x, effect.y - 15, 4);
+        doorGfx.fillCircle(effect.x, effect.y + 15, 4);
+        doorGfx.fillRect(effect.x - 2, effect.y - 10, 4, 20);
+
+        h.time.delayedCall(1000, () => {
+          doorGfx.destroy();
+          for (let i = 0; i < 20; i++) {
+            const a = Math.random() * Math.PI * 2;
+            const d = Math.random() * effect.radius * 0.8;
+            const fx = h.add.circle(effect.x, effect.y, Math.random() * 6 + 3, COLORS.BLACK, 0.8);
+            fx.setDepth(WORLD_DEPTH.FX_TOP);
+            h.tweens.add({
+              targets: fx,
+              x: effect.x + Math.cos(a) * d,
+              y: effect.y + Math.sin(a) * d,
+              alpha: 0,
+              scale: 0.2,
+              duration: 600,
+              onComplete: () => fx.destroy(),
+            });
+          }
+          const ring = h.add.circle(effect.x, effect.y, 10, COLORS.BLACK, 0.5)
+            .setStrokeStyle(5, COLORS.PLAYER, 0.8);
+          ring.setDepth(WORLD_DEPTH.FX);
+          h.tweens.add({
+            targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
+            onComplete: () => ring.destroy(),
+          });
+          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 4 秒）；
+          // 命中神使 / 神之手 → 额外的 0.75 秒（独立一格，只存在一层）。
+          // 落雷延迟 1 秒执行，已不在 spell-effects 的同步栈内 —— 在回调边界恢复 spell。
+          let darkKills = 0;
+          let darkEliteHit = false;
+          // 神之手不在 SpiritTarget 联合里，命中判定与 damageGodHandIfInRange 同口径
+          const gh = h.getGodHand();
+          if (gh && gh.active && !gh.isDead
+            && Phaser.Math.Distance.Between(effect.x, effect.y, gh.x, gh.y) < effect.radius) {
+            darkEliteHit = true;
+          }
+          const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
+          try {
+            this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+              onKill: () => { darkKills++; },
+              onHit: (e) => { if (e instanceof Envoy) darkEliteHit = true; },
+            });
+            this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+            this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+          } finally {
+            damageStats.restoreTag(prevTag);
+          }
+          h.shakeSpell(100, 0.008);
+          const player = h.getPlayer();
+          if (effect.evolved && player?.active) {
+            let darkShielded = false;
+            if (darkKills > 0) {
+              player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
+              darkShielded = true;
+            }
+            if (darkEliteHit) {
+              // 命中强敌的 1 秒：走独立计时器，不与击杀池相加（多打几个也只有 1 秒）
+              player.addDarkHitImmunity(EVOLVED.darkHitImmunity);
+              darkShielded = true;
+            }
+            if (darkShielded) {
+              h.emitFloatText(player.x, player.y - 58, '魔免', COLORS.PLAYER, {
+                size: 13, life: 0.7, vy: -42,
+              });
+            }
+          }
+        });
+        break;
+      }
+      case 'buffFx': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 96);
+        h.showHealFloat(effect.x, effect.y, effect.heal);
+        break;
+      }
+      case 'shieldFx': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 72);
+        break;
+      }      case 'sacrifice': {
+        // 自损爆发：屏幕级表现，不做「从落点扩散的元素环」（半径是全屏，扩散动画会失真）
+        h.cameras.main.flash(160, 255, 96, 32, false);
+        h.shakeSpell(180, 0.012);
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 260);
+        // 回血按「本次结算的击杀数」算，不走全局击杀计数：
+        // 它必须是这一发焚血符的战果，否则余烬里的补刀也会给回血。
+        let kills = 0;
+        // 进化：把**实际**造成的伤害按目标档位折成火焰护盾
+        let shieldGain = 0;
+        const shieldRatio = (t: unknown): number => {
+          if (t instanceof Envoy) return EVOLVED.sacrificeShieldRatio.envoy;
+          if (t instanceof Disciple || t instanceof Ancestor) {
+            return EVOLVED.sacrificeShieldRatio.elite;
+          }
+          return EVOLVED.sacrificeShieldRatio.minion;
+        };
+        this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          onKill: () => { kills++; },
+          onDamage: (t, dealt) => { shieldGain += dealt * shieldRatio(t); },
+        });
+        const godHandDealt = this.damageGodHandIfInRange(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+        );
+        shieldGain += godHandDealt * EVOLVED.sacrificeShieldRatio.envoy;
+        const dragonDealt = this.damageWoodDragons(
+          effect.x, effect.y, effect.radius, effect.damage, effect.element,
+        );
+        shieldGain += dragonDealt * EVOLVED.sacrificeShieldRatio.minion;
+        const player = h.getPlayer();
+        if (kills > 0 && player?.active) {
+          const before = player.hp;
+          player.heal(player.stats.maxHp * effect.healOnKillRatio * kills);
+          const healed = player.hp - before;
+          if (healed >= 1) h.showHealFloat(player.x, player.y, healed);
+        }
+        if (effect.evolved && shieldGain >= 1 && player?.active) {
+          const beforeShield = player.fireShield;
+          player.applyFireShield(shieldGain);
+          const gained = Math.round(player.fireShield - beforeShield);
+          if (gained >= 1) {
+            h.emitFloatText(
+              player.x, player.y - 62, `火盾 +${gained}`,
+              ELEMENT_COLORS.fire, { size: 13, life: 0.7, vy: -40 },
+            );
+          }
+          playElementCast(h.scene, h.emitParticle, 'fire', player.x, player.y, 90);
+        }
+        break;
+      }
+      case 'frostPatch': {
+        // 冰面：贴地场域，存活期零伤害只减速；**融化瞬间**才结算一次霜爆伤害。
+        // 同屏上限由 pushFrostPatch 统一截断，伤害参数随对象带走。
+        this.pushFrostPatch(new FrostPatch(
+          h.scene, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
+          effect.damage, effect.evolved === true, effect.spellId, effect.spellName,
+        ));
+        break;
+      }
+      case 'summon': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 110);
+        h.swordSpirits.summon(
+          effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
+          effect.maxCount, effect.evolved === true,
+          // 剑灵飞剑不经 planSpell，身份在这里随对象下发（供伤害明细归项）
+          effect.spellId ?? '', effect.spellName ?? '',
+        );
+        break;
+      }
+      case 'pullField': {
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        const field = new PullField(
+          h.scene, effect.x, effect.y, effect.radius, effect.duration,
+          effect.pull, effect.tangentMul, h.emitParticle,
+          effect.dps, effect.dispelInterval, this.pullFieldDamage,
+        );
+        // 5 Hz tick 在后续帧结算，身份随场域携带（归「沧溟引潮」）
+        field.sourceKey = effect.spellId ?? null;
+        field.sourceLabel = effect.spellName ?? null;
+        h.getPullFields().push(field);
+        // 进化（沧溟引潮）：落地一瞬间按范围内敌人数量爆发一次
+        if (effect.evolved) {
+          this.pullFieldBurst(
+            effect.x, effect.y, effect.radius, effect.element,
+            effect.spellId, effect.spellName,
+          );
+        }
+        break;
+      }
+    }
+  }
+
+  // ==================== 冰面 ====================
+
+  /**
+   * 收下一块冰面，并按上限淘汰最老的一块。
+   *
+   * 实测正常节奏下同屏只有约 12 块（0.25 秒一块 × 3 秒存活），到不了 24；
+   * 这个上限是防御性的 —— 万一某一帧 dt 异常，也不会让数组无限增长。
+   */
+  pushFrostPatch(patch: FrostPatch): void {
+    const patches = this.h.getFrostPatches();
+    if (patches.length >= FROST_TRAIL.maxPatches) {
+      const oldest = patches.shift();
+      if (oldest) {
+        this.meltFrostPatch(oldest);
+        oldest.destroy();
+      }
+    }
+    patches.push(patch);
+  }
+
+  /**
+   * 冰面融化：在原位结算一次霜爆伤害。
+   *
+   * 范围用冰面自身半径（46px）而非静止霜爆的 range（130~276px）：
+   * 稳态每 0.25s 就有一块自然到期，套大圈等于全屏持续伤害。
+   * 伤害、进化附加、减速与三条落点全部与静止霜爆同源，
+   * 避免「同一种法术的两种形态各算各的」；差异只有作用半径。
+   *
+   * 参数由冰面对象携带（生成时快照），不回查当前法术 —— 冰面活 3 秒，
+   * 期间玩家升级会让回查值漂移。`melted` 防止自然到期与淘汰同帧撞车时结算两次。
+   */
+  meltFrostPatch(p: FrostPatch): void {
+    if (p.melted) return;
+    p.melted = true;
+    const element: Element = 'water';
+    const damage = p.damage * FROST_TRAIL.meltBurstDamageMul;
+    if (damage <= 0) return;
+
+    const bonus = p.evolved
+      ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
+      : undefined;
+    const slow = { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration };
+    const prevTag = damageStats.setTag('spell', p.spellId, p.spellName);
+    try {
+      this.damageInRadius(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
+      this.damageGodHandIfInRange(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
+      this.damageWoodDragons(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+
+    playElementCast(this.h.scene, this.h.emitParticle, element, p.x, p.y, p.radius);
+  }
+  // ==================== 牵引场域（沧溟引潮） ====================
+
+  /**
+   * 沧溟引潮 tick 伤害的落地：五行乘算 + 击杀回调，但**不挂五行印记**。
+   * 场域是 5 Hz 的持续伤害，若每次 tick 都算一次「显式五行命中」，
+   * 玩家只要站进场里就能白嫖满屏五行反应（见 GameScene.applyHitMarks 的语义约束）。
+   */
+  pullFieldDamage = (t: PullTarget, amount: number, field: PullField): void => {
+    const e = t as unknown as SpiritTarget & { isDead?: boolean; element?: Element };
+    if (!e.active || e.isDead) return;
+    const mul = elementMultiplier('water', e.element ?? 'none');
+    // 沧溟引潮的 5 Hz tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
+    // 所以来源要在这里恢复。它虽然是「场域」，但确实是沧溟引潮这个法术在持续输出。
+    const prevTag = damageStats.setTag('spell', field.sourceKey ?? undefined, field.sourceLabel ?? undefined);
+    try {
+      // 神使同属性吸收 / 五行减伤要读本次攻击的五行
+      if (e instanceof Envoy) e.setAttackElement('water');
+      const dead = e.takeDamage(amount * mul);
+      if (dead) this.h.dispatchDeath(e);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  };
+
+  /**
+   * 进化（沧溟引潮）：场域落地的瞬间结算一次范围爆发。
+   *
+   * 每个敌人承受 `EVOLVED.pullBurstBase + 范围内敌人数量 × pullBurstPerEnemy`
+   * —— **绝对值**，不吃玩家攻击力 / 法术倍率，但**吃水行法宝的伤害加成**，
+   * 也吃五行相克与防御。它衡量的是「这一网兜住了多少」，不是「这一局面板多高」。
+   *
+   * 数量在结算**之前**统计：结算本身会打死人，边打边数会让同一发伤害
+   * 因为顺手秒掉几只而变小（密度越高反而越弱，与设计相反）。
+   */
+  pullFieldBurst(
+    x: number, y: number, radius: number, element: Element,
+    sourceKey?: string, sourceLabel?: string,
+  ): void {
+    const count = this.h.combat.countEnemiesInRadius(x, y, radius);
+    // 仍不吃攻击力与法术倍率，但吃**水行法宝伤害加成** —— 固定 1000 在成型期会被面板甩开，
+    // 让进化收益跟着构筑走，才不至于在 8 分钟后变成一张废卡。
+    const treasureMul = getTreasureSpellBonus(this.h.getStats().equippedTreasures as never, element).damageMul;
+    const amount = (EVOLVED.pullBurstBase + count * EVOLVED.pullBurstPerEnemy) * treasureMul;
+    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
+    try {
+      this.damageInRadius(x, y, radius, amount, element);
+      // 神之手不在 SpiritTarget 联合里，范围伤害要单独结算一次
+      this.damageGodHandIfInRange(x, y, radius, amount, element);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+    this.h.emitFloatText(x, y - 34, `潮涌 ${Math.round(amount)}`, ELEMENT_COLORS[element], {
+      size: 15, life: 0.8, vy: -46,
+    });
+  }
+
+  /**
+   * 沧溟引潮：老雷站在**自己的**场里时，每隔 `field.dispelInterval` 秒
+   * 随机驱散一层 debuff（1 层 3.3 秒，每叠加一层 −0.4 秒，8 层满 0.5 秒）。
+   * **基础机制，不需要进化** —— 进化换成了落地爆发（见 pullFieldBurst）。
+   *
+   * 判定是布尔量（「是否站在任意一个场里」）而不是按场累加计时器 ——
+   * 两个场叠在一起仍然只有一份节奏，否则连放两次就能把 debuff 瞬间清空。
+   * 离场时计时清零：再进去要重新等满一个间隔，不能靠进出刷驱散。
+   */
+  updatePullFieldDispel(dt: number): void {
+    const h = this.h;
+    const player = h.getPlayer();
+    const fields = h.getPullFields();
+    if (!player?.active || fields.length === 0) {
+      h.setPullDispelAcc(0);
+      return;
+    }
+    let interval = 0;
+    const px = player.x;
+    const py = player.y;
+    for (const f of fields) {
+      if (!f.active) continue;
+      if (Phaser.Math.Distance.Between(f.x, f.y, px, py) > f.radius) continue;
+      // 所有场都来自同一个法术、同一份叠加层数，间隔本来相同；
+      // 取最小值只是「万一以后出现两种场」时不至于突然变慢。
+      interval = interval === 0 ? f.dispelInterval : Math.min(interval, f.dispelInterval);
+    }
+    if (interval <= 0) {
+      h.setPullDispelAcc(0);
+      return;
+    }
+    const acc = h.getPullDispelAcc() + dt;
+    if (acc < interval) {
+      h.setPullDispelAcc(acc);
+      return;
+    }
+    h.setPullDispelAcc(acc - interval);
+    if (player.dispelOneDebuff()) {
+      h.emitFloatText(px, py - 48, '净化', ELEMENT_COLORS.water, {
+        size: 13, life: 0.6, vy: -44,
+      });
+    }
+  }
+
+  // ==================== 草根汲取（进化） ====================
+
+  /** 老雷是否站在自己（进化后）的草根汲取领域里 —— 决定投射物闪避是否生效 */
+  playerInEvolvedDrain(): boolean {
+    const h = this.h;
+    const zones = h.getEvolvedDrainZones();
+    if (zones.length === 0) return false;
+    const player = h.getPlayer();
+    if (!player) return false;
+    const px = player.x;
+    const py = player.y;
+    const elapsed = h.getElapsed();
+    for (const z of zones) {
+      if (elapsed > z.until) continue;
+      if (Phaser.Math.Distance.Between(z.x, z.y, px, py) <= z.radius) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 进化（草根汲取）：站在自己的领域里每秒回复 `4 × 堆叠等级` 的生命。
+   *
+   * 多个领域重叠时取**最大值**而不是相加：一次施法只铺一个场，
+   * 连续施法叠在一起就变成「站原地回血翻倍」，那不是这条进化想卖的东西。
+   * 回血走 `Player.heal`，因此禁疗照常生效。
+   */
+  tickEvolvedDrainRegen(dt: number): void {
+    const player = this.h.getPlayer();
+    if (!player?.active) return;
+    const px = player.x;
+    const py = player.y;
+    const elapsed = this.h.getElapsed();
+    let regen = 0;
+    for (const z of this.h.getEvolvedDrainZones()) {
+      if (elapsed > z.until) continue;
+      if (Phaser.Math.Distance.Between(z.x, z.y, px, py) > z.radius) continue;
+      if (z.regenPerSecond > regen) regen = z.regenPerSecond;
+    }
+    if (regen <= 0) return;
+    player.heal(regen * dt);
+  }
+  // ==================== 进化附加 ====================
+
+  /**
+   * 进化（罡气反震）：先按**命中前**的印记层数追加金行伤害，再叠一层印记。
+   *
+   * 顺序不能反：先叠的话本发自己挂的那层会被算进追伤，等于每层白送 500。
+   * 追伤是独立乘区，不二次挂五行印记，也不叠罡气印记。
+   */
+  resolveCounterMark(
+    e: SpiritTarget, sourceKey?: string, sourceLabel?: string,
+  ): boolean {
+    if ((e as unknown as { isDead?: boolean }).isDead) return false;
+    const marks = this.h.getCounterMarks();
+    const prev = marks.get(e)?.stacks ?? 0;
+    // 追伤由法术命中派生（damageInRadius 的 afterDamage 回调），归五行法术；
+    // 显式恢复标签，避免「法术的追伤被记到触发它的那一发法宝/普攻上」。
+    // 明细归父法术（罡气反震），身份由 aoe 效果带下来。
+    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
+    try {
+      if (prev > 0) {
+        const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
+        if (e instanceof Envoy) e.setAttackElement('metal');
+        const dead = e.takeDamage(prev * EVOLVED.counterMarkDamagePerStack * mul);
+        if (dead) {
+          marks.delete(e);
+          return true;
+        }
+      }
+      // 层数上限 10，每次命中刷新 5 秒（不是每层单独计时，否则永远叠不满）
+      marks.set(e, {
+        stacks: Math.min(EVOLVED.counterMarkMaxStacks, prev + 1),
+        timer: EVOLVED.counterMarkDuration,
+      });
+      return false;
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  }
+
+  /**
+   * 进化（残影寒潭）：**寒潭造成伤害时**，按「命中前缺失血量 ×0.8」算一次附加水行伤害。
+   *
+   * 触发点是寒潭自己的伤害命中，不是「敌人掉了多少血」——所以不需要记档位、
+   * 不需要 WeakMap、也不需要防滚雪球：一发霜爆对每个目标只附加一次。
+   * 移动形态的冰面是零伤害场域，自然触发不了「造成伤害」，不参与进化。
+   *
+   * 缺失血量取**命中前**快照：否则这一发主伤害刚打掉的血会被算进「当前缺失」，
+   * 附加伤害会跟着主伤害一起变大，变成隐含的二次加成（同项目「先读后写」的口径）。
+   *
+   * 只返回数值；落地（takeDamage）与击杀合并由 damageInRadius /
+   * damageGodHandIfInRange / damageWoodDragons 统一做，三个落点共用这一份算法。
+   */
+  frostBurstBonus(e: unknown, hpBefore: number): number {
+    const q = e as {
+      maxHp?: number; hp?: number; element?: Element; isDead?: boolean;
+    };
+    const maxHp = q.maxHp ?? 0;
+    if (!(maxHp > 0) || q.isDead) return 0;
+    const missing = Math.max(0, maxHp - Math.max(0, hpBefore));
+    if (missing <= 0) return 0;
+    // 附加的是水行伤害，与其它水行伤害一样吃五行相克
+    return missing * EVOLVED.frostBurstMissingHpMul
+      * elementMultiplier('water', q.element ?? 'none');
+  }
+
+  /**
+   * 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害。
+   *
+   * 「多个漩涡不叠加」= 这里只判「是否在**任意一个**进化漩涡内」，命中一次加一次；
+   * 不是按漩涡数量乘倍率。普攻的火弧那一段（applyArcDamage）不重复加 ——
+   * 那是对同一次攻击的另一种结算，两边都加等于一次普攻吃两倍。
+   */
+  applyVortexBasicBonus(e: SpiritTarget): void {
+    const h = this.h;
+    // 命中多个漩涡时只归一个明细项 —— 它们都属于「火焰漩涡」这个法术，
+    // key 相同，取任意一个都不影响统计；这里取第一个命中的，避免多一次遍历。
+    let inside: FireVortex | null = null;
+    for (const v of h.fireVortices.getChildren() as FireVortex[]) {
+      if (!v.active || v.kind !== 'fire' || !v.evolved) continue;
+      if (Phaser.Math.Distance.Between(v.x, v.y, e.x, e.y) <= v.radius) {
+        inside = v;
+        break;
+      }
+    }
+    if (!inside) return;
+
+    const player = h.getPlayer();
+    if (!player) return;
+    const base = player.stats.damage * EVOLVED.vortexBasicAttackMul;
+    const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
+    const mul = elementMultiplier('fire', targetEl);
+    // 这一发是「漩涡进化追加的火行伤害」，不是弹体本体：调用点在普攻的 basic
+    // 标签内，必须显式改成 spell，否则会被算成普通攻击。明细归「火焰漩涡」。
+    const prevTag = damageStats.setTag('spell', inside.sourceKey ?? undefined, inside.sourceLabel ?? undefined);
+    try {
+      const dead = e.takeDamage(base * mul);
+      h.onEnemyHit(e, ELEMENT_COLORS.fire, mul, 'fire');
+      if (dead) h.dispatchDeath(e);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  }
+
+  /** 老雷的 debuff 入口：状态抗性的时长缩短在 Player 侧，这里只转发。 */
+  applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
+    p.applyControlDebuff(type, duration);
+  }
+
+  /**
+   * 「已处于定身状态」的唯一判定。
+   * 本项目两种定身写法都落在减速倍率上：applySlow(0, …)（完全停住）与
+   * applySlow(0.01, …)（定身寒针 / 99% 减速，玩法上等价），所以统一按 ≤0.02 判。
+   */
+  isRooted(e: { slowMul?: number }): boolean {
+    return (e.slowMul ?? 1) <= 0.02;
+  }
+  // ==================== 范围结算落点 ====================
+
+  /**
+   * 对圆范围内的可攻击目标统一结算一次元素伤害。
+   *
+   * 抽成一处的原因：新法术有 6 个，每个都要走「遍历 → 距离 → 五行倍率 → takeDamage →
+   * 命中飘字 → 死亡回调」这套二十行；各写一遍迟早会有分支漏掉死亡回调（历史上漏过）。
+   *
+   * 神之手不在范围内处理：它不是 SpiritTarget，走 damageGodHandIfInRange。
+   *
+   * @returns 实际结算到的目标数
+   */
+  damageInRadius(
+    x: number, y: number, radius: number,
+    damage: number, element: Element,
+    opts: {
+      /** 击退速度（像素/秒，方向由圆心向外） */
+      knockback?: number;
+      /** 施加减速（mul=0 即完全定身） */
+      slow?: { mul: number; duration: number };
+      /** 施加锈蚀削防（水行），层数与数值见 applyRust */
+      rust?: boolean;
+      /** 已单独结算过的目标，避免二次入伤 */
+      exclude?: SpiritTarget[];
+      onHit?: (e: SpiritTarget) => void;
+      /** 本次结算造成的击杀（供「按击杀回血」这类效果使用） */
+      onKill?: () => void;
+      /**
+       * 每个目标**实际**承受的伤害（取 lastHitDamage，已过防御 / 减伤 / 护盾）。
+       * 焚血符进化按它折火焰护盾 —— 用面板值会把「被护盾挡掉的部分」也算成输出。
+       */
+      onDamage?: (e: SpiritTarget, dealt: number) => void;
+      /**
+       * 主伤害结算后、判定死亡前的额外结算（罡气反震进化）。
+       * 返回「该目标是否因此死亡」，让击杀回调只走一次。
+       */
+      afterDamage?: (e: SpiritTarget) => boolean;
+      /**
+       * 主伤害结算后的**额外伤害数值**（残影寒潭进化）。
+       * 传入命中前的 hp，回调据此用「缺失血量」快照算数；返回 0 表示不追加。
+       * 落地（takeDamage）与击杀合并统一由本函数做，回调只负责算数 ——
+       * 三个伤害落点因此可以共用同一份算法，不会出现两套「附加多少」的规则。
+       */
+      bonusDamage?: (e: SpiritTarget, hpBefore: number) => number;
+    } = {},
+  ): number {
+    const h = this.h;
+    const all: SpiritTarget[] = h.combat.collectTargets();
+    let hits = 0;
+    for (const e of h.combat.snapshotOf(all)) {
+      if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
+      if (opts.exclude && opts.exclude.includes(e)) continue;
+      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) continue;
+      hits++;
+      const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
+      const mul = elementMultiplier(element, targetEl);
+      // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
+      if (e instanceof Envoy) e.setAttackElement(element);
+      // 命中前血量快照：附加伤害按「当前缺失血量」算，不能把这一发主伤害
+      // 刚打掉的血也算进去，否则附加伤害会跟着主伤害一起变大（隐含二次加成）。
+      const hpBefore = (e as unknown as { hp?: number }).hp ?? 0;
+      const mainDead = e.takeDamage(damage * mul);
+      h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
+      if (opts.onDamage) {
+        const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
+        opts.onDamage(e, dealt);
+      }
+      // 附加伤害是独立乘区、不二次挂印记（不调 onEnemyHit）；但击杀必须合并，
+      // 否则「被补刀打死」的目标不会走死亡结算，玩家拿不到经验。
+      let bonusDead = false;
+      if (opts.bonusDamage && !(e as unknown as { isDead?: boolean }).isDead) {
+        const bonus = opts.bonusDamage(e, hpBefore);
+        if (bonus > 0) bonusDead = e.takeDamage(bonus);
+      }
+      const extraDead = opts.afterDamage?.(e) ?? false;
+      const dead = mainDead || bonusDead || extraDead;
+      if (opts.rust) this.applyRust(e);
+      if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
+      if (opts.knockback) {
+        const a = Phaser.Math.Angle.Between(x, y, e.x, e.y);
+        (e as unknown as { applyKnockback?: (vx: number, vy: number) => void })
+          .applyKnockback?.(Math.cos(a) * opts.knockback, Math.sin(a) * opts.knockback);
+      }
+      opts.onHit?.(e);
+      if (dead) {
+        opts.onKill?.();
+        h.dispatchDeath(e);
+      }
+    }
+    return hits;
+  }
+
+  /** 神之手单独吃一发范围伤害（它不在 SpiritTarget 联合里，也不吃击退/减速） */
+  damageGodHandIfInRange(
+    x: number, y: number, radius: number, damage: number, element: Element,
+    opts: {
+      slow?: { mul: number; duration: number };
+      bonusDamage?: (e: unknown, hpBefore: number) => number;
+    } = {},
+  ): number {
+    const h = this.h;
+    const gh = h.getGodHand();
+    if (!gh || !gh.active || gh.isDead) return 0;
+    if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return 0;
+    const hpBefore = (gh as unknown as { hp?: number }).hp ?? 0;
+    gh.takeDamage(damage * elementMultiplier(element, 'none'));
+    let dealt = gh.lastHitDamage ?? 0;
+    if (opts.bonusDamage && !gh.isDead) {
+      const bonus = opts.bonusDamage(gh, hpBefore);
+      if (bonus > 0) {
+        gh.takeDamage(bonus);
+        dealt += gh.lastHitDamage ?? 0;
+      }
+    }
+    // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
+    // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
+    if (opts.slow) gh.applySlow(opts.slow.mul, opts.slow.duration);
+    h.onEnemyHit(gh, ELEMENT_COLORS[element], 1.0, element);
+    return dealt;
+  }
+
+  /** 木行游龙：不在 SpiritTarget 联合里，范围法术需要单独结算一次（返回实际伤害总和） */
+  damageWoodDragons(
+    x: number, y: number, radius: number, damage: number, element: Element,
+    opts: {
+      slow?: { mul: number; duration: number }; knockback?: number;
+      bonusDamage?: (e: unknown, hpBefore: number) => number;
+    } = {},
+  ): number {
+    const h = this.h;
+    const dragons = h.getWoodDragons();
+    if (dragons.length === 0) return 0;
+    let dealt = 0;
+    for (const d of [...dragons]) {
+      if (!d.active) continue;
+      if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
+      const hpBefore = d.hp;
+      d.takeDamage(damage, element);
+      // WoodDragon 没有 lastHitDamage：用血量差取实际伤害。
+      // 免疫本行 / 土行时 takeDamage 直接返回，差值为 0，与「没打中」同义。
+      dealt += Math.max(0, hpBefore - d.hp);
+      if (opts.bonusDamage && !d.isDead) {
+        const bonus = opts.bonusDamage(d, hpBefore);
+        if (bonus > 0) {
+          const hp2 = d.hp;
+          // 附加伤害是水行：水行蛟龙免疫水行，这里会和主伤害一样被正确挡下
+          d.takeDamage(bonus, 'water');
+          dealt += Math.max(0, hp2 - d.hp);
+        }
+      }
+      if (!d.isDead && !d.isImmuneTo(element)) h.applyThunderMark(d, element);
+      if (opts.slow) {
+        (d as unknown as { applySlow?: (m: number, dur: number) => void })
+          .applySlow?.(opts.slow.mul, opts.slow.duration);
+      }
+      if (opts.knockback) {
+        const a = Phaser.Math.Angle.Between(x, y, d.x, d.y);
+        (d as unknown as { applyKnockback?: (vx: number, vy: number) => void })
+          .applyKnockback?.(Math.cos(a) * opts.knockback, Math.sin(a) * opts.knockback);
+      }
+    }
+    return dealt;
+  }
+  /** 扇形范围伤害（杀伐之斧）：含神之手，命中判定与视觉共用同一半角 */
+  damageCone(
+    x: number, y: number, angle: number, halfAngle: number, radius: number,
+    damage: number, element: Element, evolved = false,
+    sourceKey?: string, sourceLabel?: string,
+  ): void {
+    const h = this.h;
+    const all = [
+      ...h.enemies.getChildren() as Enemy[],
+      ...h.disciples.getChildren() as Disciple[],
+      ...h.envoys.getChildren() as Envoy[],
+      ...h.ancestors.getChildren() as Ancestor[],
+    ];
+    for (const e of all) {
+      if (!e.active) continue;
+      // 溢出溅射可能在这一轮里提前打死后面的目标，已死的不再结算（否则会二次计击杀）
+      if ((e as unknown as { isDead?: boolean }).isDead) continue;
+      if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= radius) continue;
+      const ang = Phaser.Math.Angle.Between(x, y, e.x, e.y);
+      if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) > halfAngle) continue;
+      const mul = elementMultiplier(element, (e as unknown as { element?: Element }).element ?? 'none');
+      const hpBefore = Math.max(0, (e as unknown as { hp: number }).hp);
+      const dead = e.takeDamage(damage * mul);
+      h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
+      if (dead) {
+        // 进化（杀伐之斧）：溢出伤害溅射 400 范围。
+        // 溢出量 = 实际打进去的伤害 − 击杀前剩余生命；lastHitDamage 已经过防御，
+        // 用它算才不会把「被防御削掉的那部分」也当成溢出。
+        if (evolved) {
+          const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
+          const overkill = dealt - hpBefore;
+          if (overkill > 0.5) this.splashOverflow(e.x, e.y, overkill, element, sourceKey, sourceLabel);
+        }
+        h.dispatchDeath(e);
+      }
+    }
+    const gh = h.getGodHand();
+    if (gh && gh.active && !gh.isDead) {
+      const d = Phaser.Math.Distance.Between(x, y, gh.x, gh.y);
+      if (d < radius) {
+        const ang = Phaser.Math.Angle.Between(x, y, gh.x, gh.y);
+        if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) <= halfAngle) {
+          gh.takeDamage(damage);
+          if (!gh.isDead) h.applyThunderMark(gh, element);
+        }
+      }
+    }
+  }
+
+  /**
+   * 定向矩形范围伤害（罡气反震的掌路）。
+   *
+   * 判定方式：把目标相对起点的位移分解成「沿掌路」与「垂直掌路」两个分量，
+   * 前者在 [0, length]、后者绝对值不超过 width / 2 即命中。
+   * 比「先算夹角再比距离」精确：扇形在贴脸处几乎必然漏判（角度抖动被距离放大），
+   * 而贴脸正是罡气反震最主要的触发场景。
+   *
+   * 目标判定沿用项目既有口径 = **中心点**（与 damageInRadius / damageCone 一致），
+   * 不按碰撞半径放宽 —— 否则会按碰撞半径把实际宽度放大，玩家读不出「宽」这个数。
+   *
+   * 结算顺序与 damageInRadius 保持一致：相克 → takeDamage → 受击反馈 →
+   * 进化追伤 → 减速 → 击杀回调。主循环覆盖妖兽 / 弟子 / 老祖 / 神使；
+   * 神之手 / 游龙在主循环之后单独结算，但不走 afterDamage ——
+   * 罡气印记只对四类主目标生效，神之手 / 游龙只吃主伤害。
+   */
+  damageInRect(
+    x: number, y: number, angle: number, length: number, width: number,
+    damage: number, element: Element,
+    opts: {
+      slow?: { mul: number; duration: number };
+      afterDamage?: (e: SpiritTarget) => boolean;
+    } = {},
+  ): number {
+    const h = this.h;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const halfW = width / 2;
+    const inside = (tx: number, ty: number): boolean => {
+      const dx = tx - x;
+      const dy = ty - y;
+      const along = dx * cos + dy * sin;
+      const perp = -dx * sin + dy * cos;
+      return along >= 0 && along <= length && Math.abs(perp) <= halfW;
+    };
+
+    const all: SpiritTarget[] = h.combat.collectTargets();
+    let hits = 0;
+    for (const e of h.combat.snapshotOf(all)) {
+      if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
+      if (!inside(e.x, e.y)) continue;
+      hits++;
+      const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
+      const mul = elementMultiplier(element, targetEl);
+      // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
+      if (e instanceof Envoy) e.setAttackElement(element);
+      const mainDead = e.takeDamage(damage * mul);
+      h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
+      const extraDead = opts.afterDamage?.(e) ?? false;
+      const dead = mainDead || extraDead;
+      if (opts.slow) {
+        (e as unknown as { applySlow?: (m: number, d: number) => void })
+          .applySlow?.(opts.slow.mul, opts.slow.duration);
+      }
+      if (dead) h.dispatchDeath(e);
+    }
+
+    const gh = h.getGodHand();
+    if (gh && gh.active && !gh.isDead && inside(gh.x, gh.y)) {
+      hits++;
+      gh.takeDamage(damage);
+      if (opts.slow && !gh.isDead) gh.applySlow?.(opts.slow.mul, opts.slow.duration);
+    }
+
+    for (const d of [...h.getWoodDragons()]) {
+      if (!d.active || d.isDead) continue;
+      if (!inside(d.x, d.y)) continue;
+      hits++;
+      d.takeDamage(damage, element);
+      if (opts.slow && !d.isDead) d.applySlow(opts.slow.mul, opts.slow.duration);
+    }
+    return hits;
+  }
+
+  // ==================== 派生伤害 ====================
+
+  /** 水行削防（锈蚀）：命中叠 1 层、上限 10 层，每层 -4 防御，持续 10 秒。 */
+  applyRust(e: SpiritTarget): void {
+    const def = (e as unknown as { defense?: { defense: number } }).defense;
+    if (!def) return;
+    const carrier = e as unknown as {
+      rustStacks?: number;
+      rustBaseDefense?: number;
+      rustTimer?: number;
+    };
+    if (carrier.rustStacks === undefined) {
+      carrier.rustStacks = 0;
+      carrier.rustBaseDefense = def.defense;
+    }
+    if (carrier.rustStacks < 10) {
+      carrier.rustStacks++;
+      def.defense = Math.max(0, (carrier.rustBaseDefense ?? 0) - carrier.rustStacks * 4);
+    }
+    carrier.rustTimer = 10;
+  }
+  /**
+   * 磁暴冲击波。
+   *
+   * 视觉：主环（三层描边）+ 回响环 + 中心爆闪 + 电弧碎屑 + 边缘粒子，
+   * 与 SpellFx 的冲击环共用同一套视觉语言（原实现只有一个 circle + strokeStyle）。
+   */
+  emitStorm(x: number, y: number, range: number, dmg: number): void {
+    const h = this.h;
+    const ring = (
+      start: number, end: number, alpha: number,
+      dur: number, delay: number, width: number,
+    ): void => {
+      const g = h.add.graphics().setDepth(WORLD_DEPTH.FX);
+      g.setPosition(x, y);
+      // 极淡填充：让范围内有「被磁暴扫过」的体感
+      g.fillStyle(COLORS.MAGNETIC, 0.05);
+      g.fillCircle(0, 0, range);
+      // 余光
+      g.lineStyle(Math.max(14, range * 0.09), COLORS.MAGNETIC, 0.24);
+      g.strokeCircle(0, 0, range);
+      // 主环
+      g.lineStyle(width, COLORS.MAGNETIC_GLOW, 0.95);
+      g.strokeCircle(0, 0, range);
+      // 白芯（压在环内侧）
+      g.lineStyle(2, COLORS.WHITE, 0.95);
+      g.strokeCircle(0, 0, Math.max(1, range - 4));
+      g.setScale(start).setAlpha(alpha);
+      h.tweens.add({
+        targets: g, scale: end, alpha: 0, delay, duration: dur,
+        ease: 'Cubic.easeOut', onComplete: () => g.destroy(),
+      });
+    };
+    ring(0.42, 1.02, 1, 460, 0, Math.max(6, range * 0.03));
+    // 回响环：更小、更慢、更淡，制造余韵
+    ring(0.18, 0.74, 0.5, 560, 90, 2.5);
+
+    // 中心爆闪（两层：亮核 + 迟到的余晖，读作一次「炸开」而非一个圆淡出）
+    const flash = h.add.circle(x, y, 22, COLORS.WHITE, 0.95).setDepth(WORLD_DEPTH.FX_TOP);
+    h.tweens.add({
+      targets: flash, scale: 2.6, alpha: 0, duration: 200,
+      ease: 'Quad.easeOut', onComplete: () => flash.destroy(),
+    });
+    const halo = h.add.circle(x, y, 34, COLORS.MAGNETIC_GLOW, 0.5).setDepth(WORLD_DEPTH.FX);
+    h.tweens.add({
+      targets: halo, scale: 3.2, alpha: 0, duration: 320, delay: 60,
+      ease: 'Cubic.easeOut', onComplete: () => halo.destroy(),
+    });
+
+    // 电弧碎屑：从圆心向外的短折线，一次性绘制后整体淡出
+    const sparks = h.add.graphics().setDepth(WORLD_DEPTH.FX);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.4;
+      const len = 40 + Math.random() * range * 0.35;
+      const segs = 3;
+      const pts: number[][] = [[x, y]];
+      for (let k = 1; k <= segs; k++) {
+        const t = k / segs;
+        pts.push([
+          x + Math.cos(a) * len * t + (Math.random() - 0.5) * 14,
+          y + Math.sin(a) * len * t + (Math.random() - 0.5) * 14,
+        ]);
+      }
+      sparks.lineStyle(3.5, COLORS.MAGNETIC_GLOW, 0.7);
+      sparks.beginPath();
+      sparks.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) sparks.lineTo(pts[k][0], pts[k][1]);
+      sparks.strokePath();
+      sparks.lineStyle(1.4, COLORS.WHITE, 0.9);
+      sparks.beginPath();
+      sparks.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length; k++) sparks.lineTo(pts[k][0], pts[k][1]);
+      sparks.strokePath();
+    }
+    h.tweens.add({
+      targets: sparks, alpha: 0, duration: 280,
+      onComplete: () => sparks.destroy(),
+    });
+
+    // 边缘碎屑粒子（走共享池，不新建 GameObject）
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + Math.random() * 0.2;
+      const r = range * (0.8 + Math.random() * 0.18);
+      const spd = 60 + Math.random() * 90;
+      h.emitParticle(
+        x + Math.cos(a) * r, y + Math.sin(a) * r,
+        Math.cos(a) * spd, Math.sin(a) * spd,
+        i % 3 === 0 ? COLORS.WHITE : COLORS.MAGNETIC_GLOW, 0.42, 1.15,
+      );
+    }
+
+    // 范围伤害
+    // 口径：磁暴既不是普攻弹体也不是雷链，归「其他·派生」。显式设置而不是依赖
+    // 默认值 —— player-storm 可能在某段已带标签的调用栈里被 Player emit。
+    const prevTag = damageStats.setTag('other', 'storm', '磁暴');
+    try {
+      // 遍历快照：命中致死会 destroy 并从组里移除（见 CombatResolver.snapshotOf 注释）
+      for (const e of h.combat.snapshotOf(h.enemies.getChildren() as Enemy[])) {
+        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
+        if (dist < range) {
+          const dead = e.takeDamage(dmg);
+          h.onEnemyHit(e);
+          if (dead) h.dispatchDeath(e);
+        }
+      }
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+    h.shakeSpell(120, 0.008);
+  }
+
+  /**
+   * 回旋炎波 · 每次撞击的土行余波。
+   *
+   * 口径：在撞击点炸一次半径 150 的【土行】伤害，数值 = **本次撞击伤害的 50%**。
+   * 三条边界：
+   * - 只在**命中目标**时结算（撞墙 / 被玩家拍回不结算）：墙角两帧一弹，
+   *   墙也炸的话一圈墙就是常驻 AoE，反弹次数会从「活得更久」变成「刷伤害」。
+   * - **不二次乘相克**：本次撞击的伤害已经过火行相克，再按土行算一遍，
+   *   打水行敌人就是隐含 100%（与 splashOverflow 同一口径）。
+   * - 吃防御 / 末法魔化 / 同属性吸收（走 takeDamage），与其它派生伤害一致。
+   */
+  bounceEarthBurst(p: SpellProjectile, collisionDamage: number): void {
+    const h = this.h;
+    // 撞击点取弹体当前位置：物理步进还没把速度写成位移，这一帧的坐标就是接触点。
+    // 不取被打目标的坐标 —— 目标可能已被主伤害打死并销毁。
+    const x = p.x;
+    const y = p.y;
+    const r = BOUNCE_SWORD.earthBurstRadius;
+    const dmg = collisionDamage * BOUNCE_SWORD.earthBurstRatio;
+    if (dmg < 1) return;
+    const color = ELEMENT_COLORS.earth;
+    // 表现：一圈土色冲击环。150 px 半径接近半个屏幕宽，落点必须有反馈，
+    // 否则玩家只会看到主目标掉血，读不出「这一发还带了范围」。
+    const ring = h.add.circle(x, y, 10, color, 0)
+      .setStrokeStyle(4, color, 0.8)
+      .setDepth(WORLD_DEPTH.FX);
+    h.tweens.add({
+      targets: ring, scale: r / 10, alpha: 0, duration: 260,
+      onComplete: () => ring.destroy(),
+    });
+
+    const all: SpiritTarget[] = h.combat.collectTargets();
+    // 归父法术（回旋炎波）：身份从弹体取，不写死 id
+    const prevTag = damageStats.setTag('spell', p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
+    try {
+      for (const e of h.combat.snapshotOf(all)) {
+        if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
+        if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+        const dead = e.takeDamage(dmg);
+        h.onEnemyHit(e, color, 1, 'earth');
+        if (dead) h.dispatchDeath(e);
+      }
+      this.damageGodHandIfInRange(x, y, r, dmg, 'earth');
+      this.damageWoodDragons(x, y, r, dmg, 'earth');
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  }
+
+  /**
+   * 杀伐之斧 · 进化：溢出伤害溅射。
+   *
+   * 只在「本技能击杀」时被调用一次，且**不递归** —— 这里打死的目标不会再触发溅射，
+   * 对应文档里的「溢出伤害击杀不再溅射」。所以它是一个独立函数而不是把
+   * damageInRadius 再调一遍：后者会带上相克乘区与二次溅射的可能。
+   *
+   * 溅射量直接用溢出值（已经过防御的实际伤害），不再乘五行相克 ——
+   * 再乘一次等于对同一份伤害做两次相克结算。
+   */
+  splashOverflow(
+    x: number, y: number, amount: number, element: Element,
+    sourceKey?: string, sourceLabel?: string,
+  ): void {
+    const h = this.h;
+    const r = EVOLVED.axeOverflowRadius;
+    const color = ELEMENT_COLORS[element];
+    // 表现：一圈快速扩散的冲击环 + 中心飘字（400 半径接近半个屏幕，必须给反馈）
+    const ring = h.add.circle(x, y, 12, color, 0)
+      .setStrokeStyle(5, color, 0.85)
+      .setDepth(WORLD_DEPTH.FX);
+    h.tweens.add({
+      targets: ring, scale: r / 12, alpha: 0, duration: 320,
+      onComplete: () => ring.destroy(),
+    });
+    h.emitFloatText(x, y - 30, `溢出 ${Math.round(amount)}`, color, {
+      size: 13, life: 0.7, vy: -44,
+    });
+
+    const all = [
+      ...h.enemies.getChildren() as Enemy[],
+      ...h.disciples.getChildren() as Disciple[],
+      ...h.envoys.getChildren() as Envoy[],
+      ...h.ancestors.getChildren() as Ancestor[],
+    ];
+    // 溢出溅射由杀伐之斧派生，即便调用栈已回到别的标签，也必须记 spell。
+    // 明细归父法术，身份沿 damageCone 透传下来。
+    const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
+    try {
+      for (const e of h.combat.snapshotOf(all)) {
+        if (!e.active) continue;
+        if ((e as unknown as { isDead?: boolean }).isDead) continue;
+        if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+        const dead = e.takeDamage(amount);
+        h.onEnemyHit(e, color, 1, element);
+        if (dead) h.dispatchDeath(e);
+      }
+      const gh = h.getGodHand();
+      if (gh && gh.active && !gh.isDead
+        && Phaser.Math.Distance.Between(x, y, gh.x, gh.y) < r) {
+        gh.takeDamage(amount);
+        if (!gh.isDead) h.applyThunderMark(gh, element);
+      }
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+  }
+}

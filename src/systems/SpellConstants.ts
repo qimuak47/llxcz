@@ -244,12 +244,12 @@ export const PULL_FIELD = {
   damageTick: 0.2,
   /**
    * 净化节奏：站在自己的场里时，每隔这么久随机驱散**一层** debuff。
-   * 1 层 4 秒，每叠加一层 −0.5 秒（8 层满 = 0.5 秒），下限 `dispelMinInterval`。
+   * 1 层 3.3 秒，每叠加一层 −0.4 秒（8 层满 = 3.3 − 0.4×7 = 0.5 秒），下限 `dispelMinInterval`。
    * 多个场**不叠加** —— 判定是「是否站在任意一个场里」的布尔量，计时器只有一份。
    */
-  dispelBaseInterval: 4,
-  dispelPerStack: 0.5,
-  /** 间隔下限：8 层正好落在这里，防止以后抬上限把间隔算成 0 或负数 */
+  dispelBaseInterval: 3.3,
+  dispelPerStack: 0.4,
+  /** 间隔下限：8 层正好落在这里（3.3 − 0.4×7 = 0.5），防止以后抬上限把间隔算成 0 或负数 */
   dispelMinInterval: 0.5,
 } as const;
 
