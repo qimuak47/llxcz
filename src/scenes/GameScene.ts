@@ -11,38 +11,27 @@ import { Player } from '../entities/Player';
 import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
-import { SpellProjectile, ICE_NEEDLE_HIT_RADIUS } from '../entities/SpellProjectile';
-import { BOUNCE_SWORD, FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED, COUNTER_PALM } from '../systems/SpellConstants';
+import { SpellProjectile } from '../entities/SpellProjectile';
+import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
 import { EarthWall } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import {
-  Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON,
-  ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
-  ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE,
-} from '../entities/Envoy';
+import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
 import { Shop, SHOP_REENTER_CD } from '../entities/Shop';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
-import { PullField, PullTarget } from '../entities/PullField';
+import { PullField } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
-import {
-  createInitialStats, applyUpgrade, rollUpgrades,
-  PlayerStats, Upgrade, SHOP_SPELL_POOL, UPGRADE_POOL, SpellDef,
-  findSpellUpgrade, spellStackCap, spellUpgradeCost,
-} from '../systems/UpgradeSystem';
+import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
-import { WorldSpellEffect, planVolleyShots } from '../systems/SpellRuntime';
-import {
-  MARK_TUNING, MarkState, ReactionDef,
-  addThunderMark, applyElementMark,
-} from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, rollTreasureGrade, TREASURE_DROP, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, getTreasureSpellBonus, GREEN_TIME_FIXED_SPEED } from '../systems/TreasureSystem';
-import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
+import { WorldSpellEffect } from '../systems/SpellRuntime';
+import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
+import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
+import { bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
 import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
@@ -51,43 +40,21 @@ import { DeathRewardSystem } from '../systems/DeathRewardSystem';
 import { LevelUpSystem } from '../systems/LevelUpSystem';
 import { ShopSystem } from '../systems/ShopSystem';
 import { SpellEffectSystem } from '../systems/SpellEffectSystem';
+import { TreasureSpecials } from '../systems/TreasureSpecials';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
-import { spawnAxeSwing } from '../systems/AxeSwing';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
-import { spawnThornBurst } from '../systems/ThornBurst';
-import { spawnCounterPalm } from '../systems/CounterPalm';
-import { checkSynthesizable, executeSynthesis, RECIPES, Recipe } from '../systems/SynthesisSystem';
+import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem';
 import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
 import { damageStats, DamageSnapshot } from '../systems/DamageStats';
-import {
-  levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION,
-} from '../systems/PlayerGrowth';
-import {
-  enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale,
-  tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp,
-  ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP,
-  BEAST_DROP_GEMS, BOSS_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS, ANCESTOR_DROP_GEMS,
-  ENVOY_DROP_GEMS, ENVOY_DROP_GEM_XP, GOD_HAND_DROP_GEMS, GOD_HAND_DROP_XP_PER_SECOND,
-  ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_OWL_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS,
-  ENEMY_TOAD_UNLOCK_SECONDS, INNER_DISCIPLE_UNLOCK_SECONDS, INNER_DISCIPLE_KILLS_PER_SPAWN,
-  MAX_ACTIVE_INNER_DISCIPLES,
-  DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS,
-  ANCESTOR_KILLS_PER_SPAWN, ENVOYS_PER_ROUND,
-} from '../systems/EnemyStats';
+import { levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION } from '../systems/PlayerGrowth';
+import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, GOD_HAND_DROP_XP_PER_SECOND, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
-import { slashCrescentTexture, spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
-import { SPIRIT_TREASURE_POOL, MELT_VALUES, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
-import { upgradeIcon } from '../ui/UpgradeIcon';
-import {
-  createUpgradeCard as buildUpgradeCard, createUpgradeRow, confirmUpgradeCard as playCardConfirm,
-} from '../ui/UpgradeCard';
-import { createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle } from '../ui/ShopPanel';
+import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
+import { SpiritTreasureId } from '../systems/SpiritTreasureSystem';
 import { showEventBanner } from '../ui/EventBanner';
-import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
-import { glyphTexture } from '../ui/Glyphs';
-import { wrapByChars, COIN_NAME } from '../utils/format';
+import { ShopArrowHandle } from '../ui/ShopArrow';
 
 /** 主线地图尺寸：放在使用侧，避免入口 main.ts 与 GameScene 互相导入 */
 const WORLD_W = 2880;
@@ -123,14 +90,6 @@ const FINAL_ENVOY_HP = 15000;
 const BOSS_DEATH_BURST_BASE = 50;
 /** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
 const BOSS_DEATH_BURST_TIME_MUL = 0.3;
-/**
- * 灭世雷劫对 BOSS 的最大生命百分比。
- * 0.2 → **0.12**（2026-11-21）：一发 20% 让「打 Boss」变成一个纯计时问题，
- * 玩家构筑的价值被这件法宝吞掉。12% 仍明显强于常规输出，但需要配合。
- */
-const ARMAGEDDON_BOSS_RATIO = 0.12;
-/** 火焰漩涡（商店火行）每秒伤害相对火球面板伤害的系数 */
-const VORTEX_DPS_RATIO = 1.2;
 /** 千机飞刃的搜索半径（像素）：超出这个距离就不选它当目标 */
 const VOLLEY_SEARCH_RADIUS = 520;
 /**
@@ -193,12 +152,6 @@ const SHOP_ARROW_SECONDS = 15;
 const SHOP_ARROW_RADIUS = 180;
 /** 箭头末段淡出的时长（秒），避免时间到了硬消失 */
 const SHOP_ARROW_FADE = 1.2;
-/**
- * 绿日光阴（天品法宝）的加速持续秒数。
- * 固定移速值本身在 `TreasureSystem.GREEN_TIME_FIXED_SPEED`（法宝数据所在处），
- * 场景不另存一份 —— 否则主线的 300 与竞技场的 300 会各改各的。
- */
-const GREEN_TIME_BUFF_SECONDS = 3;
 /**
  * 玩家法术的震屏强度倍率。
  *
@@ -290,11 +243,8 @@ const CUSTOM_SCENE_EVENTS = [
   'envoy-fire', 'envoy-fire-counter', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
   'envoy-crush-windup', 'envoy-crush-start', 'envoy-crush-trail', 'envoy-crush-end',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
-  'godhand-fire', 'godhand-earth', 'godhand-rock-launch',
+  'godhand-fire', 'godhand-rock-launch',
   'spell-effects',
-  'spell-metal', 'spell-wood', 'spell-water', 'spell-fire', 'spell-earth',
-  'spell-thunder', 'spell-vine',
-  'spell-shop-metal', 'spell-shop-wood', 'spell-shop-water', 'spell-shop-fire', 'spell-shop-earth', 'spell-shop-earth2',
   'earth-shield-reflect', 'fire-shield-absorb',
   'player-hit', 'player-dead',
   /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
@@ -453,6 +403,8 @@ export class GameScene extends Phaser.Scene {
   private thunder!: ThunderMarkSystem;
   /** 法术 / 法宝效果落地（见 systems/SpellEffectSystem.ts） */
   private spellEffects!: SpellEffectSystem;
+  /** 法宝特效落地（见 systems/TreasureSpecials.ts） */
+  private treasureSpecials!: TreasureSpecials;
 
   /** 玩家本体 debuff 附着特效（中毒雾 / 眩晕星环 / 减速霜环 等） */
   private debuffAura!: DebuffAura;
@@ -475,6 +427,15 @@ export class GameScene extends Phaser.Scene {
   private uiEmitTimer = 0;
   /** 上一次推送的离散状态指纹 */
   private lastUiDiscreteKey = '';
+  /**
+   * 本帧移动输入（键盘 + 摇杆合成，未归一化）。
+   * 由 scanFrameTargets 写入，玩家与剑灵更新读取 —— 放在字段上是因为
+   * 主循环已按阶段拆成多个方法，靠返回值传递会每帧多分配一个对象。
+   */
+  private moveX = 0;
+  private moveY = 0;
+  /** 本帧最近目标（供玩家瞄准 / 剑灵索敌）；无目标时为 null */
+  private frameNearest: Phaser.Math.Vector2 | null = null;
   /** 先天灵宝目标缓冲（每帧复用，避免分配） */
   private spiritTargetBuf: SpiritTarget[] = [];
   /** 火焰漩涡目标缓冲（每帧复用，避免分配） */
@@ -641,6 +602,27 @@ export class GameScene extends Phaser.Scene {
       shakeSpell: (d, i) => this.shakeSpell(d, i),
       drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
     });
+    this.treasureSpecials = new TreasureSpecials({
+      scene: this, add: this.add, tweens: this.tweens, cameras: this.cameras,
+      combat: this.combat,
+      get enemies() { return scene.enemies; },
+      get disciples() { return scene.disciples; },
+      get ancestors() { return scene.ancestors; },
+      get envoys() { return scene.envoys; },
+      get spells() { return scene.spellProjectiles; },
+      getPlayer: () => this.player,
+      getStats: () => this.stats,
+      getGodHand: () => this.godHand,
+      getWoodDragons: () => this.woodDragons,
+      drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
+      onEnemyHit: (e, color, mul, element) => this.onEnemyHit(e as never, color, mul, element),
+      onEnemyDeath: (e) => this.onEnemyDeath(e),
+      onEnvoyDeath: () => this.onEnvoyDeath(),
+      onGodHandDeath: () => this.onGodHandDeath(),
+      dispatchDeath: (e) => this.dispatchDeath(e),
+      showHealFloat: (x, y, amount, big) => this.showHealFloat(x, y, amount, big),
+      playHealBurst: (x, y) => this.playHealBurst(x, y),
+    });
     this.deathReward = new DeathRewardSystem({
       scene: this, add: this.add, tweens: this.tweens, cameras: this.cameras, time: this.time, events: this.events,
       get fx() { return scene.fx; },
@@ -711,81 +693,7 @@ export class GameScene extends Phaser.Scene {
     const W = WORLD_W;
     const H = WORLD_H;
 
-    // 重置状态
-    // 伤害统计：每局独立。必须先清零再启用 —— 上一局结算快照已随 scene.start 传走，
-    // 这里清的是模块级单例；竞技场不会走到 create，enabled 保持关闭。
-    damageStats.reset();
-    damageStats.setEnabled(true);
-    // 吸血（吞食天地）：挂到伤害统计的统一埋点上。
-    // 只对「玩家造成的伤害」触发 —— `recordRaw` 已把敌方误伤 / 玩家自己挨打
-    // 标成 `'none'` 并提前返回，所以这里不必再判来源，也不会出现"被打也回血"。
-    damageStats.onLifesteal = (heal) => {
-      if (!this.player?.active || this.gameOver) return;
-      const before = this.player.hp;
-      this.player.heal(heal);   // 内部处理禁疗与上限夹取
-      this.queueHealFloat(this.player.hp - before);
-    };
-    this.stats = createInitialStats();
-    this.takenUpgrades = {};
-    this.level = 1;
-    this.xp = 0;
-    this.xpToNext = xpNeededAtLevel(1);
-    this.elapsed = 0;
-    this.kills = 0;
-    this.coin = 0;
-    this.gemsCollected = 0;
-    this.spawnTimer = 0;
-    this.bossTimer = 0;
-    this.bossSpawned = false;
-    this.currentBoss = null;
-    this.paused = false;
-    // 上一局的暂停遮罩随场景销毁，这里只清引用，避免 resumeGame 操作已销毁对象
-    this.pauseOverlay = undefined;
-    this.hudVisible = true;
-    this.gameOver = false;
-    this.pendingLevelUps = 0;
-    this.outerDiscipleKills = 0;
-    // 上一局残留的符箓随场景一起销毁了，这里只清引用
-    this.fireTalismans.length = 0;
-    // 指引箭头同理（Graphics 已随场景销毁，但数组留着会指向死对象）
-    this.shopArrows.length = 0;
-    // 粒子池 / 飘字池的死引用清理见 FxSystem.reset
-    this.fx = new FxSystem(this);
-    this.fx.reset();
-    // 天劫重置
-    this.tribulationTimer = this.getTribulationInterval();
-    this.tribulationCount = 0;
-    this.currentEnvoy = null;
-    this.tribulationActive = false;
-    this.tribulationWalls = [];
-    this.discipleTimer = 8;
-    this.shopTimer = SHOP_SPAWN_INTERVAL;
-    this.blueShopTimer = BLUE_SHOP_SPAWN_INTERVAL;
-    // 文字对象随场景销毁，这里只清引用
-    this.blueShopAnnounce = [];
-    this.shopIntervalBonus = 0;
-    this.shopCost = SHOP_COST_INIT;
-    // 殉爆闸门随 ThunderMarkSystem 每局重建自动复位
-    this.discipleKills = 0;
-    this.envoyQueue = [];
-    this.envoyRoundKills = 0;
-    this.treasureSpecialTimers = {};
-    this.godHand = null;
-    this.magicDesolation = false;
-    this.godHandKills = 0;
-    this.finalPhase = 'none';
-    this.deathStrifeTime = 0;
-    this.deathStrifeStacks = 0;
-    this.synthesisTimer = 3;
-    this.healFloatPending = 0;
-    this.healFloatAt = 0;
-    this.shopTipCooldown = 0;
-    // 清理残留游龙（含上一局水行神使召唤的蛟龙）
-    for (const d of this.woodDragons) d.destroy();
-    this.woodDragons.length = 0;
-    // 清理灵宝实体
-    for (const e of this.spiritTreasureEntities) e.destroy();
-    this.spiritTreasureEntities = [];
+    this.resetRunState();
 
     // 世界边界（大地图）
     this.physics.world.setBounds(0, 0, W, H);
@@ -908,6 +816,101 @@ export class GameScene extends Phaser.Scene {
     // 入场提示
     this.showIntro();
   }
+
+  /**
+   * 重置本局运行时状态。
+   *
+   * create() 只负责「搭场景」，这里负责「把上一局留下的东西清干净」——
+   * Phaser 重开一局复用同一个场景实例，字段不会自动回到初始值，
+   * 漏清一项就是「上一局的血量 / 层数 / 倒计时」串到新一局。
+   *
+   * 分三类，清理方式各不相同：
+   *   · 纯数值：直接赋初值（等级、经验、计时器、计数）；
+   *   · 显示对象数组：随场景销毁，这里只清引用（符箓、箭头、文字、遮罩）；
+   *   · 存活实体：必须主动 destroy 再清空（游龙、灵宝实体），
+   *     否则数组里会留着已销毁的显示对象。
+   */
+  private resetRunState(): void {
+    // 重置状态
+    // 伤害统计：每局独立。必须先清零再启用 —— 上一局结算快照已随 scene.start 传走，
+    // 这里清的是模块级单例；竞技场不会走到 create，enabled 保持关闭。
+    damageStats.reset();
+    damageStats.setEnabled(true);
+    // 吸血（吞食天地）：挂到伤害统计的统一埋点上。
+    // 只对「玩家造成的伤害」触发 —— `recordRaw` 已把敌方误伤 / 玩家自己挨打
+    // 标成 `'none'` 并提前返回，所以这里不必再判来源，也不会出现"被打也回血"。
+    damageStats.onLifesteal = (heal) => {
+      if (!this.player?.active || this.gameOver) return;
+      const before = this.player.hp;
+      this.player.heal(heal);   // 内部处理禁疗与上限夹取
+      this.queueHealFloat(this.player.hp - before);
+    };
+    this.stats = createInitialStats();
+    this.takenUpgrades = {};
+    this.level = 1;
+    this.xp = 0;
+    this.xpToNext = xpNeededAtLevel(1);
+    this.elapsed = 0;
+    this.kills = 0;
+    this.coin = 0;
+    this.gemsCollected = 0;
+    this.spawnTimer = 0;
+    this.bossTimer = 0;
+    this.bossSpawned = false;
+    this.currentBoss = null;
+    this.paused = false;
+    // 上一局的暂停遮罩随场景销毁，这里只清引用，避免 resumeGame 操作已销毁对象
+    this.pauseOverlay = undefined;
+    this.hudVisible = true;
+    this.gameOver = false;
+    this.pendingLevelUps = 0;
+    this.outerDiscipleKills = 0;
+    // 上一局残留的符箓随场景一起销毁了，这里只清引用
+    this.fireTalismans.length = 0;
+    // 指引箭头同理（Graphics 已随场景销毁，但数组留着会指向死对象）
+    this.shopArrows.length = 0;
+    // 粒子池 / 飘字池的死引用清理见 FxSystem.reset
+    this.fx = new FxSystem(this);
+    this.fx.reset();
+    // 天劫重置
+    // 顺序要紧：getTribulationInterval() 读的是 envoyRoundKills，
+    // 而场景重开时该字段还留着**上一局**的值。必须先清零再算间隔，
+    // 否则上一局打掉 5 个神使，本局开局倒计时就只有 10 秒。
+    this.envoyQueue = [];
+    this.envoyRoundKills = 0;
+    this.tribulationTimer = this.getTribulationInterval();
+    this.tribulationCount = 0;
+    this.currentEnvoy = null;
+    this.tribulationActive = false;
+    this.tribulationWalls = [];
+    this.discipleTimer = 8;
+    this.shopTimer = SHOP_SPAWN_INTERVAL;
+    this.blueShopTimer = BLUE_SHOP_SPAWN_INTERVAL;
+    // 文字对象随场景销毁，这里只清引用
+    this.blueShopAnnounce = [];
+    this.shopIntervalBonus = 0;
+    this.shopCost = SHOP_COST_INIT;
+    // 殉爆闸门随 ThunderMarkSystem 每局重建自动复位
+    this.discipleKills = 0;
+    this.treasureSpecialTimers = {};
+    this.godHand = null;
+    this.magicDesolation = false;
+    this.godHandKills = 0;
+    this.finalPhase = 'none';
+    this.deathStrifeTime = 0;
+    this.deathStrifeStacks = 0;
+    this.synthesisTimer = 3;
+    this.healFloatPending = 0;
+    this.healFloatAt = 0;
+    this.shopTipCooldown = 0;
+    // 清理残留游龙（含上一局水行神使召唤的蛟龙）
+    for (const d of this.woodDragons) d.destroy();
+    this.woodDragons.length = 0;
+    // 清理灵宝实体
+    for (const e of this.spiritTreasureEntities) e.destroy();
+    this.spiritTreasureEntities = [];
+  }
+
 
   /** 绘制战场背景：水墨群山风格 */
   /**
@@ -2065,240 +2068,6 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    // ===== 商店五行法术事件 =====
-    // 金：杀伐之斧 - 近战范围挥砍
-    // 金：杀伐之斧 - 40度扇形朝最近敌人方向
-    this.events.on('spell-shop-metal', (x: number, y: number, range: number, dmg: number) => {
-      // 施放特效（金）：斧刃是 250ms 的挥砍动画，这里配一层更慢的符文阵衬托起手。
-      // 半径略小于判定范围，避免光环边缘与斧刃轨迹互相干扰。
-      playElementCast(this, this.emitParticle, 'metal', x, y, range * 0.8);
-      // 找最近敌人方向
-      const allEnemiesForAxe = [
-        ...this.enemies.getChildren() as Enemy[],
-        ...this.disciples.getChildren() as Disciple[],
-        ...this.envoys.getChildren() as Envoy[],
-        ...this.ancestors.getChildren() as Ancestor[],
-      ];
-      let nearestAng = 0;
-      let nearestDist = Infinity;
-      for (const e of allEnemiesForAxe) {
-        const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestAng = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-        }
-      }
-      if (this.godHand) {
-        const d = Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y);
-        if (d < nearestDist) {
-          nearestDist = d;
-          nearestAng = Phaser.Math.Angle.Between(x, y, this.godHand.x, this.godHand.y);
-        }
-      }
-
-      // 40度扇形 = ±0.35弧度
-      const halfAngle = 0.35;
-      // 斧头劈砍动画：蓄力 → 加速下劈（刀光带）→ 过冲收招 + 落点爆闪
-      spawnAxeSwing(this, this.emitParticle, { x, y, angle: nearestAng, halfAngle, range });
-
-      // 对扇形范围内敌人造成一次伤害（不重复）
-      const allEnemies = [
-        ...allEnemiesForAxe,
-      ];
-      for (const e of allEnemies) {
-        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-        if (dist < range) {
-          const ang = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-          const angDiff = Math.abs(Phaser.Math.Angle.Wrap(ang - nearestAng));
-          if (angDiff <= halfAngle) {
-            const mul = elementMultiplier('metal', e.element);
-            const dead = e.takeDamage(dmg * mul);
-            this.onEnemyHit(e as any, ELEMENT_COLORS.metal, mul, 'metal');
-            if (dead) {
-              this.dispatchDeath(e);
-            }
-          }
-        }
-      }
-      // 神之手
-      if (this.godHand) {
-        const dist = Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y);
-        if (dist < range) {
-          const ang = Phaser.Math.Angle.Between(x, y, this.godHand.x, this.godHand.y);
-          const angDiff = Math.abs(Phaser.Math.Angle.Wrap(ang - nearestAng));
-          if (angDiff <= halfAngle) {
-            this.godHand.takeDamage(dmg);
-          }
-        }
-      }
-      this.shakeSpell(100, 0.008);
-    });
-
-    // 木：草根汲取 - 周围持续伤害+吸血（生成持续领域）
-    this.events.on('spell-shop-wood', (x: number, y: number, range: number, dmg: number, drainRatio: number, duration: number) => {
-      // 施放特效（木）：符文阵在草藤之下铺开，交代"从地面生长"的源头
-      playElementCast(this, this.emitParticle, 'wood', x, y, range * 0.9);
-      // 草藤领域：土气晕染 + 根纹法阵 + 8 条藤蔓 + 每秒精气流（视觉层，不含伤害）
-      spawnWoodDrainField(
-        this, this.emitParticle, x, y, range, duration,
-        () => (this.player?.active ? this.player : null),
-      );
-
-      // 持续伤害+吸血（每秒）
-      const tickCount = Math.floor(duration);
-      for (let i = 0; i < tickCount; i++) {
-        this.time.delayedCall(i * 1000, () => {
-          const allEnemies = this.collectTargets();
-          let totalDmg = 0;
-          for (const e of this.snapshotOf(allEnemies)) {
-            if (!e.active) continue;
-            const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-            if (dist < range) {
-              const mul = elementMultiplier('wood', e.element);
-              const dmgPerTick = dmg * mul;  // dmg 是每秒伤害
-              // 记录攻击前血量，计算实际造成的伤害
-              const hpBefore = e.hp;
-              const dead = e.takeDamage(dmgPerTick);
-              const actualDmg = Math.max(0, hpBefore - e.hp);
-              totalDmg += actualDmg;  // 根据实际伤害吸血
-              this.onEnemyHit(e as unknown as Enemy, ELEMENT_COLORS.wood, mul, 'wood');
-              if (dead) this.dispatchDeath(e);
-            }
-          }
-          // 吸血：按实际造成的伤害 × 法术吸血系数（spell.value，面板同源）
-          if (totalDmg > 0) {
-            const hpBefore = this.player.hp;
-            this.player.heal(totalDmg * drainRatio);
-            this.showHealFloat(this.player.x, this.player.y, this.player.hp - hpBefore);
-          }
-        });
-      }
-    });
-
-    // 水：定身寒针 - 发射冰针
-    // 水：定身寒针 - 穿透所有敌人，定身+伤害+50%
-    this.events.on('spell-shop-water', (x: number, y: number, vx: number, vy: number, dmg: number, freezeDuration: number) => {
-      const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'water', 0, 0);
-      (proj as any).fromEnemy = false;
-      (proj as any).freezeOnHit = true;
-      (proj as any).freezeDuration = freezeDuration;
-      proj.isIceNeedle = true;                // 细长冰针造型
-      proj.setHitRadius(ICE_NEEDLE_HIT_RADIUS); // 判定 +80%（冰针极细、速度 1500，默认判定会漏）
-      (proj as any).maxPierceOverride = 999;  // 穿透所有
-      this.spellProjectiles.add(proj);
-      playElementCast(this, this.emitParticle, 'water', x, y, 60, 'muzzle');
-    });
-
-    // 火：火焰漩涡 - 发射火球，命中生成漩涡
-    this.events.on('spell-shop-fire', (x: number, y: number, vx: number, vy: number, dmg: number, range: number, duration: number) => {
-      const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'fire', 0, 0);
-      (proj as any).fromEnemy = false;
-      (proj as any).isFireball = true;  // 标记为火球（命中生成漩涡）
-      (proj as any).isFireballVisual = true;  // 翻滚火球造型（原先未接绘制分支，被画成宝剑）
-      (proj as any).vortexRange = range;
-      (proj as any).vortexDuration = duration;
-      // 漩涡每秒伤害 = 火球面板伤害 × 1.2
-      (proj as any).vortexDps = dmg * VORTEX_DPS_RATIO;
-      proj.setHitRadius(30);  // 碰撞体积半径30（判定圈与火球本体同心）
-      this.spellProjectiles.add(proj);
-      playElementCast(this, this.emitParticle, 'fire', x, y, 80, 'muzzle');
-    });
-
-    // 土：坚震甲胄 - 生成护盾
-    this.events.on('spell-shop-earth', (x: number, y: number, ratio: number, duration: number) => {
-      this.player.setEarthShield(ratio, duration);
-      // 施放特效（土）：护盾是持续状态，起手用一次完整的符文阵交代"覆甲"
-      playElementCast(this, this.emitParticle, 'earth', x, y, 72);
-    });
-
-    // 土：巨门化暗 - 标记位置画黑色门扉，1秒后炸成黑气造成范围伤害
-    this.events.on('spell-shop-earth2', (tx: number, ty: number, dmg: number, range: number) => {
-      // 绘制黑色门扉
-      const doorGfx = this.add.graphics();
-      doorGfx.setDepth(WORLD_DEPTH.FX);
-      const drawDoor = () => {
-        doorGfx.clear();
-        // 门框
-        doorGfx.fillStyle(COLORS.BLACK, 0.8);
-        doorGfx.fillRect(tx - 20, ty - 40, 40, 80);
-        // 门框边线
-        doorGfx.lineStyle(3, COLORS.PLAYER, 0.6);
-        doorGfx.strokeRect(tx - 20, ty - 40, 40, 80);
-        // 门上符文
-        doorGfx.fillStyle(COLORS.PLAYER, 0.4);
-        doorGfx.fillCircle(tx, ty - 15, 4);
-        doorGfx.fillCircle(tx, ty + 15, 4);
-        doorGfx.fillRect(tx - 2, ty - 10, 4, 20);
-      };
-      drawDoor();
-
-      // 1秒后爆炸
-      this.time.delayedCall(1000, () => {
-        // 门扉炸成黑气
-        doorGfx.destroy();
-        // 黑气爆炸特效
-        for (let i = 0; i < 20; i++) {
-          const a = Math.random() * Math.PI * 2;
-          const d = Math.random() * range * 0.8;
-          const fx = this.add.circle(tx, ty, Math.random() * 6 + 3, COLORS.BLACK, 0.8);
-          fx.setDepth(WORLD_DEPTH.FX_TOP);
-          this.tweens.add({
-            targets: fx,
-            x: tx + Math.cos(a) * d,
-            y: ty + Math.sin(a) * d,
-            alpha: 0,
-            scale: 0.2,
-            duration: 600,
-            onComplete: () => fx.destroy(),
-          });
-        }
-        // 范围光环
-        const ring = this.add.circle(tx, ty, 10, COLORS.BLACK, 0.5)
-          .setStrokeStyle(5, COLORS.PLAYER, 0.8);
-        ring.setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({
-          targets: ring,
-          scale: range / 10,
-          alpha: 0,
-          duration: 400,
-          onComplete: () => ring.destroy(),
-        });
-
-        // 对范围内所有敌人造成土行伤害
-        const allTargets = this.collectTargets();
-        for (const e of allTargets) {
-          const dist = Phaser.Math.Distance.Between(tx, ty, e.x, e.y);
-          if (dist < range) {
-            const mul = elementMultiplier('earth', e.element);
-            if (e instanceof Envoy) e.setAttackElement('earth');
-            const dead = e.takeDamage(dmg * mul);
-            this.onEnemyHit(e as any, ELEMENT_COLORS.earth, mul, 'earth');
-            if (dead) {
-              this.dispatchDeath(e);
-            }
-          }
-        }
-        // 神之手
-        if (this.godHand) {
-          const dist = Phaser.Math.Distance.Between(tx, ty, this.godHand.x, this.godHand.y);
-          if (dist < range) {
-            this.godHand.setAttackElement('earth');
-            this.godHand.takeDamage(dmg);
-          }
-        }
-        // 木行游龙
-        if (this.woodDragons.length > 0) {
-          for (const d of this.woodDragons) {
-            const dist = Phaser.Math.Distance.Between(tx, ty, d.x, d.y);
-            if (dist < range) {
-              d.takeDamage(dmg, 'earth');
-            }
-          }
-        }
-        this.shakeSpell(100, 0.008);
-      });
-    });
-
     // 火焰护盾吸收（焚血符进化）：盾是「这一发打出去换来的」，
     // 吸收时给一个火色短环，否则玩家只会看到血没掉、不知道为什么。
     this.events.on('fire-shield-absorb', (x: number, y: number, amount: number) => {
@@ -2487,12 +2256,6 @@ export class GameScene extends Phaser.Scene {
       }
       this.cameras.main.shake(300, 0.015);
     });
-    // 土：6块巨石围绕旋转10秒
-    this.events.on('godhand-earth', (x: number, y: number, dmg: number) => {
-      if (this.godHand) {
-        this.godHand.summonRocks(6, dmg);
-      }
-    });
 
     // 巨石结束后变成投射物
     this.events.on('godhand-rock-launch', (x: number, y: number, vx: number, vy: number, dmg: number) => {
@@ -2560,195 +2323,6 @@ export class GameScene extends Phaser.Scene {
       });
     });
 
-    // ===== 五行法术事件 =====
-    // 金行：发射金剑
-    // ===== 本批新增法术（全部走 damageInRadius 统一结算）=====
-
-    // 金·九霄雷引：瞬发落雷，落点直击 + 小范围溅射
-    this.events.on('spell-thunder', (
-      x: number, y: number, tx: number, ty: number, dmg: number, splash: number, stunDur: number,
-    ) => {
-      // 雷柱：三层折线从画面上方直落到落点。瞬发意味着"没有弹道可以走位躲开"，
-      // 这也是它和庚金剑气（飞行金剑）的定位区分。
-      for (let i = 0; i < 3; i++) {
-        this.drawLightningArc(
-          tx + (Math.random() - 0.5) * 18, ty - 420, tx, ty,
-          i === 0 ? COLORS.WHITE : COLORS.ELEMENT_METAL,
-          i === 0 ? 1 : 0.65,
-          160 + i * 60,
-        );
-      }
-      const flash = this.add.circle(tx, ty, 14, COLORS.WHITE, 0.9).setDepth(WORLD_DEPTH.FX_TOP);
-      this.tweens.add({ targets: flash, scale: 2.6, alpha: 0, duration: 220, onComplete: () => flash.destroy() });
-      const ring = this.add.circle(tx, ty, 10, COLORS.ELEMENT_METAL, 0)
-        .setStrokeStyle(4, COLORS.ELEMENT_METAL, 0.95).setDepth(WORLD_DEPTH.FX);
-      this.tweens.add({ targets: ring, scale: splash / 10, alpha: 0, duration: 320, onComplete: () => ring.destroy() });
-
-      // 主目标：落点 70px 内最近的一只吃满伤并麻痹；其余只吃 50% 溅射
-      const main = this.nearestTargets(tx, ty, 1, 70)[0] ?? null;
-      if (main) {
-        const mul = elementMultiplier('metal', (main as any).element ?? 'none');
-        const dead = main.takeDamage(dmg * mul);
-        this.onEnemyHit(main as any, ELEMENT_COLORS.metal, mul, 'metal');
-        (main as any).applySlow?.(0.15, stunDur);
-        if (dead) {
-          this.dispatchDeath(main);
-        }
-      }
-      this.damageInRadius(tx, ty, splash, dmg * 0.5, 'metal', { exclude: main ? [main] : [] });
-      this.damageGodHandIfInRange(tx, ty, splash, dmg * 0.5, 'metal');
-      this.shakeSpell(90, 0.004);
-    });
-
-    // 木·荆棘缠藤：荆棘破土 + 定身
-    this.events.on('spell-vine', (x: number, y: number, dmg: number, range: number, rootDur: number) => {
-      // 表现四层：翻土底盘 → 冲击环 → 9 簇带刺藤蔓 → 命中目标脚下一圈缠绕环。
-      // 旧版是 10 条等宽折线 + 末端圆点，缩到 165px 半径后读作"地上插了几根绿签子"，
-      // 且完全没有"敌人被缠住"的可视证据（定身只在数值上生效）。
-      playElementCast(this, this.emitParticle, 'wood', x, y, range * 0.8);
-      const burst = spawnThornBurst(this, this.emitParticle, x, y, range, rootDur);
-
-      // 定身：slowMul 直接给 0（速度乘 0），比"减速 99%"更彻底，也更好读
-      this.damageInRadius(x, y, range, dmg, 'wood', {
-        slow: { mul: 0, duration: rootDur },
-        onHit: (e) => {
-          // 只有真正被缠住的目标才加环；半径按目标体积给，大小怪都贴合
-          const r = (e as unknown as { radius?: number }).radius ?? 14;
-          burst.bind(e.x, e.y, Math.max(15, r * 1.5));
-        },
-      });
-      this.damageGodHandIfInRange(x, y, range, dmg, 'wood', {
-        slow: { mul: 0, duration: rootDur },
-      });
-    });
-
-    // 千机飞刃的落地在 `applySpellEffect('volley')` 里（SpellRuntime 统一派发）。
-    // 旧的 `spell-shop-metal2` 监听器已随第 0 步审计失去发出方，本轮删除 ——
-    // 留着它就是第二份「飞刃怎么瞄」的实现，迟早与本轮改的分配规则打架。
-
-    this.events.on('spell-metal', (x: number, y: number, vx: number, vy: number, dmg: number, poisonDps: number, poisonDur: number) => {
-      const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'metal', poisonDps, poisonDur);
-      this.spellProjectiles.add(proj);
-      // 起手：爆闪 + 金属锐片。投射型法术只用 muzzle 档位，
-      // 避免大光环盖住弹体本身的剑光。
-      playElementCast(this, this.emitParticle, 'metal', x, y, 70, 'muzzle');
-    });
-
-    // 木行：回血光环 + 治疗数字
-    this.events.on('spell-wood', (x: number, y: number, healAmount?: number) => {
-      // 施放特效：符文阵 + 双层冲击环 + 上升的叶片光点。
-      // 半径取 96：比治疗数字略大，形成一圈"生机扩散"的包裹感。
-      playElementCast(this, this.emitParticle, 'wood', x, y, 96);
-      // 治疗数字
-      const txt = this.add.text(x, y - 30, `+${Math.round(healAmount ?? 30)}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '16px',
-        color: '#66bb6a',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 3,
-      }).setOrigin(0.5).setDepth(WORLD_DEPTH.FX_OVERLAY);
-      this.tweens.add({
-        targets: txt,
-        y: y - 50,
-        alpha: 0,
-        duration: 800,
-        onComplete: () => txt.destroy(),
-      });
-    });
-
-    // 水行：寒流范围（减速 + 削防）
-    this.events.on('spell-water', (x: number, y: number, range: number, slowMul: number, duration: number, dmg: number) => {
-      // 施放特效：符文阵 + 双层冲击环 + 水珠外溅后内收。
-      // 原实现是 scale 1 → 1.2 的单圈圆环（几乎看不出扩散）+ 12 个等距圆点，
-      // 读不出"寒流扩散"的形态；半径直接用实际作用范围，让视觉与判定一致。
-      playElementCast(this, this.emitParticle, 'water', x, y, range);
-      // 对范围内所有敌人施加减速 + 水行伤害
-      const allTargets = this.collectTargets();
-      if (this.godHand) allTargets.push(this.godHand as any);
-      allTargets.push(...this.woodDragons as any[]);
-      for (const e of allTargets) {
-        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-        if (dist < range) {
-          if (typeof (e as any).applySlow === 'function') (e as any).applySlow(slowMul, duration);
-          const mul = elementMultiplier('water', e.element);
-          if (e instanceof Envoy) e.setAttackElement('water');
-          const dead = e.takeDamage(dmg * mul);
-          this.onEnemyHit(e as any, ELEMENT_COLORS.water, mul, 'water');
-          // 生锈debuff：降低5点防御，持续10秒，可叠加10次
-          const def = (e as any).defense;
-          if (def) {
-            if ((e as any).rustStacks === undefined) {
-              (e as any).rustStacks = 0;
-              (e as any).rustBaseDefense = def.defense;
-            }
-            if ((e as any).rustStacks < 10) {
-              (e as any).rustStacks++;
-              def.defense = Math.max(0, (e as any).rustBaseDefense - (e as any).rustStacks * 4);
-            }
-            (e as any).rustTimer = 10;  // 刷新持续时间
-          }
-          if (dead) {
-            this.dispatchDeath(e);
-          }
-        }
-      }
-    });
-
-    // 火行：范围爆炸 + 击退
-    this.events.on('spell-fire', (x: number, y: number, range: number, dmg: number, knockbackForce: number) => {
-      // 施放特效：符文阵 + 双层冲击环 + 上飘的余烬。
-      // 原实现是"从 10px 放大到 range"的单圈（放大图片，描边会一起变粗），
-      // 加上随机撒布的圆点；现改为按实际半径绘制、靠 scale 0.55→1 模拟扩散。
-      playElementCast(this, this.emitParticle, 'fire', x, y, range);
-      // 范围伤害 + 击退（对所有敌人）
-      const allTargets = this.collectTargets();
-      allTargets.push(...this.woodDragons as any[]);
-      for (const e of allTargets) {
-        const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-        if (dist < range) {
-          const mul = elementMultiplier('fire', e.element);
-          if (e instanceof Envoy) e.setAttackElement('fire');
-          const dead = e.takeDamage(dmg * mul);
-          // 击退
-          const angle = Phaser.Math.Angle.Between(x, y, e.x, e.y);
-          if (typeof (e as any).applyKnockback === 'function') {
-            (e as any).applyKnockback(Math.cos(angle) * knockbackForce, Math.sin(angle) * knockbackForce);
-          }
-          this.onEnemyHit(e as any, ELEMENT_COLORS.fire, mul, 'fire');
-          if (dead) {
-            this.dispatchDeath(e);
-          }
-        }
-      }
-      this.shakeSpell(150, 0.01);
-    });
-
-    // 土行：生成土墙
-    this.events.on('spell-earth', (x: number, y: number, range: number, duration: number, dmg: number, blockCharges?: number) => {
-      const charges = blockCharges ?? 1;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const wx = x + Math.cos(a) * range;
-        const wy = y + Math.sin(a) * range;
-        const wall = new EarthWall(this, wx, wy, duration, charges, dmg, this.emitParticle);
-        this.earthWalls.add(wall);
-        // 生成时对附近敌人造成土行伤害
-        // 遍历快照：命中致死会 destroy 并从组里移除（见 snapshotOf 注释）
-        for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-          const dist = Phaser.Math.Distance.Between(wx, wy, e.x, e.y);
-          if (dist < 40) {
-            const mul = elementMultiplier('earth', e.element);
-            const dead = e.takeDamage(dmg * mul);
-            this.onEnemyHit(e, ELEMENT_COLORS.earth, mul, 'earth');
-            if (dead) this.onEnemyDeath(e);
-          }
-        }
-      }
-      // 落地特效：符文阵 + 尘浪。原先只有一个几乎不动的淡环，
-      // 与"八面土墙拔地而起"的力度不匹配。
-      playElementCast(this, this.emitParticle, 'earth', x, y, range);
-    });
   }
 
   /**
@@ -3960,259 +3534,9 @@ export class GameScene extends Phaser.Scene {
     // 明细归具体法宝：`t.id` 是稳定的明细 key，显示名用 `t.name`。
     const prevTag = damageStats.setTag('treasure', t.id, t.name);
     try {
-      this.runTreasureSpecial(t, x, y);
+      this.treasureSpecials.run(t, x, y);
     } finally {
       damageStats.restoreTag(prevTag);
-    }
-  }
-
-  /** 法宝特效的实际落地；调用方已把来源标签设为 `treasure`。 */
-  private runTreasureSpecial(t: Treasure, x: number, y: number): void {
-    switch (t.effect.special) {
-      case 'kill_minions': {
-        // 斩妖符：秒杀600范围内小怪
-        const range = t.effect.specialValue ?? 600;
-        // 遍历快照：秒杀会 destroy 并从组里移除（见 snapshotOf 注释）
-        for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range && e.kind !== 'boss') {
-            // 秒杀没有数值伤害：按**剩余血量**折算成法宝输出（口径 5）。
-            // 必须在置 isDead 之前取 —— 之后实体可能被 destroy，hp 不再可信。
-            damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
-            e.isDead = true;
-            this.onEnemyDeath(e);
-          }
-        }
-        const ring = this.add.circle(x, y, 10, COLORS.DANGER, 0.6).setStrokeStyle(4, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({ targets: ring, scale: range / 10, alpha: 0, duration: 500, onComplete: () => ring.destroy() });
-        break;
-      }
-      case 'thunder_tribulation': {
-        // 召雷符：秒杀700范围内小怪+对弟子老祖造成40%最大生命伤害，蓝色闪电特效
-        const range = t.effect.specialValue ?? 700;
-        // 遍历快照：秒杀会 destroy 并从组里移除（见 snapshotOf 注释）
-        for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range && e.kind !== 'boss') {
-            // 蓝色闪电特效
-            this.drawLightningArc(x, y - 200, e.x, e.y, COLORS.INFO, 0.9, 200);
-            // 秒杀按剩余血量折算（口径 5），取值必须在 isDead / destroy 之前
-            damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
-            e.isDead = true;
-            this.onEnemyDeath(e);
-          }
-        }
-        // 对弟子老祖造成40%最大生命伤害
-        // 有意不含神使：按最大生命百分比的伤害不打天劫 BOSS（2026-11-27 核查确认）
-        const elites = [
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-        ];
-        for (const e of elites) {
-          if (!e.active || e.isDead) continue;
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) {
-            this.drawLightningArc(x, y - 200, e.x, e.y, COLORS.INFO, 0.9, 200);
-            // 40% 最大生命是描述里写死的，穿透末法魔化（否则末法时代只剩 2%）
-            const dead = e.takeDamage(e.maxHp * 0.4, false, true);
-            this.onEnemyHit(e as unknown as Enemy, COLORS.INFO);
-            if (dead) this.dispatchDeath(e);
-          }
-        }
-        const ring = this.add.circle(x, y, 10, COLORS.INFO, 0.5).setStrokeStyle(5, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({ targets: ring, scale: range / 10, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
-        this.cameras.main.shake(200, 0.01);
-        break;
-      }
-      case 'armageddon': {
-        // 灭世雷劫：范围+50%（1500→2250），秒杀小怪+对弟子老祖80%最大生命伤害+对游龙80%最大生命伤害
-        const range = (t.effect.specialValue ?? 1500) * 1.5;
-        // 遍历快照：秒杀会 destroy 并从组里移除（见 snapshotOf 注释）
-        for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d >= range) continue;
-          this.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
-          if (e.kind === 'boss') {
-            // 描述里的「对BOSS造成12%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
-            const dead = e.takeDamage(e.maxHp * ARMAGEDDON_BOSS_RATIO, false, true);
-            this.onEnemyHit(e, COLORS.DANGER);
-            if (dead) this.onEnemyDeath(e);
-            continue;
-          }
-          // 秒杀按剩余血量折算（口径 5）
-          damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
-          e.isDead = true;
-          this.onEnemyDeath(e);
-        }
-        // 有意不含神使：按最大生命百分比的伤害不打天劫 BOSS（2026-11-27 核查确认）
-        const elites = [
-          ...this.disciples.getChildren() as Disciple[],
-          ...this.ancestors.getChildren() as Ancestor[],
-        ];
-        for (const e of elites) {
-          if (!e.active || e.isDead) continue;
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) {
-            this.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
-            // 80% 最大生命同上：穿透末法魔化，否则观感等于没伤害
-            const dead = e.takeDamage(e.maxHp * 0.8, false, true);
-            this.onEnemyHit(e as unknown as Enemy, COLORS.DANGER);
-            if (dead) this.dispatchDeath(e);
-          }
-        }
-        // 对木行游龙造成80%最大生命伤害
-        if (this.woodDragons.length > 0) {
-          for (const d of this.woodDragons) {
-            const dd = Phaser.Math.Distance.Between(x, y, d.x, d.y);
-            if (dd < range) {
-              this.drawLightningArc(x, y - 300, d.x, d.y, COLORS.DANGER, 1, 250);
-              d.takeDamage(d.maxHp * 0.8, 'none');
-            }
-          }
-        }
-        // 对神使造成12%最大生命伤害（绕过末法魔化减伤）
-        for (const e of this.envoys.getChildren() as Envoy[]) {
-          if (!e.active || e.isDead) continue;
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) {
-            this.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
-            // 直接扣血，绕过减伤
-            const hpBefore = e.hp;
-            e.hp -= e.maxHp * 0.12;
-            (e as any).hitFlash = 0.08;
-            if (e.hp <= 0) {
-              e.hp = 0;
-              // 直伤不经 takeDamage：按实际血量变化折算（口径 5）。
-              // 紧随其后的 enterSharedFate() 只接管死亡流程，不会放大这一段。
-              damageStats.recordDealt(hpBefore, 'treasure', t.id, t.name);
-              // 最终战的神使即使被绕过减伤的直伤打空，也只转入同生共死
-              if (!e.enterSharedFate()) { e.isDead = true; this.onEnvoyDeath(); }
-            } else {
-              damageStats.recordDealt(hpBefore - e.hp, 'treasure', t.id, t.name);
-            }
-          }
-        }
-        // 对神之手造成12%最大生命伤害（绕过不屈和末法魔化减伤）
-        if (this.godHand && !this.godHand.isDead) {
-          const d = Phaser.Math.Distance.Between(x, y, this.godHand.x, this.godHand.y);
-          if (d < range) {
-            this.drawLightningArc(x, y - 300, this.godHand.x, this.godHand.y, COLORS.DANGER, 1, 250);
-            // 直接扣血，绕过不屈限制
-            const hpBefore = this.godHand.hp;
-            this.godHand.hp -= this.godHand.maxHp * 0.12;
-            (this.godHand as any).hitFlash = 0.08;
-            if (this.godHand.hp <= 0) this.godHand.hp = 0;
-            // 同神使：直伤按实际血量变化折算（口径 5）
-            damageStats.recordDealt(hpBefore - this.godHand.hp, 'treasure', t.id, t.name);
-            if (this.godHand.hp <= 0) { this.godHand.isDead = true; this.onGodHandDeath(); }
-          }
-        }
-        // 只保留震屏效果，去掉火焰爆炸
-        this.cameras.main.shake(300, 0.015);
-        break;
-      }
-      case 'freeze_area': {
-        const range = 1000;  // 停云风波锁范围1000
-        const all = this.collectTargets();
-        for (const e of all) {
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) e.applySlow(0.01, 3);
-        }
-        const ring = this.add.circle(x, y, 10, COLORS.INFO, 0.5).setStrokeStyle(4, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({ targets: ring, scale: 100, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
-        break;
-      }
-      case 'heal_burst': {
-        this.player.heal(this.stats.maxHp * 0.3);
-        const ring = this.add.circle(x, y, 10, COLORS.GREEN, 0.5).setStrokeStyle(4, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({ targets: ring, scale: 15, alpha: 0, duration: 500, onComplete: () => ring.destroy() });
-        break;
-      }
-      case 'lightning_storm': {
-        const range = 300;
-        const all = this.collectTargets();
-        for (const e of this.snapshotOf(all)) {
-          if (!e.active) continue;
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) {
-            const dead = e.takeDamage(this.stats.damage * 3);
-            this.onEnemyHit(e as any, COLORS.LIGHTNING);
-            if (dead) this.dispatchDeath(e);
-          }
-        }
-        for (let i = 0; i < 8; i++) {
-          const a = (i / 8) * Math.PI * 2;
-          const tx = x + Math.cos(a) * range;
-          const ty = y + Math.sin(a) * range;
-          this.drawLightningArc(x, y, tx, ty, COLORS.LIGHTNING, 0.8, 300);
-        }
-        this.cameras.main.shake(200, 0.01);
-        break;
-      }
-      case 'sword_circle': {
-        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑，28倍伤害
-        const dmgMul = t.effect.specialValue ?? 50;
-        const dmg = this.stats.damage * dmgMul;
-        const colors = [COLORS.DANGER, COLORS.LIGHTNING, COLORS.GREEN, COLORS.INFO, COLORS.MAGNETIC_GLOW, 0xff80ab, COLORS.PLAYER, COLORS.TEXT_GOLD];
-        const allTargets = this.collectTargets();
-        if (this.godHand) allTargets.push(this.godHand as any);
-        allTargets.push(...this.woodDragons as any[]);
-        // 按距离排序，最多发射20把飞剑（防止性能问题）
-        const sorted = allTargets
-          .filter(t => t.active && !(t as any).isDead)
-          .map(t => ({ t, d: Phaser.Math.Distance.Between(x, y, t.x, t.y) }))
-          .sort((a, b) => a.d - b.d)
-          .slice(0, 100);
-        for (const { t: target } of sorted) {
-          const angle = Phaser.Math.Angle.Between(x, y, target.x, target.y);
-          const speed = 500;
-          const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
-          (proj as any).swordColor = colors[Math.floor(Math.random() * colors.length)];
-          // 飞剑要飞若干帧才命中，那时早已离开 triggerTreasureSpecial 的调用栈 ——
-          // 来源随弹体携带，否则这 50 倍伤害会被误记成五行法术。
-          proj.sourceTag = 'treasure';
-          proj.sourceKey = t.id;
-          proj.sourceLabel = t.name;
-          this.spellProjectiles.add(proj);
-        }
-        break;
-      }
-      case 'stun_all': {
-        // 绿日光阴：每6秒眩晕3000范围内所有敌人2秒（神之手除外）
-        // + 恢复「100 + 5% 生命上限」+ 3 秒固定移速（值见 GREEN_TIME_FIXED_SPEED）
-        const range = 3000;
-        const stunDuration = t.effect.specialValue ?? 2;
-        const ring = this.add.circle(x, y, 10, COLORS.GREEN, 0.3).setStrokeStyle(5, COLORS.GREEN, 0.8);
-        ring.setDepth(WORLD_DEPTH.FX);
-        this.tweens.add({ targets: ring, scale: 300, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
-        // 恢复量随生命上限成长：固定值在后期会变得可有可无，5% 才能跟上血量曲线
-        // 先记血量再结算，飘字只报**实际**回复量（满血 / 禁疗时不会虚报）
-        const hpBefore = this.player.hp;
-        this.player.heal(100 + this.stats.maxHp * 0.05);
-        this.showHealFloat(this.player.x, this.player.y, this.player.hp - hpBefore, true);
-        this.playHealBurst(this.player.x, this.player.y);
-        // 3 秒固定移速：覆盖减速/加速（旧版是 ×1.9 倍率，被减速乘掉就没了）
-        this.player.applyFixedSpeed(GREEN_TIME_FIXED_SPEED, GREEN_TIME_BUFF_SECONDS);
-        const allTargets = this.collectTargets();
-        allTargets.push(...this.woodDragons as any[]);
-        for (const e of allTargets) {
-          if (!e.active || (e as any).isDead) continue;
-          if ((e as any) === this.godHand) continue;  // 神之手免疫
-          const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) {
-            if ((e as any).slowTimer !== undefined) {
-              (e as any).slowTimer = Math.max((e as any).slowTimer, stunDuration);
-              (e as any).slowMul = 0.01;  // 眩晕=极慢
-            }
-          }
-        }
-        this.cameras.main.shake(200, 0.01);
-        break;
-      }
     }
   }
 
@@ -5262,10 +4586,49 @@ export class GameScene extends Phaser.Scene {
     this.fireTalismans.splice(index, 1);
   }
 
+  /**
+   * 主循环。
+   *
+   * 只做「编排」：守卫 → 取本帧实体快照 → 按固定顺序调用各阶段。
+   * 各阶段的顺序是有依赖的，改动前先看每个方法的注释：
+   *   · 玩家要拿到本帧的移动输入与最近目标，所以 scanFrameTargets 在前；
+   *   · 神之手用的是**上一帧**填好的 projBuf（refillProjBuf 在本帧后半段），
+   *     所以 updateGodHand 必须排在 updateTreasureSystems 之前；
+   *   · 磁场光环最后结算，避免与各实体自身的 update 抢同一帧的血量。
+   */
   update(time: number, delta: number): void {
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;
+
+    this.updateRunTimers(dt);
+
+    // 四组实体每帧现取：getChildren() 返回组内部数组的引用，不复制、不分配
+    const enemies = this.enemies.getChildren() as Enemy[];
+    const disciples = this.disciples.getChildren() as Disciple[];
+    const envoys = this.envoys.getChildren() as Envoy[];
+    const ancestors = this.ancestors.getChildren() as Ancestor[];
+
+    this.scanFrameTargets(enemies, disciples, envoys, ancestors);
+    this.updatePlayerAndSummons(dt);
+    this.updateCombatants(dt, enemies, disciples, envoys);
+    this.updateGodHand(dt);
+    this.updateTreasureSystems(dt);
+    this.updateWoodDragons(dt);
+    this.updateProjectilesAndShops(dt, enemies);
+    this.updateGroundFields(dt, enemies, disciples, envoys);
+    this.updatePickupsAndFx(dt);
+    this.updateAuraDamage(dt, enemies, disciples, envoys, ancestors);
+    this.updateSpawning(dt);
+    this.updateTribulation(dt);
+    this.pushHudUpdate(dt);
+  }
+
+  /**
+   * 每帧推进与「局内计时」相关的状态：死战 BUFF、罡气印记过期、草根汲取领域。
+   * 这些都不碰实体，只推进数值与索引，所以单独成段。
+   */
+  private updateRunTimers(dt: number): void {
     // 死战 BUFF：最终决战开始后每 DEATH_STRIFE.interval 秒，存活的神使 / 神之手伤害 +10%，
     // 同时叠一层 10% 五行减伤。封顶 maxStacks：没有上限的话拖到 5 分钟就是 ×7，
     // 一局从「打得慢」变成「不可能赢」。
@@ -5315,7 +4678,17 @@ export class GameScene extends Phaser.Scene {
       // 进化（草根汲取）：站在自己的领域里持续回血
       this.tickEvolvedDrainRegen(dt);
     }
+  }
 
+  /**
+   * 读取本帧移动输入，并一次遍历求出最近目标 + 本帧目标列表。
+   * 
+   * 两件事合并成一次遍历：原实现分开做了两遍，且 updateSpiritTreasures 内部
+   * 还又扫了一遍，等于每帧对同一批实体遍历三次。
+   * 
+   * @param enemies 等四组实体由调用方现取（getChildren 返回组内部数组引用，不复制）
+   */
+  private scanFrameTargets(enemies: Enemy[], disciples: Disciple[], envoys: Envoy[], ancestors: Ancestor[]): void {
     // 输入
     let mx = 0, my = 0;
     if (this.cursors.left.isDown || this.wasd.A.isDown) mx -= 1;
@@ -5327,12 +4700,11 @@ export class GameScene extends Phaser.Scene {
       mx += this.joystick.vx;
       my += this.joystick.vy;
     }
+    // 本帧移动输入存到字段，供玩家 / 剑灵更新读取
+    this.moveX = mx;
+    this.moveY = my;
 
     // 找最近敌人（含妖兽、弟子、神使、老祖、神之手）
-    const enemies = this.enemies.getChildren() as Enemy[];
-    const disciples = this.disciples.getChildren() as Disciple[];
-    const envoys = this.envoys.getChildren() as Envoy[];
-    const ancestors = this.ancestors.getChildren() as Ancestor[];
     // 五类目标同权重，取平方距离最小者（平方比较等价于距离比较，省开方）。
     // 这里刻意不再把四组展开成一个临时数组：目标数可达数百，每帧复制一次数组
     // 会产生可观的分配与遍历开销。
@@ -5380,14 +4752,20 @@ export class GameScene extends Phaser.Scene {
         nearestY = gh.y;
       }
     }
-    const nearest = nearestDist === Infinity ? null : new Phaser.Math.Vector2(nearestX, nearestY);
+    this.frameNearest = nearestDist === Infinity ? null : new Phaser.Math.Vector2(nearestX, nearestY);
+  }
 
+  /**
+   * 玩家本体、剑灵随行、火行符箓。
+   * 剑灵放在玩家更新之后，是为了让它跟的是**这一帧**的位置而不是上一帧的。
+   */
+  private updatePlayerAndSummons(dt: number): void {
     // 更新玩家
-    this.player.update(dt, mx, my, nearest);
+    this.player.update(dt, this.moveX, this.moveY, this.frameNearest);
 
     // 剑灵随行：绕玩家转 + 自动索敌开火。
     // 放在玩家更新之后，是为了让剑灵跟的是**这一帧**的位置而不是上一帧的。
-    this.swordSpirits.update(dt, this.player.x, this.player.y, nearest);
+    this.swordSpirits.update(dt, this.player.x, this.player.y, this.frameNearest);
     // 进化（剑灵随行）：低于 10% 生命时献祭一只回 20%，可以连续触发到一只不剩
     const spiritHealed = this.swordSpirits.tickEvolution(
       this.player.hp / Math.max(1, this.player.stats.maxHp),
@@ -5409,7 +4787,14 @@ export class GameScene extends Phaser.Scene {
 
     // 火行符箓（飞行 / 爆炸 / 命中窗口）—— 与帧率无关
     this.updateFireTalismans(dt);
+  }
 
+  /**
+   * 妖兽 / 弟子 / 神使 / 老祖的逐帧推进与死亡清理。
+   * 死亡清理必须遍历快照：onEnemyDeath / onDiscipleDeath 会 destroy 实体并从组里移除，
+   * 直接遍历组内部数组会因 splice 前移而跳过紧随其后的死亡实体（同帧只清理一半）。
+   */
+  private updateCombatants(dt: number, enemies: Enemy[], disciples: Disciple[], envoys: Envoy[]): void {
     // 更新敌人
     for (const e of enemies) {
       e.update(dt, this.player.x, this.player.y);
@@ -5450,6 +4835,14 @@ export class GameScene extends Phaser.Scene {
       this.consumeThunderMark(a);
       if (a.isDead) this.onAncestorDeath(a);
     }
+  }
+
+  /**
+   * 神之手：推进、印记、操纵线、巨石碰撞、玩家投射物命中判定。
+   * 命中在 update 里手动检测，早已脱离弹体发射时的调用栈 ——
+   * 所以来源标签要按弹体自带分类恢复。
+   */
+  private updateGodHand(dt: number): void {
     // 神之手更新和死亡检测
     if (this.godHand) {
       this.godHand.update(dt, this.player.x, this.player.y);
@@ -5534,7 +4927,13 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+  }
 
+  /**
+   * 法宝稀有特效、自动合成、常驻属性、先天灵宝。
+   * 必须排在 updateGodHand 之后：这里的 projBuf 用的是上一帧填好的缓冲（refillProjBuf 在下一段）。
+   */
+  private updateTreasureSystems(dt: number): void {
     // 每帧填充一次投射物缓冲，供神之手 / 游龙 / 石柱等碰撞检测复用
     this.refillProjBuf();
 
@@ -5552,8 +4951,14 @@ export class GameScene extends Phaser.Scene {
     this.applyTreasurePassiveStats();
 
     // 先天灵宝更新（复用本帧已算好的最近目标与目标列表，不再重复扫描）
-    this.updateSpiritTreasures(dt, nearest, allTargets);
+    this.updateSpiritTreasures(dt, this.frameNearest, this.spiritTargetBuf);
+  }
 
+  /**
+   * 龙形召唤物（木行游龙 / 水行蛟龙共用同一个数组与同一套逻辑）。
+   * 倒序遍历：死亡时当场 destroy 并 splice，正序会跳过紧随其后的元素。
+   */
+  private updateWoodDragons(dt: number): void {
     // 龙形召唤物更新（木行游龙 / 水行蛟龙共用同一个数组与同一套逻辑）
     if (this.woodDragons.length > 0) {
       const dragons = this.woodDragons;
@@ -5632,7 +5037,12 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+  }
 
+  /**
+   * 商店冷却、投射物、法术投射物、土墙、坊市与指引箭头。
+   */
+  private updateProjectilesAndShops(dt: number, enemies: Enemy[]): void {
     // 商店提示冷却
     if (this.shopTipCooldown > 0) this.shopTipCooldown -= dt;
     // 特殊坊市离开冷却
@@ -5709,7 +5119,13 @@ export class GameScene extends Phaser.Scene {
 
     // 坊市指引箭头：按玩家当前位置重算朝向与落点
     this.updateShopArrows(dt);
+  }
 
+  /**
+   * 地面场域：火焰/水行漩涡、冰面、沧溟引潮。
+   * 目标列表复用同一份 —— 同一帧内敌人集合没有变化，不必再收集一次。
+   */
+  private updateGroundFields(dt: number, enemies: Enemy[], disciples: Disciple[], envoys: Envoy[]): void {
     // 更新火焰漩涡
     const vortices = this.fireVortices.getChildren() as FireVortex[];
     // 复用缓冲区，避免每帧新建数组
@@ -5752,7 +5168,12 @@ export class GameScene extends Phaser.Scene {
     }
     // 沧溟引潮：站在场内按层数节奏驱散 debuff（基础机制，不需要进化）
     this.updatePullFieldDispel(dt);
+  }
 
+  /**
+   * 灵石拾取、命中火花、伤害飘字、玩家 debuff 附着特效。
+   */
+  private updatePickupsAndFx(dt: number): void {
     // 更新灵石。**倒序遍历**：贴脸必收会当场销毁并移出组，
     // 正序循环在 `setActive(false)` 之外还会跳过后继元素。
     // 超过软上限时全部强制吸附，快速回落到上限内（经验不会损失）。
@@ -5773,7 +5194,12 @@ export class GameScene extends Phaser.Scene {
     this.updateFloatTexts(dt);
     // 玩家身上的 debuff 附着特效（常驻形状只改属性，粒子走上面这个共享池）
     this.debuffAura.update(dt, this.player);
+  }
 
+  /**
+   * 磁场领域持续伤害（对妖兽、弟子、老祖、神使都生效；伤害随境界等级成长）。
+   */
+  private updateAuraDamage(dt: number, enemies: Enemy[], disciples: Disciple[], envoys: Envoy[], ancestors: Ancestor[]): void {
     // 磁场领域持续伤害（对妖兽、弟子、老祖、神使都生效；伤害随境界等级成长）
     const auraDmg = this.stats.auraDamage * levelAuraScale(this.level) * dt;
     if (auraDmg > 0) {
@@ -5812,7 +5238,12 @@ export class GameScene extends Phaser.Scene {
         damageStats.restoreTag(prevTag);
       }
     }
+  }
 
+  /**
+   * 普通波次生成：妖兽 / 弟子 / boss / 坊市。天劫期间与最终阶段停止。
+   */
+  private updateSpawning(dt: number): void {
     // ===== 敌人生成（天劫期间/最终阶段停止普通生成） =====
     if (!this.tribulationActive && this.finalPhase === 'none') {
       this.spawnTimer -= dt;
@@ -5859,7 +5290,12 @@ export class GameScene extends Phaser.Scene {
         this.spawnBlueShop();
       }
     }
+  }
 
+  /**
+   * 天劫推进：倒计时到点降临神使 / 神之手，进行中同步血条。
+   */
+  private updateTribulation(dt: number): void {
     // ===== 天劫系统（最终阶段停止天劫）=====
     if (this.finalPhase === 'none') {
       if (!this.tribulationActive) {
@@ -5879,7 +5315,15 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+  }
 
+  /**
+   * 同步 UI 数据。
+   * 
+   * 原实现每帧全量推送（含 spells.map / getPlayerDebuffs 的分配），现改为：
+   * 等级/击杀/法术等离散状态变化时立即推送，其余连续值按固定频率节流。
+   */
+  private pushHudUpdate(dt: number): void {
     // 同步 UI 数据。
     // 原实现每帧全量推送（含 spells.map / getPlayerDebuffs 的分配），
     // 现改为：等级/击杀/法术等离散状态变化时立即推送，其余连续值按固定频率节流。
@@ -5917,6 +5361,7 @@ export class GameScene extends Phaser.Scene {
       },
     });
   }
+
 }
 
 // 引入颜色字符串（用于升级卡）
