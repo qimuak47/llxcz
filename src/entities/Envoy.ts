@@ -379,6 +379,11 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return this.crushPhase === 'charging';
   }
 
+  /** 碰撞半径：场景做「撞穿土墙」这类距离判定时读它，不再各写一份数字 */
+  public get bodyRadius(): number {
+    return this.radius;
+  }
+
   /**
    * 泰山压顶：撞到玩家的伤害（自身最大生命的固定比例，不吃攻击力成长）。
    *
@@ -391,7 +396,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   /**
    * 领取本次冲撞的命中。一次冲撞只结算一次 ——
-   * 否则整整 1 秒的接触会把玩家按在「4% 生命 + 1 秒眩晕」里反复结算。
+   * 否则整整 1 秒的接触会把玩家按在「12% 生命 + 1 秒眩晕」里反复结算。
    */
   public consumeCrushHit(): boolean {
     if (this.crushPhase !== 'charging' || this.crushHitPlayer) return false;

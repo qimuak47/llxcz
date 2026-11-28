@@ -20,8 +20,11 @@ import { WORLD_DEPTH } from '../utils/depth';
 /** 石壁纹理尺寸（宽 > 高，读作「墙」而不是「球」） */
 const WALL_W = 58;
 const WALL_H = 42;
-/** 碰撞半径（与视觉尺寸匹配：宽 50 → 半宽 25，取 20 留一点余量） */
-const WALL_R = 20;
+/**
+ * 碰撞半径（与视觉尺寸匹配：宽 50 → 半宽 25，取 20 留一点余量）。
+ * 生成、接触判定、以及「被泰山压顶碾碎」的距离判定共用这一个值。
+ */
+export const WALL_R = 20;
 /** 烘焙画布边长（正方形，需大于最长边） */
 const WALL_CANVAS = Math.max(WALL_W, WALL_H) + 8;
 /** 纹理变体数 */

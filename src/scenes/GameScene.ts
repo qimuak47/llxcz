@@ -13,7 +13,7 @@ import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
-import { EarthWall } from '../entities/EarthWall';
+import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
@@ -1456,7 +1456,7 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.envoys, this.player, (env, player) => {
       const e = env as Envoy;
       const p = player as Player;
-      // 泰山压顶：冲撞中的接触是**一次**碾压（自身最大生命 2% + 1 秒眩晕），
+      // 泰山压顶：冲撞中的接触是**一次**碾压（自身最大生命 12% + 1 秒眩晕），
       // 同一次冲撞只结算一次；冲刺之外的贴身接触照旧走普通接触伤害。
       if (e.isCharging) {
         if (!e.consumeCrushHit()) return;
@@ -1646,7 +1646,13 @@ export class GameScene extends Phaser.Scene {
     // 土墙 vs 敌人（阻挡）
     this.physics.add.collider(this.earthWalls, this.enemies);
     this.physics.add.collider(this.earthWalls, this.disciples);
-    this.physics.add.collider(this.earthWalls, this.envoys);
+    // 泰山压顶要能**撞穿**土墙：碰撞层对「正在冲撞的土行神使」直接放行。
+    // 摧毁动作不写在这里 —— Arcade 的 collider 正在遍历配对数组，
+    // 回调里 destroy 会让同帧后续配对漏判，见 crushEarthWalls()。
+    this.physics.add.collider(this.earthWalls, this.envoys, undefined, (wall, envoy) => {
+      const e = envoy as Envoy;
+      return !(e.isCharging && e.element === 'earth');
+    });
 
     // 灵石 vs 玩家
     this.physics.add.overlap(this.gems, this.player, (gem, player) => {
@@ -3023,6 +3029,41 @@ export class GameScene extends Phaser.Scene {
       hit(this.envoys.getChildren(), () => this.onEnvoyDeath());
     } finally {
       damageStats.restoreTag(prevTag);
+    }
+  }
+
+  /**
+   * 泰山压顶撞穿土墙：冲撞中的土行神使**直接摧毁**路径上的厚土壁垒。
+   *
+   * 土墙本来是泰山压顶唯一的克制手段（immovable 体把冲撞原地顶停），
+   * 能挡下就等于这条技能不存在，所以改成「撞穿」。
+   *
+   * 两个落点分工，不要合并：
+   *   · 拦截在 `physics.add.collider` 的 processCallback 里（放行，不分离、不改速度）；
+   *   · 摧毁在这里（每帧扫一次）。
+   * 合并到物理回调里会在 Arcade 遍历配对的途中 destroy，同帧后续配对漏判。
+   */
+  private crushEarthWalls(): void {
+    if (this.earthWalls.countActive(true) === 0) return;
+    const walls = this.earthWalls.getChildren() as EarthWall[];
+    for (const e of this.envoys.getChildren() as Envoy[]) {
+      if (!e.active || e.isDead || e.element !== 'earth' || !e.isCharging) continue;
+      const reach = e.bodyRadius + WALL_R;
+      for (let i = walls.length - 1; i >= 0; i--) {
+        const w = walls[i];
+        if (!w.active) continue;
+        if (Phaser.Math.Distance.Between(e.x, e.y, w.x, w.y) > reach) continue;
+        // 碎裂尘：与落地尘同色系，读作「被撞碎的墙」而不是「墙到时间了」
+        for (let k = 0; k < 6; k++) {
+          const a = Math.random() * Math.PI * 2;
+          this.emitParticle(
+            w.x + Math.cos(a) * (WALL_R * 0.5), w.y + Math.sin(a) * 8,
+            Math.cos(a) * 90, -20 - Math.random() * 30,
+            COLORS.ELEMENT_EARTH, 0.5 + Math.random() * 0.25, 1.2, false, 0.8,
+          );
+        }
+        w.destroy();
+      }
     }
   }
 
@@ -5085,6 +5126,9 @@ export class GameScene extends Phaser.Scene {
         p.destroy();
       }
     }
+
+    // 泰山压顶碾碎路径上的土墙（必须在下面这轮 wall.update 之前）
+    this.crushEarthWalls();
 
     // 更新土墙 + 抵挡敌方投射物
     const walls = this.earthWalls.getChildren() as EarthWall[];

@@ -276,7 +276,8 @@ export class CodexScene extends Phaser.Scene {
           '每 3 秒驱散自身全部负面状态',
           `泰山压顶：每 ${ENVOY_EARTH_CRUSH.interval} 秒锁定方向直线冲撞`
           + `（${ENVOY_EARTH_CRUSH.duration} 秒 · ${ENVOY_EARTH_CRUSH.speed} px/s），`
-          + `撞到造成 ${pct(ENVOY_EARTH_CRUSH.damageHpRatio)} 自身最大生命伤害并眩晕 ${ENVOY_EARTH_CRUSH.stunDuration} 秒`,
+          + `撞到造成 ${pct(ENVOY_EARTH_CRUSH.damageHpRatio)} 自身最大生命伤害并眩晕 ${ENVOY_EARTH_CRUSH.stunDuration} 秒，`
+          + '冲撞直接撞穿路径上的厚土壁垒（土墙挡不住）',
         );
       }
       this.entries.push({

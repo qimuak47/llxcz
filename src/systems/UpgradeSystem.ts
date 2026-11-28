@@ -279,8 +279,8 @@ export const UPGRADE_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'fire', element: 'fire', name: '烈焰爆裂',
-      trigger: 'auto', interval: 2.5, type: 'aoe',
-      range: 210, damageMul: 2.0, value: 200,
+      trigger: 'auto', interval: 3.2, type: 'aoe',
+      range: 225, damageMul: 2.0, value: 200,
       desc: '范围爆炸，造成中等伤害+击退',
     } },
   },
@@ -302,7 +302,7 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'vine', element: 'wood', name: '荆棘缠藤',
       trigger: 'auto', interval: 4.5, type: 'root',
-      damageMul: 1.2, range: 165, value: 2.0,
+      damageMul: 1.2, range: 185, value: 2.0,
       desc: '荆棘破土，范围内敌人定身2秒并造成低伤害',
     } },
   },
@@ -312,8 +312,8 @@ export const UPGRADE_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'earth', element: 'earth', name: '厚土壁垒',
-      trigger: 'auto', interval: 5, type: 'wall',
-      range: 100, duration: 4, damageMul: 1.2,
+      trigger: 'auto', interval: 6, type: 'wall',
+      range: 100, duration: 3.3, damageMul: 1.2,
       desc: '周期性生成土墙，阻挡敌人和投射物',
     } },
   },
