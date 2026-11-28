@@ -107,7 +107,7 @@ interface UIData {
     active: boolean;
     timer: number;
     count: number;
-    envoy: { hp: number; maxHp: number; name: string; element: Element } | null;
+    envoy: { hp: number; maxHp: number; name: string; element: Element; loneWolf?: number } | null;
   };
   debuffs?: { name: string; time: number }[];
 }
@@ -2219,8 +2219,9 @@ export class UIScene extends Phaser.Scene {
           this.lastEnvoyBufW = -1;
         }
         this.drawEnvoyBar();
+        const wolf = trib.envoy.loneWolf ? ` · 独狼×${trib.envoy.loneWolf}` : '';
         this.envoyBarText?.setText(
-          `${trib.envoy.name}  ${Math.round(trib.envoy.hp)}/${Math.round(trib.envoy.maxHp)}`,
+          `${trib.envoy.name}  ${Math.round(trib.envoy.hp)}/${Math.round(trib.envoy.maxHp)}${wolf}`,
         );
       }
     } else {

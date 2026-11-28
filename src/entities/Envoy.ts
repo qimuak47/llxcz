@@ -21,6 +21,7 @@ import {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
   ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
   ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
+  LONE_WOLF, loneWolfDamageMultiplier, loneWolfIntervalMultiplier,
 } from '../systems/EnvoyTuning';
 /**
  * 五行神使的数值表与受击行为常量都在 `systems/EnvoyTuning`（无 Phaser 依赖）：
@@ -61,6 +62,7 @@ export const ENVOY_FIRE_BONUS_RATIO = 0.1;
 export {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
   ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP, DEATH_STRIFE,
+  LONE_WOLF, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier,
 } from '../systems/EnvoyTuning';
 
 /**
@@ -110,6 +112,19 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   public damage: number;
   /** 死战 BUFF 倍率（最终决战专用，每 5 秒 +0.1，默认 1） */
   public finalBattleDamageMul = 1;
+  /** 独狼：已叠层数、距下一层的计时 */
+  private soloStacks = 0;
+  private soloTimer = 0;
+
+  /** 独狼层数（0 = 未生效）。UI 与文案读它，不各自再算一遍。 */
+  public get loneWolfStacks(): number {
+    return this.soloStacks;
+  }
+
+  /** 独狼伤害倍率：1 + 0.4 × 层数 */
+  public get loneWolfDamageMul(): number {
+    return loneWolfDamageMultiplier(this.soloStacks);
+  }
   public element: Element;
   public name: string;
   private radius: number;
@@ -205,7 +220,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     this.drawHpBar();
   }
 
-  update(dt: number, targetX: number, targetY: number): void {
+  update(dt: number, targetX: number, targetY: number, solo = false): void {
+    this.updateLoneWolf(dt, solo);
     // 记录目标位置：受击反击要用它算朝向（反击可能发生在两帧之间）
     this.lastTargetX = targetX;
     this.lastTargetY = targetY;
@@ -391,7 +407,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
    * 不乘的话土行神使在死战里唯一的近身手段完全不随时间加压。
    */
   public get crushDamage(): number {
-    return this.maxHp * ENVOY_EARTH_CRUSH.damageHpRatio * this.finalBattleDamageMul;
+    return this.maxHp * ENVOY_EARTH_CRUSH.damageHpRatio
+      * this.finalBattleDamageMul * this.loneWolfDamageMul;
   }
 
   /**
@@ -402,6 +419,28 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     if (this.crushPhase !== 'charging' || this.crushHitPlayer) return false;
     this.crushHitPlayer = true;
     return true;
+  }
+
+  /**
+   * 独狼：场上只剩这一名五行神使时，每 `LONE_WOLF.interval` 秒叠一层。
+   *
+   * 「单独出战」由场景按存活神使数判定后传进来 —— 最终决战五神使同场时
+   * 这个条件不成立，谁都不该叠层。条件一旦不成立，层数与计时一起清零：
+   * 留一半进度会让「多一只神使」变成可反复横跳的开关。
+   */
+  private updateLoneWolf(dt: number, solo: boolean): void {
+    if (!solo) {
+      this.soloStacks = 0;
+      this.soloTimer = 0;
+      return;
+    }
+    this.soloTimer += dt;
+    while (this.soloTimer >= LONE_WOLF.interval) {
+      this.soloTimer -= LONE_WOLF.interval;
+      this.soloStacks++;
+      // 飘字文案在场景侧统一拼；这里只报「发生了什么」
+      this.scene.events.emit('envoy-lone-wolf', this.x, this.y, this.soloStacks);
+    }
   }
 
   /**
@@ -416,9 +455,16 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return 1;
   }
 
-  /** 当前攻击间隔（含金行残血狂暴的攻速加成）：主攻击与副攻击共用这一个数 */
+  /**
+   * 当前攻击间隔（含金行残血狂暴与独狼攻速）：主攻击与副攻击共用这一个数。
+   *
+   * 独狼的「频率 +30%」是除以 1.3，不是把间隔乘 0.7 ——
+   * 后者会随层数叠成「间隔趋近于 0」，与「频率线性叠加」不是同一个函数。
+   */
   private currentAttackInterval(): number {
-    return this.config.attackInterval * this.attackIntervalMul();
+    return this.config.attackInterval
+      * this.attackIntervalMul()
+      * loneWolfIntervalMultiplier(this.soloStacks);
   }
 
   /**
@@ -428,7 +474,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
    * 副攻击要把「金行神使攻击的 75%」算准，就不能自己再抄一份倍率表。
    */
   private currentAttackDamage(): number {
-    let dmg = this.damage * this.finalBattleDamageMul;
+    let dmg = this.damage * this.finalBattleDamageMul * this.loneWolfDamageMul;
     if (this.element === 'metal') {
       const hpRatio = this.hp / this.maxHp;
       if (hpRatio <= ENVOY_METAL_BERSERK.lowHpRatio) dmg *= ENVOY_METAL_BERSERK.lowHpMul;
@@ -554,7 +600,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       fired++;
       if (!this.hasTarget) continue;
       // 基础攻击 + 当前生命的附加伤害（不含普通攻击自带的 0.1 生命加成，避免叠两次）
-      const dmg = this.damage * this.finalBattleDamageMul
+      const dmg = this.damage * this.finalBattleDamageMul * this.loneWolfDamageMul
         + this.hp * ENVOY_FIRE_COUNTER.hpBonusRatio;
       this.scene.events.emit(
         'envoy-fire-counter',

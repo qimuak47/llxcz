@@ -6,7 +6,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage } from '../systems/UpgradeSystem';
+import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage, getSpellRange } from '../systems/UpgradeSystem';
 import { levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf } from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
@@ -417,6 +417,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         if (this.spellTimers[id] === undefined) this.spellTimers[id] = getSpellInterval(spell, this.stats);
         this.spellTimers[id] -= dt;
         if (this.spellTimers[id] <= 0) {
+          // 近战挥砍只在 CD 就绪后增加「待敌」判断；CD 期间的推进完全沿用原逻辑。
+          // 最近目标就是本发瞄准目标：它未进范围时不挥空，进入范围的这一帧立即出手。
+          if (spell.type === 'melee' && !this.meleeTargetInRange(spell, nearestEnemy)) {
+            this.spellTimers[id] = 0;
+            continue;
+          }
           this.spellTimers[id] = getSpellInterval(spell, this.stats);
           this.castSpell(spell, nearestEnemy);
         }
@@ -570,6 +576,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 是否处于固定移速状态 */
   get fixedSpeedActive(): boolean {
     return this.fixedSpeedTimer > 0;
+  }
+
+  /** 杀伐之斧：最近目标是否已进入本次挥砍的实际半径（含法宝范围加成）。 */
+  private meleeTargetInRange(spell: SpellDef, nearest: Phaser.Math.Vector2 | null): boolean {
+    if (!nearest) return false;
+    const range = getSpellRange(spell, this.stats);
+    const dx = nearest.x - this.x;
+    const dy = nearest.y - this.y;
+    return dx * dx + dy * dy <= range * range;
   }
 
   /** 实际每秒生命恢复 = 基础回复 + 法宝加成 */

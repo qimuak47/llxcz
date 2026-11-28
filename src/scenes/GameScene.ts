@@ -15,7 +15,7 @@ import { SpellProjectile } from '../entities/SpellProjectile';
 import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
 import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE } from '../entities/Envoy';
+import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
@@ -254,7 +254,7 @@ const CUSTOM_SCENE_EVENTS = [
   'player-hit', 'player-dead',
   /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
   'player-hp-cost',
-  'envoy-spawn', 'envoy-update', 'envoy-dead', 'envoy-shared-fate',
+  'envoy-spawn', 'envoy-update', 'envoy-dead', 'envoy-shared-fate', 'envoy-lone-wolf',
   'boss-spawn', 'boss-dead',
   'ui-update', 'magnetic-burst',
 ];
@@ -1467,7 +1467,9 @@ export class GameScene extends Phaser.Scene {
         this.cameras.main.shake(120, 0.007);
         return;
       }
-      p.takeDamage(e.damage, { x: e.x, y: e.y });
+      // 独狼：单独出战的神使伤害整体 +40%/层。死战倍率不在此列，但二者互斥
+      // （五神使同场时独狼不成立），接触伤害因此只需乘这一份。
+      p.takeDamage(e.damage * e.loneWolfDamageMul, { x: e.x, y: e.y });
     });
 
     // 老祖 vs 玩家（接触伤害）
@@ -1940,6 +1942,17 @@ export class GameScene extends Phaser.Scene {
       const ring = this.add.circle(sx, sy, 10, ELEMENT_COLORS.water, 0.5).setStrokeStyle(3, COLORS.WHITE, 1);
       ring.setDepth(WORLD_DEPTH.FX);
       this.tweens.add({ targets: ring, scale: 6, alpha: 0, duration: 420, onComplete: () => ring.destroy() });
+    });
+
+    // 独狼：单独出战的神使每 30 秒叠一层（伤害 +40% / 攻速 +30%）。
+    // 层数与倍率由 Envoy 自己推进，这里只负责把「又涨了一档」播出来 ——
+    // 没有飘字的话，叠层只是一个玩家永远看不见的暗改数值。
+    this.events.on('envoy-lone-wolf', (x: number, y: number, stacks: number) => {
+      const dmgPct = Math.round((loneWolfDamageMultiplier(stacks) - 1) * 100);
+      const spdPct = Math.round((loneWolfAttackSpeedMultiplier(stacks) - 1) * 100);
+      this.emitFloatText(x, y - 64,
+        `独狼 · 神使伤害 +${dmgPct}% · 攻速 +${spdPct}%`, COLORS.TEXT_GOLD,
+        { size: 15, life: 1.15, vy: -32 });
     });
 
     // 土：发射石柱（撞击高额伤害不重复，飞1秒后爆裂碎片）
@@ -4843,6 +4856,14 @@ export class GameScene extends Phaser.Scene {
    * 直接遍历组内部数组会因 splice 前移而跳过紧随其后的死亡实体（同帧只清理一半）。
    */
   private updateCombatants(dt: number, enemies: Enemy[], disciples: Disciple[], envoys: Envoy[]): void {
+    // 独狼：恰好一名存活神使才算「单独出战」。最终决战五神使同场 → 谁都不叠层。
+    // 用 `isDead` 而不是 `hp > 0`：同生共死的神使血条已空但仍在场作战，它仍算这一名。
+    let aliveEnvoys = 0;
+    for (const en of envoys) {
+      if (en.active && !en.isDead) aliveEnvoys++;
+    }
+    const soloEnvoy = aliveEnvoys === 1;
+
     // 更新敌人
     for (const e of enemies) {
       e.update(dt, this.player.x, this.player.y);
@@ -4859,7 +4880,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 更新神使
     for (const en of envoys) {
-      en.update(dt, this.player.x, this.player.y);
+      en.update(dt, this.player.x, this.player.y, soloEnvoy);
       this.tickRustDebuff(en, dt);
       this.consumeThunderMark(en);
     }
@@ -5410,6 +5431,7 @@ export class GameScene extends Phaser.Scene {
           maxHp: this.currentEnvoy.maxHp,
           name: this.currentEnvoy.name,
           element: this.currentEnvoy.element,
+          loneWolf: this.currentEnvoy.loneWolfStacks,
         } : null,
       },
     });

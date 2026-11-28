@@ -735,6 +735,16 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
 }
 
 /**
+ * 法术实际作用范围（像素），包含法宝的范围倍率。
+ *
+ * 自动施法的范围判断与 planSpell 落地必须共用这一处，避免「看见在范围内却仍挥空」。
+ */
+export function getSpellRange(spell: SpellDef, stats: PlayerStats): number {
+  const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
+  return (spell.range ?? 1) * bonus.rangeMul;
+}
+
+/**
  * 法术实际触发间隔（秒）。
  *
  * 法宝描述里的「频率 +X%」统一落到这里：间隔 = 基础间隔 / 频率倍率。

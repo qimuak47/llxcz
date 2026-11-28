@@ -236,3 +236,28 @@ export const DEATH_STRIFE = {
   /** 层数上限（10 层 = 伤害 +100%、五行减伤累计 1-0.9¹⁰ = 65.1% 的额外一层） */
   maxStacks: 10,
 } as const;
+
+/**
+ * 独狼：场上恰好一名存活五行神使时，每 30 秒叠一层。
+ * 不预设上限；脱离单独出战状态后计时与层数一起清零。
+ */
+export const LONE_WOLF = {
+  interval: 30,
+  damagePerStack: 0.4,
+  attackSpeedPerStack: 0.3,
+} as const;
+
+/** 独狼伤害倍率：1 层 +40%，2 层 +80%。 */
+export function loneWolfDamageMultiplier(stacks: number): number {
+  return 1 + Math.max(0, Math.floor(stacks)) * LONE_WOLF.damagePerStack;
+}
+
+/** 独狼攻击频率倍率：1 层 ×1.3，2 层 ×1.6。 */
+export function loneWolfAttackSpeedMultiplier(stacks: number): number {
+  return 1 + Math.max(0, Math.floor(stacks)) * LONE_WOLF.attackSpeedPerStack;
+}
+
+/** 实际攻击间隔倍率；频率 +30% 是 ÷1.3，不是简单把间隔 ×0.7。 */
+export function loneWolfIntervalMultiplier(stacks: number): number {
+  return 1 / loneWolfAttackSpeedMultiplier(stacks);
+}

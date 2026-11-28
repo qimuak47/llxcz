@@ -20,13 +20,13 @@
 import { Element } from './ElementSystem';
 import {
   SpellDef, PlayerStats, SpellTrigger,
-  getSpellDamage, getSpellHeal, getSpellInterval,
+  getSpellDamage, getSpellHeal, getSpellInterval, getSpellRange,
 } from './UpgradeSystem';
-import { getTreasureSpellBonus } from './TreasureSystem';
 import {
   ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED,
   SACRIFICE_HP_COST_RATIO, COUNTER_PALM,
 } from './SpellConstants';
+import { getTreasureSpellBonus } from './TreasureSystem';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
 export type { SpellTrigger };
@@ -469,8 +469,10 @@ export function planSpell(
   ctx: SpellCastContext,
   tuning: SpellTuning = MAIN_SPELL_TUNING,
 ): SpellPlan {
+  // 范围公式与自动施法的「待敌」判断共用 `getSpellRange`；法宝伤害倍率仍要单独取，
+  // 供护盾 / 焚血符这类「按面板比例」结算的效果使用。
+  const range = getSpellRange(spell, stats);
   const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
-  const range = (spell.range ?? 1) * bonus.rangeMul;
   const damage = getSpellDamage(spell, stats) ?? 0;
   const element = spell.element;
   const target = ctx.nearest ?? { x: ctx.x + 1, y: ctx.y };
