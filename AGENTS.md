@@ -14,6 +14,7 @@
 | 行尾 | 多数文件 CRLF（GameScene / GameOverScene / UIScene / UpgradeSystem / Player / colors…），少数 LF（SpellRuntime / SpellConstants / SwordSpirit / EnvoyTuning / utils/canvas）。Python 写文件用 `newline=''` |
 | 引擎无关层 | `SpellRuntime / SpellConstants / EnvoyTuning / MarkSystem / UpgradeSystem` 不许 import Phaser |
 | 唯一分派点 | `planSpell` 是唯一 `switch (spell.type)`；`applySpellEffect` 只按 `kind` 落地；`onEnemyHit` 是唯一印记施加点；`dispatchDeath` 是唯一死亡分派点 |
+| 远端 | `main` = 源码；`gh-pages` = 线上试玩页（GitHub Pages 源）。**更新玩页用 `npm run release:web`，不是 push main** |
 
 ---
 
@@ -154,6 +155,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
 1. `npx tsc --noEmit` = 0。
 2. PowerShell `npm run pack` → `dist/老雷幸存者-<版本>-<时间戳>.html`；`vite build` 会清空 `dist/`，先备份历史产物再 `mv` 回。
-3. 版本号唯一来源 `src/version.ts`，一次批次只递增一次。
-4. 数值改动同步 `docs/老雷幸存者-法术数据汇总.md`（头部修订号 + 对应 §7.x）。
-5. 日志追加 `.workbuddy/memory/YYYY-MM-DD.md`；`MEMORY.md` 保持精简（约 6KB），超了归并重写。
+3. 要更新线上试玩页（`https://qimuak47.github.io/llxcz/`）：`npm run release:web`。
+   它 = `npm run pack` + 把 `dist/index.html` 提交到 `gh-pages` 分支再 push，用系统临时目录里的 detached worktree 完成，**不动工作区、不移动本地 gh-pages 引用**；内容与线上一致时自动跳过（不产生空提交）。手动 `git push origin main` 不会更新玩页。
+4. 版本号唯一来源 `src/version.ts`，一次批次只递增一次。
+5. 数值改动同步 `docs/老雷幸存者-法术数据汇总.md`（头部修订号 + 对应 §7.x）。
+6. 日志追加 `.workbuddy/memory/YYYY-MM-DD.md`；`MEMORY.md` 保持精简（约 6KB），超了归并重写。
