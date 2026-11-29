@@ -7,7 +7,7 @@
  */
 
 /** 版本号（打包产物命名使用，纯版本号不加后缀） */
-export const GAME_VERSION = 'v0.8.7';
+export const GAME_VERSION = 'v0.8.8';
 
 /** 主菜单展示用的版本标签 */
 export const GAME_VERSION_LABEL = `${GAME_VERSION}测试版`;

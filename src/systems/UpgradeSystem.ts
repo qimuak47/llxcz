@@ -102,6 +102,28 @@ export interface SpellDef {
     | 'pullField';
   /** 伤害（基于玩家伤害的倍率） */
   damageMul?: number;
+  /**
+   * 这条法术「结算什么」—— 决定它是否走伤害公式，也决定面板显示哪一类数值。
+   * - `damage`（缺省）：走 `getSpellDamage` 的伤害公式；
+   * - `heal`：治疗，施法造成 0 伤害（面板显示治疗量，取 `value`）；
+   * - `shield`：护盾，施法造成 0 伤害（面板显示「护盾」）。
+   *
+   * 放在数据上而不是在 UI / 公式里按 id 判 `wood` / `shop_earth`：
+   * 新增一个治疗类或护盾类法术时，不用再回来改两处 `if`。
+   */
+  damageKind?: 'damage' | 'heal' | 'shield';
+  /**
+   * 每层固定伤害（`90×层数` 里的 90）。
+   *
+   * 与 `damageMul` 那一半相加后**整条**乘法宝增伤，否则固定项会随法宝成长
+   * 相对缩水，同一个法术的两半变成两套成长曲线。
+   */
+  flatDamagePerStack?: number;
+  /**
+   * 每额外一层（Lv.1 之后）追加的伤害系数（`化镜为刃`：1.6 + (层数−1)×1.2）。
+   * 与 `damageMul` 同源相加，不再按 id 写分支。
+   */
+  damageMulPerStack?: number;
   /** 范围（像素） */
   range?: number;
   /** 持续时间（秒） */
@@ -258,6 +280,7 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'wood', element: 'wood', name: '青木长生诀',
       trigger: 'auto', interval: 5, type: 'buff',
+      damageKind: 'heal',
       value: 25, duration: 4,
       desc: '每5秒恢复生命，移速短暂+30%',
     } },
@@ -318,6 +341,15 @@ export const UPGRADE_POOL: Upgrade[] = [
     } },
   },
 ];
+
+/**
+ * 巨门化暗的固定伤害项：每层 90（`90 × 层数 + 面板 × 1.4`）。
+ *
+ * 定义在这里是为了让**卡面文案与数据字段同源** —— 以前 90 同时出现在
+ * 描述字符串和伤害公式的 `case 'shop_earth2'` 里，改一个忘一个；
+ * 现在 90 只出现在本常量和 `flatDamagePerStack` 字段。
+ */
+const DARK_DOOR_FLAT_PER_STACK = 90;
 
 /** 商店专属五行法术（用击杀数购买，更强力） */
 export const SHOP_SPELL_POOL: Upgrade[] = [
@@ -388,21 +420,23 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_earth', element: 'earth', name: '坚震甲胄',
       trigger: 'auto', interval: 12, type: 'shield',
+      damageKind: 'shield',
       value: 0.2, duration: 5,
       desc: '生成最大生命20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
   // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.4倍基础土行伤害
   // damageMul 就是「面板写的倍数」，不要再藏一层固定系数（曾用 3.0 + 隐式 ×1.2，
-  // 导致字段值与描述/实际伤害三者对不上）
+  // 导致字段值与描述/实际伤害三者对不上）；固定项写在 `flatDamagePerStack` 上，
+  // 公式里不再按 id 判。
   {
-    id: 'shop_earth2', name: '巨门化暗', desc: '化气为暗：90×层数 + 1.4倍伤害',
+    id: 'shop_earth2', name: '巨门化暗', desc: `化气为暗：${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.4倍伤害`,
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
-      range: 300, damageMul: 1.4,
-      desc: '化气为暗，对最近敌人造成 90×层数 + 1.4倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免',
+      range: 300, damageMul: 1.4, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
+      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.4倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免`,
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
@@ -431,7 +465,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_earth3', element: 'earth', name: '化镜为刃',
       trigger: 'passive', interval: 3, type: 'deflect',
-      damageMul: 1.6,
+      // 反弹飞剑 = 1.6 + (层数−1) × 1.2；每层增量写在数据字段上，公式里不按 id 判
+      damageMul: 1.6, damageMulPerStack: MIRROR_BLADE.stackDamageBonus,
       desc: '敌方弹体命中时本次伤害减半，弹体化为己方飞剑返回；进化后免疫触发时的伤害并返回3把飞剑',
     } },
   },
@@ -705,33 +740,27 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
  * 计算法术单次命中的伤害（不含五行相克倍率）。
  *
  * 与 `Player.castSpell` 共用同一函数：面板显示与实际伤害不会因两处公式而漂移。
+ *
+ * 全部法术走**同一条**公式，特例来自数据字段而不是 `switch (spell.id)`：
+ * ```text
+ * (stats.damage × (damageMul + (层数−1) × damageMulPerStack) + flatDamagePerStack × 层数) × 法宝增伤
+ * ```
+ * - `damageMulPerStack`：每额外一层追加的系数（化镜为刃 1.2）；
+ * - `flatDamagePerStack`：每层固定伤害（巨门化暗 90）；
+ * - `damageKind !== 'damage'`：治疗 / 护盾类不造成伤害，返回 null。
+ *
+ * 整条乘法宝增伤是有意为之：只乘倍率那半会让固定项相对缩水，
+ * 同一个法术的两半裂成两套成长曲线。
+ *
  * @returns null 表示该法术不造成伤害（治疗 / 护盾类）
  */
 export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | null {
+  if ((spell.damageKind ?? 'damage') !== 'damage') return null;
   const treasureBonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
-  const dmgMul = (spell.damageMul ?? 1) * treasureBonus.damageMul;
-  const base = stats.damage * dmgMul;
-
-  switch (spell.id) {
-    case 'wood':          // 青木长生诀：治疗
-    case 'shop_earth':    // 坚震甲胄：护盾
-      return null;
-    case 'shop_earth2': { // 巨门化暗：固定 90×法术等级 + damageMul 倍伤害（damageMul 即面板写的 1.4）
-      const stacks = Math.max(1, Math.floor(stats.spellStacks['shop_earth2'] ?? 1));
-      // 固定部分与倍率部分**整条**乘法宝增伤（与化镜为刃同口径）。
-      // 只乘 stats.damage*dmgMul 的话，90×层数 会随法宝成长而相对缩水，
-      // 同一个法术的两半变成两套成长曲线。
-      return (90 * stacks + stats.damage * (spell.damageMul ?? 1)) * treasureBonus.damageMul;
-    }
-    case 'shop_earth3': { // 化镜为刃：每叠一层，反弹飞剑伤害系数额外 +1.2
-      const stacks = Math.max(1, Math.floor(stats.spellStacks['shop_earth3'] ?? 1));
-      const mirrorMul = (spell.damageMul ?? 1.6) + (stacks - 1) * MIRROR_BLADE.stackDamageBonus;
-      // 单独乘法宝加成，不要复用上面的 `dmgMul`（会二次乘算）
-      return stats.damage * mirrorMul * treasureBonus.damageMul;
-    }
-    default:
-      return base;
-  }
+  const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
+  const mul = (spell.damageMul ?? 1) + (stacks - 1) * (spell.damageMulPerStack ?? 0);
+  const flat = (spell.flatDamagePerStack ?? 0) * stacks;
+  return (stats.damage * mul + flat) * treasureBonus.damageMul;
 }
 
 /**

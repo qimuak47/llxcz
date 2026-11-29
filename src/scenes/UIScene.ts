@@ -1099,7 +1099,7 @@ export class UIScene extends Phaser.Scene {
         const dmg = getSpellDamage(sp, stats);
         const dmgLabel = dmg === null
           // 治疗量会随叠加反复乘 1.1 / 1.3，还要吃法宝的木行加成：走同一函数并格式化
-          ? (sp.id === 'wood' ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}` : '护盾')
+          ? (sp.damageKind === 'heal' ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}` : '护盾')
           : `${Math.round(dmg)}`;
         const ec = ELEMENT_COLORS[sp.element as Element] ?? COLORS.TEXT_CYAN;
         drawCell(
@@ -1232,7 +1232,7 @@ export class UIScene extends Phaser.Scene {
         ? `伤害 ${Math.round(dmg)} + 自损 ×${fmtNum(paidHpMul)}`
         : `伤害 ${Math.round(dmg)}`);
     }
-    if (sp.id === 'wood') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
+    if (sp.damageKind === 'heal') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
     if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
     // 回旋炎波的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
