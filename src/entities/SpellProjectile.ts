@@ -55,12 +55,15 @@ const BOLT_ANIM_FRAMES = 8;
 // 统一朝 +x 绘制，运行时只需 art.setRotation(angle2)；
 // 若改成朝上绘制，则所有调用点都要 +PI/2，容易漏，故统一约定。
 
-/** 中式宝剑：银白剑身 + 白刃高光 + 金剑格 + 棕柄 + 金剑首 */
-function drawSwordArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
+/**
+ * 中式宝剑：银白剑身 + 白刃高光 + 金剑格 + 棕柄 + 金剑首。
+ * `color` 只替换剑身主色；默认仍传银白，彩色飞剑不会连剑格、剑柄一起染成一团。
+ */
+function drawSwordArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number): void {
   const tipX = cx + 18;
   const hiltX = cx - 12;
   // 剑身
-  g.lineStyle(5, COLORS.ENEMY_RABBIT, 1);
+  g.lineStyle(5, color, 1);
   g.lineBetween(hiltX, cy, tipX, cy);
   // 剑刃高光
   g.lineStyle(2, COLORS.WHITE, 1);
@@ -440,12 +443,19 @@ const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
 /**
  * 取（并首次烘焙）某个造型的全部帧纹理。
  *
- * key 里带上元素色的只有石柱 —— 其余造型的配色是写死的，与五行无关。
+ * 石柱按元素分色；默认宝剑另按 `swordColor` 分色，供万剑游匣的彩色剑身使用。
+ * 未传 `swordColor` 时仍传银白主色，并继续使用预烘的默认纹理。
  */
-function boltArtKeys(scene: Phaser.Scene, kind: BoltArtKind, element: Element): string[] {
+function boltArtKeys(
+  scene: Phaser.Scene, kind: BoltArtKind, element: Element, swordColor?: number,
+): string[] {
   const spec = BOLT_ART[kind];
-  const color = ELEMENT_COLORS[element];
-  const base = spec.tintByElement ? `spell/bolt/${kind}/${element}` : `spell/bolt/${kind}`;
+  const color = kind === 'sword'
+    ? (swordColor ?? COLORS.ENEMY_RABBIT)
+    : ELEMENT_COLORS[element];
+  const base = kind === 'sword' && swordColor !== undefined
+    ? `spell/bolt/sword/${swordColor.toString(16).padStart(6, '0')}`
+    : spec.tintByElement ? `spell/bolt/${kind}/${element}` : `spell/bolt/${kind}`;
   const keys: string[] = [];
   for (let f = 0; f < spec.frames; f++) {
     const key = spec.frames === 1 ? base : `${base}/${f}`;
@@ -508,7 +518,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   /** 是否由敌方发射：决定命中玩家还是敌人 */
   public fromEnemy = false;
-  /** 发射者。混战中用于避免命中自己 */
+  /** 发射者。混战中用于避免命中自己；受击反击也用它追踪真实伤害来源 */
   public ownerEnemy: object | null = null;
   /**
    * 伤害统计的来源分类，随弹体对象走。
@@ -685,6 +695,34 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     const vy = body.velocity.y;
     this.setCircle(radius, 0.5 - radius, 0.5 - radius);
     body.setVelocity(vx, vy);
+  }
+
+  /**
+   * 玩家受到这发弹体伤害时的真实来源。
+   *
+   * 优先取仍存活的发射者当前位置：弹体接触点只代表碰撞位置，不代表敌人方向。
+   * 发射者缺失 / 阵亡时退化为弹体来向，与化镜为刃的反向速度口径一致，
+   * 避免高速弹体越过玩家中心后把罡气反震的方向带反。
+   */
+  getDamageOrigin(): { x: number; y: number } {
+    const owner = this.ownerEnemy as {
+      x?: number; y?: number; active?: boolean; isDead?: boolean;
+    } | null;
+    if (
+      owner && owner.active !== false && owner.isDead !== true
+      && typeof owner.x === 'number' && Number.isFinite(owner.x)
+      && typeof owner.y === 'number' && Number.isFinite(owner.y)
+    ) {
+      return { x: owner.x, y: owner.y };
+    }
+
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    const vx = body?.velocity.x ?? 0;
+    const vy = body?.velocity.y ?? 0;
+    if (Math.abs(vx) > 0.001 || Math.abs(vy) > 0.001) {
+      return { x: this.x - vx, y: this.y - vy };
+    }
+    return { x: this.x, y: this.y };
   }
 
   /**
@@ -1126,7 +1164,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.artResolved = true;
     this.artKind = this.resolveArtKind();
     const spec = BOLT_ART[this.artKind];
-    this.artKeys = boltArtKeys(this.scene, this.artKind, this.element);
+    this.artKeys = boltArtKeys(this.scene, this.artKind, this.element, this.swordColor);
     this.artFrames = spec.frames;
     this.artFps = spec.fps;
     this.artFrame = -1;

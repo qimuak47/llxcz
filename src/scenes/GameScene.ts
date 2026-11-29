@@ -1578,7 +1578,8 @@ export class GameScene extends Phaser.Scene {
       // 0 倍时干脆不进 takeDamage：那条路径会塞无敌帧、发 player-hit、闪屏，
       // 「完全免伤」不该顺手给玩家 0.6 秒无敌和一次受击反击。
       if (takenMul > 0) {
-        pl.takeDamage(p.damage * takenMul, { x: p.x, y: p.y });
+        // 罡气反震要朝发射者，而不是朝弹体接触点；后者在高速弹下穿中心时会反向。
+        pl.takeDamage(p.damage * takenMul, p.getDamageOrigin());
       }
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
@@ -1731,11 +1732,12 @@ export class GameScene extends Phaser.Scene {
 
     // 弟子发射御剑/符箓
     // 小怪远程攻击（雷羽枭的冷羽）：唯一会主动放投射物的小妖
-    this.events.on('enemy-shot', (x: number, y: number, tx: number, ty: number, dmg: number) => {
+    this.events.on('enemy-shot', (x: number, y: number, tx: number, ty: number, dmg: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = 620;
       const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
       (proj as any).fromEnemy = true;
+      proj.ownerEnemy = caster ?? null;
       (proj as any).isFeather = true;   // 细长羽矢造型，与弟子御剑区分
       proj.setHitRadius(10);            // 羽矢很细，判定给一点余量
       this.spellProjectiles.add(proj);
@@ -1755,13 +1757,14 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: flash, alpha: 0, duration: 380, onComplete: () => flash.destroy() });
     });
 
-    this.events.on('disciple-fire', (x: number, y: number, tx: number, ty: number, element: Element, dmg: number) => {
+    this.events.on('disciple-fire', (x: number, y: number, tx: number, ty: number, element: Element, dmg: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = 420;  // 原280 ×1.5（+50%）
       const vx = Math.cos(angle) * speed;
       const vy = Math.sin(angle) * speed;
       const proj = new SpellProjectile(this, x, y, vx, vy, dmg, element, 0, 0);
       (proj as any).fromEnemy = true;
+      proj.ownerEnemy = caster ?? null;
       this.spellProjectiles.add(proj);
     });
 
@@ -1774,6 +1777,7 @@ export class GameScene extends Phaser.Scene {
           const speed = 3000;  // 箭速3000
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, 15, 'metal', 0, 0);
           (proj as any).fromEnemy = true;
+          proj.ownerEnemy = caster ?? null;
           (proj as any).applyPoisonOnHit = true;
           (proj as any).poisonRatio = 0.03;
           (proj as any).poisonDuration = 12;  // 中毒持续12秒
@@ -1825,7 +1829,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     // ===== 神使五行攻击（统一事件，按 type 分发） =====
-    this.events.on('envoy-fire', (x: number, y: number, tx: number, ty: number, element: Element, dmg: number, type: string) => {
+    this.events.on('envoy-fire', (x: number, y: number, tx: number, ty: number, element: Element, dmg: number, type: string, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       switch (type) {
         case 'sword': {
@@ -1833,6 +1837,7 @@ export class GameScene extends Phaser.Scene {
           const speed = 840;
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
           (proj as any).fromEnemy = true;
+          proj.ownerEnemy = caster ?? null;
           (proj as any).isBigSword = true;
           (proj as any).applyWeaken = true;
           (proj as any).weakenDuration = 5;
@@ -1848,6 +1853,7 @@ export class GameScene extends Phaser.Scene {
           const speed = ENVOY_METAL_SPEAR.speed;
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
           proj.fromEnemy = true;
+          proj.ownerEnemy = caster ?? null;
           proj.isMetalSpear = true;
           proj.setHitRadius(ENVOY_METAL_SPEAR.hitRadius);
           this.spellProjectiles.add(proj);
@@ -1858,6 +1864,7 @@ export class GameScene extends Phaser.Scene {
           const speed = 500;
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'wood', 0, 0);
           (proj as any).fromEnemy = true;
+          proj.ownerEnemy = caster ?? null;
           (proj as any).applyTear = true;
           (proj as any).tearDuration = 5;  // 撕裂持续5秒
           (proj as any).isWoodTalisman = true;  // 标记为木行神使符箓（追踪）
@@ -1877,6 +1884,7 @@ export class GameScene extends Phaser.Scene {
             const a = angle + i * 0.18;
             const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, 'water', 0, 0);
             (proj as any).fromEnemy = true;
+            proj.ownerEnemy = caster ?? null;
             (proj as any).rustChance = ENVOY_WATER_RUST_CHANCE;  // 命中时按概率施加 1 层锈蚀
             this.spellProjectiles.add(proj);
           }
@@ -1889,6 +1897,7 @@ export class GameScene extends Phaser.Scene {
             const a = angle + i * 0.08;  // 锥形7发
             const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg * 0.5, 'fire', 0, 0);
             (proj as any).fromEnemy = true;
+            proj.ownerEnemy = caster ?? null;
             (proj as any).burnDps = dmg * 0.3;
             // 燃烧时长从 3 秒砍半到 1.5 秒：7 发扇形在同一轮里会多次叠层，
             // 单发挂 3 秒等于「吃满一轮就必须停下来处理」，压迫感过头。
@@ -1904,13 +1913,14 @@ export class GameScene extends Phaser.Scene {
     // 火行神使反击：单发**大**火焰弹（不是普通攻击的 7 发扇形）。
     // 伤害由 Envoy 按「基础攻击 + 当前生命 × 0.08」算好后传进来；
     // 弹速是普通火焰弹的 2 倍、判定与视觉一并放大，命中附 1 秒燃烧。
-    this.events.on('envoy-fire-counter', (x: number, y: number, tx: number, ty: number, dmg: number) => {
+    this.events.on('envoy-fire-counter', (x: number, y: number, tx: number, ty: number, dmg: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = ENVOY_FLAME_SPEED * ENVOY_FIRE_COUNTER.speedMul;
       const proj = new SpellProjectile(
         this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'fire', 0, 0,
       );
       proj.fromEnemy = true;
+      proj.ownerEnemy = caster ?? null;
       proj.isFlame = true;
       proj.flameScale = ENVOY_FIRE_COUNTER.sizeMul;
       proj.burnDps = dmg * ENVOY_FIRE_COUNTER.burnDpsRatio;
@@ -1956,11 +1966,12 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 土：发射石柱（撞击高额伤害不重复，飞1秒后爆裂碎片）
-    this.events.on('envoy-pillar', (x: number, y: number, element: Element, dmg: number, tx: number, ty: number) => {
+    this.events.on('envoy-pillar', (x: number, y: number, element: Element, dmg: number, tx: number, ty: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = 300;
       const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'earth', 0, 0);
       (proj as any).fromEnemy = true;
+      proj.ownerEnemy = caster ?? null;
       (proj as any).isPillar = true;
       (proj as any).pillarImpactDmg = dmg;
       (proj as any).pillarBreakTime = 1.0;
@@ -2184,7 +2195,7 @@ export class GameScene extends Phaser.Scene {
 
     // ===== 神之手五行攻击 =====
     // 金：并排4把刀剑枪锤镰（空隙增大，击中禁疗8秒，附带灵石 × 0.15 金行伤害）
-    this.events.on('godhand-metal', (x: number, y: number, tx: number, ty: number, dmg: number) => {
+    this.events.on('godhand-metal', (x: number, y: number, tx: number, ty: number, dmg: number, caster?: object) => {
       const baseAngle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = 840;
       const gemBonus = this.gemsCollected * 0.15;  // 灵石数 × 0.15 的额外伤害
@@ -2192,6 +2203,7 @@ export class GameScene extends Phaser.Scene {
         const a = baseAngle + i * 0.25;
         const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg + gemBonus, 'metal', 0, 0);
         (proj as any).fromEnemy = true;
+        proj.ownerEnemy = caster ?? null;
         (proj as any).isBigSword = true;
         (proj as any).applyHealBlock = true;
         (proj as any).healBlockDuration = 8;  // 禁疗8秒（原10-2）
@@ -2217,7 +2229,7 @@ export class GameScene extends Phaser.Scene {
       this.tweens.add({ targets: ring, scale: 8, alpha: 0, duration: 500, onComplete: () => ring.destroy() });
     });
     // 水：密集冰锥（严重减速）
-    this.events.on('godhand-water', (x: number, y: number, tx: number, ty: number, dmg: number) => {
+    this.events.on('godhand-water', (x: number, y: number, tx: number, ty: number, dmg: number, caster?: object) => {
       // 第一波：散弹减速弹幕
       const baseAngle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = 600;  // 速度+50%（原400）
@@ -2225,6 +2237,7 @@ export class GameScene extends Phaser.Scene {
         const a = baseAngle + i * 0.06;
         const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, 'water', 0, 0);
         (proj as any).fromEnemy = true;
+        proj.ownerEnemy = caster ?? null;
         (proj as any).applySlowOnHit = true;
         (proj as any).slowMul = 0.2;
         (proj as any).slowDuration = 3;
@@ -2243,6 +2256,7 @@ export class GameScene extends Phaser.Scene {
           const iceSpeed = 1000;
           const proj = new SpellProjectile(this, this.godHand.x, this.godHand.y, Math.cos(angle) * iceSpeed, Math.sin(angle) * iceSpeed, dmg * 0.8, 'water', 0, 0);
           (proj as any).fromEnemy = true;
+          proj.ownerEnemy = caster ?? null;
           (proj as any).isBigIce = true;  // 标记为巨大黑色冰晶
           (proj as any).applySlowOnHit = true;
           (proj as any).slowMul = 0.3;
@@ -2284,9 +2298,10 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 巨石结束后变成投射物
-    this.events.on('godhand-rock-launch', (x: number, y: number, vx: number, vy: number, dmg: number) => {
+    this.events.on('godhand-rock-launch', (x: number, y: number, vx: number, vy: number, dmg: number, caster?: object) => {
       const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'earth', 0, 0);
       (proj as any).fromEnemy = true;
+      proj.ownerEnemy = caster ?? null;
       (proj as any).isPillar = true;
       // 巨石命中玩家附加 0.5 秒眩晕（复用敌方投射物已有的 applyStun 通道）
       (proj as any).applyStun = true;

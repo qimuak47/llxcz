@@ -185,7 +185,7 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
       const a = baseAngle + i * 0.2;
       this.scene.events.emit('disciple-fire', this.x, this.y,
         this.x + Math.cos(a) * 100, this.y + Math.sin(a) * 100,
-        this.element, this.damage * 0.5);
+        this.element, this.damage * 0.5, this);
     }
   }
 

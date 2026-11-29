@@ -376,7 +376,10 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       const ry = this.y + Math.sin(r.angle) * r.dist;
       const angle = Phaser.Math.Angle.Between(rx, ry, tx, ty);
       const speed = 300;
-      this.scene.events.emit('godhand-rock-launch', rx, ry, Math.cos(angle) * speed, Math.sin(angle) * speed, this.attackDamage * 2);
+      this.scene.events.emit(
+        'godhand-rock-launch', rx, ry,
+        Math.cos(angle) * speed, Math.sin(angle) * speed, this.attackDamage * 2, this,
+      );
     }
   }
 
@@ -391,13 +394,13 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   private fireAttack(element: Element, tx: number, ty: number): void {
     switch (element) {
       case 'metal':
-        this.scene.events.emit('godhand-metal', this.x, this.y, tx, ty, this.attackDamage);
+        this.scene.events.emit('godhand-metal', this.x, this.y, tx, ty, this.attackDamage, this);
         break;
       case 'wood':
         this.scene.events.emit('godhand-wood', this.x, this.y, tx, ty, this.attackDamage * 0.5);
         break;
       case 'water':
-        this.scene.events.emit('godhand-water', this.x, this.y, tx, ty, this.attackDamage * 0.6);
+        this.scene.events.emit('godhand-water', this.x, this.y, tx, ty, this.attackDamage * 0.6, this);
         break;
       case 'fire':
         this.scene.events.emit('godhand-fire', this.x, this.y, this.attackDamage * 1.5);

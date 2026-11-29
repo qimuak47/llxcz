@@ -298,7 +298,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       if (this.shotTimer <= 0 && dist < OWL_SHOT_RANGE) {
         this.shotTimer = OWL_SHOT_INTERVAL;
         // 冷羽伤害取接触伤害的 90%：远程已经占了便宜，单发不该等同于贴脸
-        this.scene.events.emit('enemy-shot', this.x, this.y, targetX, targetY, this.damage * 0.9);
+        this.scene.events.emit('enemy-shot', this.x, this.y, targetX, targetY, this.damage * 0.9, this);
       }
     } else if (this.kind === 'toad') {
       this.hopTimer -= dt;

@@ -254,13 +254,13 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
         this.scene.events.emit(
           'disciple-fire', this.x, this.y,
           this.x + Math.cos(a) * 120, this.y + Math.sin(a) * 120,
-          this.element, this.damage * 0.7,
+          this.element, this.damage * 0.7, this,
         );
       }
       return;
     }
     // 通知场景生成弟子投射物（伤害+50%）
-    this.scene.events.emit('disciple-fire', this.x, this.y, tx, ty, this.element, this.damage * 0.9);
+    this.scene.events.emit('disciple-fire', this.x, this.y, tx, ty, this.element, this.damage * 0.9, this);
   }
 
   /**

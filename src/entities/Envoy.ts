@@ -508,7 +508,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
         'envoy-fire',
         this.x + ox, this.y + oy,
         tx + ox, ty + oy,
-        this.element, dmg, 'spear',
+        this.element, dmg, 'spear', this,
       );
     }
   }
@@ -517,7 +517,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   private fireAttack(tx: number, ty: number): void {
     const type = this.config.attackType;
     const angle = Phaser.Math.Angle.Between(this.x, this.y, tx, ty);
-    const event = (name: string, ...args: any[]) => this.scene.events.emit(name, ...args);
+    const event = (name: string, ...args: any[]) => this.scene.events.emit(name, ...args, this);
 
     // 金行残血狂暴 / 火行生命加成统一在 currentAttackDamage 里结算
     const dmg = this.currentAttackDamage();
@@ -604,7 +604,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
         + this.hp * ENVOY_FIRE_COUNTER.hpBonusRatio;
       this.scene.events.emit(
         'envoy-fire-counter',
-        this.x, this.y, this.lastTargetX, this.lastTargetY, dmg,
+        this.x, this.y, this.lastTargetX, this.lastTargetY, dmg, this,
       );
     }
     // 超过单次上限的余量直接作废，避免下一次小额伤害把攒下的阈值一次倾泻出来
