@@ -30,10 +30,34 @@ import { ThunderMarkSystem } from './ThunderMarkSystem';
 const BOSS_DEATH_BURST_BASE = 50;
 /** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
 const BOSS_DEATH_BURST_TIME_MUL = 0.3;
-/** 泥沼蟾死亡毒瘴：范围（像素）/ 中毒比例（每秒最大生命）/ 持续秒数 */
-const TOAD_DEATH_CLOUD_RANGE = 150;
+/**
+ * 泥沼蟾死亡毒瘴：
+ * - 半径（像素）：150 → 185（v0.8.9），让「清怪顺序」真的需要绕一步；
+ * - 存在时长（秒）：与视觉环的播放时长同源，残留期间**走进去照样中毒**；
+ * - 中毒：每秒最大生命的 2%，持续 5 秒（合计约 10% 最大生命）；
+ * - 附带减速：0.7（移速 −30%），2.5 秒。
+ */
+const TOAD_DEATH_CLOUD_RANGE = 185;
+const TOAD_DEATH_CLOUD_SECONDS = 0.7;
 const TOAD_DEATH_POISON_RATIO = 0.02;
 const TOAD_DEATH_POISON_SECONDS = 5;
+const TOAD_DEATH_SLOW_MUL = 0.7;
+const TOAD_DEATH_SLOW_SECONDS = 2.5;
+
+/**
+ * 一片仍在生效的死亡毒瘴。
+ *
+ * 它是**区域**而不是「死亡那一帧的一次判定」：死亡瞬间开始计时 `remaining`，
+ * 到期前玩家走进去仍会中毒；`consumed` 保证同一片毒瘴对玩家只结算一次 ——
+ * 否则站在里面每帧都会把 5 秒中毒刷满，变成「站一下就毒到死」。
+ */
+interface PoisonCloud {
+  x: number;
+  y: number;
+  radius: number;
+  remaining: number;
+  consumed: boolean;
+}
 
 export interface DeathRewardHost {
   scene: Phaser.Scene;
@@ -73,6 +97,9 @@ export interface DeathRewardHost {
 }
 
 export class DeathRewardSystem {
+  /** 仍在生效的死亡毒瘴（逐帧推进，见 update） */
+  private poisonClouds: PoisonCloud[] = [];
+
   constructor(private readonly h: DeathRewardHost) {}
 
   /** 敌人死亡 */
@@ -113,14 +140,15 @@ export class DeathRewardSystem {
         );
       }
     }
-    // 泥沼蟾死亡：喷出毒瘴（范围中毒 + 减速）—— 让「清怪顺序」变成需要判断的事
+    // 泥沼蟾死亡：喷出 0.7 秒的毒瘴（区域内中毒 + 减速）—— 让「清怪顺序」变成需要判断的事
     if (e.kind === 'toad') {
       const cloudRange = TOAD_DEATH_CLOUD_RANGE;
       const cloud = this.h.add.circle(e.x, e.y, 12, COLORS.ELEMENT_WOOD, 0.35)
         .setStrokeStyle(3, COLORS.ELEMENT_WOOD, 0.85);
       cloud.setDepth(WORLD_DEPTH.FX);
+      // 视觉与判定同源：两边都读 TOAD_DEATH_CLOUD_SECONDS，改时长只改一处
       this.h.tweens.add({
-        targets: cloud, scale: cloudRange / 12, alpha: 0, duration: 700, ease: 'Cubic.out',
+        targets: cloud, scale: cloudRange / 12, alpha: 0, duration: TOAD_DEATH_CLOUD_SECONDS * 1000, ease: 'Cubic.out',
         onComplete: () => cloud.destroy(),
       });
       for (let i = 0; i < 16; i++) {
@@ -131,11 +159,11 @@ export class DeathRewardSystem {
           COLORS.ELEMENT_WOOD, 0.7, 1 + Math.random() * 0.8,
         );
       }
-      const dist = Phaser.Math.Distance.Between(e.x, e.y, this.h.getPlayer().x, this.h.getPlayer().y);
-      if (dist < cloudRange) {
-        this.h.getPlayer().applyPoison(TOAD_DEATH_POISON_RATIO, TOAD_DEATH_POISON_SECONDS);
-        this.h.getPlayer().applySlow(0.7, 2.5);
-      }
+      // 不再当场判距离：登记成一片区域，由 update 逐帧判定（走进去也算）
+      this.poisonClouds.push({
+        x: e.x, y: e.y, radius: cloudRange,
+        remaining: TOAD_DEATH_CLOUD_SECONDS, consumed: false,
+      });
     }
     // 死亡爆裂特效（走统一粒子池：原先每次击杀新建 8 个对象 + 8 个补间）
     const deathColor = e.kind === 'boss' ? COLORS.DANGER : COLORS.LIGHTNING;
@@ -160,6 +188,33 @@ export class DeathRewardSystem {
       this.h.events.emit('boss-dead');
     }
     e.destroy();
+  }
+
+  /**
+   * 逐帧推进死亡毒瘴（由 `GameScene.update` 调用）。
+   *
+   * 判定用「圆心到玩家的距离」而不是物理体相交：毒瘴不属于任何碰撞组，
+   * 也不需要被弹体 / 土墙拦截。玩家死亡（`hp <= 0`）时不再施加，
+   * 避免在结算画面里挂一层永远看不到的中毒。
+   */
+  update(dt: number): void {
+    if (this.poisonClouds.length === 0) return;
+    const player = this.h.getPlayer();
+    for (const c of this.poisonClouds) {
+      c.remaining -= dt;
+      if (c.consumed || c.remaining <= 0 || !player || player.hp <= 0) continue;
+      if (Phaser.Math.Distance.Between(c.x, c.y, player.x, player.y) < c.radius) {
+        player.applyPoison(TOAD_DEATH_POISON_RATIO, TOAD_DEATH_POISON_SECONDS);
+        player.applySlow(TOAD_DEATH_SLOW_MUL, TOAD_DEATH_SLOW_SECONDS);
+        c.consumed = true;
+      }
+    }
+    this.poisonClouds = this.poisonClouds.filter(c => c.remaining > 0);
+  }
+
+  /** 重开一局时清空残留毒瘴：上一局死在地图中间的蟾不该在新局生效 */
+  clearHazards(): void {
+    this.poisonClouds.length = 0;
   }
 
   /** 弟子死亡 */

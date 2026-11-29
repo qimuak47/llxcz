@@ -104,10 +104,6 @@ const GOD_HAND_FIRE_BURN_RATIO = 0.45;
  * 只要还在弹体寿命内，它就有机会继续追到玩家。
  */
 const PROJECTILE_CULL_MARGIN = 300;
-/** 泥沼蟾死亡毒瘴：范围（像素）/ 中毒比例（每秒最大生命）/ 持续秒数 */
-const TOAD_DEATH_CLOUD_RANGE = 150;
-const TOAD_DEATH_POISON_RATIO = 0.02;
-const TOAD_DEATH_POISON_SECONDS = 5;
 /**
  * 先天灵宝「斩阎罗」每次劈砍削掉的敌人生命上限比例。
  * 0.07 → **0.10**（2026-11-21）：削上限是它唯一不可替代的地方（对 BOSS 也生效），
@@ -854,6 +850,8 @@ export class GameScene extends Phaser.Scene {
     this.takenUpgrades = {};
     this.level = 1;
     this.xp = 0;
+    // 残留毒瘴属于「上一局的世界状态」：不清会把新地图开局就毒上
+    this.deathReward.clearHazards();
     this.xpToNext = xpNeededAtLevel(1);
     this.elapsed = 0;
     this.kills = 0;
@@ -5277,6 +5275,8 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    // 死亡毒瘴的区域判定（0.7 秒内走进去仍会中毒）
+    this.deathReward.update(dt);
     // 命中火花推进与回收
     this.updateHitParticles(dt);
     // 伤害飘字推进与回收
