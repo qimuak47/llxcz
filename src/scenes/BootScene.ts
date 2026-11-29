@@ -11,6 +11,7 @@ import { getPreferredMenuScene } from '../systems/MenuPreference';
 import { prewarmPlayerArt } from '../entities/PlayerArt';
 import { prewarmBoltArt } from '../entities/SpellProjectile';
 import { prewarmGodHandArt } from '../entities/GodHand';
+import { prewarmStatusIcons } from '../entities/StatusIcon';
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
@@ -36,6 +37,9 @@ export class BootScene extends Phaser.Scene {
     prewarmBoltArt(this);
     // 终局 boss 的两张手掌 + 法印：懒烘会把建画布挪到「神之手降临」那一帧
     prewarmGodHandArt(this);
+    // 妖兽的减速 / 中毒标记：每只妖兽一张 Image 而不是一个 Graphics。
+    // 不预热的话第一次中毒会现建三张画布，卡在最激烈的帧上。
+    prewarmStatusIcons(this);
 
     // 适配缩放
     this.scale.refresh();

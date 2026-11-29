@@ -10,7 +10,8 @@
  * 现改为：矢量绘制在首次使用时烘焙成纹理（utils/artCache），
  * 每帧只更新 Image 的位置 / 动画帧号 / 闪白 tint；
  * 五行属性点因 element 由 kind 唯一决定，一并烘焙进纹理；
- * 减速、中毒标记变动较少，放在独立的 overlay 层，仅在状态变化时重绘。
+ * 减速、中毒标记同样烘成纹理（entities/StatusIcon）：早先每只妖兽一个 Graphics，
+ * 每帧都要被渲染器重新三角化，400 只带标记时单帧渲染从 3.0 ms 涨到 16.4 ms。
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
@@ -20,6 +21,7 @@ import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { drawEnemyArt, enemyArtSize } from './EnemyArt';
+import { STATUS_ICON_ANCHOR, STATUS_ICON_KEYS } from './StatusIcon';
 
 import { WORLD_DEPTH } from '../utils/depth';
 export type EnemyKind = 'rabbit' | 'snake' | 'wolf' | 'bat' | 'crab' | 'owl' | 'toad' | 'boss';
@@ -140,9 +142,9 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   private hitFlash = 0;
   /** 美术层：烘焙纹理，每帧只更新位置 / 帧号 / tint */
   private art: Phaser.GameObjects.Image;
-  /** 状态标记层（减速 / 中毒）：局部坐标，仅状态变化时重绘 */
-  private overlay: Phaser.GameObjects.Graphics;
-  /** 上一次的状态标记快照，避免每帧重绘 overlay */
+  /** 状态标记层（减速 / 中毒）：一张共享纹理的 Image，仅状态变化时换纹理 */
+  private statusIcon: Phaser.GameObjects.Image;
+  /** 上一次的状态标记快照，避免每帧重复设置纹理 / 位置 */
   private overlayState = '';
   /** 上一次使用的动画帧号 */
   private lastFrame = -1;
@@ -202,7 +204,13 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.setDepth(WORLD_DEPTH.ENEMY_BODY);
 
     this.art = scene.add.image(x, y, this.frameTexture(0)).setDepth(WORLD_DEPTH.ENEMY_BODY);
-    this.overlay = scene.add.graphics().setDepth(WORLD_DEPTH.ENEMY_UI);
+    // 状态标记：一张 Image（纹理在 BootScene 预烘），origin 放在左上角，
+    // 位置按 STATUS_ICON_ANCHOR 对齐到原来的世界偏移。不用 Graphics——
+    // 那会让每只妖兽每帧都跑一次路径三角化。
+    this.statusIcon = scene.add.image(x, y, STATUS_ICON_KEYS.sp)
+      .setOrigin(0, 0)
+      .setDepth(WORLD_DEPTH.ENEMY_UI)
+      .setVisible(false);
     this.lastFrame = 0;
 
     // 行为计时器错峰：否则同屏 10 只雷羽枭会整齐地齐射，像一个人在开火
@@ -356,34 +364,19 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       else this.art.clearTint();
     }
 
-    // 状态标记：仅在状态变化时重绘（减速 / 中毒都很少变动）
+    // 状态标记：仅在状态变化时换纹理（减速 / 中毒都很少变动）
     const stateKey = `${this.slowMul < 1 ? 's' : ''}${this.poisonDps > 0 ? 'p' : ''}`;
     if (stateKey !== this.overlayState) {
       this.overlayState = stateKey;
-      this.drawOverlay();
+      if (stateKey) this.statusIcon.setTexture(STATUS_ICON_KEYS[stateKey as 's' | 'p' | 'sp']);
+      this.statusIcon.setVisible(stateKey !== '');
     }
-    if (stateKey) this.overlay.setPosition(this.x, this.y);
-    // 无状态效果时隐藏：不可见的 Graphics 会被渲染器整批跳过。
-    // 否则每个敌人都会占用一个绘制批次（实测 149 个敌人 = 149 个批次）。
-    this.overlay.setVisible(stateKey !== '');
-  }
-
-  /** 绘制状态标记（局部坐标，随实体移动） */
-  private drawOverlay(): void {
-    const g = this.overlay;
-    g.clear();
-    let sx = -this.radius * 0.7;
-    const sy = -this.radius * 0.7;
-    if (this.slowMul < 1.0) {
-      // 减速：蓝色小三角
-      g.fillStyle(COLORS.INFO, 1);
-      g.fillTriangle(sx, sy - 3, sx - 3, sy + 2, sx + 3, sy + 2);
-      sx -= 8;
-    }
-    if (this.poisonDps > 0) {
-      // 中毒：紫色小圆
-      g.fillStyle(COLORS.ENEMY_BAT, 1);
-      g.fillCircle(sx, sy, 3);
+    // 无状态效果时隐藏：不可见的 Image 会被渲染器整批跳过。
+    if (stateKey) {
+      this.statusIcon.setPosition(
+        this.x - this.radius * 0.7 - STATUS_ICON_ANCHOR.x,
+        this.y - this.radius * 0.7 - STATUS_ICON_ANCHOR.y,
+      );
     }
   }
 
@@ -449,7 +442,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
 
   destroy(fromScene?: boolean): void {
     this.art.destroy();
-    this.overlay.destroy();
+    this.statusIcon.destroy();
     super.destroy(fromScene);
   }
 }
