@@ -1,4 +1,16 @@
 node_modules/
 dist/
 *.log
-.verify-tmp.cjs
+
+# 临时验证脚本 / 产物（A 道 esbuild、playwright 基准与截图）
+.verify-*
+.bench*.mjs
+.shot-*.mjs
+.shot-*.png
+.probe-*
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

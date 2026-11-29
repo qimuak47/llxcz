@@ -1,0 +1,13 @@
+# 行尾：仓库里 CRLF / LF 混存（60 个文件 CRLF、96 个 LF），全部按字节原样保存。
+# 不加 `text=auto`：那会把索引里的 CRLF 一次性规范化成 LF，产生 60 个文件的假 diff，
+# 而且下次在 Windows 上检出又会变回去。`-text` 让两端所见即所得。
+* -text
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
