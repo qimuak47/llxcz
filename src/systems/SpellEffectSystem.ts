@@ -41,6 +41,7 @@ import { getTreasureSpellBonus } from './TreasureSystem';
 import { damageStats } from './DamageStats';
 import { CombatResolver, SpiritTarget } from './CombatResolver';
 import { playElementCast } from './SpellFx';
+import { playDarkDoor, burstDark, type DarkDoorHost } from './DarkDoorFx';
 import { spawnAxeSwing } from './AxeSwing';
 import { spawnWoodDrainField } from './WoodDrainField';
 import { spawnThornBurst } from './ThornBurst';
@@ -106,6 +107,56 @@ export class SpellEffectSystem {
   constructor(private readonly h: SpellEffectHost) {}
 
   // ==================== 世界效果分发 ====================
+
+  /**
+   * 巨门化暗的结算（门塌缩的那一刻执行）。
+   *
+   * 与表现分离：`DarkDoorFx` 只管画，这里只管打。延迟 1 秒后已脱离
+   * spell-effects 的同步栈，所以来源标签要在本方法内部恢复。
+   */
+  private resolveDarkBurst(effect: Extract<WorldSpellEffect, { kind: 'mark' }>): void {
+    const h = this.h;
+    // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 4 秒）；
+    // 命中神使 / 神之手 → 额外的 0.75 秒（独立一格，只存在一层）。
+    let darkKills = 0;
+    let darkEliteHit = false;
+    // 神之手不在 SpiritTarget 联合里，命中判定与 damageGodHandIfInRange 同口径
+    const gh = h.getGodHand();
+    if (gh && gh.active && !gh.isDead
+      && Phaser.Math.Distance.Between(effect.x, effect.y, gh.x, gh.y) < effect.radius) {
+      darkEliteHit = true;
+    }
+    const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
+    try {
+      this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+        onKill: () => { darkKills++; },
+        onHit: (e) => { if (e instanceof Envoy) darkEliteHit = true; },
+      });
+      this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+      this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+    } finally {
+      damageStats.restoreTag(prevTag);
+    }
+    h.shakeSpell(100, 0.008);
+    const player = h.getPlayer();
+    if (effect.evolved && player?.active) {
+      let darkShielded = false;
+      if (darkKills > 0) {
+        player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
+        darkShielded = true;
+      }
+      if (darkEliteHit) {
+        // 命中强敌的 1 秒：走独立计时器，不与击杀池相加（多打几个也只有 1 秒）
+        player.addDarkHitImmunity(EVOLVED.darkHitImmunity);
+        darkShielded = true;
+      }
+      if (darkShielded) {
+        h.emitFloatText(player.x, player.y - 58, '魔免', COLORS.PLAYER, {
+          size: 13, life: 0.7, vy: -42,
+        });
+      }
+    }
+  }
 
   /** 世界效果落地（唯一入口）：只按 effect.kind 调用实体 API，不读 spell.id。 */
   applySpellEffects(effects: WorldSpellEffect[]): void {
@@ -437,82 +488,15 @@ export class SpellEffectSystem {
         break;
       }
       case 'mark': {
-        const doorGfx = h.add.graphics();
-        doorGfx.setDepth(WORLD_DEPTH.FX);
-        doorGfx.fillStyle(COLORS.BLACK, 0.8);
-        doorGfx.fillRect(effect.x - 20, effect.y - 40, 40, 80);
-        doorGfx.lineStyle(3, COLORS.PLAYER, 0.6);
-        doorGfx.strokeRect(effect.x - 20, effect.y - 40, 40, 80);
-        doorGfx.fillStyle(COLORS.PLAYER, 0.4);
-        doorGfx.fillCircle(effect.x, effect.y - 15, 4);
-        doorGfx.fillCircle(effect.x, effect.y + 15, 4);
-        doorGfx.fillRect(effect.x - 2, effect.y - 10, 4, 20);
-
-        h.time.delayedCall(1000, () => {
-          doorGfx.destroy();
-          for (let i = 0; i < 20; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const d = Math.random() * effect.radius * 0.8;
-            const fx = h.add.circle(effect.x, effect.y, Math.random() * 6 + 3, COLORS.BLACK, 0.8);
-            fx.setDepth(WORLD_DEPTH.FX_TOP);
-            h.tweens.add({
-              targets: fx,
-              x: effect.x + Math.cos(a) * d,
-              y: effect.y + Math.sin(a) * d,
-              alpha: 0,
-              scale: 0.2,
-              duration: 600,
-              onComplete: () => fx.destroy(),
-            });
-          }
-          const ring = h.add.circle(effect.x, effect.y, 10, COLORS.BLACK, 0.5)
-            .setStrokeStyle(5, COLORS.PLAYER, 0.8);
-          ring.setDepth(WORLD_DEPTH.FX);
-          h.tweens.add({
-            targets: ring, scale: effect.radius / 10, alpha: 0, duration: 400,
-            onComplete: () => ring.destroy(),
-          });
-          // 进化（巨门化暗）：本发击杀 → 每杀 +0.2 秒魔免（上限 4 秒）；
-          // 命中神使 / 神之手 → 额外的 0.75 秒（独立一格，只存在一层）。
-          // 落雷延迟 1 秒执行，已不在 spell-effects 的同步栈内 —— 在回调边界恢复 spell。
-          let darkKills = 0;
-          let darkEliteHit = false;
-          // 神之手不在 SpiritTarget 联合里，命中判定与 damageGodHandIfInRange 同口径
-          const gh = h.getGodHand();
-          if (gh && gh.active && !gh.isDead
-            && Phaser.Math.Distance.Between(effect.x, effect.y, gh.x, gh.y) < effect.radius) {
-            darkEliteHit = true;
-          }
-          const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
-          try {
-            this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-              onKill: () => { darkKills++; },
-              onHit: (e) => { if (e instanceof Envoy) darkEliteHit = true; },
-            });
-            this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-            this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-          } finally {
-            damageStats.restoreTag(prevTag);
-          }
-          h.shakeSpell(100, 0.008);
-          const player = h.getPlayer();
-          if (effect.evolved && player?.active) {
-            let darkShielded = false;
-            if (darkKills > 0) {
-              player.addMagicImmunity(EVOLVED.darkKillImmunity * darkKills);
-              darkShielded = true;
-            }
-            if (darkEliteHit) {
-              // 命中强敌的 1 秒：走独立计时器，不与击杀池相加（多打几个也只有 1 秒）
-              player.addDarkHitImmunity(EVOLVED.darkHitImmunity);
-              darkShielded = true;
-            }
-            if (darkShielded) {
-              h.emitFloatText(player.x, player.y - 58, '魔免', COLORS.PLAYER, {
-                size: 13, life: 0.7, vy: -42,
-              });
-            }
-          }
+        // 暗门 + 暗爆走专属表现（DarkDoorFx）：门立 1 秒，塌缩那一刻才结算。
+        // 时序与旧实现一致（1000 ms），换的是观感 —— 旧版是 40×80 黑方块 + 青描边。
+        const fxHost: DarkDoorHost = {
+          scene: h.scene, add: h.add, tweens: h.tweens, time: h.time,
+          emitParticle: h.emitParticle,
+        };
+        playDarkDoor(fxHost, effect.x, effect.y, () => {
+          burstDark(fxHost, effect.x, effect.y, effect.radius);
+          this.resolveDarkBurst(effect);
         });
         break;
       }

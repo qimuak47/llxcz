@@ -149,7 +149,7 @@ export const ENVOY_EARTH_CRUSH = {
    * 冲撞同时**直接碾碎**路径上的厚土壁垒（土墙本来是它唯一的克制手段），
    * 见 `GameScene.crushEarthWalls()`。
    */
-  damageHpRatio: 0.12,
+  damageHpRatio: 0.1,
   /** 撞到玩家的眩晕时长（秒） */
   stunDuration: 1,
   /**

@@ -38,6 +38,12 @@ CRLF：`GameScene / GameOverScene / ArenaScene / SpellProjectile / UpgradeSystem
 - 沧溟引潮（`shop_water4`，**改名不改 id**）：净化基础化，间隔 `pullDispelIntervalFor`（4 − 0.5×(层−1)，下限 0.5）；进化 = 落地按人数爆发 `500 + n×100`（绝对值，**数量结算前数**）。
 - 引雷印：`thunderDuration = 1.4`；每层 0.4；传导不排除已挂印（叠层+刷新），两点间会永久互传；带印目标死亡在 136 px（325×0.42）殉爆、伤害 ×0.3。三条链同时跑是它占比过高的原因。
 - 巨门化暗：魔免两池 —— `magicImmuneTimer`（+0.2/杀、上限 10）与 `darkHitImmuneTimer`（命中神使/神之手 +1 秒、**只一层**）；getter 取并集。
+- **`bakeShapes` 的 offset 是一条 `translateCanvas` 指令**：绘制函数里若先 `g.clear()`，
+  这条 TRANSLATE 会被一起清掉 → 内容回到纹理 (0,0)，而 image 摆在 `(-offset,-offset)`，
+  整体偏左上（HUD 血条框体曾因此比填充偏 3 px）。要么别 clear，要么别用 offset 定位。
+- **`TweenManager.update()` 不收 delta**：内部 `getDelta()` 读 `Date.now()` 并做 gap 节流，
+  连调两次 delta=0。探针要按帧推进必须「等真实时间 > 16.7 ms 再 update()」；
+  `scene.pause()` 会连带暂停 TweenManager，`resume()` 后需 `tweens.resumeAll()`。
 - 灵石：吸附必须带**贴脸必收**距离兜底（`GEM_COLLECT_RADIUS = 22`）。只靠 physics.overlap 时，一帧位移 > 判定圈直径会穿透 → 方向反转 → 在玩家两侧来回跳（「一圈灵石疯狂旋转」）；速度上限 720，`setCircle` 也要 `0.5 − r` 回正。
 - 暂停两套：`PanelFrame.pauseScene` 走 `scene.pause('Game')`（`paused` 不置位）；ESC/三选一/坊市走 `pauseForOverlay`。UIScene 判暂停必须两者都看（爆种 CD 曾因此偷跑）。
 - 死战 BUFF（`DEATH_STRIFE`，`EnvoyTuning`）：每 5 秒 +10%、**上限 10 层**（+100%）。倍率只有 `GameScene.deathStrifeMul()` 一处算法，节拍 / 最终波生成 / 神之手生成都读它；**泰山压顶也乘入**（按 maxHp 比例，不乘的话土行在死战里等于没吃到）。

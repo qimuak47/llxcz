@@ -469,7 +469,7 @@ export class UIScene extends Phaser.Scene {
 
   /** 经验条空槽纹理（含凹槽内阴影与外沿墨线） */
   private bakeXpFrame(w: number): string {
-    return bakeShapes(this, `ui/hud/xpframe/${w}`, w + 2, HUD_XP_Y + HUD_XP_H + 2, 1, 0, g => {
+    return bakeShapes(this, `ui/hud/xpframe/${w}`, w + 2, HUD_XP_Y + HUD_XP_H + 2, 0, 0, g => {
       // 槽底提亮到 0x1c2740 + 内描边：近黑槽底与 HUD 内轨只差 1.1:1，条一空整条就消失
       g.fillStyle(0x1c2740, 1);
       g.fillRoundedRect(0, HUD_XP_Y, w, HUD_XP_H, 4);

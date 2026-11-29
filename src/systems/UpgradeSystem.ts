@@ -408,8 +408,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal2', element: 'metal', name: '千机飞刃',
-      trigger: 'auto', interval: 3, type: 'volley',
-      damageMul: 1.5, value: 3, valueScale: 'fixed',
+      trigger: 'auto', interval: 3.5, type: 'volley',
+      damageMul: 1.5, value: 1, valueScale: 'fixed',
       desc: '射出数枚中低伤害飞刃（每次升级+1枚）；进化后无视防御和部分减伤',
     } },
   },

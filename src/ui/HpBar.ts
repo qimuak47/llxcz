@@ -67,7 +67,10 @@ export function paintHpBarFrame(g: Phaser.GameObjects.Graphics, style: HpBarStyl
   const accent = style.accent ?? COLORS.PLAYER_GLOW;
   const r = Math.min(6, H / 3);
 
-  g.clear();
+  // 不要在这里 clear()：`bakeShapes` 的 offset 是一条 `translateCanvas` 指令，
+  // clear() 会把它一起清掉，内容就画到纹理原点、再被 image 的 (-pad,-pad) 推成
+  // 左上偏 3px —— 「血条比边框偏右下」正是这么来的。Graphics 每次都是新建的，
+  // 本来也没有上一帧的残留要清。
   // 投影
   g.fillStyle(COLORS.BLACK, 0.42);
   g.fillRoundedRect(0, 2, W, H, r);

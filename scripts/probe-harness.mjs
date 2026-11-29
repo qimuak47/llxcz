@@ -93,6 +93,8 @@ function initProbe() {
  *   （相机 zoom 与 `RENDER_SCALE` 同源，互相抵消）。
  *   `touch: true` 才会打开触摸模拟 —— 否则 CDP 的 `Input.dispatchTouchEvent`
  *   会被渲染进程直接丢掉（页面里一条 pointer 事件都收不到，很容易误判成"代码没生效"）。
+ *   `timeout` 默认 30 s；`dsf >= 3` 时 `GameScene.create` 的软件光栅化会成倍变慢，
+ *   实测 3× 下 30 s 不够（表现为「Game 场景一直不 active」，很容易误判成启动崩溃）。
  */
 export async function openGame(opts = {}) {
   const browser = await chromium.launch();
@@ -109,7 +111,7 @@ export async function openGame(opts = {}) {
   await page.evaluate(() => window.PhaserGame.scene.start('Game'));
   await page.waitForFunction(
     () => window.PhaserGame.scene.keys.Game?.scene?.isActive?.(),
-    { polling: 100, timeout: 30000 },
+    { polling: 100, timeout: opts.timeout ?? 30000 },
   );
   // 停掉随机刷怪：断言与截图都不该被怪潮打乱（需要怪时在断言里自己 spawn）
   await page.evaluate(() => { window.__P.scene().spawnTimer = 1e9; });
