@@ -49,7 +49,8 @@ import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
 import { damageStats, DamageSnapshot } from '../systems/DamageStats';
 import { levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION } from '../systems/PlayerGrowth';
-import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, GOD_HAND_DROP_XP_PER_SECOND, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
+import { xpPerGem } from '../systems/XpDropTable';
+import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId } from '../systems/SpiritTreasureSystem';
@@ -3244,12 +3245,11 @@ export class GameScene extends Phaser.Scene {
         burstColors[i % 4], 1.2, 1 + Math.random() * 2,
       );
     }
-    // 掉落大量灵石（总经验 ≈ 当前秒数 × 系数，均分到各颗）
+    // 掉落大量灵石（总经验按 XpDropTable 的档位给，均分到各颗）
     for (let i = 0; i < GOD_HAND_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 80;
       const oy = (Math.random() - 0.5) * 80;
-      const gemXp = Math.round(this.elapsed * GOD_HAND_DROP_XP_PER_SECOND / GOD_HAND_DROP_GEMS);
-      const gem = new XPGem(this, gh.x + ox, gh.y + oy, gemXp);
+      const gem = new XPGem(this, gh.x + ox, gh.y + oy, xpPerGem('godhand', this.elapsed));
       this.gems.add(gem);
     }
     // 掉落天品法宝
@@ -3896,7 +3896,9 @@ export class GameScene extends Phaser.Scene {
 
   /** 获得经验 */
   private gainXP(amount: number): void {
-    this.xp += Math.round(amount * this.stats.xpMul);
+    // 不逐颗取整：XpDropTable 给的是「总经验 / 灵石数」，可能是 0.2 这样的小数，
+    // 逐颗 Math.round 会把前期弟子 / 老祖的经验整颗抹成 0。HUD 只画比例条，不受影响。
+    this.xp += amount * this.stats.xpMul;
     const levelBefore = this.level;
     while (this.xp >= this.xpToNext) {
       this.xp -= this.xpToNext;

@@ -19,10 +19,11 @@ import { TreasureGrade, rollTreasureGrade, TREASURE_DROP } from './TreasureSyste
 import { ELEMENT_NAMES, ELEMENT_COLORS } from './ElementSystem';
 import {
   BOSS_DROP_GEMS, BEAST_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS,
-  ANCESTOR_DROP_GEMS, ENVOY_DROP_GEMS, ENVOY_DROP_GEM_XP,
+  ANCESTOR_DROP_GEMS, ENVOY_DROP_GEMS,
   ANCESTOR_KILLS_PER_SPAWN, INNER_DISCIPLE_KILLS_PER_SPAWN, INNER_DISCIPLE_UNLOCK_SECONDS,
   MAX_ACTIVE_INNER_DISCIPLES, ENVOYS_PER_ROUND,
 } from './EnemyStats';
+import { xpPerGem } from './XpDropTable';
 import { FxSystem } from './FxSystem';
 import { ThunderMarkSystem } from './ThunderMarkSystem';
 
@@ -177,7 +178,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < gemCount; i++) {
       const ox = (Math.random() - 0.5) * 20;
       const oy = (Math.random() - 0.5) * 20;
-      const gem = new XPGem(this.h.scene, e.x + ox, e.y + oy, e.xp);
+      const gem = new XPGem(this.h.scene, e.x + ox, e.y + oy, xpPerGem(e.kind, this.h.elapsed));
       this.h.gems.add(gem);
     }
     // boss 死亡
@@ -238,7 +239,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < gemCount; i++) {
       const ox = (Math.random() - 0.5) * 30;
       const oy = (Math.random() - 0.5) * 30;
-      const gem = new XPGem(this.h.scene, d.x + ox, d.y + oy, d.xp);
+      const gem = new XPGem(this.h.scene, d.x + ox, d.y + oy, xpPerGem(isInner ? 'inner' : 'disciple', this.h.elapsed));
       this.h.gems.add(gem);
     }
     // 掉落法宝：弟子 30% 人品 / 5% 地品，执事 45% / 5%，其余空手（见 TREASURE_DROP）
@@ -279,7 +280,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < ANCESTOR_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 40;
       const oy = (Math.random() - 0.5) * 40;
-      const gem = new XPGem(this.h.scene, a.x + ox, a.y + oy, a.xp);
+      const gem = new XPGem(this.h.scene, a.x + ox, a.y + oy, xpPerGem('ancestor', this.h.elapsed));
       this.h.gems.add(gem);
     }
     // 掉落法宝：25% 人品 / 70% 地品 / 5% 天品（合计 100%，必掉）
@@ -321,7 +322,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < ENVOY_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 50;
       const oy = (Math.random() - 0.5) * 50;
-      const gem = new XPGem(this.h.scene, envoy.x + ox, envoy.y + oy, ENVOY_DROP_GEM_XP);
+      const gem = new XPGem(this.h.scene, envoy.x + ox, envoy.y + oy, xpPerGem('envoy', this.h.elapsed));
       this.h.gems.add(gem);
     }
     this.h.cameras.main.shake(600, 0.025);
