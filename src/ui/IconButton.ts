@@ -9,12 +9,15 @@
  * 这里改为「烘焙矢量图标 + 圆角底板」，与 MenuScene.createButton 同一套视觉语言：
  * 投影 → 主体 → 顶部高光 → 描边 → 四角饰线。
  *
- * 性能：底板只在 hover 切换时重绘一次；图标为全局缓存纹理（白色烘焙、按需 tint）；
- * 运行期零每帧开销。
+ * 性能：底板**烘焙成两张纹理**（常态 / 悬停），运行期只换纹理引用。
+ * 原先底板是一个常驻 Graphics：虽然只在 hover 时重绘一次，但 Phaser **每帧**都要
+ * 把它的指令列表重新三角化（`fillRoundedRect` 进 Earcut）。实测单个 76×30 按钮
+ * 约 320 条指令、0.55~0.83 ms/帧，HUD 上六颗按钮合计约 3.5 ms/帧 —— 这是全场最贵的
+ * 静态开销之一。图标沿用全局缓存纹理（白色烘焙、按需 tint）。
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { bakeArt } from '../utils/artCache';
+import { bakeArt, bakeShapes } from '../utils/artCache';
 import { UI_DEPTH } from '../utils/depth';
 
 export type IconKind = 'spirit' | 'treasure' | 'stats' | 'chart' | 'bolt' | 'clock' | 'talisman';
@@ -217,40 +220,49 @@ export function createIconButton(
   const color = cfg.color ?? COLORS.PLAYER;
 
   const container = scene.add.container(x, y).setDepth(cfg.depth ?? UI_DEPTH.WIDGET);
-  const gfx = scene.add.graphics();
-  container.add(gfx);
 
-  const paint = (hover: boolean): void => {
-    gfx.clear();
+  // 底板烘焙：投影向下溢 3px，描边 ±2，留 PAD 余量
+  const PAD = 4;
+  const texW = W + PAD * 2;
+  const texH = H + 8;
+  const paint = (g: Phaser.GameObjects.Graphics, hover: boolean): void => {
     // 投影
-    gfx.fillStyle(COLORS.BLACK, 0.42);
-    gfx.fillRoundedRect(-hw, -hh + 3, W, H, r);
+    g.fillStyle(COLORS.BLACK, 0.42);
+    g.fillRoundedRect(-hw, -hh + 3, W, H, r);
     // 主体（深色玻璃底 + 主题色薄染）
-    gfx.fillStyle(COLORS.BG_DARK, 0.72);
-    gfx.fillRoundedRect(-hw, -hh, W, H, r);
-    gfx.fillStyle(color, hover ? 0.26 : 0.13);
-    gfx.fillRoundedRect(-hw, -hh, W, H, r);
+    g.fillStyle(COLORS.BG_DARK, 0.72);
+    g.fillRoundedRect(-hw, -hh, W, H, r);
+    g.fillStyle(color, hover ? 0.26 : 0.13);
+    g.fillRoundedRect(-hw, -hh, W, H, r);
     // 顶部高光
-    gfx.fillStyle(COLORS.WHITE, hover ? 0.12 : 0.07);
-    gfx.fillRoundedRect(-hw, -hh, W, H * 0.45, r);
+    g.fillStyle(COLORS.WHITE, hover ? 0.12 : 0.07);
+    g.fillRoundedRect(-hw, -hh, W, H * 0.45, r);
     // 描边
-    gfx.lineStyle(hover ? 2 : 1.4, color, hover ? 1 : 0.72);
-    gfx.strokeRoundedRect(-hw, -hh, W, H, r);
+    g.lineStyle(hover ? 2 : 1.4, color, hover ? 1 : 0.72);
+    g.strokeRoundedRect(-hw, -hh, W, H, r);
     // 四角饰线
     const cl = 6;
-    gfx.lineStyle(1.6, color, hover ? 0.95 : 0.45);
+    g.lineStyle(1.6, color, hover ? 0.95 : 0.45);
     const corners: number[][] = [
       [-hw, -hh, 1, 1], [hw, -hh, -1, 1], [-hw, hh, 1, -1], [hw, hh, -1, -1],
     ];
     for (const [px, py, sx, sy] of corners) {
-      gfx.beginPath();
-      gfx.moveTo(px, py + cl * sy);
-      gfx.lineTo(px, py);
-      gfx.lineTo(px + cl * sx, py);
-      gfx.strokePath();
+      g.beginPath();
+      g.moveTo(px, py + cl * sy);
+      g.lineTo(px, py);
+      g.lineTo(px + cl * sx, py);
+      g.strokePath();
     }
   };
-  paint(false);
+  // key 必须带上所有影响外观的参数：宽高 + 主题色 + 悬停态
+  const bakePlate = (hover: boolean): string => bakeShapes(
+    scene,
+    `ui/iconbtn/${W}x${H}/${color.toString(16)}/${hover ? 1 : 0}`,
+    texW, texH, hw + PAD, hh + PAD,
+    g => paint(g, hover),
+  );
+  const plate = scene.add.image(-hw - PAD, -hh - PAD, bakePlate(false)).setOrigin(0, 0);
+  container.add(plate);
 
   const icon = scene.add.image(-15, 0, iconTexture(scene, cfg.icon))
     .setDisplaySize(17, 17)
@@ -273,12 +285,12 @@ export function createIconButton(
   container.add(hit);
 
   hit.on('pointerover', () => {
-    paint(true);
+    plate.setTexture(bakePlate(true));
     icon.setTint(COLORS.WHITE);
     label?.setColor('#ffffff');
   });
   hit.on('pointerout', () => {
-    paint(false);
+    plate.setTexture(bakePlate(false));
     icon.setTint(color);
     label?.setColor('#e8eef5');
   });

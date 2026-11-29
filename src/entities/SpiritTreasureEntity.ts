@@ -7,7 +7,57 @@ import Phaser from 'phaser';
 import { SpiritTreasureId, BU_GU_PO_FA_CLEANSE_INTERVAL, SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
 
 import { COLORS } from '../utils/colors';
+import { bakeArt } from '../utils/artCache';
 import { WORLD_DEPTH } from '../utils/depth';
+
+/**
+ * 「不顾破法之责」的静置件：柔光 + 银棍（两端金帽）。
+ *
+ * 这件灵宝原先整件是一个每帧 `clear()` 重画的 Graphics，其中 4 个 `fillRoundedRect`
+ * 与 5 个 `fillCircle` 每帧都要重新三角化：实测 297 条指令、**0.92 ms/帧**，
+ * 是灵宝里唯一真正贵的（斩阎罗 0.06 ms、缚苍龙 0.15 ms —— 后两者以描边为主，不进 Earcut）。
+ * 这里把「不旋转的部分」（光晕 + 棍身）烘成一张纹理，「旋转的部分」（符文环）烘成另一张，
+ * 运行时只剩两个四边形 + 一次 setRotation。
+ */
+function bakeBuGuRod(scene: Phaser.Scene): string {
+  return bakeArt(scene, 'ui/spirit/bugu-rod', 72, (g, cx, cy) => {
+    // 柔光
+    g.fillStyle(COLORS.TEXT_GOLD, 0.07);
+    g.fillCircle(cx, cy, 28);
+    // 棍身：深色描边 + 银面 + 高光
+    g.fillStyle(0x263238, 0.9);
+    g.fillRoundedRect(cx - 18, cy - 5.5, 36, 11, 5.5);
+    g.fillStyle(0xcfd8dc, 1);
+    g.fillRoundedRect(cx - 17, cy - 4, 34, 8, 4);
+    g.fillStyle(COLORS.WHITE, 0.5);
+    g.fillRoundedRect(cx - 14, cy - 2.5, 28, 1.6, 0.8);
+    // 两端金帽 + 高光
+    for (const dx of [-17, 17]) {
+      g.fillStyle(COLORS.TEXT_GOLD, 1);
+      g.fillCircle(cx + dx, cy, 4.6);
+      g.fillStyle(0xfff8e1, 0.8);
+      g.fillCircle(cx + dx - 1, cy - 1.4, 1.6);
+    }
+  });
+}
+
+/** 「不顾破法之责」的符文环：两段弧 + 四枚符点，以纹理中心为轴，运行时整体旋转 */
+function bakeBuGuRing(scene: Phaser.Scene): string {
+  return bakeArt(scene, 'ui/spirit/bugu-ring', 64, (g, cx, cy) => {
+    g.lineStyle(1.5, COLORS.TEXT_GOLD, 0.38);
+    g.beginPath();
+    g.arc(cx, cy, 24, 0, 2.2);
+    g.strokePath();
+    g.beginPath();
+    g.arc(cx, cy, 24, 3.3, 5.5);
+    g.strokePath();
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      g.fillStyle(0xfff3c4, 0.75);
+      g.fillCircle(cx + Math.cos(a) * 24, cy + Math.sin(a) * 24, 1.8);
+    }
+  });
+}
 export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
   public id: SpiritTreasureId;
   /**
@@ -28,6 +78,9 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
   private slashAnimTimer = 0;
   /** 斩阎罗专用：本次劈砍的朝向（世界坐标角度） */
   private slashAngle = 0;
+  /** 「不顾破法之责」专用：烘焙好的棍身 / 符文环贴图（其余灵宝不用） */
+  private rodSprite?: Phaser.GameObjects.Image;
+  private ringSprite?: Phaser.GameObjects.Image;
 
   constructor(scene: Phaser.Scene, x: number, y: number, id: SpiritTreasureId) {
     super(scene, x, y);
@@ -35,6 +88,13 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
     this.name = SPIRIT_TREASURE_POOL.find(p => p.id === id)?.name ?? id;
     this.gfx = scene.add.graphics();
     this.gfx.setDepth(WORLD_DEPTH.SPIRIT_TREASURE);
+
+    // 不顾破法之责：整件烘成两张贴图，不再走逐帧 Graphics
+    if (id === 'bu_gu_po_fa') {
+      this.gfx.setVisible(false);
+      this.rodSprite = scene.add.image(x, y, bakeBuGuRod(scene)).setDepth(WORLD_DEPTH.SPIRIT_TREASURE);
+      this.ringSprite = scene.add.image(x, y, bakeBuGuRing(scene)).setDepth(WORLD_DEPTH.SPIRIT_TREASURE);
+    }
 
     if (id === 'zhan_yan_luo') this.actionTimer = 4;
     else if (id === 'bu_gu_po_fa') this.actionTimer = BU_GU_PO_FA_CLEANSE_INTERVAL;
@@ -122,44 +182,12 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
         this.drawBlade(playerX, playerY, orbit, 48, 1.1, 1);
       }
     } else if (this.id === 'bu_gu_po_fa') {
-      // 不顾破法之责：银色短棍 + 旋转符文环，横着漂浮在玩家头顶
+      // 不顾破法之责：银色短棍 + 旋转符文环，横着漂浮在玩家头顶。
+      // 棍身与符文环都是烘焙贴图：棍只做法线呼吸位移，环只做整体旋转。
       const cx = playerX;
       const cy = playerY - 35 + Math.sin(this.phase * 2) * 3;
-
-      // 柔光
-      this.gfx.fillStyle(COLORS.TEXT_GOLD, 0.07);
-      this.gfx.fillCircle(cx, cy, 28);
-
-      // 符文环（两段弧 + 四枚符点），缓慢反向旋转
-      const ra = this.phase * 0.9;
-      this.gfx.lineStyle(1.5, COLORS.TEXT_GOLD, 0.38);
-      this.gfx.beginPath();
-      this.gfx.arc(cx, cy, 24, ra, ra + 2.2);
-      this.gfx.strokePath();
-      this.gfx.beginPath();
-      this.gfx.arc(cx, cy, 24, ra + 3.3, ra + 5.5);
-      this.gfx.strokePath();
-      for (let i = 0; i < 4; i++) {
-        const a = ra + (i * Math.PI) / 2;
-        this.gfx.fillStyle(0xfff3c4, 0.75);
-        this.gfx.fillCircle(cx + Math.cos(a) * 24, cy + Math.sin(a) * 24, 1.8);
-      }
-
-      // 棍身：深色描边 + 银面 + 高光
-      this.gfx.fillStyle(0x263238, 0.9);
-      this.gfx.fillRoundedRect(cx - 18, cy - 5.5, 36, 11, 5.5);
-      this.gfx.fillStyle(0xcfd8dc, 1);
-      this.gfx.fillRoundedRect(cx - 17, cy - 4, 34, 8, 4);
-      this.gfx.fillStyle(COLORS.WHITE, 0.5);
-      this.gfx.fillRoundedRect(cx - 14, cy - 2.5, 28, 1.6, 0.8);
-
-      // 两端金帽 + 高光
-      for (const dx of [-17, 17]) {
-        this.gfx.fillStyle(COLORS.TEXT_GOLD, 1);
-        this.gfx.fillCircle(cx + dx, cy, 4.6);
-        this.gfx.fillStyle(0xfff8e1, 0.8);
-        this.gfx.fillCircle(cx + dx - 1, cy - 1.4, 1.6);
-      }
+      this.rodSprite?.setPosition(cx, cy);
+      this.ringSprite?.setPosition(cx, cy).setRotation(this.phase * 0.9);
     } else if (this.id === 'fu_cang_long') {
       // 缚苍龙：赤金绳索，2 秒一圈；端点带龙首
       const angle = (this.phase * Math.PI) / 2;
@@ -305,6 +333,8 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
 
   destroy(fromScene?: boolean): void {
     this.gfx.destroy();
+    this.rodSprite?.destroy();
+    this.ringSprite?.destroy();
     super.destroy(fromScene);
   }
 }

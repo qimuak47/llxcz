@@ -11,6 +11,10 @@
 import Phaser from 'phaser';
 
 import { COLORS } from '../utils/colors';
+import { bakeShapes } from '../utils/artCache';
+
+/** 静态框体纹理的外扩余量：左右端帽在 -1.5 / W+1.5，投影向下 2px */
+export const HP_BAR_FRAME_PAD = 3;
 
 export interface HpBarStyle {
   width: number;
@@ -32,6 +36,28 @@ export function hpFillColor(ratio: number): number {
 export function hpBarFillWidth(style: HpBarStyle, ratio: number): number {
   const inset = style.inset ?? DEFAULT_INSET;
   return Math.round((style.width - inset * 2) * ratio);
+}
+
+/**
+ * 静态框体烘焙（替代「常驻 Graphics 画一次」）。
+ *
+ * 为什么：框体虽然只在创建 / resize 时画一次，但 Phaser **每一帧**都会把它的指令列表
+ * 重新三角化 —— 4 个 `fillRoundedRect` + 1 个 `strokeRoundedRect` 实测 322 条指令、
+ * **0.86 ms/帧**，是 HUD 上最贵的单个静态对象。烘成纹理后只剩一个四边形。
+ *
+ * 用法：`add.image(-HP_BAR_FRAME_PAD, -HP_BAR_FRAME_PAD, key).setOrigin(0, 0)`，
+ * 条体左上角仍在容器原点（纹理已把端帽 / 投影的外溢留进 pad）。
+ */
+export function bakeHpBarFrame(scene: Phaser.Scene, style: HpBarStyle): string {
+  const W = style.width;
+  const H = style.height;
+  const pad = HP_BAR_FRAME_PAD;
+  return bakeShapes(
+    scene,
+    `ui/hud/hpframe/${W}x${H}/${style.accent ?? 0}`,
+    W + pad * 2, H + pad * 2, pad, pad,
+    g => paintHpBarFrame(g, style),
+  );
 }
 
 /** 静态框体：投影 / 内轨 / 顶部高光 / 描边 / 两端端帽。只需调用一次。 */

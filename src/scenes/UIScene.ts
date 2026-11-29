@@ -19,7 +19,8 @@ import { DamagePanelView } from '../ui/DamagePanelView';
 import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
-import { hpBarFillWidth, paintHpBarFill, paintHpBarFrame } from '../ui/HpBar';
+import { hpBarFillWidth, paintHpBarFill, bakeHpBarFrame, HP_BAR_FRAME_PAD } from '../ui/HpBar';
+import { bakeShapes } from '../utils/artCache';
 import { createStatChip, StatChipHandle } from '../ui/StatChip';
 import { PanelFrame, colorToStr } from '../ui/PanelFrame';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
@@ -33,6 +34,8 @@ const HUD_XP_H = 8;
 const HUD_XP_GAP = 4;
 /** 经验条顶部 Y（相对血条容器） */
 const HUD_XP_Y = HUD_BAR_H + HUD_XP_GAP;
+/** 低血光晕纹理的外扩余量（光晕比条体四周各宽 4px，再留 4px 柔和边） */
+const HP_GLOW_PAD = 8;
 /**
  * 法宝面板底部「详情块」占用的总高度（含与网格之间的 8px 间距）。
  * 高度写在这里而不是各算一处：面板定高、网格容量、块本身位置三处必须同源，
@@ -124,16 +127,16 @@ export class UIScene extends Phaser.Scene {
   // ===== HUD：血条 / 经验条 / 等级徽章（整体装在容器里，resize 只移动容器） =====
   private hudBars!: Phaser.GameObjects.Container;
   private hpLabel!: Phaser.GameObjects.Text;
-  private hpFrameGfx!: Phaser.GameObjects.Graphics;
+  private hpFrameImg!: Phaser.GameObjects.Image;
   private hpFillGfx!: Phaser.GameObjects.Graphics;
   private hpGlossGfx!: Phaser.GameObjects.Graphics;
-  private hpDangerGlow!: Phaser.GameObjects.Graphics;
+  private hpDangerGlow!: Phaser.GameObjects.Image;
   private hpBarText!: Phaser.GameObjects.Text;
-  private xpFrameGfx!: Phaser.GameObjects.Graphics;
+  private xpFrameImg!: Phaser.GameObjects.Image;
   private xpFillGfx!: Phaser.GameObjects.Graphics;
   private xpFlowDot!: Phaser.GameObjects.Arc;
   private levelBadge!: Phaser.GameObjects.Container;
-  private levelBadgeBg!: Phaser.GameObjects.Graphics;
+  private levelBadgeBg!: Phaser.GameObjects.Image;
   private levelText!: Phaser.GameObjects.Text;
   /** 当前血条宽度（横屏固定 280，竖屏按屏宽反算 —— 所有绘制/数值都读它） */
   private barW = HUD_BAR_W;
@@ -367,14 +370,16 @@ export class UIScene extends Phaser.Scene {
     }).setOrigin(0, 0.5).setDepth(UI_DEPTH.GUIDE_2);
     this.hudBars = this.add.container(barX, barY).setDepth(UI_DEPTH.GUIDE);
 
-    // 低血脉动光晕（压在条下面，仅 <30% 时呼吸）
-    this.hpDangerGlow = this.add.graphics();
-    this.hpDangerGlow.fillStyle(COLORS.DANGER, 0.55);
-    this.hpDangerGlow.fillRoundedRect(-4, -4, HUD_BAR_W + 8, HUD_BAR_H + 8, 9);
+    // 低血脉动光晕（压在条下面，仅 <30% 时呼吸）—— 烘焙纹理 + alpha 补间
+    this.hpDangerGlow = this.add.image(-HP_GLOW_PAD, -HP_GLOW_PAD, this.bakeHpGlow(HUD_BAR_W))
+      .setOrigin(0, 0);
     this.hpDangerGlow.setAlpha(0);
     this.hudBars.add(this.hpDangerGlow);
 
-    this.hpFrameGfx = this.add.graphics();
+    // 血条框体 / 经验条槽底也都是烘焙纹理：它们是静态几何，
+    // 留在 Graphics 里等于每帧替 322 条指令跑一次三角化。
+    this.hpFrameImg = this.add.image(-HP_BAR_FRAME_PAD, -HP_BAR_FRAME_PAD,
+      bakeHpBarFrame(this, { width: HUD_BAR_W, height: HUD_BAR_H })).setOrigin(0, 0);
     this.hpFillGfx = this.add.graphics();
     this.hpGlossGfx = this.add.graphics();
     this.hpBarText = this.add.text(HUD_BAR_W / 2, HUD_BAR_H / 2, '', {
@@ -386,21 +391,22 @@ export class UIScene extends Phaser.Scene {
       strokeThickness: 2,
     }).setOrigin(0.5);
 
-    this.xpFrameGfx = this.add.graphics();
+    this.xpFrameImg = this.add.image(0, 0, this.bakeXpFrame(HUD_BAR_W)).setOrigin(0, 0);
     this.xpFillGfx = this.add.graphics();
     // 经验流光点：沿填充段前后往返，让「在涨经验」这件事有存在感
     this.xpFlowDot = this.add.circle(0, HUD_XP_Y + HUD_XP_H / 2, 2.2, COLORS.WHITE, 0.9);
     this.xpFlowDot.setVisible(false);
 
     this.hudBars.add([
-      this.hpFrameGfx, this.hpFillGfx, this.hpGlossGfx, this.hpBarText,
-      this.xpFrameGfx, this.xpFillGfx, this.xpFlowDot,
+      this.hpFrameImg, this.hpFillGfx, this.hpGlossGfx, this.hpBarText,
+      this.xpFrameImg, this.xpFillGfx, this.xpFlowDot,
     ]);
 
     // 等级徽章（血条右侧）
     this.levelBadge = this.add.container(barX + HUD_BAR_W + 36, barY + HUD_BAR_H / 2)
       .setDepth(UI_DEPTH.GUIDE);
-    this.levelBadgeBg = this.add.graphics();
+    this.levelBadgeBg = this.add.image(0, 0, this.bakeLevelBadge(54, 23))
+      .setOrigin(0, 0);
     this.levelBadge.add(this.levelBadgeBg);
     this.levelText = this.add.text(0, -1, 'Lv.1', {
       fontFamily: 'Microsoft YaHei, sans-serif',
@@ -431,19 +437,50 @@ export class UIScene extends Phaser.Scene {
    * 不用 `setScale` 缩放：文字会跟着放大缩小，13px 缩到 8px 就糊了。
    */
   private paintLevelBadge(w: number, h: number): void {
-    const g = this.levelBadgeBg;
-    g.clear();
-    const hw = w / 2;
-    g.fillStyle(COLORS.BLACK, 0.42);
-    g.fillRoundedRect(-hw, -h / 2 + 2, w, h, 6);
-    g.fillStyle(COLORS.BG_DARK, 0.75);
-    g.fillRoundedRect(-hw, -h / 2, w, h - 1, 6);
-    g.fillStyle(COLORS.TEXT_GOLD, 0.1);
-    g.fillRoundedRect(-hw, -h / 2, w, h * 0.46, { tl: 6, tr: 6, bl: 0, br: 0 });
-    g.lineStyle(1.4, COLORS.TEXT_GOLD, 0.75);
-    g.strokeRoundedRect(-hw + 0.5, -h / 2 + 0.5, w - 1, h - 2, 6);
+    this.levelBadgeBg.setTexture(this.bakeLevelBadge(w, h));
+    this.levelBadgeBg.setPosition(-(w / 2 + 1), -(h / 2 + 2));
     this.levelText.setFontSize(w < 44 ? 10 : 13);
     this.levelText.setY(h < 22 ? -0.5 : -1);
+  }
+
+  /** 等级徽章底板烘焙（尺寸只有横屏 54×23 / 竖屏 34×20 两种，纹理命中缓存） */
+  private bakeLevelBadge(w: number, h: number): string {
+    return bakeShapes(this, `ui/hud/badge/${w}x${h}`, w + 2, h + 5, w / 2 + 1, h / 2 + 2.5, g => {
+      const hw = w / 2;
+      g.fillStyle(COLORS.BLACK, 0.42);
+      g.fillRoundedRect(-hw, -h / 2 + 2, w, h, 6);
+      g.fillStyle(COLORS.BG_DARK, 0.75);
+      g.fillRoundedRect(-hw, -h / 2, w, h - 1, 6);
+      g.fillStyle(COLORS.TEXT_GOLD, 0.1);
+      g.fillRoundedRect(-hw, -h / 2, w, h * 0.46, { tl: 6, tr: 6, bl: 0, br: 0 });
+      g.lineStyle(1.4, COLORS.TEXT_GOLD, 0.75);
+      g.strokeRoundedRect(-hw + 0.5, -h / 2 + 0.5, w - 1, h - 2, 6);
+    });
+  }
+
+  /** 低血光晕纹理：条体外扩 4px 的圆角光斑（宽度变了才需要重烘） */
+  private bakeHpGlow(w: number): string {
+    return bakeShapes(this, `ui/hud/hpglow/${w}`, w + HP_GLOW_PAD * 2, HUD_BAR_H + HP_GLOW_PAD * 2,
+      HP_GLOW_PAD, HP_GLOW_PAD, g => {
+        g.fillStyle(COLORS.DANGER, 0.55);
+        g.fillRoundedRect(-4, -4, w + 8, HUD_BAR_H + 8, 9);
+      });
+  }
+
+  /** 经验条空槽纹理（含凹槽内阴影与外沿墨线） */
+  private bakeXpFrame(w: number): string {
+    return bakeShapes(this, `ui/hud/xpframe/${w}`, w + 2, HUD_XP_Y + HUD_XP_H + 2, 1, 0, g => {
+      // 槽底提亮到 0x1c2740 + 内描边：近黑槽底与 HUD 内轨只差 1.1:1，条一空整条就消失
+      g.fillStyle(0x1c2740, 1);
+      g.fillRoundedRect(0, HUD_XP_Y, w, HUD_XP_H, 4);
+      g.fillStyle(COLORS.BLACK, 0.30);
+      g.fillRoundedRect(1, HUD_XP_Y + 1, w - 2, HUD_XP_H * 0.5, { tl: 3, tr: 3, bl: 0, br: 0 });
+      g.lineStyle(1, 0x2f4160, 0.55);
+      g.strokeRoundedRect(1.5, HUD_XP_Y + 1.5, w - 3, HUD_XP_H - 3, 3);
+      // 外沿墨线：HUD 压在宣纸底上，浅灰槽没有边界线会和纸面糊在一起
+      g.lineStyle(1, 0x0d1420, 0.45);
+      g.strokeRoundedRect(0.5, HUD_XP_Y + 0.5, w - 1, HUD_XP_H - 1, 3.5);
+    });
   }
 
   /** 切换血条 / 经验条宽度（只有真的变了才重绘，resize 事件里不必每次重画） */
@@ -454,34 +491,17 @@ export class UIScene extends Phaser.Scene {
     this.xpW = xpWidth;
     this.lastHpDrawW = -1;
     this.lastXpDrawW = -1;
-    this.hpDangerGlow.clear();
-    this.hpDangerGlow.fillStyle(COLORS.DANGER, 0.55);
-    this.hpDangerGlow.fillRoundedRect(-4, -4, hpW + 8, HUD_BAR_H + 8, 9);
+    this.hpDangerGlow.setTexture(this.bakeHpGlow(hpW));
     this.hpBarText.setPosition(hpW / 2, HUD_BAR_H / 2);
     this.paintHudFrames();
     this.paintHpFill(this.hpRatio);
     this.paintXpFill(this.xpRatio);
   }
 
-  /** 绘制 HUD 静态框体（容器局部坐标）—— 配方在 ui/HpBar，竞技场共用同一份 */
+  /** 重烘 HUD 静态框体 —— 配方在 ui/HpBar，竞技场共用同一份 */
   private paintHudFrames(): void {
-    paintHpBarFrame(this.hpFrameGfx, { width: this.barW, height: HUD_BAR_H });
-
-    // 经验条空槽：原来槽底是 0x0b1220（和 HUD 内轨同一个近黑），
-    // 空槽与底色只差 1.1:1，等于「经验条没有槽」——条一空整条就消失。
-    // 现在槽底提亮到 0x1c2740 + 内描边，再补一道顶部内阴影，读成一条凹槽。
-    const x = this.xpFrameGfx;
-    const xw = this.xpW;
-    x.clear();
-    x.fillStyle(0x1c2740, 1);
-    x.fillRoundedRect(0, HUD_XP_Y, xw, HUD_XP_H, 4);
-    x.fillStyle(COLORS.BLACK, 0.30);
-    x.fillRoundedRect(1, HUD_XP_Y + 1, xw - 2, HUD_XP_H * 0.5, { tl: 3, tr: 3, bl: 0, br: 0 });
-    x.lineStyle(1, 0x2f4160, 0.55);
-    x.strokeRoundedRect(1.5, HUD_XP_Y + 1.5, xw - 3, HUD_XP_H - 3, 3);
-    // 外沿墨线：HUD 现在压在宣纸底上，浅灰槽没有边界线会和纸面糊在一起
-    x.lineStyle(1, 0x0d1420, 0.45);
-    x.strokeRoundedRect(0.5, HUD_XP_Y + 0.5, xw - 1, HUD_XP_H - 1, 3.5);
+    this.hpFrameImg.setTexture(bakeHpBarFrame(this, { width: this.barW, height: HUD_BAR_H }));
+    this.xpFrameImg.setTexture(this.bakeXpFrame(this.xpW));
   }
 
   /** 重绘血条填充（低血三段压暗 + 顶部高光） */

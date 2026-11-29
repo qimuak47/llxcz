@@ -11,6 +11,8 @@ import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawDiscipleArt, eliteArtSize, type DiscipleTier } from './EliteArt';
+import { STATUS_ICON_ANCHOR, STATUS_ICON_KEYS } from './StatusIcon';
+import { createHealthBar, type HealthBarParts } from '../ui/HealthBar';
 
 
 import { WORLD_DEPTH } from '../utils/depth';
@@ -89,13 +91,13 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
   public earthShield = 0;
   /** 美术层：烘焙纹理，每帧只更新位置与 tint */
   private art: Phaser.GameObjects.Image;
-  /** 状态标记层（减速/中毒）：局部坐标，仅状态变化时重绘 */
-  private overlay: Phaser.GameObjects.Graphics;
-  /** 血条层：局部坐标，仅血量变化时重绘 */
-  private hpBar: Phaser.GameObjects.Graphics;
-  /** 上一次的状态标记快照，避免每帧重绘 */
+  /** 状态标记层（减速/中毒）：共享纹理的 Image，仅状态变化时换纹理 */
+  private statusIcon: Phaser.GameObjects.Image;
+  /** 血条：烘焙底板 + 按比例缩放的填充，零 Graphics */
+  private hpBar: HealthBarParts;
+  /** 上一次的状态标记快照，避免每帧重复设置 */
   private overlayState = '';
-  /** 上一次绘制的血量，避免每帧重绘血条 */
+  /** 上一次同步的血量，避免每帧缩放血条 */
   private lastDrawnHp = -1;
   /** 当前是否处于闪白状态 */
   private tinted = false;
@@ -144,9 +146,13 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     this.setDepth(WORLD_DEPTH.ENEMY_BODY);
 
     this.art = scene.add.image(x, y, this.artTexture()).setDepth(WORLD_DEPTH.ENEMY_BODY);
-    this.overlay = scene.add.graphics().setDepth(WORLD_DEPTH.ENEMY_UI);
-    this.hpBar = scene.add.graphics().setDepth(WORLD_DEPTH.ENEMY_UI);
-    this.drawHpBar();
+    // 状态标记与妖兽共用一套烘焙纹理（entities/StatusIcon），不再各占一个 Graphics
+    this.statusIcon = scene.add.image(x, y, STATUS_ICON_KEYS.sp)
+      .setOrigin(0, 0)
+      .setDepth(WORLD_DEPTH.ENEMY_UI)
+      .setVisible(false);
+    this.hpBar = createHealthBar(scene, tier === 'inner' ? 52 : 36, 4, WORLD_DEPTH.ENEMY_UI);
+    this.syncHpBar();
   }
 
   /**
@@ -277,57 +283,27 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
       else this.art.clearTint();
     }
 
-    // 状态标记：仅在状态变化时重绘
+    // 状态标记：仅在状态变化时换纹理
     const stateKey = `${this.slowMul < 1 ? 's' : ''}${this.poisonDps > 0 ? 'p' : ''}`;
     if (stateKey !== this.overlayState) {
       this.overlayState = stateKey;
-      this.drawOverlay();
+      if (stateKey) this.statusIcon.setTexture(STATUS_ICON_KEYS[stateKey as 's' | 'p' | 'sp']);
+      this.statusIcon.setVisible(stateKey !== '');
     }
-    if (stateKey) this.overlay.setPosition(this.x, this.y);
-    // 无状态效果时隐藏，避免每个弟子各占一个绘制批次
-    this.overlay.setVisible(stateKey !== '');
+    if (stateKey) {
+      const sx = -this.radius * 0.7;
+      const sy = this.radius * 0.7;
+      this.statusIcon.setPosition(this.x + sx - STATUS_ICON_ANCHOR.x, this.y + sy - STATUS_ICON_ANCHOR.y);
+    }
 
-    // 血条：仅在血量变化时重绘，位置每帧跟随
-    if (this.hp !== this.lastDrawnHp) {
-      this.drawHpBar();
-    }
-    this.hpBar.setPosition(this.x, this.y);
+    // 血条：仅在血量变化时重设比例，位置每帧跟随
+    if (this.hp !== this.lastDrawnHp) this.syncHpBar();
+    this.hpBar.follow(this.x, this.y - this.radius - 18);
   }
 
-  /** 绘制状态标记（局部坐标） */
-  private drawOverlay(): void {
-    const g = this.overlay;
-    g.clear();
-    const r = this.radius;
-    let sx = -r * 0.7;
-    const sy = r * 0.7;
-    if (this.slowMul < 1.0) {
-      g.fillStyle(COLORS.INFO, 1);
-      g.fillTriangle(sx, sy - 3, sx - 3, sy + 2, sx + 3, sy + 2);
-      sx -= 8;
-    }
-    if (this.poisonDps > 0) {
-      g.fillStyle(COLORS.ENEMY_BAT, 1);
-      g.fillCircle(sx, sy, 3);
-    }
-  }
-
-  /** 绘制血条（局部坐标，位于头顶） */
-  private drawHpBar(): void {
-    const g = this.hpBar;
-    const r = this.radius;
-    const bw = this.tier === 'inner' ? 52 : 36;
-    const bh = 4;
-    const bx = -bw / 2;
-    const by = -r - 18;
-    g.clear();
-    g.fillStyle(COLORS.BLACK, 0.6);
-    g.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-    g.fillStyle(COLORS.HP_BG, 1);
-    g.fillRect(bx, by, bw, bh);
-    const ratio = Math.max(0, this.hp / this.maxHp);
-    g.fillStyle(ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xff9800 : 0xf44336, 1);
-    g.fillRect(bx, by, bw * ratio, bh);
+  /** 同步血条比例（血条实体自己处理色阶与极低血量） */
+  private syncHpBar(): void {
+    this.hpBar.setRatio(this.maxHp > 0 ? this.hp / this.maxHp : 0);
     this.lastDrawnHp = this.hp;
   }
 
@@ -391,7 +367,7 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
 
   destroy(fromScene?: boolean): void {
     this.art.destroy();
-    this.overlay.destroy();
+    this.statusIcon.destroy();
     this.hpBar.destroy();
     super.destroy(fromScene);
   }

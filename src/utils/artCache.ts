@@ -45,6 +45,41 @@ export function bakeArt(
 }
 
 /**
+ * 将一次矢量绘制烘焙为**任意尺寸**纹理（矩形画布）。
+ *
+ * `bakeArt` 是正方形 + 中心坐标；UI 底板 / 血条这类「长宽比悬殊、左上角为原点」的
+ * 图元用它会把大量空白烘进纹理。这里额外提供 `offsetX/offsetY`：
+ * 绘制回调仍按**局部坐标**写（可以出现负数），烘焙时整体平移进画布。
+ *
+ * 注意：走 `generateTexture`（Canvas 渲染器），只支持纯色填充 / 描边；
+ * 渐变请看 `bakeCanvasTexture`。
+ */
+export function bakeShapes(
+  scene: Phaser.Scene,
+  key: string,
+  width: number,
+  height: number,
+  offsetX: number,
+  offsetY: number,
+  draw: (g: Phaser.GameObjects.Graphics) => void,
+): string {
+  const textureKey = `art/${key}`;
+  if (baked.has(textureKey) || scene.textures.exists(textureKey)) {
+    baked.add(textureKey);
+    return textureKey;
+  }
+
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  g.translateCanvas(offsetX, offsetY);
+  draw(g);
+  g.generateTexture(textureKey, Math.ceil(width), Math.ceil(height));
+  g.destroy();
+
+  baked.add(textureKey);
+  return textureKey;
+}
+
+/**
  * 将一次 **Canvas2D** 绘制烘焙为任意尺寸纹理。
  *
  * 为什么需要它：`bakeArt` / `bakeArtRect` 走 `Graphics.generateTexture()`，

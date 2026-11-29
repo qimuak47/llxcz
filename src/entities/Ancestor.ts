@@ -11,6 +11,7 @@ import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
+import { createHealthBar, type HealthBarParts } from '../ui/HealthBar';
 
 import { WORLD_DEPTH } from '../utils/depth';
 
@@ -57,7 +58,7 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
   /** 美术层：烘焙贴图（本体 / 背后符环 / 血条），不再每帧重画 */
   private art: Phaser.GameObjects.Image;
   private ring: Phaser.GameObjects.Image;
-  private hpBar: Phaser.GameObjects.Graphics;
+  private hpBar: HealthBarParts;
   private phase = 0;
   /** 受击闪白状态，避免每帧重复 setTintFill */
   private tinted = false;
@@ -105,10 +106,8 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
 
     this.ring = scene.add.image(x, y, ringKey).setDepth(WORLD_DEPTH.ENEMY_BODY);
     this.art = scene.add.image(x, y, artKey).setDepth(WORLD_DEPTH.ENEMY_UI);
-    this.hpBar = scene.add.graphics();
-    this.hpBar.setDepth(WORLD_DEPTH.WORLD_TOP);
-    this.hpBar.setPosition(x, y);
-    this.drawHpBar();
+    this.hpBar = createHealthBar(scene, 50, 5, WORLD_DEPTH.WORLD_TOP);
+    this.syncHpBar();
   }
 
   update(dt: number, targetX: number, targetY: number): void {
@@ -211,27 +210,14 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
-    // 血条只在掉血时重画，位置每帧跟随
-    if (this.hp !== this.lastDrawnHp) this.drawHpBar();
-    this.hpBar.setPosition(this.x, this.y);
+    // 血条只在掉血时重设比例，位置每帧跟随
+    if (this.hp !== this.lastDrawnHp) this.syncHpBar();
+    this.hpBar.follow(this.x, this.y - this.radius - 24);
   }
 
-  /** 绘制血条（局部坐标，位于道冠之上） */
-  private drawHpBar(): void {
-    const g = this.hpBar;
-    const r = this.radius;
-    const bw = 50;
-    const bh = 5;
-    const bx = -bw / 2;
-    const by = -r - 24;
-    g.clear();
-    g.fillStyle(COLORS.BLACK, 0.6);
-    g.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-    g.fillStyle(COLORS.HP_BG, 1);
-    g.fillRect(bx, by, bw, bh);
-    const ratio = Math.max(0, this.hp / this.maxHp);
-    g.fillStyle(ratio > 0.5 ? 0x4caf50 : ratio > 0.25 ? 0xff9800 : 0xf44336, 1);
-    g.fillRect(bx, by, bw * ratio, bh);
+  /** 同步血条比例（色阶与极低血量由血条自己处理） */
+  private syncHpBar(): void {
+    this.hpBar.setRatio(this.maxHp > 0 ? this.hp / this.maxHp : 0);
     this.lastDrawnHp = this.hp;
   }
 
