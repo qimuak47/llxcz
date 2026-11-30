@@ -1,23 +1,16 @@
 /**
- * 击杀经验表（每 2 分钟一档）—— 经验掉落的单一事实来源。
+ * 击杀经验表 —— 经验掉落的单一事实来源。
  *
- * 背景：旧版掉落是写死的常数（小怪 2~10、弟子 125、执事 560、老祖 6000…），
- * 而升级需求是指数曲线，于是「前 3 分钟连升十几级、后 7 分钟几乎不动」。
- * 现在需求换成幂律（见 PlayerGrowth.xpNeededAtLevel），掉落也改成**跟着等级走**：
+ * 经验改成**固定值**，不再按存活时长加价。
  *
- *   单只经验 ≈ 占「当前等级需求」的百分比 × 该时段的目标等级需求
+ * 旧表随时间把单只经验翻数倍，等于给已经成型的 build 再叠一层复利：
+ * 清怪越快、单只又更值钱，等级自然起飞。现在节奏只由
+ * `PlayerGrowth.xpNeededAtLevel` 控制：
+ *   · 前期门槛低（L1 10、L2 24、L3 44）：十几只小怪 + 两名弟子即可到 L3；
+ *   · 后期门槛按 L^1.8 成长（L34 约 3089）：清怪效率再高，也要上千只才升一级。
  *
- * 于是无论第几分钟，一只老祖大约只值 1/5 级、一只弟子约 1/20 级，
- * 不会再出现「一只老祖连升 6 级」。
- *
- * 数值口径：
- *   · 表里写的是**每次击杀的总经验**，实际发石头时按灵石数量均分（见 xpPerGem）；
- *   · 这是「卡前」数值，玩家带着「悟道通明」的经验倍率时由 gainXP 统一乘上去；
- *   · 10 分钟局（东南山脉最终决战）校准为：不拿经验卡 L24 左右，
- *     平均 3 张（×1.2³）L34~35，满 4 张（×2.07）L37 左右。
- *
- * 档位随存活时间推进，和目标等级曲线（约 24 秒 1 级）对齐：
- *   0~2 分 L1→L7、2~4 分 L7→L14、4~6 分 L14→L21、6~8 分 L21→L28、8~10 分 L28→L34。
+ * 校准口径：7016 击杀、4 张「悟道通明」约 L34；3 张约 L31；无卡约 L26。
+ * 单只经验是「卡前」值，悟道通明由 `GameScene.gainXP` 统一乘上去。
  */
 import {
   BEAST_DROP_GEMS, BOSS_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS,
@@ -28,37 +21,20 @@ export type XpDropKind =
   | 'rabbit' | 'bat' | 'wolf' | 'snake' | 'owl' | 'crab' | 'toad'
   | 'boss' | 'disciple' | 'inner' | 'ancestor' | 'envoy' | 'godhand';
 
-/** 每一档的时长（秒） */
-const BAND_SECONDS = 120;
-
-/** 每个档位、每种敌人的「单次击杀总经验」 */
-const BANDS: readonly Record<XpDropKind, number>[] = [
-  // 0~2 分
-  {
-    rabbit: 4, bat: 2, wolf: 6, snake: 8, owl: 8, crab: 12, toad: 9,
-    boss: 5, disciple: 1, inner: 3, ancestor: 6, envoy: 5, godhand: 14,
-  },
-  // 2~4 分
-  {
-    rabbit: 5, bat: 4, wolf: 9, snake: 13, owl: 13, crab: 18, toad: 15,
-    boss: 14, disciple: 4, inner: 8, ancestor: 16, envoy: 14, godhand: 41,
-  },
-  // 4~6 分
-  {
-    rabbit: 9, bat: 6, wolf: 14, snake: 20, owl: 20, crab: 29, toad: 23,
-    boss: 33, disciple: 10, inner: 20, ancestor: 39, envoy: 33, godhand: 98,
-  },
-  // 6~8 分
-  {
-    rabbit: 10, bat: 6, wolf: 16, snake: 22, owl: 22, crab: 32, toad: 26,
-    boss: 55, disciple: 16, inner: 33, ancestor: 66, envoy: 55, godhand: 164,
-  },
-  // 8~10 分（10 分钟以后沿用这一档）
-  {
-    rabbit: 12, bat: 8, wolf: 20, snake: 29, owl: 29, crab: 41, toad: 33,
-    boss: 81, disciple: 24, inner: 49, ancestor: 97, envoy: 81, godhand: 244,
-  },
-];
+/**
+ * 单次击杀的总经验（卡前）。
+ *
+ * 小怪 1~5 点，按「血厚 / 危险」递增；精英与 BOSS 给一次性大额，
+ * 但都低于同阶段升一级的门槛，避免一只怪连升数级。
+ *
+ * 2026-11-30：弟子 5→10、执事 12→17、老祖 25→30（各 +5）——
+ * 三种人形精英是玩家主要的「主动收益来源」，前期靠它们抬等级、后期靠它们补节奏；
+ * 小怪与 BOSS 档不动，避免把「清杂兵」也一起抬价。
+ */
+const BASE_XP: Record<XpDropKind, number> = {
+  rabbit: 1, bat: 1, wolf: 2, snake: 3, owl: 3, crab: 5, toad: 4,
+  boss: 20, disciple: 10, inner: 17, ancestor: 30, envoy: 40, godhand: 120,
+};
 
 /** 每种敌人掉几颗灵石（总经验按这个数量均分） */
 const GEM_COUNTS: Record<XpDropKind, number> = {
@@ -75,13 +51,11 @@ const GEM_COUNTS: Record<XpDropKind, number> = {
 /**
  * 某只敌人死亡时，**每颗灵石**应带的经验。
  *
- * @param kind 敌人种类
- * @param elapsed 本局已存活秒数（决定档位）
+ * `_elapsed` 保留参数位：调用点（死亡结算、BOSS 掉落）都还传存活秒数，
+ * 但经验不再随时间变化 —— 后期压力由等级门槛而不是掉落数值承担。
  */
-export function xpPerGem(kind: XpDropKind, elapsed: number): number {
-  const band = Math.min(BANDS.length - 1, Math.max(0, Math.floor(elapsed / BAND_SECONDS)));
-  const total = BANDS[band][kind];
-  return total / GEM_COUNTS[kind];
+export function xpPerGem(kind: XpDropKind, _elapsed: number): number {
+  return BASE_XP[kind] / GEM_COUNTS[kind];
 }
 
 /** 某只敌人死亡时的总经验（HUD / 结算 / 调参用） */

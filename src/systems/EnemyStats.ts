@@ -14,10 +14,10 @@ export const ENEMY_HP_GROWTH_SECONDS = 120;
 /**
  * 每个成长周期增加的生命比例（1.2 = +120%）。
  *
- * 2026-11-21 从 1.0 提到 **1.2**：实机里 8~10 分钟之后小怪血量跟不上玩家成型后的输出，
- * 怪潮从「需要走位」退化成「走过去就清空」。周期仍是 120 秒，只把斜率抬高 20%。
+ * 2026-11-29 从 1.2 提到 **1.3**：初值已统一 ×0.7，需用更陡的成长维持后期怪潮压力。
+ * 周期仍是 120 秒。
  */
-export const ENEMY_HP_GROWTH_PER_CYCLE = 1.2;
+export const ENEMY_HP_GROWTH_PER_CYCLE = 1.3;
 /** 旧名保留（图鉴 / 外部引用仍可能读到它）：与 `ENEMY_HP_GROWTH_SECONDS` 同值 */
 export const ENEMY_HP_DOUBLE_SECONDS = ENEMY_HP_GROWTH_SECONDS;
 /**
@@ -27,7 +27,7 @@ export const ENEMY_HP_DOUBLE_SECONDS = ENEMY_HP_GROWTH_SECONDS;
  */
 export const ENEMY_ATK_STEP_SECONDS = 100;
 /** 每个攻击台阶的倍率 */
-export const ENEMY_ATK_STEP_MULT = 1.3;
+export const ENEMY_ATK_STEP_MULT = 1.4;
 /**
  * 防御成长台阶周期（秒）。
  * 小怪 / 精英（弟子、执事、老祖）/ 神使共用：每 DEFENSE_STEP_SECONDS 秒 +DEFENSE_STEP_ADD 防御，

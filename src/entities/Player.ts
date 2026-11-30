@@ -1279,7 +1279,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public magneticBoost = false;
   /** 磁场转动剩余时间 */
   public magneticBoostTimer = 0;
-  /** 防御属性（每升一级+0.5；extraDefense 汇总法宝带来的常驻加成） */
+  /** 防御属性（每升一级+1；extraDefense 汇总法宝带来的常驻加成） */
   public defense: IDefensible = DefenseSystem.createDefense();
   /**
    * 法宝与升级提供的常驻防御加成。
@@ -1331,8 +1331,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 每级 +15 最大生命，并按「当前比例 +10%」补一口血
     this.stats.maxHp += 15;
     this.hp = this.stats.maxHp * Math.min(1, hpRatio + 0.1);
-    // 每级 +0.5 防御
-    this.defense.defense += 0.5;
+    // 每级 +1 防御
+    this.defense.defense += 1;
     // 每级 +1 基础伤害
     this.stats.damage += 1;
     // 每级 +10 拾取范围

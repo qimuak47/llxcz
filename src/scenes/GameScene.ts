@@ -38,7 +38,7 @@ import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
 import { ThunderMarkSystem, MarkTarget } from '../systems/ThunderMarkSystem';
 import { DeathRewardSystem } from '../systems/DeathRewardSystem';
 import { LevelUpSystem } from '../systems/LevelUpSystem';
-import { ShopSystem } from '../systems/ShopSystem';
+import { ShopSystem, SHOP_SPAWN_INTERVAL, SHOP_SPAWN_INTERVAL_MAX, SHOP_BUY_INTERVAL_PENALTY } from '../systems/ShopSystem';
 import { SpellEffectSystem } from '../systems/SpellEffectSystem';
 import { TreasureSpecials } from '../systems/TreasureSpecials';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
@@ -67,12 +67,6 @@ const SHOP_COST_INIT = 8;
 const SHOP_COST_GROWTH = 1.5;
 /** 商店价格上限（灵钱） */
 const SHOP_COST_MAX = 1500;
-/** 普通坊市基础刷新间隔（秒） */
-const SHOP_SPAWN_INTERVAL = 25;
-/** 坊市刷新间隔上限（秒）：消费惩罚累计到此不再增长 */
-const SHOP_SPAWN_INTERVAL_MAX = 60;
-/** 每在普通坊市消费一次，后续刷新间隔增加（秒） */
-const SHOP_BUY_INTERVAL_PENALTY = 1;
 /** 氪命爆种扣除的生命比例 */
 const MAGNETIC_BURST_COST_RATIO = 0.5;
 /**
@@ -199,7 +193,7 @@ const MAX_ACTIVE_ENEMIES = 200;
 const MAX_ACTIVE_DISCIPLES = 60;
 /**
  * 灵石软上限。超过后全部强制吸附飞向玩家（经验不损失，只是不再原地等待），
- * 使同屏灵石数量快速回落。灵石本身已有 10 秒生命周期，此上限只防瞬时堆积。
+ * 使同屏灵石数量快速回落。灵石本身已有 20 秒生命周期，此上限只防瞬时堆积。
  */
 const GEM_SOFT_CAP = 80;
 
@@ -231,6 +225,12 @@ const FIRE_FLY_SPEED = 150;     // px/s
 const FIRE_BLAST_RANGE = 220;   // 爆炸半径
 const FIRE_LINGER = 0.65;       // 爆炸后的命中窗口（≥ 玩家 0.6s 无敌帧）
 const FIRE_CASTER_FLEE = 180;   // 施法者躲闪速度 px/s
+/**
+ * 火行符箓爆炸的**固定伤害项**（弟子 / 执事 / 老祖共用同一条结算）。
+ * 完整伤害 = 本项 + 存活秒数 × 0.4（时间项照旧随局推进）。
+ * 2026-11-30：60 → 50，削的是前期一脚踩中的起步价。
+ */
+const FIRE_TALISMAN_DAMAGE = 50;
 
 /**
  * 本场景注册的自定义事件名清单。
@@ -482,7 +482,7 @@ export class GameScene extends Phaser.Scene {
   private blueShopAnnounce: Phaser.GameObjects.Text[] = [];
   /**
    * 坊市刷新间隔的累计惩罚（秒）。
-   * 每在普通坊市消费一次（买卡或刷新）+SHOP_BUY_INTERVAL_PENALTY，
+   * 每在普通坊市消费一次（买卡或刷新）+2 秒（唯一来源在 ShopSystem），
    * 上限 SHOP_SPAWN_INTERVAL_MAX - SHOP_SPAWN_INTERVAL。
    * 效果：逛得越凶，下一座坊市来得越晚。
    */
@@ -3172,6 +3172,9 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成宗门老祖 */
   private spawnAncestor(): void {
+    // 最终决战 / 胜利后不再刷新精英：本入口同时承接「击杀弟子后 1.5 秒」的延迟回调，
+    // 只在定时刷怪处判阶段会漏掉它。
+    if (this.finalPhase !== 'none') return;
     const pos = this.spawnPosAtEdge();
     const hpScale = eliteHpScale(this.elapsed);
     const ancestor = new Ancestor(this, pos.x, pos.y, hpScale);
@@ -3245,7 +3248,7 @@ export class GameScene extends Phaser.Scene {
         burstColors[i % 4], 1.2, 1 + Math.random() * 2,
       );
     }
-    // 掉落大量灵石（总经验按 XpDropTable 的档位给，均分到各颗）
+    // 掉落大量灵石（总经验按 XpDropTable 的固定值给，均分到各颗）
     for (let i = 0; i < GOD_HAND_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 80;
       const oy = (Math.random() - 0.5) * 80;
@@ -3896,7 +3899,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 获得经验 */
   private gainXP(amount: number): void {
-    // 不逐颗取整：XpDropTable 给的是「总经验 / 灵石数」，可能是 0.2 这样的小数，
+    // 不逐颗取整：XpDropTable 给的是「总经验 / 灵石数」，可能是 2.67 这样的小数，
     // 逐颗 Math.round 会把前期弟子 / 老祖的经验整颗抹成 0。HUD 只画比例条，不受影响。
     this.xp += amount * this.stats.xpMul;
     const levelBefore = this.level;
@@ -4315,7 +4318,7 @@ export class GameScene extends Phaser.Scene {
 
     const enemy = new Enemy(this, pos.x, pos.y, kind, hpScale);
     enemy.magicDesolation = this.magicDesolation;
-    // 小怪攻击力按 ENEMY_ATK_STEP_SECONDS 台阶成长（×1.2/台阶）
+    // 小怪攻击力按 ENEMY_ATK_STEP_SECONDS 台阶成长（×1.4/台阶）
     const atkScale = enemyAtkScale(this.elapsed);
     enemy.damage = Math.round(enemy.damage * atkScale);
     enemy.moveSpeed += speedBonus;
@@ -4326,6 +4329,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 生成门派弟子（精英怪） */
   private spawnDisciple(): void {
+    // 与老祖 / 执事同口径：终局阶段不刷新任何精英
+    if (this.finalPhase !== 'none') return;
     const pos = this.spawnPosAtEdge();
     // 弟子难度随时间增长（比妖兽更慢的增速，但基础更强）
     const hpScale = eliteHpScale(this.elapsed);
@@ -4347,6 +4352,8 @@ export class GameScene extends Phaser.Scene {
    * 差异全部收敛在实体内部（三连御剑 / 罡气护盾 / 更大的体型与血条）。
    */
   private spawnInnerDisciple(): void {
+    // 本入口承接「击杀外门弟子后 1.2 秒」的延迟回调，同样必须在这里拦住终局刷新
+    if (this.finalPhase !== 'none') return;
     const pos = this.spawnPosAtEdge();
     const hpScale = eliteHpScale(this.elapsed);
     const inner = new Disciple(this, pos.x, pos.y, hpScale, 'inner');
@@ -4601,7 +4608,7 @@ export class GameScene extends Phaser.Scene {
   /** 爆炸：对其它敌人即时结算（敌方符箓会误伤自己人，保留原行为），对玩家走命中窗口 */
   private detonateFireTalisman(t: FireTalisman): void {
     t.blast = 0;
-    t.dmg = 60 + this.elapsed * 0.4;
+    t.dmg = FIRE_TALISMAN_DAMAGE + this.elapsed * 0.4;
     t.gfx.clear();
 
     // 冲击环的可见时长与命中窗口对齐，避免出现"看不见的第二段判定"

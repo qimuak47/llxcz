@@ -46,8 +46,8 @@ export class XPGem extends Phaser.Physics.Arcade.Sprite {
   private attracting = false;
   /** 浮动相位 */
   private phase = Math.random() * Math.PI * 2;
-  /** 生命周期（10秒后销毁） */
-  private life = 10;
+  /** 生命周期（2026-11-30：10 → 20 秒，给玩家更多回收窗口） */
+  private life = 20;
   /** 已被强制吸附（灵石数量超上限时由场景调用，无视拾取半径） */
   private forced = false;
   /** 闪烁警示（最后3秒） */

@@ -30,9 +30,12 @@ import { LevelUpSystem } from './LevelUpSystem';
 const SHOP_ARROW_SECONDS = 15;
 const SHOP_ARROW_RADIUS = 180;
 const SHOP_ARROW_FADE = 1.2;
-const SHOP_SPAWN_INTERVAL_MAX = 60;
-const SHOP_BUY_INTERVAL_PENALTY = 1;
-const SHOP_SPAWN_INTERVAL = 25;
+/** 普通坊市基础刷新间隔（秒）：唯一来源，GameScene 从本模块导入 */
+export const SHOP_SPAWN_INTERVAL = 15;
+/** 坊市刷新间隔上限（秒） */
+export const SHOP_SPAWN_INTERVAL_MAX = 60;
+/** 每次在普通坊市消费后，后续间隔增加（秒） */
+export const SHOP_BUY_INTERVAL_PENALTY = 2;
 const BLUE_SHOP_SPAWN_RADIUS = 300;
 const SHOP_PAIR_GAP = 130;
 const SHOP_COST_INIT = 8;

@@ -31,19 +31,26 @@ export interface EnvoyConfig {
   attackInterval: number;
 }
 
-/** 五行神使配置 */
+/**
+ * 五行神使配置
+ *
+ * 2026-11-30：金 / 木 / 水三个早期神使基础攻击 −10（35→25、40→30、75→65）。
+ * 它们的出场顺序在前，玩家此时 build 还没成型，降的是「前期一击的容错成本」；
+ * 火 / 土不动，它们本就设计成后期重压。
+ */
 export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
   metal: {
-    element: 'metal', name: '庚金杀神', hp: 800, damage: 45, speed: 70, radius: 30,
+    element: 'metal', name: '庚金杀神', hp: 500, damage: 25, speed: 70, radius: 30,
     attackType: 'sword', attackInterval: 2.0,
   },
   wood: {
-    element: 'wood', name: '青木瘟神', hp: 900, damage: 40, speed: 60, radius: 30,
-    // 伤害 50→40、间隔 0.256→0.33：单发威胁降下来，压力改为「连绵不断」
+    element: 'wood', name: '青木瘟神', hp: 900, damage: 30, speed: 60, radius: 30,
+    // 伤害演进：50 → 40（配合间隔 0.256→0.33，单发威胁降下来、压力改为「连绵不断」）
+    // → 30（2026-11-30，三个早期神使统一 −10）
     attackType: 'talisman', attackInterval: 0.33,
   },
   water: {
-    element: 'water', name: '玄冰霜神', hp: 1300, damage: 75, speed: 65, radius: 30,
+    element: 'water', name: '玄冰霜神', hp: 1300, damage: 65, speed: 65, radius: 30,
     attackType: 'shotgun', attackInterval: 1.44,
   },
   fire: {

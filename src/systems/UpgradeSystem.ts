@@ -233,13 +233,12 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { pickupRangeMul: 1.75 },
   },
   {
-    // 经验倍率与「等级」的换算是幂律关系（累计经验 ≈ 0.98 × L^2.65，见 PlayerGrowth.xpNeededAtLevel），
-    // 经验 ×f 只换来 L × f^(1/2.65)：×1.20 = +7% 等级（L30 +2 级），×1.40 = +14%（+5 级），
-    // ×1.80 = +25%（+8 级）。旧的 1.80 等于花 1 张卡白赚 8 张，所有人都会无脑抢，节奏被打崩。
+    // 经验倍率与「等级」的换算是幂律关系（累计经验 ≈ 1.93 × L^2.8，见 PlayerGrowth.xpNeededAtLevel），
+    // 经验 ×f 只换来 L × f^(1/2.8)：×1.20 ≈ +6.7% 等级，×1.80 ≈ +23%，
+    // 满 4 层（×2.07）≈ +29%。单张收益不大，叠满才有明确体感。
     //
-    // 更关键：掉落是「按当前等级需求的百分比」给的（见 systems/XpDropTable.ts），
-    // 倍率会把这个百分比直接放大 —— 1.8^3 = 5.8 倍等于每分钟升级数也 ×5.8，
-    // 10 分钟能从 L35 冲到 L99。所以降到 1.20，并把叠加上限从 5 收到 4（满层 2.07 倍）。
+    // 单只经验是固定值（见 systems/XpDropTable.ts），倍率只放大「整局经验总量」，
+    // 不会随清怪效率二次复利；叠加上限从 5 收到 4，避免 4 张卡把终局等级顶穿。
     id: 'xp1', name: '悟道通明', desc: '经验获取 +20%',
     rarity: 'common', maxStacks: 4,
     effect: { xpMul: 1.20 },
@@ -630,16 +629,16 @@ export interface PlayerStats {
 /** 初始属性 */
 export function createInitialStats(): PlayerStats {
   return {
-    damage: 18,           // 20 → 18（开局容错）
+    damage: 23,           // 18 → 23（2026-11-30 初始伤害 +5）
     basicAttackDamageMul: 1,
     attackSpeed: 1.5,
     moveSpeed: 165,       // 150 → 165（走位余量，贴身战更从容）
-    maxHp: 275,           // 200 → 275（+75，前期不被两下带走）
+    maxHp: 325,           // 275 → 325（2026-11-30 初始生命 +50；此前 200→275）
     auraRange: 80,
     auraDamage: 5,
-    pickupRange: 240,     // 初始拾取范围+100（原140→240）
+    pickupRange: 312,     // 240 → 312（2026-11-30 初始吸附半径 +30%；更早 140→240）
     xpMul: 1.0,
-    hpRegen: 2.0,         // 0.5 → 2.0（基础回血，缓解持续消耗）
+    hpRegen: 3.0,         // 2.0 → 3.0（基础回血上调）
     projectileCount: 1,
     pierce: 0,
     hasChain: false,

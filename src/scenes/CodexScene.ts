@@ -161,7 +161,7 @@ export class CodexScene extends Phaser.Scene {
         category: 'enemy',
         element: def.element,
         spawn: ENEMY_SPAWN[kind],
-        drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（经验随存活时长成长，见 XpDropTable）`,
+        drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（固定经验，见 XpDropTable）`,
         growth: isBoss
           ? `生命每 ${BOSS_HP_DOUBLE_SECONDS} 秒翻倍；移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}（攻击 / 防御不成长）`
           : `生命每 ${ENEMY_HP_GROWTH_SECONDS} 秒 +${pct(ENEMY_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
@@ -172,7 +172,7 @@ export class CodexScene extends Phaser.Scene {
           `生命：${def.hp}`,
           `伤害：${def.damage}`,
           `速度：${def.speed}`,
-          `经验：随存活时长成长（单只约 2%~13% 级）`,
+          `经验：固定值（按种类区分）`,
           `防御：${ENEMY_DEFENSE[kind]}`,
           // 特性只写「与其它妖兽不同」的那一条：全都是同一句「接触造成伤害」等于没写。
           // 数值从 RUST_DEBUFF 取，改平衡时图鉴自动跟随。
@@ -187,7 +187,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'disciple', name: '门派弟子', category: 'enemy',
       spawn: `每 ${DISCIPLE_SPAWN_MIN_SECONDS}~${DISCIPLE_SPAWN_MAX_SECONDS} 秒`,
-      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（经验随存活时长成长）· ${treasureDropText(TREASURE_DROP.disciple)}`,
+      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.disciple)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -197,14 +197,14 @@ export class CodexScene extends Phaser.Scene {
         `伤害：${DISCIPLE_STATS.damage}`,
         `速度：${DISCIPLE_STATS.moveSpeed}`,
         `防御：${DISCIPLE_STATS.defense}`,
-        `经验：随存活时长成长（约 3% 级）`,
+        `经验：固定值（按种类区分）`,
         '特性：每 2~3 秒发射御剑，每 5 秒随机五行符箓',
       ],
     });
     this.entries.push({
       id: 'inner_disciple', name: '内门执事', category: 'enemy',
       spawn: `${INNER_DISCIPLE_UNLOCK_SECONDS} 秒后 · 每击杀 ${INNER_DISCIPLE_KILLS_PER_SPAWN} 名外门弟子`,
-      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（经验随存活时长成长）· ${treasureDropText(TREASURE_DROP.innerDisciple)}`,
+      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.innerDisciple)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -214,14 +214,14 @@ export class CodexScene extends Phaser.Scene {
         `伤害：${INNER_DISCIPLE_STATS.damage}`,
         `速度：${INNER_DISCIPLE_STATS.moveSpeed}`,
         `防御：${INNER_DISCIPLE_STATS.defense}`,
-        `经验：随存活时长成长（约 6% 级）`,
+        `经验：固定值（按种类区分）`,
         '特性：御剑三连扇形；每 8 秒铺一层 15% 最大生命的罡气护盾；符箓 4 秒一张',
       ],
     });
     this.entries.push({
       id: 'ancestor', name: '宗门老祖', category: 'enemy',
       spawn: `每击杀 ${ANCESTOR_KILLS_PER_SPAWN} 名弟子`,
-      drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（经验随存活时长成长）· ${treasureDropText(TREASURE_DROP.ancestor)}`,
+      drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.ancestor)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -231,7 +231,7 @@ export class CodexScene extends Phaser.Scene {
         `伤害：${ANCESTOR_STATS.damage}`,
         `速度：${ANCESTOR_STATS.moveSpeed}`,
         `防御：${ANCESTOR_STATS.defense}`,
-        `经验：随存活时长成长（约 12% 级）`,
+        `经验：固定值（按种类区分）`,
         '特性：每 1.5~2 秒扇形三连符箓，每 3.5 秒随机五行符箓',
       ],
     });
@@ -284,7 +284,7 @@ export class CodexScene extends Phaser.Scene {
         id: 'envoy_' + el, name: cfg.name, category: 'enemy',
         element: el,
         spawn: '天劫降临 · 按金木水火土轮流',
-        drop: `经验灵石 ×${ENVOY_DROP_GEMS}（经验随存活时长成长）· 对应五行地品法宝 · 天劫法术三选一`,
+        drop: `经验灵石 ×${ENVOY_DROP_GEMS}（固定经验）· 对应五行地品法宝 · 天劫法术三选一`,
         growth: `生命每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒 +${pct(TRIBULATION_SCALE_STEP)}；`
           + `攻击每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒 +${pct(ENVOY_ATK_SCALE_STEP)}；`
           + `每 ${ENVOY_BONUS_HP_STEP_SECONDS} 秒额外 +${ENVOY_BONUS_HP_PER_STEP} 生命；`
@@ -307,7 +307,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'godhand', name: '神之手', category: 'enemy',
       spawn: `${ENVOYS_PER_ROUND} 名神使陨落后 · 天劫终章`,
-      drop: `经验灵石 ×${GOD_HAND_DROP_GEMS}（经验随存活时长成长，约 30% 级）· 天品法宝`,
+      drop: `经验灵石 ×${GOD_HAND_DROP_GEMS}（固定经验，见击杀经验表）· 天品法宝`,
       growth: `每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒生命与伤害 +${pct(TRIBULATION_SCALE_STEP)}；`
         + `每经历一次天劫生命倍率 +${pct(TRIBULATION_EXTRA_HP_STEP)}；上限 ${GOD_HAND_STATS.hpCap} 生命`,
       details: [

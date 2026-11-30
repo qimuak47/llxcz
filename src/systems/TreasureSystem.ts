@@ -298,9 +298,9 @@ export interface TreasureDropEntry {
  * 表里没列到的部分就是**不掉落**；所以只有概率之和 < 1 才会出现空手。
  */
 export const TREASURE_DROP: Record<'disciple' | 'innerDisciple' | 'ancestor', readonly TreasureDropEntry[]> = {
-  /** 门派弟子：30% 人品 / 5% 地品 / 65% 不掉 */
+  /** 门派弟子：40% 人品 / 5% 地品 / 55% 不掉 */
   disciple: [
-    { grade: 'human', chance: 0.30 },
+    { grade: 'human', chance: 0.40 },
     { grade: 'earth', chance: 0.05 },
   ],
   /** 内门执事：45% 人品 / 5% 地品 / 50% 不掉 */

@@ -65,18 +65,18 @@ export const ENEMY_DEFENSE: Record<EnemyKind, number> = {
 };
 
 export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = {
-  // 血量沿革：初始值 → v0.7.0 翻倍 → v0.7.3 下调 35%（当前值 = 翻倍后 × 0.65，取整）。
+  // 血量沿革：初始值 → v0.7.0 翻倍 → v0.7.3 下调 35% → v0.9.1 再统一 ×0.7（取整，boss 不变）。
   // 统领（boss）不在此列：它不是「小怪」，血量单独定。
-  rabbit: { hp: 42,  speed: 120, damage: 26, radius: 11, color: COLORS.ENEMY_RABBIT, xp: 3,  score: 1, element: 'wood' },
-  snake:  { hp: 109, speed: 65,  damage: 38, radius: 13, color: COLORS.ENEMY_SNAKE,  xp: 7,  score: 2, element: 'earth' },
-  wolf:   { hp: 73,  speed: 140, damage: 34, radius: 12, color: COLORS.ENEMY_WOLF,   xp: 5,  score: 2, element: 'metal' },
-  bat:    { hp: 31,  speed: 155, damage: 22, radius: 9,  color: COLORS.ENEMY_BAT,    xp: 2,  score: 1, element: 'fire' },
-  // 玄水蟹：慢、厚、接触伤害高，甲壳型肉盾（水行妖兽的「墙」）。基础 286 血 + 防 9
-  crab:   { hp: 286, speed: 54,  damage: 46, radius: 16, color: COLORS.ENEMY_CRAB,   xp: 10, score: 3, element: 'water' },
+  rabbit: { hp: 29,  speed: 120, damage: 18, radius: 11, color: COLORS.ENEMY_RABBIT, xp: 3,  score: 1, element: 'wood' },
+  snake:  { hp: 76,  speed: 65,  damage: 27, radius: 13, color: COLORS.ENEMY_SNAKE,  xp: 7,  score: 2, element: 'earth' },
+  wolf:   { hp: 51,  speed: 140, damage: 24, radius: 12, color: COLORS.ENEMY_WOLF,   xp: 5,  score: 2, element: 'metal' },
+  bat:    { hp: 22,  speed: 155, damage: 15, radius: 9,  color: COLORS.ENEMY_BAT,    xp: 2,  score: 1, element: 'fire' },
+  // 玄水蟹：慢、厚、接触伤害高，甲壳型肉盾（水行妖兽的「墙」）。基础 200 血 + 防 9
+  crab:   { hp: 200, speed: 54,  damage: 32, radius: 16, color: COLORS.ENEMY_CRAB,   xp: 10, score: 3, element: 'water' },
   // 雷羽枭：唯一的远程小怪，保持距离放冷羽，逼玩家主动贴脸
-  owl:    { hp: 78,  speed: 112, damage: 24, radius: 12, color: COLORS.ENEMY_OWL,    xp: 7,  score: 2, element: 'metal' },
+  owl:    { hp: 55,  speed: 112, damage: 17, radius: 12, color: COLORS.ENEMY_OWL,    xp: 7,  score: 2, element: 'metal' },
   // 泥沼蟾：蛙跳逼近，死亡喷毒瘴（见 GameScene.onEnemyDeath）
-  toad:   { hp: 161, speed: 76,  damage: 36, radius: 14, color: COLORS.ENEMY_TOAD,   xp: 8,  score: 2, element: 'wood' },
+  toad:   { hp: 113, speed: 76,  damage: 25, radius: 14, color: COLORS.ENEMY_TOAD,   xp: 8,  score: 2, element: 'wood' },
   boss:   { hp: 400, speed: 55, damage: 34, radius: 28, color: COLORS.ENEMY_BOSS,   xp: 80, score: 50, element: 'water' },
 };
 
