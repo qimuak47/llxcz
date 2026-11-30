@@ -33,15 +33,15 @@ const BOSS_DEATH_BURST_BASE = 50;
 const BOSS_DEATH_BURST_TIME_MUL = 0.3;
 /**
  * 泥沼蟾死亡毒瘴：
- * - 半径（像素）：150 → 185（v0.8.9），让「清怪顺序」真的需要绕一步；
+ * - 半径（像素）：150 → 185（v0.8.9）→ **160**（v0.9.4，回收一圈，逼玩家绕一步而不是绕半屏）；
  * - 存在时长（秒）：与视觉环的播放时长同源，残留期间**走进去照样中毒**；
- * - 中毒：每秒最大生命的 2%，持续 5 秒（合计约 10% 最大生命）；
+ * - 中毒：每秒最大生命的 2%，持续 **3.5 秒**（v0.9.4，5 → 3.5；合计约 7% 最大生命）；
  * - 附带减速：0.7（移速 −30%），2.5 秒。
  */
-const TOAD_DEATH_CLOUD_RANGE = 185;
+const TOAD_DEATH_CLOUD_RANGE = 160;
 const TOAD_DEATH_CLOUD_SECONDS = 0.7;
 const TOAD_DEATH_POISON_RATIO = 0.02;
-const TOAD_DEATH_POISON_SECONDS = 5;
+const TOAD_DEATH_POISON_SECONDS = 3.5;
 const TOAD_DEATH_SLOW_MUL = 0.7;
 const TOAD_DEATH_SLOW_SECONDS = 2.5;
 

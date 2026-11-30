@@ -50,8 +50,12 @@ export const ENVOY_METAL_BERSERK = {
   lowHpIntervalMul: 0.4,
 } as const;
 
-/** 木行每秒回血比例 */
-export const ENVOY_WOOD_REGEN_RATIO = 0.02;
+/**
+ * 木行每秒回血比例（占最大生命）。
+ * 2026-11-30：2% → 3%，配合攻击间隔 0.33 → 0.45 —— 输出窗口放宽，但窗口内
+ * 它回得更凶，逼玩家在「压血」和「躲符箓」之间做取舍，而不是站着磨。
+ */
+export const ENVOY_WOOD_REGEN_RATIO = 0.03;
 /** 木行重伤（grievous）时的回血倍率 */
 export const ENVOY_WOOD_GRIEVOUS_REGEN_MUL = 0.2;
 
@@ -229,7 +233,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     if (this.summonCd > 0) this.summonCd -= dt;
     // 重伤计时器衰减
     if (this.grievousTimer > 0) this.grievousTimer -= dt;
-    // 木行神使回春被动：每秒恢复2%最大生命（重伤降低70%）
+    // 木行神使回春被动：每秒恢复 3% 最大生命（重伤时 ×0.2，即 0.6%/秒）
     if (this.element === 'wood' && this.hp > 0) {
       const regenRate = this.grievousTimer > 0
         ? ENVOY_WOOD_REGEN_RATIO * ENVOY_WOOD_GRIEVOUS_REGEN_MUL

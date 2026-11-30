@@ -47,7 +47,9 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     element: 'wood', name: '青木瘟神', hp: 900, damage: 30, speed: 60, radius: 30,
     // 伤害演进：50 → 40（配合间隔 0.256→0.33，单发威胁降下来、压力改为「连绵不断」）
     // → 30（2026-11-30，三个早期神使统一 −10）
-    attackType: 'talisman', attackInterval: 0.33,
+    // 间隔 0.33 → 0.45（2026-11-30 二次调整）：0.33 秒一串符箓配上 3% 回春，
+    // 木行神使变成「打不动又打不退」的消耗战；放宽到 0.45 让它落下可读的输出窗口。
+    attackType: 'talisman', attackInterval: 0.45,
   },
   water: {
     element: 'water', name: '玄冰霜神', hp: 1300, damage: 65, speed: 65, radius: 30,
