@@ -4,6 +4,7 @@
  * 主题：磁场转动修炼路线 + 五行法术
  */
 import { Element } from './ElementSystem';
+import { BASE_CRIT_CHANCE } from './CritSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE, SWORD_SPIRIT } from './SpellConstants';
 
@@ -597,6 +598,8 @@ export interface PlayerStats {
   auraDamage: number;
   pickupRange: number;
   xpMul: number;
+  /** 暴击率（基础 5% + 法宝加成，见 systems/CritSystem.ts） */
+  critChance: number;
   hpRegen: number;
   projectileCount: number;
   pierce: number;
@@ -638,6 +641,7 @@ export function createInitialStats(): PlayerStats {
     auraDamage: 5,
     pickupRange: 312,     // 240 → 312（2026-11-30 初始吸附半径 +30%；更早 140→240）
     xpMul: 1.0,
+    critChance: BASE_CRIT_CHANCE,
     hpRegen: 3.0,         // 2.0 → 3.0（基础回血上调）
     projectileCount: 1,
     pierce: 0,

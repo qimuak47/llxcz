@@ -27,6 +27,7 @@ import {
   SACRIFICE_HP_COST_RATIO, COUNTER_PALM,
 } from './SpellConstants';
 import { getTreasureSpellBonus } from './TreasureSystem';
+import { rollCritMultiplier } from './CritSystem';
 
 /** 触发源（单一事实来源在 `UpgradeSystem.SpellTrigger`，此处转出给场景侧用） */
 export type { SpellTrigger };
@@ -477,7 +478,8 @@ export function planSpell(
   // 供护盾 / 焚血符这类「按面板比例」结算的效果使用。
   const range = getSpellRange(spell, stats);
   const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
-  const damage = getSpellDamage(spell, stats) ?? 0;
+  // 暴击：每次施法掷一次，该次施法的所有弹体共用结果（见 systems/CritSystem.ts）
+  const damage = (getSpellDamage(spell, stats) ?? 0) * rollCritMultiplier(stats.critChance);
   const element = spell.element;
   const target = ctx.nearest ?? { x: ctx.x + 1, y: ctx.y };
   const angle = Math.atan2(target.y - ctx.y, target.x - ctx.x);

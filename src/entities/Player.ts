@@ -10,6 +10,7 @@ import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage, getSpellRange 
 import {
   levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf, PLAYER_LEVEL_REGEN_GROWTH,
 } from '../systems/PlayerGrowth';
+import { rollCritMultiplier } from '../systems/CritSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
   DebuffSystem, IDebuffable, RUST_DEBUFF, DebuffType,
@@ -828,8 +829,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const a = angle + (i - (count - 1) / 2) * spread;
       const vx = Math.cos(a) * 420;
       const vy = Math.sin(a) * 420;
+      // 暴击：每颗雷弹各掷一次（见 systems/CritSystem.ts）
+      const critMul = rollCritMultiplier(this.stats.critChance);
       this.scene.events.emit(
-        'player-fire', this.x, this.y, vx, vy, boltDmg, this.stats.pierce, this.stats.hasChain, chainDmg,
+        'player-fire', this.x, this.y, vx, vy, boltDmg * critMul, this.stats.pierce, this.stats.hasChain, chainDmg,
       );
     }
     this.scene.events.emit('player-attack-fx', this.x, this.y, target.x, target.y, arcDmg);

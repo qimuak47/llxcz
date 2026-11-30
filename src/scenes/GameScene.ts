@@ -50,6 +50,7 @@ import { DefenseSystem } from '../systems/DefenseSystem';
 import { damageStats, DamageSnapshot } from '../systems/DamageStats';
 import { levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION } from '../systems/PlayerGrowth';
 import { xpPerGem } from '../systems/XpDropTable';
+import { BASE_CRIT_CHANCE } from '../systems/CritSystem';
 import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
@@ -3752,6 +3753,8 @@ export class GameScene extends Phaser.Scene {
     this.player.treasureHpRegenBonus = bonus.hpRegen;
     // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
     this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
+    // 暴击率：基础 5% + 法宝加成（加法），幂等重算
+    this.stats.critChance = BASE_CRIT_CHANCE + bonus.critChance;
     // 状态抗性：只影响 debuff 时长，夹到 0.9 防止把控制完全免疫
     this.stats.statusResistance = Math.min(0.9, bonus.statusResistance);
     // 吸血：写进伤害统计的单一埋点，普攻 / 法术 / 法宝 / 灵宝 / DoT 自动全吃

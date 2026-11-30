@@ -914,6 +914,7 @@ export class UIScene extends Phaser.Scene {
       { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
       { label: '普攻伤害', value: String(basicAtk), color: COLORS.LIGHTNING },
       { label: '攻速', value: `${stats.attackSpeed.toFixed(1)}/s`, color: COLORS.LIGHTNING },
+      { label: '暴击率', value: `${Math.round((stats.critChance ?? 0) * 100)}%`, color: COLORS.LIGHTNING },
       { label: '移速', value: String(moveSpeed), color: COLORS.PLAYER },
       { label: '生命回复', value: `${hpRegen}/s`, color: COLORS.GREEN },
       { label: '五行减伤', value: `${elemReduce}%`, color: COLORS.MAGNETIC },
