@@ -30,7 +30,6 @@ export const DISCIPLE_STATS = {
   hp: 150,
   damage: 18,
   defense: 8,
-  xp: 25,
   moveSpeed: 80,
 } as const;
 
@@ -47,7 +46,6 @@ export const INNER_DISCIPLE_STATS = {
   hp: 420,
   damage: 26,
   defense: 14,
-  xp: 70,
   moveSpeed: 74,
 } as const;
 
@@ -73,7 +71,6 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
-  public xp: number;
   public element: Element;
   /** 当前移速（基础值 + 随时间成长的加成，生成时快照） */
   public moveSpeed: number = DISCIPLE_STATS.moveSpeed;
@@ -129,7 +126,6 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     this.maxHp = Math.round(stats.hp * hpScale);
     this.hp = this.maxHp;
     this.damage = stats.damage;
-    this.xp = stats.xp;  // 高经验奖励
     this.moveSpeed = stats.moveSpeed;
     // 随机五行属性
     const elems: Element[] = ['metal', 'wood', 'earth', 'water', 'fire'];

@@ -92,23 +92,21 @@ export const MAX_ACTIVE_INNER_DISCIPLES = 2;
 /** 天劫一轮需要击败多少名神使 */
 export const ENVOYS_PER_ROUND = 5;
 
-// ===== 击杀掉落（数量与经验） =====
-/** 小妖兽掉落的灵石数量（每颗价值 = 该妖兽 xp） */
+// ===== 击杀掉落（灵石数量；总经验见 XpDropTable） =====
+/** 小妖兽掉落的灵石数量（总经验按颗数均分） */
 export const BEAST_DROP_GEMS = 1;
-/** 妖兽统领掉落的灵石数量（每颗价值 = 统领 xp） */
+/** 妖兽统领掉落的灵石数量 */
 export const BOSS_DROP_GEMS = 10;
-/** 弟子掉落的灵石数量（每颗价值 = 弟子 xp） */
+/** 弟子掉落的灵石数量 */
 export const DISCIPLE_DROP_GEMS = 5;
-/** 内门执事掉落的灵石数量（每颗价值 = 执事 xp） */
+/** 内门执事掉落的灵石数量 */
 export const INNER_DISCIPLE_DROP_GEMS = 8;
-/** 老祖掉落的灵石数量（每颗价值 = 老祖 xp） */
+/** 老祖掉落的灵石数量 */
 export const ANCESTOR_DROP_GEMS = 10;
-/** 神使掉落的灵石数量与单颗经验 */
+/** 神使掉落的灵石数量 */
 export const ENVOY_DROP_GEMS = 15;
-export const ENVOY_DROP_GEM_XP = 32;
-/** 神之手掉落的灵石数量；总经验 ≈ 当前秒数 × 该系数，再均分 */
+/** 神之手掉落的灵石数量 */
 export const GOD_HAND_DROP_GEMS = 30;
-export const GOD_HAND_DROP_XP_PER_SECOND = 8;
 
 // ===== 派生函数 =====
 

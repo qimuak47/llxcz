@@ -377,7 +377,7 @@ export class GameScene extends Phaser.Scene {
   private takenUpgrades: Record<string, number> = {};
   private level = 1;
   private xp = 0;
-  /** 升到下一级所需经验（前 10 级查表，之后走原复利曲线，见 PlayerGrowth.xpNeededAtLevel） */
+  /** 升到下一级所需经验（走 PlayerGrowth.xpNeededAtLevel 的幂律曲线） */
   private xpToNext = xpNeededAtLevel(1);
   private elapsed = 0;          // 存活秒数
   private kills = 0;
@@ -3252,7 +3252,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < GOD_HAND_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 80;
       const oy = (Math.random() - 0.5) * 80;
-      const gem = new XPGem(this, gh.x + ox, gh.y + oy, xpPerGem('godhand', this.elapsed));
+      const gem = new XPGem(this, gh.x + ox, gh.y + oy, xpPerGem('godhand'));
       this.gems.add(gem);
     }
     // 掉落天品法宝

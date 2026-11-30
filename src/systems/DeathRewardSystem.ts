@@ -178,7 +178,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < gemCount; i++) {
       const ox = (Math.random() - 0.5) * 20;
       const oy = (Math.random() - 0.5) * 20;
-      const gem = new XPGem(this.h.scene, e.x + ox, e.y + oy, xpPerGem(e.kind, this.h.elapsed));
+      const gem = new XPGem(this.h.scene, e.x + ox, e.y + oy, xpPerGem(e.kind));
       this.h.gems.add(gem);
     }
     // boss 死亡
@@ -234,12 +234,12 @@ export class DeathRewardSystem {
       const color = isInner && i % 2 === 0 ? COLORS.INFO : COLORS.TEXT_GOLD;
       this.h.fx.emitHitParticle(d.x, d.y, (Math.cos(a) * dist) / 0.6, (Math.sin(a) * dist) / 0.6, color, 0.6, 1.35);
     }
-    // 掉落更多灵石：执事 8 颗（每颗 70 经验）
+    // 掉落更多灵石：执事 8 颗（总经验 17，每颗 2.125，见 XpDropTable）
     const gemCount = isInner ? INNER_DISCIPLE_DROP_GEMS : DISCIPLE_DROP_GEMS;
     for (let i = 0; i < gemCount; i++) {
       const ox = (Math.random() - 0.5) * 30;
       const oy = (Math.random() - 0.5) * 30;
-      const gem = new XPGem(this.h.scene, d.x + ox, d.y + oy, xpPerGem(isInner ? 'inner' : 'disciple', this.h.elapsed));
+      const gem = new XPGem(this.h.scene, d.x + ox, d.y + oy, xpPerGem(isInner ? 'inner' : 'disciple'));
       this.h.gems.add(gem);
     }
     // 掉落法宝：弟子 30% 人品 / 5% 地品，执事 45% / 5%，其余空手（见 TREASURE_DROP）
@@ -280,7 +280,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < ANCESTOR_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 40;
       const oy = (Math.random() - 0.5) * 40;
-      const gem = new XPGem(this.h.scene, a.x + ox, a.y + oy, xpPerGem('ancestor', this.h.elapsed));
+      const gem = new XPGem(this.h.scene, a.x + ox, a.y + oy, xpPerGem('ancestor'));
       this.h.gems.add(gem);
     }
     // 掉落法宝：25% 人品 / 70% 地品 / 5% 天品（合计 100%，必掉）
@@ -322,7 +322,7 @@ export class DeathRewardSystem {
     for (let i = 0; i < ENVOY_DROP_GEMS; i++) {
       const ox = (Math.random() - 0.5) * 50;
       const oy = (Math.random() - 0.5) * 50;
-      const gem = new XPGem(this.h.scene, envoy.x + ox, envoy.y + oy, xpPerGem('envoy', this.h.elapsed));
+      const gem = new XPGem(this.h.scene, envoy.x + ox, envoy.y + oy, xpPerGem('envoy'));
       this.h.gems.add(gem);
     }
     this.h.cameras.main.shake(600, 0.025);

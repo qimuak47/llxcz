@@ -23,7 +23,6 @@ export const ANCESTOR_STATS = {
   hp: 1000,
   damage: 90,
   defense: 12,
-  xp: 600,
   moveSpeed: 90,
 } as const;
 
@@ -45,7 +44,6 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
-  public xp: number;
   public element: Element;
   /** 当前移速（基础值 + 随时间成长的加成，生成时快照） */
   public moveSpeed = ANCESTOR_STATS.moveSpeed;
@@ -88,7 +86,6 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     this.maxHp = Math.round(ANCESTOR_STATS.hp * hpScale);
     this.hp = this.maxHp;
     this.damage = ANCESTOR_STATS.damage;
-    this.xp = ANCESTOR_STATS.xp;
     const elems: Element[] = ['metal', 'wood', 'earth', 'water', 'fire'];
     this.element = elems[Math.floor(Math.random() * elems.length)];
     this.defense.defense = ANCESTOR_STATS.defense;

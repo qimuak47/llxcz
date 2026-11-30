@@ -51,14 +51,9 @@ const GEM_COUNTS: Record<XpDropKind, number> = {
 /**
  * 某只敌人死亡时，**每颗灵石**应带的经验。
  *
- * `_elapsed` 保留参数位：调用点（死亡结算、BOSS 掉落）都还传存活秒数，
- * 但经验不再随时间变化 —— 后期压力由等级门槛而不是掉落数值承担。
+ * 经验是固定值：不读存活时长，也不读怪物自身字段。
+ * 后期压力由等级门槛（`PlayerGrowth.xpNeededAtLevel`）而不是掉落数值承担。
  */
-export function xpPerGem(kind: XpDropKind, _elapsed: number): number {
+export function xpPerGem(kind: XpDropKind): number {
   return BASE_XP[kind] / GEM_COUNTS[kind];
-}
-
-/** 某只敌人死亡时的总经验（HUD / 结算 / 调参用） */
-export function totalXpOf(kind: XpDropKind, elapsed: number): number {
-  return xpPerGem(kind, elapsed) * GEM_COUNTS[kind];
 }
