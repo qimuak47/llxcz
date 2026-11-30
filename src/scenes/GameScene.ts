@@ -30,7 +30,7 @@ import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
@@ -39,7 +39,7 @@ import { ThunderMarkSystem, MarkTarget } from '../systems/ThunderMarkSystem';
 import { DeathRewardSystem } from '../systems/DeathRewardSystem';
 import { LevelUpSystem } from '../systems/LevelUpSystem';
 import { ShopSystem, SHOP_SPAWN_INTERVAL, SHOP_SPAWN_INTERVAL_MAX, SHOP_BUY_INTERVAL_PENALTY } from '../systems/ShopSystem';
-import { SpellEffectSystem } from '../systems/SpellEffectSystem';
+import { SpellEffectSystem, applyGrievousTo } from '../systems/SpellEffectSystem';
 import { TreasureSpecials } from '../systems/TreasureSpecials';
 import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
@@ -56,6 +56,7 @@ import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId } from '../systems/SpiritTreasureSystem';
 import { showEventBanner } from '../ui/EventBanner';
 import { ShopArrowHandle } from '../ui/ShopArrow';
+import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
 
 /** 主线地图尺寸：放在使用侧，避免入口 main.ts 与 GameScene 互相导入 */
 const WORLD_W = 2880;
@@ -322,11 +323,6 @@ export class GameScene extends Phaser.Scene {
    * Phaser 重开一局复用同一场景实例，不清就会拿着已销毁的贴图。
    */
   private frostPatches: FrostPatch[] = [];
-  /**
-   * 进化（罡气反震）：目标身上的罡气印记（层数 + 剩余秒数）。
-   * 只覆盖 damageInRadius 的四类主体目标；到期整条删除，create/shutdown 清空。
-   */
-  private counterMarks = new Map<object, { stacks: number; timer: number }>();
   /** 沧溟引潮（牵引场域） */
   private pullFields: PullField[] = [];
   /**
@@ -532,6 +528,8 @@ export class GameScene extends Phaser.Scene {
   // ===== 升级 UI =====
   private upgradeOverlay?: Phaser.GameObjects.Container;
   private pendingLevelUps = 0;
+  /** 天意馈赠（开局法宝三选一）面板；有值时说明玩家还没选，ESC 不许接管暂停 */
+  private giftOverlay?: Phaser.GameObjects.Container;
   /** 外门弟子击杀数（只用来计算内门执事的刷新进度，与老祖计数分开） */
   private outerDiscipleKills = 0;
 
@@ -591,7 +589,6 @@ export class GameScene extends Phaser.Scene {
       get fireVortices() { return scene.fireVortices; },
       get swordSpirits() { return scene.swordSpirits; },
       getFrostPatches: () => this.frostPatches,
-      getCounterMarks: () => this.counterMarks,
       getPullFields: () => this.pullFields,
       getPullDispelAcc: () => this.pullDispelAcc,
       setPullDispelAcc: (v) => { this.pullDispelAcc = v; },
@@ -752,7 +749,6 @@ export class GameScene extends Phaser.Scene {
     this.pullFields.length = 0;
     this.pullDispelAcc = 0;
     this.evolvedDrainZones.length = 0;
-    this.counterMarks.clear();
     this.swordSpirits = new SwordSpiritGroup(this);
 
     // 输入
@@ -782,7 +778,6 @@ export class GameScene extends Phaser.Scene {
       this.frostPatches.length = 0;
       for (const f of this.pullFields) f.destroy();
       this.pullFields.length = 0;
-      this.counterMarks.clear();
       this.swordSpirits.clear();
       // 龙形召唤物（木行游龙 / 水行蛟龙）：与其它持续对象一致，主动销毁并清引用
       for (const d of this.woodDragons) d.destroy();
@@ -799,6 +794,8 @@ export class GameScene extends Phaser.Scene {
       this.input.keyboard.on('keydown-ESC', () => {
         // 有升级/商店/天劫奖励overlay时不响应ESC暂停
         if (this.upgradeOverlay) return;
+        // 开局「天意馈赠」未选完时同理：此时场景已经处于弹窗暂停
+        if (this.giftOverlay) return;
         // UIScene 的法宝面板打开时不响应
         const ui = this.scene.get('UI') as any;
         if (ui.treasurePanelState) return;
@@ -815,8 +812,44 @@ export class GameScene extends Phaser.Scene {
     // 启动 UI 场景（HUD 覆盖层）
     this.scene.launch('UI');
 
-    // 入场提示
-    this.showIntro();
+    // 天意馈赠：开局先让人品法宝三选一，选完再播入场提示。
+    // 顺序不能反 —— 先播「群山之中，妖兽来袭」再弹面板，两条信息会打架。
+    // 延迟 120ms 再弹：UIScene 的首帧数据（天劫倒计时等）要这一帧才同步过来，
+    // 一上来就 physics.pause() 会把顶栏定格成空框。
+    this.time.delayedCall(120, () => this.showHeavenlyGift());
+  }
+
+  /**
+   * 天意馈赠 —— 开局从人品法宝里三选一作为初始法宝。
+   *
+   * 走 `pauseForOverlay()`（只 `physics.pause()`，tween/update 照常）：
+   * 与境界三选一、坊市同一套暂停口径，玩家不会在选卡时被妖兽贴脸。
+   * 选完直接走 `collectTreasure()` —— 开局五槽皆空，必定落在第一格，
+   * 并顺带触发 `trySynthesize()` 与被动重算，不需要另写一套装备逻辑。
+   */
+  private showHeavenlyGift(): void {
+    const { cx, cy, w, h } = this.getCameraCenter();
+    const choices = rollInitialTreasureChoices(3);
+
+    this.pauseForOverlay();
+    this.setHudVisible(false);
+
+    const overlay = showHeavenlyGift(this, {
+      cx, cy, w, h, choices,
+      onPick: (t) => {
+        // 防连点：选完立刻把自己的引用摘掉，第二下直接无效
+        if (this.giftOverlay !== overlay) return;
+        this.giftOverlay = undefined;
+        overlay.destroy(true);
+        this.collectTreasure(t, this.player.x, this.player.y);
+        // update 里每帧都会重算一遍（幂等），这里补一次是为了「选完那一刻」血量上限就对
+        this.applyTreasurePassiveStats();
+        this.setHudVisible(true);
+        this.resumeGame();
+        this.showIntro();
+      },
+    });
+    this.giftOverlay = overlay;
   }
 
   /**
@@ -834,6 +867,9 @@ export class GameScene extends Phaser.Scene {
    */
   private resetRunState(): void {
     // 重置状态
+    // 上一局的「天意馈赠」面板（若在选卡时重开）已经不在了，引用必须摘掉，
+    // 否则 ESC 处理里的 `if (this.giftOverlay) return` 会让整局都无法暂停。
+    this.giftOverlay = undefined;
     // 伤害统计：每局独立。必须先清零再启用 —— 上一局结算快照已随 scene.start 传走，
     // 这里清的是模块级单例；竞技场不会走到 create，enabled 保持关闭。
     damageStats.reset();
@@ -2132,15 +2168,29 @@ export class GameScene extends Phaser.Scene {
       // 不减伤的话，一发 0.4 倍生命的反弹打妖兽只剩 5%（末端 ×0.12 末法魔化再扣防御），
       // 玩家会看到「反弹数字很大、实际掉血很少」。
       const opts = { ignoreAllReduction: true };
+      // 坚震甲胄：每次反弹额外附加一次「玩家当前防御值」的土行伤害。
+      // 反弹本体读作「把吃进去的那一份原样还回去」，所以无视全部减伤；
+      // 附加的这一份是独立输出，照常吃五行相克与目标防御 —— 两者分开结算，
+      // 否则防御值会被 ignoreAllReduction 直接放大成真伤。
+      const defenseValue = Math.max(0, this.player.getDefenseTotal());
       try {
         for (const e of allEnemies) {
           const dist = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (dist < 80) {
             // 神使的 takeDamage 签名少一个 pierceDesolation 参数，单独走一支
-            const dead = e instanceof Envoy
+            let dead = e instanceof Envoy
               ? e.takeDamage(dmg, false, opts)
               : e.takeDamage(dmg, false, false, opts);
             this.onEnemyHit(e as any, ELEMENT_COLORS.earth, 1.0, 'earth');
+            if (!dead && defenseValue > 0) {
+              const earthMul = elementMultiplier(
+                'earth', (e as unknown as { element?: Element }).element ?? 'none',
+              );
+              if (e instanceof Envoy) e.setAttackElement('earth');
+              dead = e instanceof Envoy
+                ? e.takeDamage(defenseValue * earthMul, false)
+                : e.takeDamage(defenseValue * earthMul, false, false);
+            }
             if (dead) this.dispatchDeath(e);
           }
         }
@@ -3771,7 +3821,7 @@ export class GameScene extends Phaser.Scene {
             if (!entity.isPointNearScanLine(e.x, e.y, 15)) continue;
             entity.dpsHitSet.add(e);
             const dead = e.takeDamage(this.stats.damage * 45);
-            (e as any).grievousTimer = 5;
+            applyGrievousTo(e, 5);
             this.onEnemyHit(e as any, COLORS.DANGER);
             if (dead) this.dispatchDeath(e);
           }
@@ -4708,7 +4758,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 每帧推进与「局内计时」相关的状态：死战 BUFF、罡气印记过期、草根汲取领域。
+   * 每帧推进与「局内计时」相关的状态：死战 BUFF、草根汲取领域。
    * 这些都不碰实体，只推进数值与索引，所以单独成段。
    */
   private updateRunTimers(dt: number): void {
@@ -4744,13 +4794,6 @@ export class GameScene extends Phaser.Scene {
           `死战 · 敌方伤害 +${pct}% · 五行减伤 +${cutPct}%`, COLORS.DANGER,
           { size: 15, life: 1.1, vy: -30 });
       }
-    }
-
-    // 罡气印记（罡气反震进化）：5 秒不到就过期，到期整条删除。
-    // 层数不随时间衰减 —— 断档就得从 1 层重新叠，这是「连续命中」的奖励。
-    for (const [k, m] of this.counterMarks) {
-      m.timer -= dt;
-      if (m.timer <= 0) this.counterMarks.delete(k);
     }
 
     // 过期领域索引：只影响「闪避是否生效」，到点就丢，不让数组无限长

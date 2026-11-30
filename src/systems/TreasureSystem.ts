@@ -259,6 +259,26 @@ export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): 
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+/**
+ * 天意馈赠：开局三选一的人品法宝候选。
+ *
+ * 不重复、不含 `synthesizeOnly`（合成专用件本来就不该被白送），
+ * 且天然跳过「已装备」—— 开局装备栏是空的，这里不需要额外过滤。
+ *
+ * 抽不满时回退到整池随机（人品法宝目前 9 件，正常不会触发）。
+ */
+export function rollInitialTreasureChoices(count = 3): Treasure[] {
+  const pool = TREASURE_POOL.filter(t => t.grade === 'human' && !t.effect.synthesizeOnly);
+  const source = pool.length >= count ? pool : TREASURE_POOL.filter(t => t.grade === 'human');
+  const picked: Treasure[] = [];
+  const remain = [...source];
+  while (picked.length < count && remain.length > 0) {
+    const i = Math.floor(Math.random() * remain.length);
+    picked.push(remain.splice(i, 1)[0]);
+  }
+  return picked;
+}
+
 /** 法宝品级名称 */
 export const GRADE_NAMES: Record<TreasureGrade, string> = {
   // ⚠ 值里**已经带「品」**（人品 / 地品 / 天品），拼文案时直接接「法宝」，

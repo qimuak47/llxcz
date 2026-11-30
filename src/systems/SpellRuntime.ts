@@ -154,11 +154,15 @@ type SpellEffectBody =
       knockback?: number;
       rust?: boolean;
       /**
-       * 进化（罡气反震）：命中时按印记层数追加伤害，并给目标叠一层罡气印记。
-       * 与 `slow` 这类附加状态同一层语义，但需要逐目标读取「命中前的层数」，
-       * 所以由场景走一条专用结算，而不是复用普通范围伤害。
+       * 进化（罡气反震）：命中时追加一次「目标当前生命 × EVOLVED.counterEvolvedHpRatio」
+       * 的金行伤害。逐目标读当前血量，所以由场景走一条专用结算，
+       * 而不是复用普通范围伤害。
        */
       counterEvolved?: boolean;
+      /**
+       * 命中时施加的重伤秒数（残影寒潭的霜爆）：压制目标回血，同缚苍龙。
+       */
+      grievous?: number;
       /**
        * 进化（残影寒潭）：本次 aoe **造成伤害时**对每个命中目标附加一次
        * 「命中前缺失血量 × EVOLVED.frostBurstMissingHpMul」的水行伤害。
@@ -647,7 +651,7 @@ export function planSpell(
         damage, element,
         // 定身用 slow.mul = 0（完全停住），与荆棘缠藤同一套判定
         slow: { mul: 0, duration: spell.value ?? 0.8 },
-        // 进化：命中按罡气印记层数追加金行伤害，并给目标叠一层印记
+        // 进化：命中追加「目标当前生命 × 10%」的金行伤害
         counterEvolved: spell.evolved === true,
       });
       break;
@@ -687,6 +691,8 @@ export function planSpell(
           x: ctx.x, y: ctx.y, radius: range,
           damage, element,
           slow: { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration },
+          // 基础效果：被霜爆击中的敌人施加 3 秒重伤（回血被压制，同缚苍龙）
+          grievous: FROST_TRAIL.burstGrievousDuration,
           // 进化：静止霜爆造成伤害时附加一次「缺失血量 ×0.8」的水行伤害
           frostBurstBonus: spell.evolved === true,
         });

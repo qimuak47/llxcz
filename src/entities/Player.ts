@@ -7,7 +7,9 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage, getSpellRange } from '../systems/UpgradeSystem';
-import { levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf } from '../systems/PlayerGrowth';
+import {
+  levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf, PLAYER_LEVEL_REGEN_GROWTH,
+} from '../systems/PlayerGrowth';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
   DebuffSystem, IDebuffable, RUST_DEBUFF, DebuffType,
@@ -1337,6 +1339,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.stats.damage += 1;
     // 每级 +10 拾取范围
     this.stats.pickupRange += 10;
+    // 每级 +1.5 每秒生命恢复（2026-11-30 新增：让等级本身也承担续航，不只是数值）
+    this.stats.hpRegen += PLAYER_LEVEL_REGEN_GROWTH;
   }
 
   /**

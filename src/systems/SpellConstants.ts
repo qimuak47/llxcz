@@ -80,6 +80,12 @@ export const FROST_TRAIL = {
   /** 霜爆的减速时长 */
   burstSlowDuration: 2,
   /**
+   * 霜爆命中时施加的重伤时长（秒）。
+   * 与缚苍龙同一种 debuff（`grievousTimer`：压制回血），但短得多 ——
+   * 寒潭是常驻输出法术，冻住的是「回血」而不是「命」。
+   */
+  burstGrievousDuration: 3,
+  /**
    * 冰面融化时霜爆伤害的倍率（× 该冰面生成时的 `damage`）。
    * 取 1.0 = 与静止霜爆同一发伤害，是「融化即造成霜爆伤害」的字面实现。
    * 范围刻意限制在冰面自身半径 46px（而非霜爆 130~276px）：
@@ -329,12 +335,12 @@ export const EVOLVED = {
   spiritSacrificeHeal: 0.2,
   /** 罡气反震：每损失多少比例的生命自动触发一次 */
   counterHpLossStep: 0.05,
-  /** 罡气反震：罡气印记的持续时间（秒） */
-  counterMarkDuration: 5,
-  /** 罡气反震：罡气印记的层数上限 */
-  counterMarkMaxStacks: 10,
-  /** 罡气反震：每层印记带来的额外金行伤害 */
-  counterMarkDamagePerStack: 500,
+  /**
+   * 罡气反震（进化）：每次命中附加金行伤害 = 目标**当前**生命 × 该系数。
+   * 旧设计的「罡气印记 + 按层追伤」已整体移除（2026-11-30），
+   * 进化现在只做这一件事，读的是命中后的当前血而不是历史层数。
+   */
+  counterEvolvedHpRatio: 0.1,
 } as const;
 
 /**

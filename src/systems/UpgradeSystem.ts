@@ -522,7 +522,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'passive', type: 'frostTrail',
       // range 是「静止霜爆」的半径；冰面半径在 SpellConstants.FROST_TRAIL 里
       range: 160, damageMul: 0.9,
-      desc: '移动时脚下留下冰面，玩家停止移动1秒后冰面爆炸造成伤害；进化后根据敌人已损失生命值造成追伤',
+      desc: '移动时脚下留下冰面，玩家停止移动1秒后冰面爆炸造成伤害并施加3秒重伤；进化后根据敌人已损失生命值造成追伤',
     } },
   },
   // 火：回旋炎波 —— 打破「穿透 = 一次打穿多个」这个唯一的弹道成长方式：

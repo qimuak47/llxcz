@@ -5,7 +5,7 @@
  *   - 世界效果分发 applySpellEffects / applySpellEffect（SpellRuntime.planSpell 的下游）；
  *   - 四类范围结算落点 damageInRadius / damageCone / damageInRect / damageGodHandIfInRange；
  *   - 派生伤害 emitStorm / splashOverflow / bounceEarthBurst / damageWoodDragons；
- *   - 状态与进化附加 applyRust / applyPlayerDebuff / resolveCounterMark / frostBurstBonus；
+ *   - 状态与进化附加 applyRust / applyPlayerDebuff / evolvedCounterBonus / frostBurstBonus；
  *   - 场域与冰面 pushFrostPatch / meltFrostPatch / pullFieldDamage / pullFieldBurst /
  *     playerInEvolvedDrain / tickEvolvedDrainRegen / updatePullFieldDispel；
  *   - 普攻与漩涡联动 applyVortexBasicBonus / isRooted。
@@ -14,7 +14,7 @@
  * 掉落与统计仍由 GameScene 提供，经 host 回调注入 —— 与 ThunderMarkSystem 同一口径，
  * 这样本模块不会反向依赖死亡奖励 / 天劫推进。
  *
- * 字段归属：frostPatches / counterMarks / pullFields / pullDispelAcc / evolvedDrainZones
+ * 字段归属：frostPatches / pullFields / pullDispelAcc / evolvedDrainZones
  * 仍留在 GameScene（create / shutdown 要清空它们，与其它持续对象同一套约定），
  * 这里通过 host 的 getter 读写。
  */
@@ -51,6 +51,27 @@ import { DebuffType } from './DebuffSystem';
 /** 千机飞刃的索敌半径（像素）：超出这个距离就不选它当目标 */
 export const VOLLEY_SEARCH_RADIUS = 520;
 
+/**
+ * 施加「重伤」（压制回血）。同类取更长的那个，不叠加。
+ *
+ * 神之手自带 `applyGrievous`（会走自己的计时/表现），其余四类主体实体
+ * （妖兽 / 弟子 / 执事 / 老祖 / 神使 / 游龙）统一读 `grievousTimer`。
+ * 缚苍龙与残影寒潭共用这一处，避免两套「怎么算重伤」的写法。
+ */
+export function applyGrievousTo(target: unknown, seconds: number): void {
+  const t = target as {
+    applyGrievous?: (d: number) => void;
+    grievousTimer?: number;
+  };
+  if (typeof t.applyGrievous === 'function') {
+    t.applyGrievous(seconds);
+    return;
+  }
+  if (typeof t.grievousTimer === 'number') {
+    t.grievousTimer = Math.max(t.grievousTimer, seconds);
+  }
+}
+
 export interface SpellEffectHost {
   scene: Phaser.Scene;
   add: Phaser.GameObjects.GameObjectFactory;
@@ -80,9 +101,8 @@ export interface SpellEffectHost {
   readonly fireVortices: Phaser.GameObjects.Group;
   readonly swordSpirits: SwordSpiritGroup;
 
-  /** 冰面 / 罡气印记 / 牵引场域 / 草根汲取领域：字段仍在 GameScene */
+  /** 冰面 / 牵引场域 / 草根汲取领域：字段仍在 GameScene */
   getFrostPatches(): FrostPatch[];
-  getCounterMarks(): Map<object, { stacks: number; timer: number }>;
   getPullFields(): PullField[];
   getPullDispelAcc(): number;
   setPullDispelAcc(v: number): void;
@@ -210,16 +230,17 @@ export class SpellEffectSystem {
           : undefined;
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
-          // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
+          grievous: effect.grievous,
+          // 进化（罡气反震）：主伤害后追加「目标当前生命 ×10%」的金行伤害
           afterDamage: effect.counterEvolved
-            ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
+            ? (e) => this.evolvedCounterBonus(e, effect.spellId, effect.spellName)
             : undefined,
           bonusDamage: frostBonus,
         });
         // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
         if (effect.element === 'water') {
           this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-            slow: effect.slow, bonusDamage: frostBonus,
+            slow: effect.slow, bonusDamage: frostBonus, grievous: effect.grievous,
           });
         }
         this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
@@ -241,9 +262,9 @@ export class SpellEffectSystem {
           effect.damage, effect.element,
           {
             slow: effect.slow,
-            // 进化（罡气反震）：主伤害后按印记层数追加金行伤害，再叠一层印记
+            // 进化（罡气反震）：主伤害后追加「目标当前生命 ×10%」的金行伤害
             afterDamage: effect.counterEvolved
-              ? (e) => this.resolveCounterMark(e, effect.spellId, effect.spellName)
+              ? (e) => this.evolvedCounterBonus(e, effect.spellId, effect.spellName)
               : undefined,
           },
         );
@@ -642,10 +663,11 @@ export class SpellEffectSystem {
       ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
       : undefined;
     const slow = { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration };
+    const grievous = FROST_TRAIL.burstGrievousDuration;
     const prevTag = damageStats.setTag('spell', p.spellId, p.spellName);
     try {
-      this.damageInRadius(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
-      this.damageGodHandIfInRange(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
+      this.damageInRadius(p.x, p.y, p.radius, damage, element, { slow, grievous, bonusDamage: bonus });
+      this.damageGodHandIfInRange(p.x, p.y, p.radius, damage, element, { slow, grievous, bonusDamage: bonus });
       this.damageWoodDragons(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
     } finally {
       damageStats.restoreTag(prevTag);
@@ -797,37 +819,27 @@ export class SpellEffectSystem {
   // ==================== 进化附加 ====================
 
   /**
-   * 进化（罡气反震）：先按**命中前**的印记层数追加金行伤害，再叠一层印记。
+   * 进化（罡气反震）：追加一次「目标**当前**生命 × 10%」的金行伤害。
    *
-   * 顺序不能反：先叠的话本发自己挂的那层会被算进追伤，等于每层白送 500。
-   * 追伤是独立乘区，不二次挂五行印记，也不叠罡气印记。
+   * 旧设计是「按罡气印记层数追伤，再给目标叠一层印记」，印记要在场景里维护
+   * 一张 Map、按 5 秒过期，断档就得从 1 层重来。现在直接读命中后的当前血量，
+   * 不需要任何跨帧状态：一发一结，结算的是「这一下打完还剩多少血」。
+   *
+   * 金行相克照常吃；追加伤害是独立乘区，不二次挂五行印记、不吃减速击退。
    */
-  resolveCounterMark(
+  evolvedCounterBonus(
     e: SpiritTarget, sourceKey?: string, sourceLabel?: string,
   ): boolean {
     if ((e as unknown as { isDead?: boolean }).isDead) return false;
-    const marks = this.h.getCounterMarks();
-    const prev = marks.get(e)?.stacks ?? 0;
+    const hpNow = Math.max(0, (e as unknown as { hp?: number }).hp ?? 0);
+    if (hpNow <= 0) return false;
+    const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
     // 追伤由法术命中派生（damageInRadius 的 afterDamage 回调），归五行法术；
     // 显式恢复标签，避免「法术的追伤被记到触发它的那一发法宝/普攻上」。
-    // 明细归父法术（罡气反震），身份由 aoe 效果带下来。
     const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
     try {
-      if (prev > 0) {
-        const mul = elementMultiplier('metal', (e as unknown as { element?: Element }).element ?? 'none');
-        if (e instanceof Envoy) e.setAttackElement('metal');
-        const dead = e.takeDamage(prev * EVOLVED.counterMarkDamagePerStack * mul);
-        if (dead) {
-          marks.delete(e);
-          return true;
-        }
-      }
-      // 层数上限 10，每次命中刷新 5 秒（不是每层单独计时，否则永远叠不满）
-      marks.set(e, {
-        stacks: Math.min(EVOLVED.counterMarkMaxStacks, prev + 1),
-        timer: EVOLVED.counterMarkDuration,
-      });
-      return false;
+      if (e instanceof Envoy) e.setAttackElement('metal');
+      return e.takeDamage(hpNow * EVOLVED.counterEvolvedHpRatio * mul);
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -932,6 +944,8 @@ export class SpellEffectSystem {
       slow?: { mul: number; duration: number };
       /** 施加锈蚀削防（水行），层数与数值见 applyRust */
       rust?: boolean;
+      /** 施加重伤（秒）：压制目标回血，同缚苍龙。同类取更长的那个 */
+      grievous?: number;
       /** 已单独结算过的目标，避免二次入伤 */
       exclude?: SpiritTarget[];
       onHit?: (e: SpiritTarget) => void;
@@ -987,6 +1001,7 @@ export class SpellEffectSystem {
       const extraDead = opts.afterDamage?.(e) ?? false;
       const dead = mainDead || bonusDead || extraDead;
       if (opts.rust) this.applyRust(e);
+      if (opts.grievous) applyGrievousTo(e, opts.grievous);
       if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
       if (opts.knockback) {
         const a = Phaser.Math.Angle.Between(x, y, e.x, e.y);
@@ -1008,6 +1023,7 @@ export class SpellEffectSystem {
     opts: {
       slow?: { mul: number; duration: number };
       bonusDamage?: (e: unknown, hpBefore: number) => number;
+      grievous?: number;
     } = {},
   ): number {
     const h = this.h;
@@ -1027,6 +1043,7 @@ export class SpellEffectSystem {
     // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
     // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
     if (opts.slow) gh.applySlow(opts.slow.mul, opts.slow.duration);
+    if (opts.grievous) applyGrievousTo(gh, opts.grievous);
     h.onEnemyHit(gh, ELEMENT_COLORS[element], 1.0, element);
     return dealt;
   }

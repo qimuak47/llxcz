@@ -51,6 +51,13 @@ export function xpNeededAtLevel(level: number): number {
 
 /** 每级提升的普攻雷弹伤害比例 */
 export const PLAYER_LEVEL_DAMAGE_GROWTH = 0.02;
+/**
+ * 每级增加的每秒生命恢复（固定值，2026-11-30 新增）。
+ *
+ * 它加在 `stats.hpRegen` 上而不是 `Player.onUpgrade`：只有真正涨境界才给，
+ * 拿卡 / 坊市买法术不送续航 —— 与「+15 生命 / +1 防御」同一口径。
+ */
+export const PLAYER_LEVEL_REGEN_GROWTH = 1.5;
 /** 每级提升的磁场领域伤害比例 */
 export const PLAYER_LEVEL_AURA_GROWTH = 0.08;
 /** 雷链伤害相对主弹的比例（跳跃那一下） */

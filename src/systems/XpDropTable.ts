@@ -30,10 +30,13 @@ export type XpDropKind =
  * 2026-11-30：弟子 5→10、执事 12→17、老祖 25→30（各 +5）——
  * 三种人形精英是玩家主要的「主动收益来源」，前期靠它们抬等级、后期靠它们补节奏；
  * 小怪与 BOSS 档不动，避免把「清杂兵」也一起抬价。
+ *
+ * 同日二次调整：**神使 40 → 100**。神使是每轮天劫的节点，一场 30 分钟只打几十只，
+ * 40 点在任何阶段都不够看；100 点让它真正成为「打掉一名神使 = 换一段等级」的回报。
  */
 const BASE_XP: Record<XpDropKind, number> = {
   rabbit: 1, bat: 1, wolf: 2, snake: 3, owl: 3, crab: 5, toad: 4,
-  boss: 20, disciple: 10, inner: 17, ancestor: 30, envoy: 40, godhand: 120,
+  boss: 20, disciple: 10, inner: 17, ancestor: 30, envoy: 100, godhand: 120,
 };
 
 /** 每种敌人掉几颗灵石（总经验按这个数量均分） */
