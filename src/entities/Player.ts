@@ -621,6 +621,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       // 判定圈与视觉必须同一个圆心，否则玩家会觉得"冰结在半空中"
       y: this.y + (opts?.yOffset ?? 0),
       nearest, source, origin, moving: opts?.moving,
+      // 罡气反震用：把「血条空了多少」当作伤害资源
+      lostHp: Math.max(0, this.stats.maxHp - this.hp),
     }, MAIN_SPELL_TUNING);
 
     // 自身效果先结算：自损类（焚血符）必须在世界效果之前扣血，

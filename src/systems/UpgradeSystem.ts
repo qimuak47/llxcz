@@ -395,18 +395,19 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     } },
   },
   // 金：千机飞刃 - 多点齐射。
-  // 数量是**线性**成长：基础 3 枚，每叠加 1 层 +1 枚（8 层 = 10 枚）。
+  // 数量**每 2 层 +1 枚**：基础 3 枚，Lv.3 / Lv.5 / Lv.7 各多一枚（满 8 层 = 6 枚）。
+  // 每层 +1 会让它在 8 层时变成 10 枚 × 1.5 倍，单卡就能顶掉整条金行主线；
   // 因此 `valueScale: 'fixed'` —— 数量型参数不参与叠加的 ×1.3（否则会跳着涨，
   // 面板也说不清「升一级多几枚」）。目标不足时剩下的飞刃全部压给最近那名，
   // 见 `SpellRuntime.planVolleyShots`。
   {
-    id: 'shop_metal2', name: '千机飞刃', desc: '金行：多名敌人各射一枚，叠加每层 +1 枚',
+    id: 'shop_metal2', name: '千机飞刃', desc: '金行：多名敌人各射一枚，每叠加 2 层 +1 枚',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal2', element: 'metal', name: '千机飞刃',
       trigger: 'auto', interval: 3.5, type: 'volley',
-      damageMul: 1.5, value: 1, valueScale: 'fixed',
-      desc: '射出数枚中低伤害飞刃（每次升级+1枚）；进化后无视防御和部分减伤',
+      damageMul: 1.5, value: 3, valueScale: 'fixed',
+      desc: '射出数枚中低伤害飞刃（每 2 级 +1 枚）；进化后无视防御和部分减伤',
     } },
   },
   // 土：坚震甲胄 - 护盾抵消伤害+反弹
@@ -440,14 +441,15 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 它不是周期施法，而是玩家**受伤**才触发，且落点取攻击者位置而不是自身。
   // interval 只用于推算内置冷却（getTriggerCooldown → 1.5 s），不驱动施法。
   {
-    id: 'shop_metal3', name: '罡气反震', desc: '金行：受击时向攻击者反震，定身并造成伤害',
+    id: 'shop_metal3', name: '罡气反震', desc: '金行：受击时向攻击者反震，附加「已损失生命」等量的金行伤害',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal3', element: 'metal', name: '罡气反震',
       trigger: 'onDamaged', interval: 3, type: 'counter',
-      range: 200, damageMul: 3.0, value: 0.8,
+      range: 200, damageMul: 3.0,
+      // v0.10.0：不带每层伤害系数（原先也没有），成长只靠叠加缩短的冷却 + 已损失生命
       // 冷却不写死秒数：叠加会缩短 interval，冷却随之变短（这是它的成长方向）
-      desc: '每次受击向攻击方向反震，造成高伤害并定身0.8秒；进化后掉血触发额外反击',
+      desc: '每次受击向攻击方向反震，造成伤害 + 自身已损失生命等量的金行伤害；进化后掉血触发额外反击',
     } },
   },
   // 土：化镜为刃 —— 打破「结算动词只有伤害 / 控制」这个公约数：

@@ -8,6 +8,7 @@ import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf }
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
+import { COUNTER_PALM } from '../systems/SpellConstants';
 import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
@@ -32,6 +33,13 @@ const HUD_BAR_W = 280;
 const HUD_BAR_H = 18;
 const HUD_XP_H = 8;
 const HUD_XP_GAP = 4;
+/**
+ * 面板入口圆钮的宫格几何：46 的钮 + 10 的缝 = 102×102，只占右下角一小块。
+ * 竖屏 390 宽下，横排 4 个带字长条要 350 宽，正好压在摇杆上 —— 这是改宫格的原因。
+ */
+const PANEL_BTN = 46;
+const PANEL_GAP = 10;
+const PANEL_MARGIN = 16;
 /** 经验条顶部 Y（相对血条容器） */
 const HUD_XP_Y = HUD_BAR_H + HUD_XP_GAP;
 /** 低血光晕纹理的外扩余量（光晕比条体四周各宽 4px，再留 4px 柔和边） */
@@ -201,9 +209,13 @@ export class UIScene extends Phaser.Scene {
   private magneticActiveTimer = 0;
   // 依赖视口尺寸、需在 resize 时重排的 HUD 元素
   private panelButtons: IconButtonHandle[] = [];
-  /** 当前按钮宽度；resize 后若宽度档位变化，需要整组重建（底板尺寸在创建时烘焙） */
-  private panelButtonW = 0;
-  private elementGuideText!: Phaser.GameObjects.Text;
+  /**
+   * 面板入口宫格的首次使用提示（一行小字，5 秒后淡出，只出现一次）。
+   *
+   * 四个入口改成纯图标圆钮后少了一次「文字标签」的自我说明，
+   * 所以第一局给一次带字段的提示，之后靠图标记忆 —— 比常驻文字省地方。
+   */
+  private panelHint?: Phaser.GameObjects.Text;
   // 天劫 UI
   private tribulationTimerText!: Phaser.GameObjects.Text;
   private tribulationTimerBg!: Phaser.GameObjects.Rectangle;
@@ -310,8 +322,8 @@ export class UIScene extends Phaser.Scene {
     // 神使血条（顶部中央，天劫时显示）
     this.createEnvoyBar();
 
-    // 五行相克说明（右下角）
-    this.createElementGuide();
+    // 面板入口宫格的首次提示（只出现一次）
+    this.createPanelHint();
 
     // 统一按安全区落一次位（与 relayoutForViewport 同一套坐标，避免 create 与 resize 两处漂移）
     this.relayoutForViewport();
@@ -786,56 +798,48 @@ export class UIScene extends Phaser.Scene {
    * 960 / 390 / 360 宽下都取默认 76，偏移按「从左到右」返回 [291, 211, 131, 51]；
    * 只有 <341 的安全区才会缩到 56~70。
    */
-  private panelButtonLayout(): { width: number; offsets: number[] } {
-    const view = getSafeViewport(this.scale);
-    const RIGHT_MARGIN = 51;   // 最右按钮中心到右边缘（76 宽时离边 13px）
-    const LEFT_MARGIN = 12;    // 最左按钮左缘到左边缘
-    const GAP = 4;
-    // 3.5×宽：4 个宽度 + 3 个间隙，再减去最右按钮半宽（含在 RIGHT_MARGIN 里）
-    const width = Phaser.Math.Clamp(
-      Math.floor((view.width - LEFT_MARGIN - RIGHT_MARGIN - GAP * 3) / 3.5),
-      56, 76,
-    );
-    const step = width + GAP;
-    return {
-      width,
-      // 与 panelButtons 同序：[统计, 灵宝, 法宝, 属性] 对应 [291, 211, 131, 51]（默认宽度下）。
-      // 偏移递减 = 视觉从左到右；两处（create / resize）共用这一份，顺序不会反转。
-      offsets: [3, 2, 1, 0].map(i => RIGHT_MARGIN + i * step),
-    };
-  }
-
-  private createPanelButtons(): void {
+  /** 面板入口圆钮的边长（宫格按它和间隙推算，四处引用同一份） */
+  private panelButtonSlots(): { x: number; y: number }[] {
     const view = getSafeViewport(this.scale);
     const right = view.x + view.width;
     const bottom = view.y + view.height;
-    const { width, offsets } = this.panelButtonLayout();
+    const cxR = right - PANEL_MARGIN - PANEL_BTN / 2;
+    const cyB = bottom - PANEL_MARGIN - PANEL_BTN / 2;
+    const step = PANEL_BTN + PANEL_GAP;
+    // 上排：统计 / 灵宝；下排：法宝 / 属性。
+    // 属性放右下角 = 拇指最顺的位置，它也是这四个里最常点的一个。
+    return [
+      { x: cxR - step, y: cyB - step },  // 统计
+      { x: cxR, y: cyB - step },         // 灵宝
+      { x: cxR - step, y: cyB },         // 法宝
+      { x: cxR, y: cyB },                // 属性
+    ];
+  }
 
-    // 四个面板入口统一走 IconButton：烘焙矢量图标替代 emoji，
-    // 圆角底板 + 角饰与主菜单按钮同一套视觉语言。
-    // 视觉从左到右：统计 / 灵宝 / 法宝 / 属性（offsets 递减 = 越来越靠右）
-    const y = bottom - 54;
-    const opts = { width, height: 30 };
-    const damageBtn = createIconButton(this, right - offsets[0], y, {
-      ...opts, icon: 'chart', label: '统计', color: COLORS.LIGHTNING,
+  private createPanelButtons(): void {
+    // 纯图标圆钮：四个 46×46 收成 102×102 的宫格。
+    // 原先是 4 个 30 高的带字长条横排（合计 350 宽），在 390 宽的竖屏上
+    // 左端会压到摇杆，右端还要给五行小字让位 —— 底边整条被占满。
+    const opts = { width: PANEL_BTN, round: true as const };
+    const damageBtn = createIconButton(this, 0, 0, {
+      ...opts, icon: 'chart', color: COLORS.LIGHTNING,
       onClick: () => this.showDamagePanel(),
     });
-    const spiritBtn = createIconButton(this, right - offsets[1], y, {
-      ...opts, icon: 'spirit', label: '灵宝', color: COLORS.DANGER,
+    const spiritBtn = createIconButton(this, 0, 0, {
+      ...opts, icon: 'spirit', color: COLORS.DANGER,
       onClick: () => this.showSpiritTreasurePanel(),
     });
-    const treasureBtn = createIconButton(this, right - offsets[2], y, {
-      ...opts, icon: 'treasure', label: '法宝', color: COLORS.TEXT_GOLD,
+    const treasureBtn = createIconButton(this, 0, 0, {
+      ...opts, icon: 'treasure', color: COLORS.TEXT_GOLD,
       onClick: () => this.showTreasurePanel(),
     });
-    const statsBtn = createIconButton(this, right - offsets[3], y, {
-      ...opts, icon: 'stats', label: '属性', color: COLORS.PLAYER,
+    const statsBtn = createIconButton(this, 0, 0, {
+      ...opts, icon: 'stats', color: COLORS.PLAYER,
       onClick: () => this.showStatsPanel(),
     });
 
-    // 顺序必须与 relayoutForViewport 的 offsets 下标严格对应
+    // 顺序必须与 panelButtonSlots 的返回值严格对应
     this.panelButtons = [damageBtn, spiritBtn, treasureBtn, statsBtn];
-    this.panelButtonW = width;
   }
 
   // ===== 弹窗（框体统一交给 PanelFrame，ESC / 遮罩关闭都在组件内）=====
@@ -859,7 +863,17 @@ export class UIScene extends Phaser.Scene {
   private treasureDetailShown: any = null;
   private spiritFrame: PanelFrame | null = null;
 
-  /** 属性面板（PanelFrame 统一框体） */
+  /**
+   * 属性面板（修行录）。
+   *
+   * 移动端优先的三段式：
+   *   1) 数值格：11 项数值 + 第 12 格「五行相克」。竖屏 2 列 × 6 行、横屏 4 列 × 3 行，
+   *      两种列数都正好摆满 —— 相克关系原本是战场右下角的两行小字（压在按钮下面、
+   *      横屏还会被底边切掉），现在收进面板当一个条目；
+   *   2) 五行法术：两行式卡片（名称 / 等级 + 数值），比原来「一行塞名称+等级+数值」
+   *      好扫 —— 手机上后者经常要靠省略号断名；
+   *   3) **不再列已装备法宝**：法宝有独立面板，这里复述一遍只是白占三行高度。
+   */
   private showStatsPanel(): void {
     // 已开则关（按钮即开关）
     if (this.statsFrame) { this.statsFrame.close(); return; }
@@ -887,7 +901,7 @@ export class UIScene extends Phaser.Scene {
     const maxHp = Math.ceil(stats.maxHp);
     const shield = player ? Math.round(player.earthShield ?? 0) : 0;
     const fireShield = player ? Math.round(player.fireShield ?? 0) : 0;
-    const shieldParts = [];
+    const shieldParts: string[] = [];
     if (shield > 0) shieldParts.push(`土+${shield}`);
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
     const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
@@ -904,9 +918,6 @@ export class UIScene extends Phaser.Scene {
       stats, level, player ? player.treasureBasicAttackDamageMul : 1,
     ));
 
-    // ===== 核心数值：数值卡（原来是一整段多行文字）=====
-    // 必须在算面板高度之前建好 —— 行数由 chips.length 决定，写死 8 会在
-    // 新增一项后撑出框外。
     const chips = [
       { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
       { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
@@ -921,28 +932,41 @@ export class UIScene extends Phaser.Scene {
       { label: '状态抗性', value: `${statusResist}%`, color: COLORS.INFO },
     ];
 
-    // 高度按「实际要显示的行数」算：
-    // 法术 / 法宝改成整宽多列网格后，行数 = ceil(条目数 / 列数)，条目再多也是线性增长，
-    // 不再像原来那样固定只给 6 行、剩下的写「…还有 N 项」。
     const spellsAll = stats.spells as any[];
-    const equippedAll = (stats.equippedTreasures as any[]).filter((t: any) => t !== null);
+
+    // ===== 尺寸：全部由条目数算出来，新增一项不会把内容顶出框外 =====
     const frameW0 = Math.min(560, viewW(this) - 56);
-    const gridCols0 = frameW0 < 470 ? 2 : 3;
-    const chipRows0 = Math.ceil(chips.length / (frameW0 < 470 ? 2 : 4));
-    const spellRows0 = Math.max(1, Math.ceil(spellsAll.length / gridCols0));
-    const eqRows0 = Math.max(1, Math.ceil(equippedAll.length / gridCols0));
-    // 行高 22 起，条目特别多时退到 20 / 18，尽量把全部条目塞进一屏
-    let rowH0 = 22;
-    const needH = (rh: number): number =>
-      chipRows0 * 52 + 80 /* 顶部留白 */ + 16 /* 分隔线上下 */
-      + (spellRows0 * rh + 22) + 8
-      + (eqRows0 * rh + 22)
-      + 34 /* 底部留白 */;
-    const availH = viewH(this) - 56;
-    while (needH(rowH0) > availH && rowH0 > 18) rowH0 -= 2;
-    // 下限放到 340：条目少时（例如只有 2 个法术）不再留一大块空白，
-    // 但仍旧够放标题 + 两行数值卡
-    const panelH = Phaser.Math.Clamp(needH(rowH0), 340, availH);
+    const narrow = frameW0 < 470;
+    /**
+     * 「矮屏」= 手机横屏（高度 390 上下）。
+     *
+     * 竖屏有 844 的高度可以竖着堆，横屏只有 390：同样是 12 格数值 + 十来个法术，
+     * 按竖屏的尺寸排必然溢出（实测只能露出 3 个法术、剩下写「还有 9 项」）。
+     * 矮屏改**压缩档**：数值格 38 高、法术走单行卡（名称 + 数值同一行）、列数加宽到 4，
+     * 12 个法术正好 3 行放完。
+     */
+    const short = viewH(this) < 620;
+    // 12 格（11 项数值 + 五行相克）在两种列数下都刚好填满：
+    // 竖屏 2 列 × 6 行、横屏 4 列 × 3 行。
+    const chipCols = narrow ? 2 : 4;
+    const spellCols = short ? 4 : (narrow ? 2 : 3);
+
+    const CHIP_H = short ? 38 : 44;
+    const CARD_H = short ? 22 : 34;
+    const GAP = short ? 6 : 8;
+    const CARD_GAP = short ? 4 : 6;
+    const TOP = short ? 64 : 74;      // 标题 + 副标题
+    const DIV = short ? 10 : 14;      // 分隔线上下留白
+    const SECTION = 22;               // 「五行法术」标题
+    const BOTTOM = 34;                // 底部留白（要压住「点击空白处…」那一行）
+
+    const chipRows = Math.ceil((chips.length + 1) / chipCols);
+    const spellRows = Math.max(1, Math.ceil(spellsAll.length / spellCols));
+    const needH = TOP + chipRows * (CHIP_H + GAP) + DIV + SECTION
+      + spellRows * (CARD_H + CARD_GAP) + BOTTOM;
+    // PanelFrame 自身还会按 margin 再夹一次（小屏 margin 20），这里用同一档上限
+    const availH = viewH(this) - 40;
+    const panelH = Phaser.Math.Clamp(needH, 300, availH);
 
     const frame = new PanelFrame(this, {
       title: '老雷 · 修行录',
@@ -957,36 +981,41 @@ export class UIScene extends Phaser.Scene {
 
     const hw = frame.halfW;
     const hh = frame.halfH;
-    // 窄屏（手机竖屏）用 2 列 4 行放数值卡，否则 4 列 2 行
-    const narrow = frame.width < 470;
-    const chipCols = narrow ? 2 : 4;
+    const padX = 22;
+    const startX = -hw + padX;
+    const cellW = (frame.width - padX * 2 - GAP * (chipCols - 1)) / chipCols;
 
-    const gap = 8;
-    const chipW = (frame.width - 44 - gap * (chipCols - 1)) / chipCols;
-    const chipH = 44;
-    const chipTop = -hh + 80;
-    const chipRows = Math.ceil(chips.length / chipCols);
-    const startX = -hw + 22;
-
+    // ===== 数值格 =====
+    const chipTop = -hh + TOP;
     const chipsG = this.add.graphics();
-    chips.forEach((c, i) => {
-      const cx = startX + (i % chipCols) * (chipW + gap);
-      const cy = chipTop + Math.floor(i / chipCols) * (chipH + gap);
+    /** 一格底板：投影 + 玻璃底 + 细边 + 左侧类别色条 */
+    const paintCell = (cx: number, cy: number, h: number, color: number): void => {
       chipsG.fillStyle(COLORS.BLACK, 0.5);
-      chipsG.fillRoundedRect(cx, cy + 2, chipW, chipH, 8);
+      chipsG.fillRoundedRect(cx, cy + 2, cellW, h, 8);
       chipsG.fillStyle(COLORS.BG_DARK, 0.8);
-      chipsG.fillRoundedRect(cx, cy, chipW, chipH, 8);
-      chipsG.lineStyle(1, c.color, 0.34);
-      chipsG.strokeRoundedRect(cx, cy, chipW, chipH, 8);
-      // 左侧竖色条：一眼区分属性类别
-      chipsG.fillStyle(c.color, 0.85);
-      chipsG.fillRoundedRect(cx + 1, cy + 9, 2.6, chipH - 18, 1.3);
+      chipsG.fillRoundedRect(cx, cy, cellW, h, 8);
+      chipsG.lineStyle(1, color, 0.34);
+      chipsG.strokeRoundedRect(cx, cy, cellW, h, 8);
+      chipsG.fillStyle(color, 0.85);
+      chipsG.fillRoundedRect(cx + 1, cy + 9, 2.6, h - 18, 1.3);
+    };
+
+    chips.forEach((c, i) => {
+      const cx = startX + (i % chipCols) * (cellW + GAP);
+      const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
+      paintCell(cx, cy, CHIP_H, c.color);
     });
+
+    // 第 12 格：五行相克（金→木→土→水→火，相克 ×2）
+    const guideIdx = chips.length;
+    const gcx = startX + (guideIdx % chipCols) * (cellW + GAP);
+    const gcy = chipTop + Math.floor(guideIdx / chipCols) * (CHIP_H + GAP);
+    paintCell(gcx, gcy, CHIP_H, COLORS.MAGNETIC);
     frame.add(chipsG);
 
     chips.forEach((c, i) => {
-      const cx = startX + (i % chipCols) * (chipW + gap);
-      const cy = chipTop + Math.floor(i / chipCols) * (chipH + gap);
+      const cx = startX + (i % chipCols) * (cellW + GAP);
+      const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
       frame.add(this.add.text(cx + 10, cy + 7, c.label, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '10px',
@@ -1000,35 +1029,72 @@ export class UIScene extends Phaser.Scene {
       }));
     });
 
+    // 五行相克：五个小珠按相克顺序排一行，读一次就记住谁克谁
+    frame.add(this.add.text(gcx + 10, gcy + 7, '五行相克 ×2', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '10px',
+      color: '#9fa8da',
+    }));
+    const ELEM_ROW: { el: Element; ch: string }[] = [
+      { el: 'metal', ch: '金' },
+      { el: 'wood', ch: '木' },
+      { el: 'earth', ch: '土' },
+      { el: 'water', ch: '水' },
+      { el: 'fire', ch: '火' },
+    ];
+    {
+      const R = short ? 6 : 7;
+      const usable = cellW - 22 - R * 2;
+      const step = Math.min(R * 3.4, usable / (ELEM_ROW.length - 1));
+      const orbG = this.add.graphics();
+      ELEM_ROW.forEach(({ el, ch }, i) => {
+        const ox = gcx + 12 + R + i * step;
+        const oy = gcy + (short ? 27 : 30);
+        const col = ELEMENT_COLORS[el] ?? COLORS.TEXT_CYAN;
+        orbG.fillStyle(col, 0.2);
+        orbG.fillCircle(ox, oy, R);
+        orbG.lineStyle(1.4, col, 0.9);
+        orbG.strokeCircle(ox, oy, R);
+        // 相克箭头：两珠之间一道短横，读作「A 克 B」
+        if (i < ELEM_ROW.length - 1) {
+          orbG.lineStyle(1.2, 0xc5cae9, 0.45);
+          orbG.beginPath();
+          orbG.moveTo(ox + R + 2, oy);
+          orbG.lineTo(ox + step - R - 2, oy);
+          orbG.strokePath();
+        }
+        frame.add(this.add.text(ox, oy, ch, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '10px',
+          color: colorToStr(col),
+          fontStyle: 'bold',
+        }).setOrigin(0.5));
+      });
+      frame.add(orbG);
+    }
+
     // ===== 分隔线 =====
-    const divY = chipTop + chipRows * (chipH + gap) + 6;
+    const divY = chipTop + chipRows * (CHIP_H + GAP) + DIV / 2;
     const divG = this.add.graphics();
     divG.lineStyle(1, COLORS.PLAYER, 0.16);
     divG.beginPath();
-    divG.moveTo(-hw + 22, divY);
-    divG.lineTo(hw - 22, divY);
+    divG.moveTo(startX, divY);
+    divG.lineTo(hw - padX, divY);
     divG.strokePath();
     frame.add(divG);
 
-    // ===== 法术 / 法宝列表：整宽多列网格 =====
-    //
-    // 为什么改掉「左法术 / 右法宝」两栏：法术池现在最多 17 个
-    // （五行 5 + 新增 3 + 坊市 6 + 巨门化暗 1），半宽栏 22px 一行只放得下 6 行，
-    // 剩下全靠「…还有 N 项」——等于看不到。
-    // 改成整宽网格后行数 = ceil(条目数 / 列数)：PC 三列、手机两列，
-    // 18 个法术在竖屏也只占 9 行，一屏放得下。
-    const cols = gridCols0;
-    const rowH = rowH0;
-    const colX = -hw + 22;
-    const gridW = frame.width - 44;
-    const cellGap = 8;
-    const cellW = (gridW - cellGap * (cols - 1)) / cols;
-    const nameFont = rowH >= 22 ? 12 : 11;
-    const tailFont = rowH >= 22 ? 11 : 10;
-    const bottomLimit = hh - 34;
+    // ===== 五行法术：两行式卡片 =====
+    let cursor = divY + DIV / 2 + 4;
+    frame.add(this.add.text(startX, cursor, '五行法术', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: colorToStr(COLORS.TEXT_CYAN),
+      fontStyle: 'bold',
+    }));
+    cursor += SECTION;
 
-    let cursor = divY + 10;
-
+    const cardW = (frame.width - padX * 2 - GAP * (spellCols - 1)) / spellCols;
+    const bottomLimit = hh - BOTTOM;
     /** 粗略估宽（CJK 1em / 其余 0.56em）：只用来决定是否截断名称，不必精确 */
     const estWidth = (str: string, fs: number): number => {
       let w = 0;
@@ -1046,74 +1112,19 @@ export class UIScene extends Phaser.Scene {
       return out + '…';
     };
 
-    /**
-     * 一个格子：图标 + 名称 + 右对齐数值，整格可点。
-     *
-     * 数值先量宽再决定名称可用宽度：否则「青木长生诀 Lv.3 + 治疗 38.4」这种长条目
-     * 会把数字顶出格子边缘（在 2 列的窄屏上尤其明显）。
-     */
-    const drawCell = (
-      x: number, y: number, w: number, color: number, glyph: GlyphKind,
-      title: string, sub: string, tail: string, onTap: () => void,
-    ): void => {
-      const hit = this.add.rectangle(x + w / 2, y + rowH / 2, w, rowH - 2, COLORS.WHITE, 0)
-        .setInteractive({ useHandCursor: true });
-      hit.on('pointerover', () => hit.setFillStyle(COLORS.WHITE, 0.07));
-      hit.on('pointerout', () => hit.setFillStyle(COLORS.WHITE, 0));
-      hit.on('pointerdown', onTap);
-      frame.add(hit);
-
-      const icon = this.add.image(x + 8, y + rowH / 2, glyphTexture(this, glyph))
-        .setDisplaySize(14, 14).setTint(color);
-      frame.add(icon);
-
-      const tailW = tail ? Math.min(w * 0.42, estWidth(tail, tailFont) + 6) : 0;
-      if (tail) {
-        frame.add(this.add.text(x + w - 4, y + rowH / 2, tail, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: `${tailFont}px`,
-          color: colorToStr(color),
-        }).setOrigin(1, 0.5));
-      }
-      // 名称优先：先试「名称 + 等级」，放不下就丢掉等级只留名称，最后才用省略号。
-      // （窄屏两列时「青木长生诀 Lv.3 + 治疗 30」会顶出格子，丢掉等级比截断名字更好读；
-      //   等级在详情弹窗里仍然能看到。）
-      const nameMax = w - 22 - tailW - 4;
-      let label = sub ? `${title} ${sub}` : title;
-      if (estWidth(label, nameFont) > nameMax) label = title;
-      frame.add(this.add.text(x + 20, y + rowH / 2, ellipsize(label, nameFont, nameMax), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: `${nameFont}px`,
-        color: '#e8eef5',
-      }).setOrigin(0, 0.5));
-    };
-
-    const addSectionTitle = (text: string, color: number): void => {
-      frame.add(this.add.text(colX, cursor, text, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '13px',
-        color: colorToStr(color),
-        fontStyle: 'bold',
-      }));
-      cursor += 22;
-    };
-
-    // ---- 五行法术 ----
-    addSectionTitle('五行法术', COLORS.TEXT_CYAN);
     if (spellsAll.length === 0) {
-      frame.add(this.add.text(colX + 6, cursor + 2, '（暂无）', {
+      frame.add(this.add.text(startX + 6, cursor + 2, '（暂无）', {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#546e7a',
       }));
-      cursor += rowH;
     } else {
-      // 正常情况全部放得下；只有「横屏小面板 + 18 个法术」这种极端组合才会截断
-      const maxRows = Math.max(1, Math.floor((bottomLimit - cursor - 22 - 8) / rowH) - eqRows0);
-      const visible = Math.min(spellsAll.length, maxRows * cols);
+      // 条目超过一屏时按剩余高度截断（极端的「横屏小面板 + 全法术」组合才会触发）
+      const maxRows = Math.max(1, Math.floor((bottomLimit - cursor + CARD_GAP) / (CARD_H + CARD_GAP)));
+      const visible = Math.min(spellsAll.length, maxRows * spellCols);
+      const cardsG = this.add.graphics();
+
       for (let i = 0; i < visible; i++) {
         const sp = spellsAll[i];
         const stacks = stats.spellStacks[sp.id] ?? 0;
-        // 等级带上限：元素法术上限 4、商店法术上限 8 —— 只写 Lv.N 读不出还能叠几次。
-        // 上限反查 `Upgrade.maxStacks`，不在 UI 里另写一张表。
         const cap = spellStackCap(sp.id);
         const lvLabel = cap > 0 ? `Lv.${stacks}/${cap}` : `Lv.${stacks}`;
         // 与施法共用 getSpellDamage，含法宝的五行/全局法术加成
@@ -1121,56 +1132,75 @@ export class UIScene extends Phaser.Scene {
         const dmgLabel = dmg === null
           // 治疗量会随叠加反复乘 1.1 / 1.3，还要吃法宝的木行加成：走同一函数并格式化
           ? (sp.damageKind === 'heal' ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}` : '护盾')
-          : `${Math.round(dmg)}`;
+          : `伤害 ${Math.round(dmg)}`;
         const ec = ELEMENT_COLORS[sp.element as Element] ?? COLORS.TEXT_CYAN;
-        drawCell(
-          colX + (i % cols) * (cellW + cellGap), cursor + Math.floor(i / cols) * rowH,
-          cellW, ec, toGlyphKind(sp.element),
-          sp.name + (sp.evolved ? ' ★' : ''), lvLabel, dmgLabel,
-          () => {
-            // desc 是池子里的初始文案，叠加后数值早变了：补一行实时的当前值
-            const live = this.spellLiveLine(sp, stats);
-            const lvTitle = cap > 0 ? `等级 Lv.${stacks} / ${cap}` : `等级 Lv.${stacks}`;
-            this.showPanelPopup(frame, sp.name,
-              [`${lvTitle}${sp.evolved ? ' · ★ 已进化' : ''}`, sp.desc, live]
-                .filter(s => s).join('\n'), ec);
-          },
-        );
+        const x = startX + (i % spellCols) * (cardW + GAP);
+        const y = cursor + Math.floor(i / spellCols) * (CARD_H + CARD_GAP);
+
+        cardsG.fillStyle(COLORS.BG_DARK, 0.72);
+        cardsG.fillRoundedRect(x, y, cardW, CARD_H, 8);
+        cardsG.lineStyle(1, ec, 0.26);
+        cardsG.strokeRoundedRect(x, y, cardW, CARD_H, 8);
+
+        const fullName = sp.name + (sp.evolved ? ' ★' : '');
+        if (short) {
+          // 压缩档（横屏）：名称与数值挤在同一行，22 高的卡才排得进 3 行
+          frame.add(this.add.image(x + 10, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
+            .setDisplaySize(11, 11).setTint(ec));
+          // 压缩档里「伤害 23」这四个字太占宽：只留数字，含义交给颜色与详情弹窗
+          const dmgShort = dmg === null
+            ? (sp.damageKind === 'heal' ? `治${fmtNum(getSpellHeal(sp, stats))}` : '盾')
+            : `${Math.round(dmg)}`;
+          const tail = `${lvLabel} · ${dmgShort}`;
+          const tailW = Math.min(cardW * 0.5, estWidth(tail, 10) + 4);
+          frame.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
+            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontSize: '10px',
+            color: colorToStr(ec),
+          }).setOrigin(1, 0.5));
+          frame.add(this.add.text(x + 18, y + CARD_H / 2,
+            ellipsize(fullName, 11, cardW - 24 - tailW), {
+              fontFamily: 'Microsoft YaHei, sans-serif',
+              fontSize: '11px',
+              color: '#e8eef5',
+            }).setOrigin(0, 0.5));
+        } else {
+          frame.add(this.add.image(x + 12, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
+            .setDisplaySize(13, 13).setTint(ec));
+
+          // 名称（第一行）+ 等级 · 数值（第二行）：手机上比单行三段更好读
+          const nameFs = 12;
+          frame.add(this.add.text(x + 24, y + 7, ellipsize(fullName, nameFs, cardW - 32), {
+            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontSize: `${nameFs}px`,
+            color: '#e8eef5',
+          }));
+          frame.add(this.add.text(x + 24, y + 21, `${lvLabel}  ${dmgLabel}`, {
+            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontSize: '10px',
+            color: colorToStr(ec),
+          }));
+        }
+
+        const hit = this.add.rectangle(x + cardW / 2, y + CARD_H / 2, cardW, CARD_H, COLORS.WHITE, 0)
+          .setInteractive({ useHandCursor: true });
+        hit.on('pointerover', () => hit.setFillStyle(COLORS.WHITE, 0.06));
+        hit.on('pointerout', () => hit.setFillStyle(COLORS.WHITE, 0));
+        hit.on('pointerdown', () => {
+          // desc 是池子里的初始文案，叠加后数值早变了：补一行实时的当前值
+          const live = this.spellLiveLine(sp, stats);
+          const lvTitle = cap > 0 ? `等级 Lv.${stacks} / ${cap}` : `等级 Lv.${stacks}`;
+          this.showPanelPopup(frame, sp.name,
+            [`${lvTitle}${sp.evolved ? ' · ★ 已进化' : ''}`, sp.desc, live]
+              .filter(s => s).join('\n'), ec);
+        });
+        frame.add(hit);
       }
-      cursor += Math.ceil(visible / cols) * rowH;
+      frame.add(cardsG);
+
       if (spellsAll.length > visible) {
-        frame.add(this.add.text(colX + 20, cursor + 1, `…还有 ${spellsAll.length - visible} 项`, {
-          fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
-        }));
-        cursor += rowH;
-      }
-    }
-
-    cursor += 8;
-
-    // ---- 已装备法宝 ----
-    addSectionTitle('已装备法宝', COLORS.TEXT_GOLD);
-    if (equippedAll.length === 0) {
-      frame.add(this.add.text(colX + 6, cursor + 2, '（暂无）', {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#546e7a',
-      }));
-    } else {
-      const maxRows = Math.max(1, Math.floor((bottomLimit - cursor) / rowH));
-      const visible = Math.min(equippedAll.length, maxRows * cols);
-      for (let i = 0; i < visible; i++) {
-        const t = equippedAll[i];
-        const gc = GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS];
-        drawCell(
-          colX + (i % cols) * (cellW + cellGap), cursor + Math.floor(i / cols) * rowH,
-          cellW, gc, toGlyphKind(t.element),
-          t.name, '', GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES],
-          () => this.showPanelPopup(frame, t.name,
-            `【${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES]}法宝】\n${t.desc}`, gc),
-        );
-      }
-      if (equippedAll.length > visible) {
-        frame.add(this.add.text(colX + 20, cursor + Math.ceil(visible / cols) * rowH + 1,
-          `…还有 ${equippedAll.length - visible} 项`, {
+        frame.add(this.add.text(startX + 24, cursor + Math.ceil(visible / spellCols) * (CARD_H + CARD_GAP) + 1,
+          `…还有 ${spellsAll.length - visible} 项`, {
             fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
           }));
       }
@@ -1254,6 +1284,13 @@ export class UIScene extends Phaser.Scene {
         : `伤害 ${Math.round(dmg)}`);
     }
     if (sp.damageKind === 'heal') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
+    // 罡气反震：额外那一段 = 已损失生命 × 该系数（含法宝伤害加成），
+    // 与焚血符同理 —— 它随当前血量浮动，面板只能写系数、不能写死数字。
+    if (sp.type === 'counter') {
+      const lostMul = COUNTER_PALM.lostHpRatio
+        * getTreasureSpellBonus(stats.equippedTreasures, 'metal').damageMul;
+      parts.push(`+ 已损生命 ×${fmtNum(lostMul)}`);
+    }
     if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
     // 回旋炎波的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
@@ -1892,19 +1929,12 @@ export class UIScene extends Phaser.Scene {
     this.killsText.setPosition(right - 20, top + 50);
     this.coinText.setPosition(right - 20, top + 74);
 
-    // 右下角四个面板按钮（顺序对应 panelButtons），避开底部横条。
-    // 宽度档位随安全区变化：变窄到需要收缩时整组重建（仅在跨档位时发生）。
-    const layout = this.panelButtonLayout();
-    if (this.panelButtons.length > 0 && this.panelButtonW !== layout.width) {
-      for (const btn of this.panelButtons) btn.destroy();
-      this.panelButtons = [];
-      this.createPanelButtons();
-    }
-    this.panelButtonW = layout.width;
-    this.panelButtons.forEach((btn, i) => btn.setPosition(right - layout.offsets[i], bottom - 54));
-
-    // 右下角五行说明（压在按钮下方的角上）
-    this.elementGuideText.setPosition(right - 12, bottom - 4);
+    // 右下角四个面板入口：2×2 宫格（顺序对应 panelButtons）。
+    // 尺寸固定，resize 只挪位置，不重建 —— 无文字标签就没有「宽度档位」要处理。
+    const slots = this.panelButtonSlots();
+    this.panelButtons.forEach((btn, i) => btn.setPosition(slots[i].x, slots[i].y));
+    // 居中对齐整组宫格（右列单点居中会把文字顶出屏外）
+    this.panelHint?.setPosition((slots[0].x + slots[1].x) / 2, slots[1].y - PANEL_BTN / 2 - 20);
 
     // 右侧正中：磁场转动按钮
     this.magneticBtn.setPosition(right - 55, (top + bottom) / 2);
@@ -1914,25 +1944,51 @@ export class UIScene extends Phaser.Scene {
     this.envoyBar?.setPosition(cx, top + 90);
   }
 
-  /** 创建五行相克说明（右下角小字） */
-  private createElementGuide(): void {
-    const W = viewW(this);
-    const H = viewH(this);
-    // 战场底色在美化-6 从纯黑换成了宣纸，原来那套「浅灰小字 @0.7」的写法
-    // 直接塌成纸面上的一层雾（实际对比不到 1.6:1）。改成暖墨字 + 米色描边：
-    // 墨字保证在纸面上有 8:1，描边保证它偶尔压到阴影/山石上时不糊。
-    const txt = this.add.text(W - 12, H - 12,
-      '金克木 · 木克土 · 土克水 · 水克火 · 火克金\n相克造成 2 倍伤害',
-      {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '11px',
-        color: '#4a4238',
-        align: 'right',
-        lineSpacing: 3,
-        stroke: '#efe8d8',
-        strokeThickness: 2,
-      }).setOrigin(1, 1).setDepth(UI_DEPTH.GUIDE);
-    this.elementGuideText = txt;
+  /**
+   * 面板入口宫格的一次性提示。
+   *
+   * 四个入口改成纯图标后不再自带文字，第一局给 5 秒「图标 = 什么」的对照，
+   * 看过一次就写入 localStorage，之后不再出现 —— 常驻说明才是底边拥挤的根因。
+   */
+  private createPanelHint(): void {
+    const KEY = 'lao_lei_hud_panel_hint_v1';
+    let seen = false;
+    try {
+      seen = localStorage.getItem(KEY) === '1';
+    } catch {
+      seen = true; // 存储不可用（隐私模式）时不打扰玩家
+    }
+    if (seen) return;
+    // 只在**真正播完**之后才落标记：UI 场景在对局启动时可能被重建一次，
+    // 建好就写标记会让第二个实例直接跳过，玩家一次都看不到。
+    const markSeen = (): void => {
+      try { localStorage.setItem(KEY, '1'); } catch { /* 存不下就下次再提示一遍 */ }
+    };
+
+    const txt = this.add.text(0, 0, '统计 · 灵宝 · 法宝 · 属性', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '11px',
+      color: '#ffe9a8',
+      stroke: '#1a1a2e',
+      strokeThickness: 3,
+    }).setOrigin(0.5, 1).setDepth(UI_DEPTH.GUIDE_2).setAlpha(0);
+    this.panelHint = txt;
+    // 自己先落一次位：create 期间 relayout 也在跑，但外部（重建/自测）单独调用时
+    // 没有这一步会让文字留在 (0,0) 被顶栏压住。
+    const slots = this.panelButtonSlots();
+    txt.setPosition((slots[0].x + slots[1].x) / 2, slots[1].y - PANEL_BTN / 2 - 20);
+    this.tweens.add({ targets: txt, alpha: 1, duration: 260, delay: 900 });
+    this.tweens.add({
+      targets: txt,
+      alpha: 0,
+      duration: 700,
+      delay: 5200,
+      onComplete: () => {
+        markSeen();
+        txt.destroy();
+        if (this.panelHint === txt) this.panelHint = undefined;
+      },
+    });
   }
 
   /** 创建天劫倒计时（顶部中央醒目） */

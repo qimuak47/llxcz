@@ -48,6 +48,13 @@ export interface SpellCastContext {
   /** 事件载荷位置：onDamaged 的攻击者 / onKill 的死亡点 */
   origin?: SpellPoint;
   /**
+   * 施法者当前**已损失**的生命（`maxHp - hp`，>0）。
+   *
+   * 只有罡气反震读它：它把「血条空了多少」直接当伤害资源。
+   * 由施法方（`Player.castSpell`）填写，缺省 0 → 退回纯基础伤害。
+   */
+  lostHp?: number;
+  /**
    * 施法者当前是否在移动。
    * 只有「残影寒潭」这类**形态由走位决定**的法术会读它：
    * 移动 → 铺冰面，静止 → 炸霜爆。缺省按「移动」处理（铺冰面），
@@ -414,15 +421,18 @@ export function bounceCountFor(spell: SpellDef, stats: PlayerStats): number {
 }
 
 /**
- * 千机飞刃的飞刃枚数 = 基础枚数 + (叠加层数 − 1)。
+ * 千机飞刃的飞刃枚数 = 基础枚数 + ⌊(叠加层数 − 1) / 2⌋。
  *
  * 与 `bounceCountFor` 同一条规矩：面板（「当前：飞刃 N 枚」）与 `planSpell` 共用。
  * 基础枚数取 `spell.value`（`valueScale: 'fixed'`，叠加不会改它）。
+ *
+ * **每 2 层才 +1 枚**（v0.10.0）：基础 3 枚 → Lv.3 四枚 → Lv.5 五枚 → Lv.7 六枚。
+ * 原来每层 +1、满层 10 枚，配上 1.5 倍伤害就是单卡压过整条金行主线。
  */
 export function volleyCountFor(spell: SpellDef, stats: PlayerStats): number {
   const base = Math.max(1, Math.round(spell.value ?? 3));
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
-  return base + (stacks - 1);
+  return base + Math.floor((stacks - 1) / 2);
 }
 
 /**
@@ -468,6 +478,20 @@ export function planVolleyShots(
 }
 
 /** 按法术类型产出施法计划；伤害 / 治疗 / 间隔全部走 UpgradeSystem 的单一公式 */
+/**
+ * 罡气反震的「已损失生命」那一段伤害。
+ *
+ * 单独抽出来是为了让口径只写一遍：它必须与基础伤害一样吃法宝 / 五行伤害加成，
+ * 否则同一发反震的两个数字会在换了法宝之后开始分叉。
+ *
+ * @param damageMul 法宝伤害倍率（`getSpellDamage` 里乘的是同一个数）
+ * @param lostHp    施法者已损失的生命；缺省视为 0
+ */
+function lostHpDamage(damageMul: number, lostHp: number | undefined): number {
+  const lost = Math.max(0, lostHp ?? 0);
+  return lost * COUNTER_PALM.lostHpRatio * damageMul;
+}
+
 export function planSpell(
   spell: SpellDef,
   stats: PlayerStats,
@@ -650,9 +674,12 @@ export function planSpell(
         angle: Math.atan2(at.y - ctx.y, at.x - ctx.x),
         length: COUNTER_PALM.length,
         width: COUNTER_PALM.width,
-        damage, element,
-        // 定身用 slow.mul = 0（完全停住），与荆棘缠藤同一套判定
-        slow: { mul: 0, duration: spell.value ?? 0.8 },
+        // 主伤害 = 基础伤害（3.0 倍，含暴击）+ 自身已损失生命 × lostHpRatio × 法宝伤害加成。
+        // 两段同口径吃加成，所以「血条越空、反击越痛」；见 SpellConstants.COUNTER_PALM。
+        damage: damage + lostHpDamage(bonus.damageMul, ctx.lostHp),
+        element,
+        // v0.10.0：**去掉定身**。反震的输出改由「已损失生命」承担，
+        // 再带控制会让它同时是伤害与控制，压过同价位其它金行法术。
         // 进化：命中追加「目标当前生命 × 10%」的金行伤害
         counterEvolved: spell.evolved === true,
       });

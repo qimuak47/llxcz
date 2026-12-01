@@ -192,6 +192,13 @@ export interface IconButtonConfig {
   width?: number;
   height?: number;
   depth?: number;
+  /**
+   * 圆形按钮：图标居中、无文字。
+   *
+   * 移动端 HUD 的四个面板入口用它 —— 圆钮只占 46×46，四个收成宫格也不会
+   * 把底边铺满（横排 4 个带字长条要 350 宽，正好压在摇杆上）。
+   */
+  round?: boolean;
   onClick: () => void;
 }
 
@@ -212,9 +219,10 @@ export function createIconButton(
   y: number,
   cfg: IconButtonConfig,
 ): IconButtonHandle {
-  const W = cfg.width ?? 76;
-  const H = cfg.height ?? 30;
-  const r = 8;
+  const round = cfg.round === true;
+  const W = cfg.width ?? (round ? 46 : 76);
+  const H = round ? W : (cfg.height ?? 30);
+  const r = round ? W / 2 : 8;
   const hw = W / 2;
   const hh = H / 2;
   const color = cfg.color ?? COLORS.PLAYER;
@@ -226,6 +234,24 @@ export function createIconButton(
   const texW = W + PAD * 2;
   const texH = H + 8;
   const paint = (g: Phaser.GameObjects.Graphics, hover: boolean): void => {
+    if (round) {
+      // 圆钮：投影 → 玻璃底 → 主题薄染 → 顶部高光弧 → 双环描边
+      g.fillStyle(COLORS.BLACK, 0.38);
+      g.fillCircle(0, 3, hw);
+      g.fillStyle(COLORS.BG_DARK, 0.78);
+      g.fillCircle(0, 0, hw);
+      g.fillStyle(color, hover ? 0.28 : 0.15);
+      g.fillCircle(0, 0, hw);
+      g.fillStyle(COLORS.WHITE, hover ? 0.13 : 0.08);
+      g.fillCircle(0, -hh * 0.34, hw * 0.72);
+      g.fillStyle(COLORS.BG_DARK, hover ? 0.18 : 0.28);
+      g.fillCircle(0, hh * 0.36, hw * 0.8);
+      g.lineStyle(hover ? 2.4 : 1.8, color, hover ? 1 : 0.8);
+      g.strokeCircle(0, 0, hw - 1.2);
+      g.lineStyle(1, color, hover ? 0.55 : 0.32);
+      g.strokeCircle(0, 0, hw - 5.2);
+      return;
+    }
     // 投影
     g.fillStyle(COLORS.BLACK, 0.42);
     g.fillRoundedRect(-hw, -hh + 3, W, H, r);
@@ -257,15 +283,15 @@ export function createIconButton(
   // key 必须带上所有影响外观的参数：宽高 + 主题色 + 悬停态
   const bakePlate = (hover: boolean): string => bakeShapes(
     scene,
-    `ui/iconbtn/${W}x${H}/${color.toString(16)}/${hover ? 1 : 0}`,
+    `ui/iconbtn/${round ? 'r' : 'q'}${W}x${H}/${color.toString(16)}/${hover ? 1 : 0}`,
     texW, texH, hw + PAD, hh + PAD,
     g => paint(g, hover),
   );
   const plate = scene.add.image(-hw - PAD, -hh - PAD, bakePlate(false)).setOrigin(0, 0);
   container.add(plate);
 
-  const icon = scene.add.image(-15, 0, iconTexture(scene, cfg.icon))
-    .setDisplaySize(17, 17)
+  const icon = scene.add.image(round ? 0 : -15, 0, iconTexture(scene, cfg.icon))
+    .setDisplaySize(round ? Math.round(W * 0.5) : 17, round ? Math.round(W * 0.5) : 17)
     .setTint(color);
   container.add(icon);
 
