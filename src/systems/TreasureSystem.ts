@@ -50,6 +50,8 @@ export interface TreasureEffect {
    * 与五行减伤分开：一个管「掉多少」，一个管「难受多久」。
    */
   statusResistance?: number;
+  /** 五行减伤（乘算叠加，与升级卡同一口径） */
+  elementReduction?: number;
   /**
    * 吸血系数（0.1 = 实际伤害的 10% 转化为生命）。
    * 挂在 `DamageStats` 的统一埋点上，所以普攻 / 法术 / 法宝 / 灵宝 / DoT 全都吃。
@@ -211,8 +213,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
-    desc: '土行法术伤害 +66%，范围 +40%，防御 +30',
-    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 30 },
+    desc: '土行法术伤害 +66%，范围 +40%，防御 +40，五行减伤 +15%',
+    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 40, elementReduction: 0.15 },
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
@@ -439,6 +441,8 @@ export interface TreasurePassiveBonus {
   critChance: number;
   /** 状态抗性（加法叠加，0.15 + 0.33 = 0.48） */
   statusResistance: number;
+  /** 五行减伤（加法汇总；落到玩家身上按乘算叠加，见 Player.elementReductionTotal） */
+  elementReduction: number;
   /** 吸血系数（加法叠加；多件吸血法宝相加） */
   lifestealRatio: number;
 }
@@ -450,7 +454,7 @@ export interface TreasurePassiveBonus {
 export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): TreasurePassiveBonus {
   const total: TreasurePassiveBonus = {
     moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
-    statusResistance: 0, critChance: 0, lifestealRatio: 0,
+    statusResistance: 0, critChance: 0, lifestealRatio: 0, elementReduction: 0,
   };
   for (const t of equipped) {
     if (!t) continue;
@@ -464,6 +468,7 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.basicAttackDamageMul) total.basicAttackDamageMul *= e.basicAttackDamageMul;
     if (e.critChance) total.critChance += e.critChance;
     if (e.statusResistance) total.statusResistance += e.statusResistance;
+    if (e.elementReduction) total.elementReduction += e.elementReduction;
     if (e.lifestealRatio) total.lifestealRatio += e.lifestealRatio;
   }
   return total;

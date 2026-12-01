@@ -206,9 +206,9 @@ export const UPGRADE_POOL: Upgrade[] = [
 
   // ===== 肉身强化 =====
   {
-    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +75',
+    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +80',
     rarity: 'common', maxStacks: 8,
-    effect: { maxHpAdd: 75 },
+    effect: { maxHpAdd: 80 },
   },
   {
     id: 'regen1', name: '生生不息', desc: '每秒恢复 8 点生命',
@@ -247,9 +247,9 @@ export const UPGRADE_POOL: Upgrade[] = [
 
   // ===== 史诗新能力 =====
   {
-    id: 'elem_reduction', name: '五行护身', desc: '五行减伤 +30%（乘算叠加）',
+    id: 'elem_reduction', name: '五行护身', desc: '五行减伤 +33%（乘算叠加）',
     rarity: 'epic', maxStacks: 3,
-    effect: { elementReductionAdd: 0.3 },
+    effect: { elementReductionAdd: 0.33 },
   },
   {
     id: 'unlock_shield', name: '磁场护体', desc: '解锁：受伤时生成磁场护盾',

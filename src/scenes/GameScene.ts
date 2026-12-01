@@ -13,6 +13,7 @@ import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
+import { GODHAND_SCYTHE } from '../systems/GodHandTuning';
 import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
@@ -1613,11 +1614,16 @@ export class GameScene extends Phaser.Scene {
         : 1;
       // 0 倍时干脆不进 takeDamage：那条路径会塞无敌帧、发 player-hit、闪屏，
       // 「完全免伤」不该顺手给玩家 0.6 秒无敌和一次受击反击。
+      // 白镰（神之手金行第二波）按「命中瞬间玩家当前生命的比例」结算：
+      // 伤害不能在建弹时算死 —— 0.5 秒里玩家可能吃药、被别的弹打、或掉了半管血。
+      const pureRatio: number | undefined = (p as any).pureHpRatio;
       if (takenMul > 0) {
+        const hitDamage = pureRatio !== undefined ? pl.hp * pureRatio : p.damage;
         // 罡气反震要朝发射者，而不是朝弹体接触点；后者在高速弹下穿中心时会反向。
-        pl.takeDamage(p.damage * takenMul, p.getDamageOrigin(), {
+        pl.takeDamage(hitDamage * takenMul, p.getDamageOrigin(), {
           // 只有金行神使的主 / 副攻击带这个标记，其余弹体走原结算
           ignoreElementReduction: (p as any).ignoreElementReduction === true,
+          pure: pureRatio !== undefined,
         });
       }
       // 火行投射物附加燃烧
@@ -2267,6 +2273,30 @@ export class GameScene extends Phaser.Scene {
         proj.setHitRadius(20);
         this.spellProjectiles.add(proj);
       }
+      // ===== 第二波：飞剑出膛 0.5 秒后，3 把旋转白镰 =====
+      // 时机固定（不是「所有飞剑都飞完」）：第一波是封锁走位，第二波是收割。
+      // 落点这里**不预瞄**，而是在 0.5 秒后重新朝玩家当前位置 —— 玩家靠走位
+      // 躲开第一波后如果停在原地，第二波就是冲着「现在」去的。
+      this.time.delayedCall(GODHAND_SCYTHE.delayMs, () => {
+        const pl = this.player;
+        if (!pl?.active) return;
+        const ang = Phaser.Math.Angle.Between(x, y, pl.x, pl.y);
+        for (let i = -1; i <= 1; i++) {
+          const a = ang + i * GODHAND_SCYTHE.spread;
+          const proj = new SpellProjectile(
+            this, x, y,
+            Math.cos(a) * GODHAND_SCYTHE.speed, Math.sin(a) * GODHAND_SCYTHE.speed,
+            dmg + gemBonus, 'metal', 0, 0,
+          );
+          (proj as any).fromEnemy = true;
+          proj.ownerEnemy = caster ?? null;
+          (proj as any).isScythe = true;
+          // 纯粹伤害：命中时按玩家**当前生命**的 30% 结算，无视防御与减伤
+          (proj as any).pureHpRatio = GODHAND_SCYTHE.hpRatio;
+          proj.setHitRadius(GODHAND_SCYTHE.hitRadius);
+          this.spellProjectiles.add(proj);
+        }
+      });
     });
     // 木：召唤5个绿色精怪追击主角
     // 木：召唤4条木行游龙
@@ -3769,6 +3799,8 @@ export class GameScene extends Phaser.Scene {
     this.stats.critChance = BASE_CRIT_CHANCE + bonus.critChance;
     // 状态抗性：只影响 debuff 时长，夹到 0.9 防止把控制完全免疫
     this.stats.statusResistance = Math.min(0.9, bonus.statusResistance);
+    // 五行减伤（法宝）：幂等重算，乘算细节在 Player.elementReductionTotal
+    this.player.treasureElementReductionBonus = bonus.elementReduction;
     // 吸血：写进伤害统计的单一埋点，普攻 / 法术 / 法宝 / 灵宝 / DoT 自动全吃
     damageStats.lifestealRatio = bonus.lifestealRatio;
   }

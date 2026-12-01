@@ -10,15 +10,27 @@ export const CINEMATIC_MENU_SCENE = 'MenuCinematic';
 
 export type MenuSceneKey = typeof CLASSIC_MENU_SCENE | typeof CINEMATIC_MENU_SCENE;
 
-const STORAGE_KEY = 'lao_lei_menu_scene_v1';
+/**
+ * v2：默认改为电影式后**换 key**，让老存档里「上次用经典」的选择一并失效 ——
+ * 否则改默配对所有老玩家都不生效，他们看到的仍是旧菜单。
+ * 玩家在新版本里主动切回经典仍会持久化。
+ */
+const STORAGE_KEY = 'lao_lei_menu_scene_v2';
 
+/**
+ * 默认（没有存档偏好时）走电影式主菜单 —— v0.9.8 起它是主推样式。
+ *
+ * 只有玩家**主动**切回经典（`setPreferredMenuScene(CLASSIC_MENU_SCENE)`）才记成经典：
+ * 判断的是「存的是不是经典」，而不是「存的是不是电影式」—— 后者会把
+ * 旧版本留下的空 / 脏值继续当经典，等于这次改默配对老存档不生效。
+ */
 export function getPreferredMenuScene(): MenuSceneKey {
   try {
-    return localStorage.getItem(STORAGE_KEY) === CINEMATIC_MENU_SCENE
-      ? CINEMATIC_MENU_SCENE
-      : CLASSIC_MENU_SCENE;
+    return localStorage.getItem(STORAGE_KEY) === CLASSIC_MENU_SCENE
+      ? CLASSIC_MENU_SCENE
+      : CINEMATIC_MENU_SCENE;
   } catch {
-    return CLASSIC_MENU_SCENE;
+    return CINEMATIC_MENU_SCENE;
   }
 }
 

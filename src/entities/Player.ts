@@ -45,6 +45,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public treasureMoveSpeedBonus = 0;
   /** 法宝提供的每秒生命恢复加成 */
   public treasureHpRegenBonus = 0;
+  /** 法宝提供的五行减伤（镇岳神石），与升级卡乘算叠乘，见 elementReductionTotal */
+  public treasureElementReductionBonus = 0;
   /** 法宝提供的普攻雷弹倍率（由 GameScene 在装备变化时写入，初始 1） */
   public treasureBasicAttackDamageMul = 1;
 
@@ -1066,6 +1068,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
        * 与五行抗性不是同一个资源。
        */
       ignoreElementReduction?: boolean;
+      /**
+       * 纯粹伤害（神之手白镰）：跳过衰弱增伤、五行减伤、防御减免，
+       * 只保留无敌帧与护盾吸收。
+       *
+       * 为什么护盾还留着：护盾在本作是一层独立可消耗的「额外血条」，
+       * 而不是减伤系数（它按已过减伤的量被吃掉）。纯粹伤害若连护盾都穿，
+       * 玩家花卡换来的整套防御在镰刀面前全部作废，只剩无敌帧可读。
+       */
+      pure?: boolean;
     },
   ): boolean {
     if (this.invuln > 0) return false;
@@ -1079,15 +1090,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     if (this.shieldActive) return false;
 
-    // 衰弱增伤50%
-    if (!this.magicImmune && DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
-    // 五行减伤（升级 + 坚震甲胄进化的护盾加成，逐项乘算）
+    // 衰弱增伤50%（纯粹伤害不吃增伤，也不吃减伤 —— 它按面值落地）
+    if (!opts?.pure && !this.magicImmune && DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
+    // 五行减伤（升级 + 法宝 + 坚震甲胄进化的护盾加成，逐项乘算）
     const elemCut = this.elementReductionTotal;
-    if (!opts?.ignoreElementReduction && elemCut > 0) amount *= (1 - elemCut);
+    if (!opts?.pure && !opts?.ignoreElementReduction && elemCut > 0) amount *= (1 - elemCut);
     // 防御减免（基础+临时+法宝加成+升级加成 + 坚震甲胄进化的护盾防御）。
     // 必须先于护盾：护盾按「已过防御与五行减伤」的伤害被消耗，
     // 否则高防御/高减伤对护盾完全不生效，护盾的实际价值会低于面板。
-    amount = Math.max(1, amount - this.getDefenseTotal());
+    if (!opts?.pure) amount = Math.max(1, amount - this.getDefenseTotal());
 
     // 火焰护盾（焚血符进化）：先于土行护盾吸收。
     // 它是 10 秒内会烧尽的临时资源，而土行护盾会自己恢复 —— 先烧临时那层，
@@ -1168,7 +1179,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    */
   get elementReductionTotal(): number {
     const shield = this.earthShield > 0 ? this.shieldElementReduction : 0;
-    return 1 - (1 - this.stats.elementReduction) * (1 - shield);
+    // 法宝（镇岳神石）是第三条来源，同样逐项乘算：加到 `stats.elementReduction`
+    // 会在每次 applyTreasurePassiveStats 时重复累加，反而把卡片的层数算乱。
+    return 1 - (1 - this.stats.elementReduction) * (1 - this.treasureElementReductionBonus) * (1 - shield);
   }
 
   /**

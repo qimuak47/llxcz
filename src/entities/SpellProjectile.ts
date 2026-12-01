@@ -38,7 +38,7 @@ export { ICE_NEEDLE_HIT_RADIUS };
 type BoltArtKind =
   | 'sword' | 'spike' | 'earthblade' | 'fan' | 'feather' | 'needle' | 'jade' | 'spear'
   | 'flame' | 'bigice' | 'bubble' | 'enemywater'
-  | 'fireball' | 'pillar' | 'bouncesword' | 'volley';
+  | 'fireball' | 'pillar' | 'bouncesword' | 'volley' | 'scythe';
 
 /**
  * 弹体纹理画布边长（单帧造型）。
@@ -414,6 +414,58 @@ interface BoltArtSpec {
   draw: (g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number, t: number) => void;
 }
 
+/**
+ * 神之手金行「白镰」：旋转的白色新月刃（v0.9.8）。
+ *
+ * 新月是「外弧 + 内弧（圆心沿本地 -x 偏移）」两段点列拼出的多边形，
+ * 旋转靠**逐点算角度**而不是 canvas 变换 —— 与同文件其它多帧造型同一写法，
+ * 不依赖 `translateCanvas/rotateCanvas` 在烘焙管线里的行为。
+ */
+function drawScytheArt(
+  g: Phaser.GameObjects.Graphics, cx: number, cy: number, _color: number, t: number,
+): void {
+  const rot = t * Math.PI * 2;
+  const R = 31;          // 外弧半径
+  const r = 26;          // 内弧半径
+  const off = 10;        // 内弧圆心沿 -x 的偏移：决定新月「厚度」
+  const span = 1.28;     // 半张角（弧度）
+  const seg = 14;
+
+  const pts: Phaser.Types.Math.Vector2Like[] = [];
+  for (let i = 0; i <= seg; i++) {
+    const a = -span + (2 * span * i) / seg + rot;
+    pts.push({ x: cx + Math.cos(a) * R, y: cy + Math.sin(a) * R });
+  }
+  const c2x = cx - Math.cos(rot) * off;
+  const c2y = cy - Math.sin(rot) * off;
+  for (let i = seg; i >= 0; i--) {
+    const a = -span + (2 * span * i) / seg + rot;
+    pts.push({ x: c2x + Math.cos(a) * r, y: c2y + Math.sin(a) * r });
+  }
+
+  // 外层淡光晕：让白刃压得住金色背景
+  g.fillStyle(COLORS.WHITE, 0.12);
+  g.fillCircle(cx, cy, R + 6);
+  // 刃身
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillPoints(pts, true);
+  // 刃口冷蓝高光：沿外弧再描一道，读起来是「金属反光」而不是纯白饼
+  g.lineStyle(2, 0xbbdefb, 0.85);
+  for (let i = 0; i < seg; i++) {
+    const a1 = -span + (2 * span * i) / seg + rot;
+    const a2 = -span + (2 * span * (i + 1)) / seg + rot;
+    g.lineBetween(
+      cx + Math.cos(a1) * R, cy + Math.sin(a1) * R,
+      cx + Math.cos(a2) * R, cy + Math.sin(a2) * R,
+    );
+  }
+  // 刀毂
+  g.fillStyle(COLORS.WHITE, 0.95);
+  g.fillCircle(cx, cy, 4);
+  g.fillStyle(COLORS.TEXT_GOLD, 0.9);
+  g.fillCircle(cx, cy, 2);
+}
+
 const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
   // ---- 单帧（只依赖飞行方向）----
   sword: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSwordArt },
@@ -438,6 +490,8 @@ const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
   bouncesword: { size: 64, frames: BOLT_ANIM_FRAMES, fps: BOLT_ANIM_FRAMES / 0.123, draw: drawBounceSwordArt },
   // 振翅：周期 = 2π / 26 = 0.242 s
   volley: { size: 112, frames: BOLT_ANIM_FRAMES, fps: BOLT_ANIM_FRAMES / 0.242, draw: drawVolleyArt },
+  // 白镰自转：一圈 0.5 s（1300 px/s 下每转约 650 px，读得出「在转」）
+  scythe: { size: 96, frames: 12, fps: 12 / 0.5, draw: drawScytheArt },
 };
 
 /**
@@ -493,6 +547,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    * 放在造型层之前创建，确保渲染在弹体之下。
    */
   private aura: Phaser.GameObjects.Image;
+  /** 白镰的光晕已改成冷白微光（只在首帧改一次，避免每帧 setTint） */
+  private scytheAuraStyled = false;
   /** 光晕是否已按 swordColor 重染过（该字段在构造之后才由外部设置） */
   private auraRecolored = false;
 
@@ -553,6 +609,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public isEarthBlade = false;
   public isWaterFan = false;
   public isBigSword = false;
+  /** 神之手金行第二波的旋转白镰（造型 + 纯粹伤害标记） */
+  public isScythe = false;
   public isWhiteLight = false;
   /** 石柱 */
   public isPillar = false;
@@ -1104,6 +1162,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   private auraScale(): number {
     if (this.isPillar) return 1.7;
     if (this.isBigSword) return 2.4;
+    // 白镰本身是环形亮刃，光晕再大就糊成一团白
+    if (this.isScythe) return 0.9;
     // 双枪的光晕必须收得比普通弹体小得多：它默认半径 30 × 0.85 = 25 px，
     // 两团光叠在一起会把「中间那条 30 px 的安全缝」在视觉上堵死 ——
     // 玩家读到的危险区会比实际判定大一圈，这条技能的规则就被表现骗了。
@@ -1124,6 +1184,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    * 标记字段由 GameScene 在构造之后设置，所以首帧解析一次即可。
    */
   private resolveArtKind(): BoltArtKind {
+    if (this.isScythe) return 'scythe';
     if (this.isJadeBlade) return 'jade';
     if (this.isMetalSpear) return 'spear';
     if (this.isIceNeedle) return 'needle';
@@ -1178,6 +1239,12 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     if (!this.auraRecolored && this.swordColor !== undefined) {
       this.aura.setTint(this.swordColor);
       this.auraRecolored = true;
+    }
+    // 白镰：金行弹体的金色光晕会把新月糊成一枚金饼（截图验证过），
+    // 改成冷白微光，让白色刃身自己承担「显眼」。
+    if (this.isScythe && !this.scytheAuraStyled) {
+      this.aura.setTint(COLORS.WHITE).setAlpha(0.3);
+      this.scytheAuraStyled = true;
     }
     const pulse = 1 + Math.sin(this.flightTime * 11) * 0.08;
     this.aura.setPosition(this.x, this.y);
