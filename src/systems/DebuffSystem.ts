@@ -120,6 +120,14 @@ export const RUST_DEBUFF = {
   slowPerStack: 0.08,
   /** 每层防御 -10%（相对中锈蚀前的基准） */
   defensePerStack: 0.1,
+  /**
+   * 每层每秒生命恢复 -5%（10 层 = 恢复量减半）。
+   *
+   * 与防御那条不同：它不记「中锈蚀前的基准」，而是直接作用在
+   * `Player.effectiveHpRegen` 的**当前值**上 —— 恢复来源（升级 / 法宝 / 卡）
+   * 随时在变，记基准等于把后续加成排除在外。
+   */
+  regenPerStack: 0.05,
   /** 持续时间（秒）；每次叠层刷新 */
   duration: 15,
 } as const;

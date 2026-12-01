@@ -1615,7 +1615,10 @@ export class GameScene extends Phaser.Scene {
       // 「完全免伤」不该顺手给玩家 0.6 秒无敌和一次受击反击。
       if (takenMul > 0) {
         // 罡气反震要朝发射者，而不是朝弹体接触点；后者在高速弹下穿中心时会反向。
-        pl.takeDamage(p.damage * takenMul, p.getDamageOrigin());
+        pl.takeDamage(p.damage * takenMul, p.getDamageOrigin(), {
+          // 只有金行神使的主 / 副攻击带这个标记，其余弹体走原结算
+          ignoreElementReduction: (p as any).ignoreElementReduction === true,
+        });
       }
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
@@ -1875,6 +1878,8 @@ export class GameScene extends Phaser.Scene {
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
           (proj as any).isBigSword = true;
+          // 金行神使主攻击：无视玩家的五行减伤（金 = 破防）
+          (proj as any).ignoreElementReduction = true;
           (proj as any).applyWeaken = true;
           (proj as any).weakenDuration = 5;
           proj.setHitRadius(24);
@@ -1891,6 +1896,8 @@ export class GameScene extends Phaser.Scene {
           proj.fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
           proj.isMetalSpear = true;
+          // 副攻击与主攻击同源同属性：一样无视五行减伤
+          (proj as any).ignoreElementReduction = true;
           proj.setHitRadius(ENVOY_METAL_SPEAR.hitRadius);
           this.spellProjectiles.add(proj);
           break;

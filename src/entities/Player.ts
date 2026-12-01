@@ -590,9 +590,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return dx * dx + dy * dy <= range * range;
   }
 
-  /** 实际每秒生命恢复 = 基础回复 + 法宝加成 */
+  /**
+   * 实际每秒生命恢复 =（基础回复 + 法宝加成）× 锈蚀衰减。
+   *
+   * 锈蚀每层 -5%（`RUST_DEBUFF.regenPerStack`），10 层正好减半。
+   * 衰减是**乘**在总量上的派生值，不额外存状态：层数一变就自动跟着变，
+   * 不会出现「层数清了但恢复量还挂着」这种要手动复位的字段。
+   * 状态栏显示的也是这个值，玩家能直接看到回血变慢。
+   */
   get effectiveHpRegen(): number {
-    return this.stats.hpRegen + this.treasureHpRegenBonus;
+    const base = this.stats.hpRegen + this.treasureHpRegenBonus;
+    const stacks = this.rustStacks ?? 0;
+    if (stacks <= 0) return base;
+    return base * Math.max(0, 1 - RUST_DEBUFF.regenPerStack * stacks);
   }
 
   /** 施放五行法术：分发统一走 SpellRuntime（按 type），场景只负责落地表现 */
@@ -1044,7 +1054,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * `origin` 为攻击者 / 攻击来源的位置，仅供受击响应类法术（罡气反震）取朝向。
    * 拿不到时留空，由 `lastNearest` 兜底。
    */
-  takeDamage(amount: number, origin?: SpellPoint): boolean {
+  takeDamage(
+    amount: number,
+    origin?: SpellPoint,
+    opts?: {
+      /**
+       * 跳过五行减伤（`五行护身` 升级 + 坚震甲胄护盾那两层乘算）。
+       *
+       * 只给金行神使的主 / 副攻击用：金在本作的定位是「破防」，它打的是
+       * 玩家堆减伤这件事本身。防御减免不跳 —— 那是对「护甲」的正面回答，
+       * 与五行抗性不是同一个资源。
+       */
+      ignoreElementReduction?: boolean;
+    },
+  ): boolean {
     if (this.invuln > 0) return false;
     // 磁场护体：触发护盾抵挡一次
     if (this.stats.hasShield && this.shieldCooldown <= 0 && !this.shieldActive) {
@@ -1060,7 +1083,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (!this.magicImmune && DebuffSystem.hasDebuff(this.debuffContainer, 'weaken')) amount *= 1.5;
     // 五行减伤（升级 + 坚震甲胄进化的护盾加成，逐项乘算）
     const elemCut = this.elementReductionTotal;
-    if (elemCut > 0) amount *= (1 - elemCut);
+    if (!opts?.ignoreElementReduction && elemCut > 0) amount *= (1 - elemCut);
     // 防御减免（基础+临时+法宝加成+升级加成 + 坚震甲胄进化的护盾防御）。
     // 必须先于护盾：护盾按「已过防御与五行减伤」的伤害被消耗，
     // 否则高防御/高减伤对护盾完全不生效，护盾的实际价值会低于面板。
