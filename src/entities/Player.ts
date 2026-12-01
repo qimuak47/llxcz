@@ -1085,7 +1085,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.shieldActive = true;
       this.shieldTimer = 1.5;
       this.shieldCooldown = 8;
-      this.invuln = 0.3;
+      // 0.3 → 0.6（v0.9.9）：护盾触发点正是「被贴脸打中」的时刻，
+      // 0.3 秒不够走出包围圈，玩家常常在护盾消失的同一帧再吃一发。
+      this.invuln = 0.6;
       return false;
     }
     if (this.shieldActive) return false;

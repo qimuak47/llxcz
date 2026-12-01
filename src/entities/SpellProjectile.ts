@@ -38,7 +38,7 @@ export { ICE_NEEDLE_HIT_RADIUS };
 type BoltArtKind =
   | 'sword' | 'spike' | 'earthblade' | 'fan' | 'feather' | 'needle' | 'jade' | 'spear'
   | 'flame' | 'bigice' | 'bubble' | 'enemywater'
-  | 'fireball' | 'pillar' | 'bouncesword' | 'volley' | 'scythe';
+  | 'fireball' | 'pillar' | 'bouncesword' | 'volley' | 'scythe' | 'halberd';
 
 /**
  * 弹体纹理画布边长（单帧造型）。
@@ -415,6 +415,64 @@ interface BoltArtSpec {
 }
 
 /**
+ * 神之手金行「方天画戟」（v0.9.9，替换原来的飞剑造型）。
+ *
+ * 造型口径：朝 +x 绘制，长杆贯穿弹体中心（剑类造型只在中心一小段），
+ * 这样 1300~840 px/s 的高速下读起来是「一根枪捅过来」而不是「一枚小图标在飞」。
+ * 主色仍取传入的弹体色（金行 = 金），戟尖与月牙用白色提亮。
+ */
+function drawHalberdArt(
+  g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number,
+): void {
+  const tailX = cx - 30;
+  const tipX = cx + 34;
+  // 长杆：深木色打底 + 浅棕高光，粗一点才撑得住 2.2 倍放大
+  g.lineStyle(6, 0x4e342e, 1);
+  g.lineBetween(tailX, cy, tipX - 14, cy);
+  g.lineStyle(2, 0x8d6e63, 1);
+  g.lineBetween(tailX, cy, tipX - 14, cy);
+  // 戟尖（白刃）
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillTriangle(tipX, cy, tipX - 16, cy - 6, tipX - 16, cy + 6);
+  // 单侧月牙（上侧，朝 +x 张开）：外弧 18 / 内弧 12，比剑格更宽的轮廓
+  const bx = cx + 4;
+  const R = 18;
+  const r = 13;
+  const pts: Phaser.Types.Math.Vector2Like[] = [];
+  const seg = 10;
+  for (let i = 0; i <= seg; i++) {
+    const a = -Math.PI / 2 + (Math.PI / 2) * (i / seg);
+    pts.push({ x: bx + Math.cos(a) * R + 6, y: cy + Math.sin(a) * R });
+  }
+  for (let i = seg; i >= 0; i--) {
+    const a = -Math.PI / 2 + (Math.PI / 2) * (i / seg);
+    pts.push({ x: bx + Math.cos(a) * r + 10, y: cy + Math.sin(a) * r + 3 });
+  }
+  // 月牙本体用白刃色：金底 + 金月牙会糊成一团（截图验证过），
+  // 金色只留在「戟杆包箍」上做点缀。
+  g.fillStyle(COLORS.WHITE, 1);
+  g.fillPoints(pts, true);
+  // 月牙刃口冷白高光
+  for (let i = 0; i < seg; i++) {
+    const a1 = -Math.PI / 2 + (Math.PI / 2) * (i / seg);
+    const a2 = -Math.PI / 2 + (Math.PI / 2) * ((i + 1) / seg);
+    g.lineBetween(bx + Math.cos(a1) * R + 6, cy + Math.sin(a1) * R,
+      bx + Math.cos(a2) * R + 6, cy + Math.sin(a2) * R);
+  }
+  // 红缨（杆首）
+  g.lineStyle(3, 0xc62828, 0.95);
+  for (let i = 0; i < 3; i++) {
+    const dy = (i - 1) * 4;
+    g.lineBetween(cx - 8, cy + dy, cx - 17, cy + dy * 1.8);
+  }
+  // 杆尾配重 + 杆首包箍（金色点缀）
+  g.fillStyle(COLORS.TEXT_GOLD, 1);
+  g.fillCircle(tailX, cy, 3);
+  g.fillStyle(color, 1);
+  g.fillCircle(cx + 2, cy, 3);
+}
+
+/**
  * 神之手金行「白镰」：旋转的白色新月刃（v0.9.8）。
  *
  * 新月是「外弧 + 内弧（圆心沿本地 -x 偏移）」两段点列拼出的多边形，
@@ -469,6 +527,7 @@ function drawScytheArt(
 const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
   // ---- 单帧（只依赖飞行方向）----
   sword: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSwordArt },
+  halberd: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawHalberdArt },
   spike: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSpikeArt },
   earthblade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawEarthBladeArt },
   fan: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawFanArt },
@@ -611,6 +670,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public isBigSword = false;
   /** 神之手金行第二波的旋转白镰（造型 + 纯粹伤害标记） */
   public isScythe = false;
+  /** 神之手金行的方天画戟（造型替换飞剑，伤害口径不变） */
+  public isHalberd = false;
   public isWhiteLight = false;
   /** 石柱 */
   public isPillar = false;
@@ -1164,6 +1225,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     if (this.isBigSword) return 2.4;
     // 白镰本身是环形亮刃，光晕再大就糊成一团白
     if (this.isScythe) return 0.9;
+    if (this.isHalberd) return 0.95;
     // 双枪的光晕必须收得比普通弹体小得多：它默认半径 30 × 0.85 = 25 px，
     // 两团光叠在一起会把「中间那条 30 px 的安全缝」在视觉上堵死 ——
     // 玩家读到的危险区会比实际判定大一圈，这条技能的规则就被表现骗了。
@@ -1185,6 +1247,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    */
   private resolveArtKind(): BoltArtKind {
     if (this.isScythe) return 'scythe';
+    if (this.isHalberd) return 'halberd';
     if (this.isJadeBlade) return 'jade';
     if (this.isMetalSpear) return 'spear';
     if (this.isIceNeedle) return 'needle';
@@ -1206,6 +1269,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /** 造型基准缩放：大剑放大 3 倍，火焰按 flameScale（神使反击是单发大弹） */
   private artBaseScale(): number {
     if (this.isBigSword) return 3;
+    // 方天画戟自带贯穿式长杆，3 倍会变成 288px 的巨物；2.2 倍刚好比普通弹体醒目
+    if (this.isHalberd) return 2.2;
     if (this.isFlame) return this.flameScale;
     return 1;
   }

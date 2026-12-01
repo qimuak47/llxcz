@@ -13,7 +13,7 @@ import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
-import { GODHAND_SCYTHE } from '../systems/GodHandTuning';
+import { GODHAND_SCYTHE, GODHAND_WATER_VORTEX, godHandVortexDps } from '../systems/GodHandTuning';
 import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
 import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
@@ -2267,7 +2267,10 @@ export class GameScene extends Phaser.Scene {
         const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg + gemBonus, 'metal', 0, 0);
         (proj as any).fromEnemy = true;
         proj.ownerEnemy = caster ?? null;
-        (proj as any).isBigSword = true;
+        // v0.9.9：造型从飞剑换成方天画戟。
+        // 不再借用 isBigSword（那是「同一张剑纹理放大 3 倍」的口径，戟按自己的
+        // 2.2 倍烘焙尺度走，见 SpellProjectile.artBaseScale）。
+        (proj as any).isHalberd = true;
         (proj as any).applyHealBlock = true;
         (proj as any).healBlockDuration = 8;  // 禁疗8秒（原10-2）
         proj.setHitRadius(20);
@@ -2349,9 +2352,10 @@ export class GameScene extends Phaser.Scene {
           (proj as any).slowMul = 0.3;
           (proj as any).slowDuration = 2;
           (proj as any).spawnVortexOnHit = true;  // 击中后生成漩涡
-          (proj as any).vortexSize = 250;
-          (proj as any).vortexDps = 100 + this.elapsed * 0.1;  // 100+时间*0.1（基础 50 + 额外 50）
-          (proj as any).vortexDuration = 3;
+          (proj as any).vortexSize = GODHAND_WATER_VORTEX.size;
+          // 150 + 时间 × 0.3（v0.9.9：基础 +50、成长 +0.2）
+          (proj as any).vortexDps = godHandVortexDps(this.elapsed);
+          (proj as any).vortexDuration = GODHAND_WATER_VORTEX.duration;
           proj.setHitRadius(45);  // 碰撞体45（动画不变）
           this.spellProjectiles.add(proj);
           this.time.delayedCall(250, fireIce);

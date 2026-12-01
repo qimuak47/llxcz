@@ -170,9 +170,9 @@ export interface Upgrade {
 export const UPGRADE_POOL: Upgrade[] = [
   // ===== 放电强化 =====
   {
-    id: 'dmg1', name: '雷霆万钧', desc: '基础伤害 +17%',
-    rarity: 'common', maxStacks: 7,
-    effect: { damageMul: 1.17 },
+    id: 'dmg1', name: '雷霆万钧', desc: '基础伤害 +20%',
+    rarity: 'common', maxStacks: 6,
+    effect: { damageMul: 1.20 },
   },
   {
     id: 'spd1', name: '电光石火', desc: '攻击速度 +25%',
@@ -187,7 +187,7 @@ export const UPGRADE_POOL: Upgrade[] = [
   {
     // 雷链：命中后跳到最近的敌人补一发。伤害 = 主弹 60% + 每级固定值
     // （见 systems/PlayerGrowth.ts），本身没有其它升级卡能强化。
-    id: 'unlock_chain', name: '雷链', desc: '解锁：雷弹命中后跳跃至附近敌人（跳跃伤害随境界提升）',
+    id: 'unlock_chain', name: '雷链', desc: '解锁：雷弹命中后连锁跳跃 3 次至附近敌人（跳跃伤害随境界提升）',
     rarity: 'rare', maxStacks: 1,
     effect: { unlock: 'chain' },
   },
@@ -240,9 +240,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     //
     // 单只经验是固定值（见 systems/XpDropTable.ts），倍率只放大「整局经验总量」，
     // 不会随清怪效率二次复利；叠加上限从 5 收到 4，避免 4 张卡把终局等级顶穿。
-    id: 'xp1', name: '悟道通明', desc: '经验获取 +20%',
-    rarity: 'common', maxStacks: 4,
-    effect: { xpMul: 1.20 },
+    id: 'xp1', name: '悟道通明', desc: '经验获取 +30%',
+    rarity: 'common', maxStacks: 3,
+    effect: { xpMul: 1.30 },
   },
 
   // ===== 史诗新能力 =====

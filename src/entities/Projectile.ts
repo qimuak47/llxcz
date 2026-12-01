@@ -6,7 +6,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { bakeArt } from '../utils/artCache';
-import { CHAIN_DAMAGE_RATIO } from '../systems/PlayerGrowth';
+import { CHAIN_DAMAGE_RATIO, CHAIN_JUMPS, CHAIN_JUMP_RANGE } from '../systems/PlayerGrowth';
 import type { DamageSource } from '../systems/DamageStats';
 
 /** 光弹画布边长（弹体半径 10 + 拖尾 14） */
@@ -78,6 +78,8 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
   public chainDamage: number;
   /** 已命中敌人集合（防止穿透时重复命中） */
   private hitSet: Set<Enemy> = new Set();
+  /** 雷链已经跳过的目标（与 hitSet 分开：写进 hitSet 会让穿透计数提前满足、弹体自毁） */
+  private chainVisited: Set<Enemy> = new Set();
   /** 生命周期（秒） */
   private life = 2.0;
   /** 视觉：共享烘焙纹理的 Image（同纹理可合批，替代每个投射物一个 Graphics） */
@@ -126,21 +128,24 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
     if (this.hitSet.has(enemy)) return true;  // 已命中过，返回true阻止重复伤害
     this.hitSet.add(enemy);
 
-    // 雷链：跳跃到附近未命中的敌人
-    if (this.hasChain && this.hitSet.size === 1) {
-      const candidates = allEnemies.filter(e => e !== enemy && e.active && !this.hitSet.has(e));
-      candidates.sort((a, b) => {
-        const da = Phaser.Math.Distance.Between(enemy.x, enemy.y, a.x, a.y);
-        const db = Phaser.Math.Distance.Between(enemy.x, enemy.y, b.x, b.y);
-        return da - db;
-      });
-      if (candidates.length > 0) {
-        const target = candidates[0];
-        const dist = Phaser.Math.Distance.Between(enemy.x, enemy.y, target.x, target.y);
-        if (dist < 200) {
-          this.scene.events.emit('chain-fx', enemy.x, enemy.y, target.x, target.y);
-          this.scene.events.emit('chain-damage', target, this.chainDamage);
+    // 雷链：从首个命中目标起连环跳 CHAIN_JUMPS 次。
+    // 每一跳的起点是**上一跳的目标**，所以 3 跳会拉出一条折线，
+    // 而不是「同一个点散出三条线」——后者读起来像一次 AOE，不像链。
+    if (this.hasChain) {
+      let from: any = enemy;
+      for (let hop = 0; hop < CHAIN_JUMPS; hop++) {
+        let target: any = null;
+        let best = CHAIN_JUMP_RANGE;
+        for (const e of allEnemies) {
+          if (!e || !e.active || e === from || this.hitSet.has(e) || this.chainVisited.has(e)) continue;
+          const d = Phaser.Math.Distance.Between(from.x, from.y, e.x, e.y);
+          if (d < best) { best = d; target = e; }
         }
+        if (!target) break;
+        this.chainVisited.add(target);
+        this.scene.events.emit('chain-fx', from.x, from.y, target.x, target.y);
+        this.scene.events.emit('chain-damage', target, this.chainDamage);
+        from = target;
       }
     }
 

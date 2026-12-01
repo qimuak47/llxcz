@@ -41,7 +41,8 @@
  *   L1 约 4 只、L10 约 138 只、L20 约 476 只、L34 约 1236 只。
  * 前期十几只小怪 + 两名弟子即可到 L3；后期清怪再快，也要上千只才升一级。
  *
- * 校准：7016 击杀、4 张「悟道通明」约 L34，3 张约 L31，无卡约 L26。
+ * 校准：7016 击杀、3 张「悟道通明」约 L34~35，2 张约 L31，无卡约 L26。
+ * （v0.9.9 卡改为 ×1.30 / 上限 3 层，总倍率 ×2.197，略高于旧 4 层 ×2.074。）
  * 单只经验固定值见 systems/XpDropTable.ts，不再随存活时长加价。
  */
 export function xpNeededAtLevel(level: number): number {
@@ -62,6 +63,19 @@ export const PLAYER_LEVEL_REGEN_GROWTH = 1.0;
 export const PLAYER_LEVEL_AURA_GROWTH = 0.08;
 /** 雷链伤害相对主弹的比例（跳跃那一下） */
 export const CHAIN_DAMAGE_RATIO = 0.6;
+
+/**
+ * 雷链跳跃**次数**（v0.9.9：1 → 3）。
+ *
+ * 原来的实现是「只在第一次命中时跳一次」（`hitSet.size === 1` 里取最近的一个），
+ * 所以「雷链」实际只是一次额外的点击，跟名字里的「链」不符。
+ * 现在按跳数推进：每一跳都从**上一跳的目标**身上找最近的未命中敌人，
+ * 于是 3 跳会拉出一条看得见的折线；跳跃距离仍限 200px，避免一条链清掉半屏。
+ */
+export const CHAIN_JUMPS = 3;
+
+/** 单次跳跃的最大距离（px） */
+export const CHAIN_JUMP_RANGE = 200;
 /** 雷链每级增加的固定伤害 */
 export const CHAIN_LEVEL_FLAT_DAMAGE = 2;
 /** 普攻电弧（老雷 → 目标那道闪电）相对主弹的比例 */
