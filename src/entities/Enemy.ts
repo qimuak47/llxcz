@@ -71,11 +71,13 @@ export const ENEMY_DEFS: Record<EnemyKind, EnemyDef> = {
   wolf:   { hp: 51,  speed: 140, damage: 24, radius: 12, color: COLORS.ENEMY_WOLF,   score: 2, element: 'metal' },
   bat:    { hp: 22,  speed: 155, damage: 15, radius: 9,  color: COLORS.ENEMY_BAT,    score: 1, element: 'fire' },
   // 玄水蟹：慢、厚、接触伤害高，甲壳型肉盾（水行妖兽的「墙」）。基础 200 血 + 防 9
-  crab:   { hp: 200, speed: 54,  damage: 32, radius: 16, color: COLORS.ENEMY_CRAB,   score: 3, element: 'water' },
+  // 2026-12-01：200 → 180（−20），和泥沼蟾一起压一档，水行小怪别太拖时间。
+  crab:   { hp: 180, speed: 54,  damage: 32, radius: 16, color: COLORS.ENEMY_CRAB,   score: 3, element: 'water' },
   // 雷羽枭：唯一的远程小怪，保持距离放冷羽，逼玩家主动贴脸
   owl:    { hp: 55,  speed: 112, damage: 17, radius: 12, color: COLORS.ENEMY_OWL,    score: 2, element: 'metal' },
   // 泥沼蟾：蛙跳逼近，死亡喷毒瘴（见 GameScene.onEnemyDeath）
-  toad:   { hp: 113, speed: 76,  damage: 25, radius: 14, color: COLORS.ENEMY_TOAD,   score: 2, element: 'wood' },
+  // 2026-12-01：113 → 93（−20）。
+  toad:   { hp: 93,  speed: 76,  damage: 25, radius: 14, color: COLORS.ENEMY_TOAD,   score: 2, element: 'wood' },
   boss:   { hp: 400, speed: 55, damage: 34, radius: 28, color: COLORS.ENEMY_BOSS,   score: 50, element: 'water' },
 };
 

@@ -30,7 +30,7 @@ import { WOOD_DRAGON_STATS, woodDragonStats, dragonPreviewTexture } from '../ent
 import {
   ENEMY_HP_GROWTH_SECONDS, ENEMY_HP_GROWTH_PER_CYCLE, ENEMY_ATK_STEP_SECONDS, ENEMY_ATK_STEP_MULT,
   SPEED_STEP_SECONDS, SPEED_STEP_ADD, DEFENSE_STEP_SECONDS, DEFENSE_STEP_ADD,
-  BOSS_HP_DOUBLE_SECONDS, ELITE_HP_DOUBLE_SECONDS,
+  BOSS_HP_DOUBLE_SECONDS, ELITE_HP_GROWTH_SECONDS, ELITE_HP_GROWTH_PER_CYCLE,
   TRIBULATION_SCALE_STEP_SECONDS, TRIBULATION_SCALE_STEP, TRIBULATION_EXTRA_HP_STEP, ENVOY_ATK_SCALE_STEP,
   ENVOY_BONUS_HP_STEP_SECONDS, ENVOY_BONUS_HP_PER_STEP, ENVOY_KILL_DEFENSE_BONUS,
   BEAST_DROP_GEMS, BOSS_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS, ANCESTOR_DROP_GEMS,
@@ -164,7 +164,7 @@ export class CodexScene extends Phaser.Scene {
         drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（固定经验，见 XpDropTable）`,
         growth: isBoss
           ? `生命每 ${BOSS_HP_DOUBLE_SECONDS} 秒翻倍；移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}（攻击 / 防御不成长）`
-          : `生命每 ${ENEMY_HP_GROWTH_SECONDS} 秒 +${pct(ENEMY_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+          : `生命每 ${ENEMY_HP_GROWTH_SECONDS} 秒 ×${pct(ENEMY_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
             + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
         details: [
           `种类：${this.getEnemyName(kind)}`,
@@ -188,7 +188,7 @@ export class CodexScene extends Phaser.Scene {
       id: 'disciple', name: '门派弟子', category: 'enemy',
       spawn: `每 ${DISCIPLE_SPAWN_MIN_SECONDS}~${DISCIPLE_SPAWN_MAX_SECONDS} 秒`,
       drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.disciple, MORTAL_FALLBACK_GRADE)}`,
-      growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+      growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
         '种类：门派弟子（精英怪）',
@@ -205,7 +205,7 @@ export class CodexScene extends Phaser.Scene {
       id: 'inner_disciple', name: '内门执事', category: 'enemy',
       spawn: `${INNER_DISCIPLE_UNLOCK_SECONDS} 秒后 · 每击杀 ${INNER_DISCIPLE_KILLS_PER_SPAWN} 名外门弟子`,
       drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.innerDisciple, MORTAL_FALLBACK_GRADE)}`,
-      growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+      growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
         '种类：内门执事（精英怪 · 弟子强化版）',
@@ -222,7 +222,7 @@ export class CodexScene extends Phaser.Scene {
       id: 'ancestor', name: '宗门老祖', category: 'enemy',
       spawn: `每击杀 ${ANCESTOR_KILLS_PER_SPAWN} 名弟子`,
       drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.ancestor)}`,
-      growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
+      growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
         '种类：宗门老祖（复仇 BOSS）',

@@ -9,15 +9,15 @@
  */
 
 // ===== 小妖兽 =====
-/** 生命成长周期（秒） */
-export const ENEMY_HP_GROWTH_SECONDS = 120;
+/** 生命成长周期（秒）—— 与精英统一 180 秒，玩家只要记一个节奏 */
+export const ENEMY_HP_GROWTH_SECONDS = 180;
 /**
- * 每个成长周期增加的生命比例（1.2 = +120%）。
+ * 每个成长周期的**生命倍率**（2.5 = 每 180 秒 ×250%，阶梯复利）。
  *
- * 2026-11-29 从 1.2 提到 **1.3**：初值已统一 ×0.7，需用更陡的成长维持后期怪潮压力。
- * 周期仍是 120 秒。
+ * 2026-12-01：原为「每 120 秒 +130%（连续线性）」，改为「每 180 秒 ×250%（阶梯）」。
+ * 前 180 秒恒定 1×，之后每跨一个 180 秒台阶乘一次 —— 台阶内不来怪变强，跨台阶明显变硬。
  */
-export const ENEMY_HP_GROWTH_PER_CYCLE = 1.3;
+export const ENEMY_HP_GROWTH_PER_CYCLE = 2.5;
 /** 旧名保留（图鉴 / 外部引用仍可能读到它）：与 `ENEMY_HP_GROWTH_SECONDS` 同值 */
 export const ENEMY_HP_DOUBLE_SECONDS = ENEMY_HP_GROWTH_SECONDS;
 /**
@@ -45,9 +45,13 @@ export const SPEED_STEP_ADD = 10;
 /** 统领生命翻倍周期（秒） */
 export const BOSS_HP_DOUBLE_SECONDS = 120;
 
-// ===== 弟子 / 老祖 =====
-/** 弟子 / 老祖生命翻倍周期（秒） */
-export const ELITE_HP_DOUBLE_SECONDS = 100;
+// ===== 弟子 / 执事 / 老祖 =====
+/** 精英生命成长周期（秒）—— 与小怪统一 180 秒 */
+export const ELITE_HP_GROWTH_SECONDS = 180;
+/** 每个周期的生命倍率（3.5 = 每 180 秒 ×350%，阶梯复利） */
+export const ELITE_HP_GROWTH_PER_CYCLE = 3.5;
+/** 旧名保留（图鉴 / 外部引用仍可能读到它）：与 `ELITE_HP_GROWTH_SECONDS` 同值 */
+export const ELITE_HP_DOUBLE_SECONDS = ELITE_HP_GROWTH_SECONDS;
 
 // ===== 天劫 =====
 /** 天劫全属性台阶周期（秒） */
@@ -111,11 +115,13 @@ export const GOD_HAND_DROP_GEMS = 30;
 // ===== 派生函数 =====
 
 /**
- * 小妖兽生命倍率：每 `ENEMY_HP_GROWTH_SECONDS` 秒 +`ENEMY_HP_GROWTH_PER_CYCLE`（连续）。
- * 与统领 / 精英的「每 N 秒翻倍」是同一形状，只是斜率可调，方便单独给怪潮加压。
+ * 小妖兽生命倍率：每 `ENEMY_HP_GROWTH_SECONDS` 秒 **×`ENEMY_HP_GROWTH_PER_CYCLE`**（阶梯）。
+ *
+ * 用复合增长而不是线性：线性在高时长段会被玩家伤害的指数成长彻底甩开，
+ * 走到 15 分钟以后怪再多也是一刀一个；阶梯倍率才能让「第 N 个 180 秒」继续有压力。
  */
 export function enemyHpScale(elapsed: number): number {
-  return 1 + (elapsed / ENEMY_HP_GROWTH_SECONDS) * ENEMY_HP_GROWTH_PER_CYCLE;
+  return Math.pow(ENEMY_HP_GROWTH_PER_CYCLE, Math.floor(elapsed / ENEMY_HP_GROWTH_SECONDS));
 }
 
 /** 小妖 / 弟子 / 老祖攻击倍率：每 ENEMY_ATK_STEP_SECONDS 秒 ×1.3（阶梯） */
@@ -138,9 +144,9 @@ export function bossHpScale(elapsed: number): number {
   return 1 + elapsed / BOSS_HP_DOUBLE_SECONDS;
 }
 
-/** 弟子 / 老祖生命倍率：每 100 秒 +100%（连续） */
+/** 弟子 / 执事 / 老祖生命倍率：每 180 秒 ×350%（阶梯复利，与小怪同节奏、更陡） */
 export function eliteHpScale(elapsed: number): number {
-  return 1 + elapsed / ELITE_HP_DOUBLE_SECONDS;
+  return Math.pow(ELITE_HP_GROWTH_PER_CYCLE, Math.floor(elapsed / ELITE_HP_GROWTH_SECONDS));
 }
 
 /** 天劫时间倍率：每 50 秒全属性 +20%（阶梯） */

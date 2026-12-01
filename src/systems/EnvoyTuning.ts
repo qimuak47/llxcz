@@ -55,7 +55,9 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     attackType: 'talisman', attackInterval: 0.45,
   },
   water: {
-    element: 'water', name: '玄冰霜神', hp: 1300, damage: 50, speed: 65, radius: 30,
+    // 生命 1300 → 1000、防御 25 → 17（2026-12-01）：霰弹压低单发之后它仍然是「最磨人」的一位，
+    // 血量与减伤一起收，才让它落在和火 / 土同一条击杀时长线上。
+    element: 'water', name: '玄冰霜神', hp: 1000, damage: 50, speed: 65, radius: 30,
     // 伤害 65 → 50、间隔 1.44 → 1.6（2026-12-01）：水行是霰弹多弹丸，单发数字看着不高，
     // 实际一轮贴脸能糊掉半管血；压低单发 + 放宽节奏，给玩家一次拉开的窗口。
     attackType: 'shotgun', attackInterval: 1.6,
@@ -70,11 +72,11 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
   },
 };
 
-/** 五行神使初始防御（金10 / 木15 / 水25 / 火15 / 土30） */
+/** 五行神使初始防御（金10 / 木15 / 水17 / 火15 / 土30） */
 export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
   metal: 10,
   wood: 15,
-  water: 25,
+  water: 17,
   fire: 15,
   earth: 30,
 };

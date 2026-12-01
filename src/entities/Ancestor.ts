@@ -20,7 +20,9 @@ const ANCESTOR_RADIUS = 22;
 
 /** 宗门老祖基础属性（图鉴与局内共用；成长在 GameScene.spawnAncestor 按 EnemyStats 结算） */
 export const ANCESTOR_STATS = {
-  hp: 1000,
+  // 2026-12-01：1000 → 700（−300）。老祖同时吃 eliteHpScale 的阶梯成长，
+  // 初值不压下来，第二个老祖就是一座打不动的墙。
+  hp: 700,
   // 2026-12-01：90 → 75 → 60。老祖还会乘 enemyAtkScale 成长，90 起步在第二个老祖
   // （约 8 分钟）就已经能两下带走同血量的玩家；75 实测仍偏硬，再 −15 到 60。
   damage: 60,

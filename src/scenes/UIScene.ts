@@ -1138,6 +1138,10 @@ export class UIScene extends Phaser.Scene {
       const maxRows = Math.max(1, Math.floor((bottomLimit - cursor + CARD_GAP) / (CARD_H + CARD_GAP)));
       const visible = Math.min(spellsAll.length, maxRows * spellCols);
       const cardsG = this.add.graphics();
+      // **必须先入容器再画**：Graphics 是即时绘制的，层级由它在容器里的位置决定。
+      // 原实现把 `frame.add(cardsG)` 放在循环之后，整块卡底就盖在了所有文字上面 ——
+      // 0.8 不透明度的深底一压，卡片文字自然全线发闷，改颜色、提亮度都治不好。
+      frame.add(cardsG);
 
       for (let i = 0; i < visible; i++) {
         const sp = spellsAll[i];
@@ -1154,13 +1158,17 @@ export class UIScene extends Phaser.Scene {
         const x = startX + (i % spellCols) * (cardW + GAP);
         const y = cursor + Math.floor(i / spellCols) * (CARD_H + CARD_GAP);
 
-        cardsG.fillStyle(COLORS.BG_DARK, 0.72);
+        // 与上方数值格同一套配方：投影 + 玻璃底 + 细边 + 左侧元素色条。
+        // 两段用同一配方，面板上下才不会一半亮一半糊；元素色只做「锚点」（色条 + 图标），
+        // 不给整块卡底染色 —— 染色会压低文字与底的对比，正是之前看着暗的原因。
+        cardsG.fillStyle(COLORS.BLACK, 0.5);
+        cardsG.fillRoundedRect(x, y + 2, cardW, CARD_H, 8);
+        cardsG.fillStyle(COLORS.BG_DARK, 0.8);
         cardsG.fillRoundedRect(x, y, cardW, CARD_H, 8);
-        // 元素色薄层：让每张卡自带五行氛围，同时压低与底色的对比差（纯深底 + 彩字最显暗）
-        cardsG.fillStyle(ec, 0.09);
-        cardsG.fillRoundedRect(x, y, cardW, CARD_H, 8);
-        cardsG.lineStyle(1, ec, 0.55);
+        cardsG.lineStyle(1, ec, 0.34);
         cardsG.strokeRoundedRect(x, y, cardW, CARD_H, 8);
+        cardsG.fillStyle(ec, 0.85);
+        cardsG.fillRoundedRect(x + 1, y + 7, 2.6, CARD_H - 14, 1.3);
 
         const fullName = sp.name + (sp.evolved ? ' ★' : '');
         if (short) {
@@ -1176,7 +1184,7 @@ export class UIScene extends Phaser.Scene {
           frame.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
-            color: brightenHex(ec),
+            color: brightenHex(ec, 0.55),
           }).setOrigin(1, 0.5));
           frame.add(this.add.text(x + 18, y + CARD_H / 2,
             ellipsize(fullName, 11, cardW - 24 - tailW), {
@@ -1188,17 +1196,26 @@ export class UIScene extends Phaser.Scene {
           frame.add(this.add.image(x + 12, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
             .setDisplaySize(13, 13).setTint(ec));
 
-          // 名称（第一行）+ 等级 · 数值（第二行）：手机上比单行三段更好读
-          const nameFs = 12;
-          frame.add(this.add.text(x + 24, y + 7, ellipsize(fullName, nameFs, cardW - 32), {
+          // 三要素分三级视觉重量，和上方数值格同一套读法：
+          //   名称 11px 亮白独占一行（不再被等级挤掉）+ 等级 10px 灰（挂件）+ 数值 12px 粗亮色（主信息）
+          // 4 列窄卡时若把等级塞进第一行右侧，5 字法术名会被截成「青木…」，所以等级下移到第二行行首。
+          frame.add(this.add.text(x + 24, y + 5, ellipsize(fullName, 11, cardW - 32), {
             fontFamily: 'Microsoft YaHei, sans-serif',
-            fontSize: `${nameFs}px`,
+            fontSize: '11px',
             color: '#e8eef5',
           }));
-          frame.add(this.add.text(x + 24, y + 21, `${lvLabel}  ${dmgLabel}`, {
+          const lvW = estWidth(lvLabel, 10);
+          frame.add(this.add.text(x + 24, y + 19, lvLabel, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
-            color: brightenHex(ec),
+            color: '#8fa6b8',
+          }));
+          const dmgFs = estWidth(dmgLabel, 12) + lvW + 30 > cardW ? 11 : 12;
+          frame.add(this.add.text(x + 24 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
+            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontSize: `${dmgFs}px`,
+            color: brightenHex(ec, 0.5),
+            fontStyle: 'bold',
           }));
         }
 
@@ -1216,7 +1233,6 @@ export class UIScene extends Phaser.Scene {
         });
         frame.add(hit);
       }
-      frame.add(cardsG);
 
       if (spellsAll.length > visible) {
         frame.add(this.add.text(startX + 24, cursor + Math.ceil(visible / spellCols) * (CARD_H + CARD_GAP) + 1,
