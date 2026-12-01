@@ -108,9 +108,15 @@ export async function openGame(opts = {}) {
   await page.addInitScript(initProbe);
   await page.goto(opts.url ?? DEFAULT_URL, { waitUntil: 'load' });
   await page.waitForFunction(() => window.PhaserGame?.scene?.keys?.Menu, { polling: 100, timeout: 30000 });
-  await page.evaluate(() => window.PhaserGame.scene.start('Game'));
+  // 不能在 evaluate 里直接 `scene.start('Game')`：从页面外部同步启动场景会
+  // 落在 Phaser 的 step 之外，`create()` 里的烘焙与场景插件重入后 evaluate 永不返回
+  // （实测挂死 >110 s，看起来像"启动崩溃"）。排队到下一个宏任务、再等 player 就绪。
+  await page.evaluate(() => { setTimeout(() => window.PhaserGame.scene.start('Game'), 0); });
   await page.waitForFunction(
-    () => window.PhaserGame.scene.keys.Game?.scene?.isActive?.(),
+    () => {
+      const g = window.PhaserGame.scene.keys.Game;
+      return !!g?.player && g.scene.isActive();
+    },
     { polling: 100, timeout: opts.timeout ?? 30000 },
   );
   // 停掉随机刷怪：断言与截图都不该被怪潮打乱（需要怪时在断言里自己 spawn）

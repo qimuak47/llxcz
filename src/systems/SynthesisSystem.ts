@@ -68,7 +68,8 @@ export function checkSynthesizable(allTreasures: Treasure[]): Recipe[] {
   for (const recipe of RECIPES) {
     let canSynth = true;
     for (const mat of recipe.materials) {
-      const count = allTreasures.filter(t => t.id === mat.id).length;
+      // 凡品不能当任何配方的材料（它们没有升阶件，也不该被当成垫料）
+      const count = allTreasures.filter(t => t.id === mat.id && t.grade !== 'mortal').length;
       if (count < mat.count) {
         canSynth = false;
         break;
@@ -104,7 +105,7 @@ export function executeSynthesis(
     for (const slot of allSlots) {
       if (remaining <= 0) break;
       if (toRemove.some(r => r.source === slot.source && r.index === slot.index)) continue;
-      if (slot.treasure.id === mat.id) {
+      if (slot.treasure.id === mat.id && slot.treasure.grade !== 'mortal') {
         toRemove.push({ source: slot.source, index: slot.index });
         remaining--;
       }

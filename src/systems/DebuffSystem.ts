@@ -3,28 +3,37 @@
  * 遵循开闭原则：通过组合方式扩展实体 debuff
  *
  * 支持的 debuff：
- * - 撕裂：每移动20距离受到1.5点无视防御的伤害，最多叠 10 层（每层独立计时与位移累计）
+ * - 撕裂：每移动20距离受到「玩家每秒生命恢复 × 6%」无视防御的伤害，
+ *   最多叠 10 层（每层独立计时与位移累计）
  * - 眩晕：无法进行任何行动（攻击/法术/移动）
  */
 
 /** Debuff 类型 */
 export type DebuffType = 'tear' | 'stun' | 'weaken' | 'grievous';
 
-/** 撕裂伤害系数：每移动 20 距离造成的无视防御伤害（单层） */
-const TEAR_DAMAGE_PER_20PX = 1.5;
+/**
+ * 撕裂伤害系数：每移动 20 距离，按玩家**当前每秒生命恢复**的 6% 结算（单层）。
+ *
+ * 为什么改成跟随回复而不是固定值：
+ * 固定 15 点在开局是致命的（玩家每秒回复只有个位数），到后期又毫无存在感
+ * （回血几千、血量上万）。挂到「每秒回复」上，它自动跟着玩家的续航成长，
+ * 始终是「逼你停步」而不是「一刀砍死」或「挠痒」。
+ */
+const TEAR_REGEN_RATIO = 0.06;
 
 /**
  * 撕裂（作用于玩家）：可叠加的距离触发伤害。
  *
  * 每一层是**独立实例**（各自的剩余时间与已累计位移），所以 3 层就是
- * 「每移动 20 距离吃 4.5 点」。层数上限 5；
+ * 「每移动 20 距离吃 3 份伤害」。层数上限 10；
  * 满层时不再新增，改为**刷新剩余时间最短的那一层** ——
  * 否则高频低时长的撕裂会把层数顶满却全部只剩 1 秒，
- * 玩家看到 5 层却几乎吃不到伤害。
+ * 玩家看到满层却几乎吃不到伤害。
  */
 export const TEAR_DEBUFF = {
   maxStacks: 10,
-  damagePer20px: TEAR_DAMAGE_PER_20PX,
+  /** 每 20 距离的伤害 = 玩家每秒生命恢复 × 该系数（单层） */
+  regenRatio: TEAR_REGEN_RATIO,
 } as const;
 
 /**
@@ -196,8 +205,18 @@ export class DebuffSystem {
     return d.debuffs.some(db => db.type === 'grievous');
   }
 
-  /** 更新 debuff（返回撕裂造成的伤害） */
-  static updateDebuffs(d: IDebuffable, dt: number, currentX: number, currentY: number): { tearDamage: number } {
+  /**
+   * 更新 debuff（返回撕裂造成的伤害）。
+   *
+   * @param tearDamagePer20px 单层撕裂「每移动 20 距离」的伤害。
+   *   由持有者按**当前**每秒生命恢复算出（`effectiveHpRegen × TEAR_DEBUFF.regenRatio`），
+   *   每帧现取 —— 回血被锈蚀 / 装备变化时，撕裂的伤害也跟着变，
+   *   不会出现「面板回血掉了，撕裂还在按旧值扣」。
+   */
+  static updateDebuffs(
+    d: IDebuffable, dt: number, currentX: number, currentY: number,
+    tearDamagePer20px = 0,
+  ): { tearDamage: number } {
     let tearDamage = 0;
     for (let i = d.debuffs.length - 1; i >= 0; i--) {
       const db = d.debuffs[i];
@@ -213,10 +232,10 @@ export class DebuffSystem {
           const dy = currentY - db.lastY;
           const dist = Math.sqrt(dx * dx + dy * dy);
           db.accDist = (db.accDist ?? 0) + dist;
-          // 每 20 距离结算一次撕裂伤害
+          // 每 20 距离结算一次撕裂伤害（单层份数由调用方按回复算出）
           while (db.accDist >= 20) {
             db.accDist -= 20;
-            tearDamage += TEAR_DAMAGE_PER_20PX;
+            tearDamage += tearDamagePer20px;
           }
         }
         db.lastX = currentX;

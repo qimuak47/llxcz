@@ -31,7 +31,7 @@ import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
@@ -253,6 +253,7 @@ const CUSTOM_SCENE_EVENTS = [
   'godhand-fire', 'godhand-rock-launch',
   'spell-effects',
   'earth-shield-reflect', 'fire-shield-absorb',
+  'void-shield-absorb', 'void-shield-broken',
   'player-hit', 'player-dead',
   /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
   'player-hp-cost',
@@ -425,6 +426,10 @@ export class GameScene extends Phaser.Scene {
   private lastLevelUpFxAt = -1e9;
   /** 上一次已应用的法宝生命上限加成（差值法记账，避免重复叠加） */
   private lastTreasureMaxHpBonus = 0;
+  /** 上一次已应用的法宝基础伤害加成（差值法记账，避免重复叠加） */
+  private lastTreasureDamageBonus = 0;
+  /** 忘川护盾的刷新倒计时（秒） */
+  private voidShieldRefreshTimer = VOID_SHIELD_REFRESH;
   /** HUD 推送节流计时 */
   private uiEmitTimer = 0;
   /** 上一次推送的离散状态指纹 */
@@ -638,6 +643,7 @@ export class GameScene extends Phaser.Scene {
       getStats: () => this.stats,
       getCameraCenter: () => this.getCameraCenter(),
       dropTreasure: (x, y, grade, element) => this.dropTreasure(x, y, grade, element as never),
+      onMortalTreasureKill: () => this.onMortalTreasureKill(),
       spawnAncestor: () => this.spawnAncestor(),
       spawnInnerDisciple: () => this.spawnInnerDisciple(),
       endTribulation: () => this.endTribulation(),
@@ -816,7 +822,7 @@ export class GameScene extends Phaser.Scene {
     // 启动 UI 场景（HUD 覆盖层）
     this.scene.launch('UI');
 
-    // 天意馈赠：开局先让人品法宝三选一，选完再播入场提示。
+    // 天意馈赠：开局先让**凡品**法宝三选一，选完再播入场提示。
     // 顺序不能反 —— 先播「群山之中，妖兽来袭」再弹面板，两条信息会打架。
     // 延迟 120ms 再弹：UIScene 的首帧数据（天劫倒计时等）要这一帧才同步过来，
     // 一上来就 physics.pause() 会把顶栏定格成空框。
@@ -824,7 +830,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 天意馈赠 —— 开局从人品法宝里三选一作为初始法宝。
+   * 天意馈赠 —— 开局从**凡品**法宝里三选一作为初始法宝。
    *
    * 走 `pauseForOverlay()`（只 `physics.pause()`，tween/update 照常）：
    * 与境界三选一、坊市同一套暂停口径，玩家不会在选卡时被妖兽贴脸。
@@ -947,6 +953,11 @@ export class GameScene extends Phaser.Scene {
     this.healFloatPending = 0;
     this.healFloatAt = 0;
     this.shopTipCooldown = 0;
+    // 法宝差值记账必须一起归零：stats 已重置为初始值，若留着上一局的加成，
+    // 第一帧 applyTreasurePassiveStats 会算出一个负的 diff 反向扣血 / 扣伤害。
+    this.lastTreasureMaxHpBonus = 0;
+    this.lastTreasureDamageBonus = 0;
+    this.voidShieldRefreshTimer = VOID_SHIELD_REFRESH;
     // 清理残留游龙（含上一局水行神使召唤的蛟龙）
     for (const d of this.woodDragons) d.destroy();
     this.woodDragons.length = 0;
@@ -2416,7 +2427,16 @@ export class GameScene extends Phaser.Scene {
           `-${Math.round(amount)}`, COLORS.DANGER,
           { size: 15, life: 0.7, vy: -58 },
         );
+        // 凡品「守拙·归墟」：每次真实受伤 1% 碎裂。
+        // 只认「真掉血」，护盾全吸收不掷 —— 否则站进敌群一秒能被判定上百次。
+        this.rollMortalShatter('shatterOnHitChance', '护体崩解');
       }
+    });
+
+    // 凡品「渡厄·忘川」：护盾被打空 → 法宝碎裂。
+    // 判定在 Player.takeDamage 内（护盾值归零的那一帧），这里只负责清槽与重算。
+    this.events.on('void-shield-broken', () => {
+      this.shatterMortalTreasure('m3', '护盾破碎');
     });
 
     // 法术自损（焚血符）：单独一条事件，不复用 player-hit
@@ -3799,6 +3819,25 @@ export class GameScene extends Phaser.Scene {
     }
     // 生命恢复加成
     this.player.treasureHpRegenBonus = bonus.hpRegen;
+    // 基础伤害加成（凡品·诛邪·烬世 +10）：与生命上限同一套差值法 ——
+    // 直接加会在每帧重算时无限叠加，而 stats.damage 又是升级卡乘算的基数，
+    // 记错一次会让整局伤害漂移。
+    const oldDmgBonus = this.lastTreasureDamageBonus;
+    if (bonus.damage !== oldDmgBonus) {
+      this.stats.damage += bonus.damage - oldDmgBonus;
+      this.lastTreasureDamageBonus = bonus.damage;
+    }
+    // 忘川护盾：上限 = 已装备件数 × 单件值（200）。碎了 / 熔了都会在下一帧同步下来，
+    // 不会留下「法宝没了、护盾还挂着」。
+    let voidCap = 0;
+    for (const t of this.stats.equippedTreasures) {
+      if (t?.effect.voidShield) voidCap += t.effect.voidShield;
+    }
+    const prevVoidCap = this.player.voidShieldCap;
+    this.player.setVoidShieldMax(voidCap);
+    // 刚装备上时立刻给满：否则开局选到忘川要空等最多 15 秒才有第一层护盾，
+    // 「装备了却没反应」比数值弱更劝退。
+    if (prevVoidCap === 0 && voidCap > 0) this.player.refreshVoidShield();
     // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
     this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
     // 暴击率：基础 5% + 法宝加成（加法），幂等重算
@@ -3809,6 +3848,60 @@ export class GameScene extends Phaser.Scene {
     this.player.treasureElementReductionBonus = bonus.elementReduction;
     // 吸血：写进伤害统计的单一埋点，普攻 / 法术 / 法宝 / 灵宝 / DoT 自动全吃
     damageStats.lifestealRatio = bonus.lifestealRatio;
+  }
+
+  /**
+   * 凡品碎裂判定总入口。
+   *
+   * 只扫**已装备**栏位：凡品的加成（伤害 / 生命上限 / 护盾）都只在装备时生效，
+   * 放背包里不会挨打也不会击杀，自然不该碎。
+   * 命中一件就返回 —— 同一击杀不该把两件凡品一起震碎。
+   */
+  private rollMortalShatter(
+    field: 'shatterOnKillChance' | 'shatterOnHitChance', reason: string,
+  ): void {
+    for (const t of this.stats.equippedTreasures) {
+      if (!t) continue;
+      const chance = t.effect[field] ?? 0;
+      if (chance > 0 && Math.random() < chance) {
+        this.shatterMortalTreasure(t.id, reason);
+        return;
+      }
+    }
+  }
+
+  /** 击杀回调（由 DeathRewardSystem.addKill 转发，覆盖所有伤害来源的击杀） */
+  private onMortalTreasureKill(): void {
+    this.rollMortalShatter('shatterOnKillChance', '杀孽过重');
+  }
+
+  /**
+   * 碎裂一件凡品：从装备栏移除、重算被动、播一次明确的碎裂反馈。
+   *
+   * 必须走 `applyTreasurePassiveStats()`：伤害 +10 / 生命上限 +120 都是差值法落地的，
+   * 不重算会把加成留在 stats 上，法宝没了却还在加成 —— 那比不碎更糟。
+   */
+  private shatterMortalTreasure(id: string, reason: string): void {
+    const slot = this.stats.equippedTreasures.findIndex(t => t?.id === id);
+    if (slot < 0) return;
+    const t = this.stats.equippedTreasures[slot]!;
+    this.stats.equippedTreasures[slot] = null;
+    this.applyTreasurePassiveStats();
+
+    // 碎裂反馈：碎片外飞 + 红字，位置取玩家（法宝在身上碎，不在掉落点）
+    const x = this.player.x;
+    const y = this.player.y;
+    for (let i = 0; i < 14; i++) {
+      const a = (Math.PI * 2 * i) / 14 + Math.random() * 0.4;
+      const dist = 30 + Math.random() * 26;
+      this.fx.emitHitParticle(
+        x, y, (Math.cos(a) * dist) / 0.5, (Math.sin(a) * dist) / 0.5,
+        COLORS.TEXT_DIM, 0.55, 1 + Math.random() * 0.8,
+      );
+    }
+    this.cameras.main.shake(150, 0.006);
+    this.emitFloatText(x, y - 58, `【${t.name}】碎裂 · ${reason}`, COLORS.DANGER,
+      { size: 15, life: 1.4, vy: -30 });
   }
 
   /**
@@ -5138,6 +5231,13 @@ export class GameScene extends Phaser.Scene {
 
     // 法宝移速/防御属性应用（每帧更新）
     this.applyTreasurePassiveStats();
+
+    // 忘川护盾：每 15 秒回满一次（上限为 0 时不做任何事）
+    this.voidShieldRefreshTimer -= dt;
+    if (this.voidShieldRefreshTimer <= 0) {
+      this.voidShieldRefreshTimer = VOID_SHIELD_REFRESH;
+      this.player.refreshVoidShield();
+    }
 
     // 先天灵宝更新（复用本帧已算好的最近目标与目标列表，不再重复扫描）
     this.updateSpiritTreasures(dt, this.frameNearest, this.spiritTargetBuf);

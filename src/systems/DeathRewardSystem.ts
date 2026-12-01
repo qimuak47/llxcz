@@ -15,7 +15,7 @@ import { Ancestor } from '../entities/Ancestor';
 import { Player } from '../entities/Player';
 import { XPGem } from '../entities/XPGem';
 import { PlayerStats, rollUpgrades, applyUpgrade } from './UpgradeSystem';
-import { TreasureGrade, rollTreasureGrade, TREASURE_DROP } from './TreasureSystem';
+import { TreasureGrade, rollTreasureGrade, TREASURE_DROP, MORTAL_FALLBACK_GRADE } from './TreasureSystem';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from './ElementSystem';
 import {
   BOSS_DROP_GEMS, BEAST_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS,
@@ -77,6 +77,8 @@ export interface DeathRewardHost {
   getStats(): PlayerStats;
   getCameraCenter(): { cx: number; cy: number; w: number; h: number };
   dropTreasure(x: number, y: number, grade: TreasureGrade, element?: unknown): void;
+  /** 一次击杀已结算：凡品「诛邪·烬世」在这里掷碎裂（装备栏侧，见 GameScene） */
+  onMortalTreasureKill(): void;
   spawnAncestor(): void;
   spawnInnerDisciple(): void;
   endTribulation(): void;
@@ -242,9 +244,11 @@ export class DeathRewardSystem {
       const gem = new XPGem(this.h.scene, d.x + ox, d.y + oy, xpPerGem(isInner ? 'inner' : 'disciple'));
       this.h.gems.add(gem);
     }
-    // 掉落法宝：弟子 30% 人品 / 5% 地品，执事 45% / 5%，其余空手（见 TREASURE_DROP）
+    // 掉落法宝：弟子 40% 人品 / 5% 地品、执事 45% / 5%（见 TREASURE_DROP）；
+    // 掷空时兜底一件**凡品**——「空手」在这个阶段只会让开局更枯燥，
+    // 而凡品会碎、不能合成，给一件既补手感又不会堆出滚雪球。
     const discipleDrop = rollTreasureGrade(isInner ? TREASURE_DROP.innerDisciple : TREASURE_DROP.disciple);
-    if (discipleDrop) this.h.dropTreasure(d.x, d.y, discipleDrop);
+    this.h.dropTreasure(d.x, d.y, discipleDrop ?? MORTAL_FALLBACK_GRADE);
     this.h.cameras.main.shake(isInner ? 200 : 120, isInner ? 0.009 : 0.006);
     d.destroy();
 
@@ -377,6 +381,9 @@ export class DeathRewardSystem {
     this.h.kills++;
     this.h.coin++;
     this.healOnKill();
+    // 凡品「诛邪·烬世」的碎裂判定挂在「击杀」上：这里是一次击杀的唯一收口
+    // （普攻 / 法术 / 法宝 / 灵宝 / DoT 的击杀都会经过 addKill）。
+    this.h.onMortalTreasureKill();
   }
 
   /**

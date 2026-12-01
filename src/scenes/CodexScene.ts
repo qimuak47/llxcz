@@ -13,7 +13,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { returnToPreferredMenu } from '../systems/MenuPreference';
 import { ELEMENT_NAMES, ELEMENT_COLORS, OVERCOMES, Element } from '../systems/ElementSystem';
-import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade, TREASURE_DROP, treasureDropText } from '../systems/TreasureSystem';
+import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade, TREASURE_DROP, treasureDropText, MORTAL_FALLBACK_GRADE } from '../systems/TreasureSystem';
 import { ENEMY_DEFS, ENEMY_DEFENSE, EnemyKind, enemyPreviewTexture } from '../entities/Enemy';
 import { disciplePreviewTexture, DISCIPLE_STATS, INNER_DISCIPLE_STATS } from '../entities/Disciple';
 import { ancestorPreviewTexture, ANCESTOR_STATS } from '../entities/Ancestor';
@@ -187,7 +187,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'disciple', name: '门派弟子', category: 'enemy',
       spawn: `每 ${DISCIPLE_SPAWN_MIN_SECONDS}~${DISCIPLE_SPAWN_MAX_SECONDS} 秒`,
-      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.disciple)}`,
+      drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.disciple, MORTAL_FALLBACK_GRADE)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -204,7 +204,7 @@ export class CodexScene extends Phaser.Scene {
     this.entries.push({
       id: 'inner_disciple', name: '内门执事', category: 'enemy',
       spawn: `${INNER_DISCIPLE_UNLOCK_SECONDS} 秒后 · 每击杀 ${INNER_DISCIPLE_KILLS_PER_SPAWN} 名外门弟子`,
-      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.innerDisciple)}`,
+      drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.innerDisciple, MORTAL_FALLBACK_GRADE)}`,
       growth: `生命每 ${ELITE_HP_DOUBLE_SECONDS} 秒翻倍；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
@@ -245,9 +245,7 @@ export class CodexScene extends Phaser.Scene {
           `残血狂暴：半血伤害 ×${ENVOY_METAL_BERSERK.halfHpMul}、攻击间隔 ×${ENVOY_METAL_BERSERK.halfHpIntervalMul}；`
           + `${pct(ENVOY_METAL_BERSERK.lowHpRatio)} 血伤害 ×${ENVOY_METAL_BERSERK.lowHpMul}、`
           + `攻击间隔 ×${ENVOY_METAL_BERSERK.lowHpIntervalMul}`,
-          `并排双枪：两次飞剑的正中间射出两把平行长枪`
-          + `（伤害 ×${ENVOY_METAL_SPEAR.damageMul}、${ENVOY_METAL_SPEAR.speed} px/s），`
-          + '中间缝隙刚好容身 —— 站定不动不会中，往两侧走位反而会被刮到',
+          `并排双枪：飞剑攻击的间隔会射出两把平行长枪`,
         );
       }
       if (el === 'wood') {
@@ -277,7 +275,7 @@ export class CodexScene extends Phaser.Scene {
           `泰山压顶：每 ${ENVOY_EARTH_CRUSH.interval} 秒锁定方向直线冲撞`
           + `（${ENVOY_EARTH_CRUSH.duration} 秒 · ${ENVOY_EARTH_CRUSH.speed} px/s），`
           + `撞到造成 ${pct(ENVOY_EARTH_CRUSH.damageHpRatio)} 自身最大生命伤害并眩晕 ${ENVOY_EARTH_CRUSH.stunDuration} 秒，`
-          + '冲撞直接撞穿路径上的厚土壁垒（土墙挡不住）',
+          + '冲撞无视路径上的厚土壁垒',
         );
       }
       this.entries.push({

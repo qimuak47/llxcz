@@ -123,6 +123,21 @@ interface UIData {
   debuffs?: { name: string; time: number }[];
 }
 
+/**
+ * 元素色提亮（向白插值 t）。
+ *
+ * 五行原色是给**填充块 / 粒子 / 描边**用的饱和色，直接拿去画 10px 小字，
+ * 压在 BG_DARK(0.72) 上亮度不够 —— 土行 #a1887f 相对亮度仅 0.28，实测几乎糊进底里。
+ * 只提亮不换色相，五行辨识还在。
+ */
+function brightenHex(color: number, t = 0.42): string {
+  const r = (color >> 16) & 0xff;
+  const g = (color >> 8) & 0xff;
+  const b = color & 0xff;
+  const mix = (v: number): string => Math.round(v + (255 - v) * t).toString(16).padStart(2, '0');
+  return `#${mix(r)}${mix(g)}${mix(b)}`;
+}
+
 export class UIScene extends Phaser.Scene {
   /** 尺寸变化处理（保存引用以便 shutdown 时移除监听器） */
   private onScaleResize = (gameSize: Phaser.Structs.Size): void => {
@@ -901,9 +916,11 @@ export class UIScene extends Phaser.Scene {
     const maxHp = Math.ceil(stats.maxHp);
     const shield = player ? Math.round(player.earthShield ?? 0) : 0;
     const fireShield = player ? Math.round(player.fireShield ?? 0) : 0;
+    const voidShield = player ? Math.round(player.voidShield ?? 0) : 0;
     const shieldParts: string[] = [];
     if (shield > 0) shieldParts.push(`土+${shield}`);
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
+    if (voidShield > 0) shieldParts.push(`渡+${voidShield}`);
     const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
     const statusResist = Math.round((stats.statusResistance ?? 0) * 100);
     /**
@@ -1139,7 +1156,10 @@ export class UIScene extends Phaser.Scene {
 
         cardsG.fillStyle(COLORS.BG_DARK, 0.72);
         cardsG.fillRoundedRect(x, y, cardW, CARD_H, 8);
-        cardsG.lineStyle(1, ec, 0.26);
+        // 元素色薄层：让每张卡自带五行氛围，同时压低与底色的对比差（纯深底 + 彩字最显暗）
+        cardsG.fillStyle(ec, 0.09);
+        cardsG.fillRoundedRect(x, y, cardW, CARD_H, 8);
+        cardsG.lineStyle(1, ec, 0.55);
         cardsG.strokeRoundedRect(x, y, cardW, CARD_H, 8);
 
         const fullName = sp.name + (sp.evolved ? ' ★' : '');
@@ -1156,7 +1176,7 @@ export class UIScene extends Phaser.Scene {
           frame.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
-            color: colorToStr(ec),
+            color: brightenHex(ec),
           }).setOrigin(1, 0.5));
           frame.add(this.add.text(x + 18, y + CARD_H / 2,
             ellipsize(fullName, 11, cardW - 24 - tailW), {
@@ -1178,7 +1198,7 @@ export class UIScene extends Phaser.Scene {
           frame.add(this.add.text(x + 24, y + 21, `${lvLabel}  ${dmgLabel}`, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
-            color: colorToStr(ec),
+            color: brightenHex(ec),
           }));
         }
 

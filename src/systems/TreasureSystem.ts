@@ -1,5 +1,6 @@
 /**
- * 法宝系统 - 天地人三品级
+ * 法宝系统 - 凡 / 人 / 地 / 天四品级
+ * 凡品：开局天意馈赠 · 弟子/执事掉落兜底；不可合成、会碎裂、熔铸只值 2 业值
  * 人品：门派弟子掉落
  * 地品：宗门老祖掉落
  * 天品：神之手掉落
@@ -7,8 +8,7 @@
  */
 import { Element } from './ElementSystem';
 
-import { COLORS } from '../utils/colors';
-export type TreasureGrade = 'human' | 'earth' | 'heaven';
+export type TreasureGrade = 'mortal' | 'human' | 'earth' | 'heaven';
 
 export interface TreasureEffect {
   /** 法术伤害加成（乘数） */
@@ -68,6 +68,18 @@ export interface TreasureEffect {
    * 用于「由 3 件 X 合成」的进阶件：它在图鉴里要有条目，但不该把天品掉落池稀释掉。
    */
   synthesizeOnly?: boolean;
+  /**
+   * 凡品专属：每次**击杀**触发一次 `chance` 概率的碎裂判定（0.01 = 1%）。
+   * 只对已装备的凡品生效 —— 放在背包里挨不着击杀。
+   */
+  shatterOnKillChance?: number;
+  /**
+   * 凡品专属：每次**实际受到伤害**触发一次 `chance` 概率的碎裂判定。
+   * 「实际受伤」以 `player-hit` 且伤害 ≥ 1 为准，护盾全吸收不算。
+   */
+  shatterOnHitChance?: number;
+  /** 凡品专属：装备后提供的临时护盾值（可被消耗、按 `VOID_SHIELD_REFRESH` 回满） */
+  voidShield?: number;
 }
 
 export interface Treasure {
@@ -90,8 +102,35 @@ export interface Treasure {
  */
 export const GREEN_TIME_FIXED_SPEED = 400;
 
+/**
+ * 凡品「渡厄·忘川」的护盾回满间隔（秒）。
+ *
+ * 冷却与数值都放在数据层：GameScene 只负责按秒推进计时，
+ * 图鉴文案与卡面说明读同一份，避免「文案写 15 秒、代码 12 秒」。
+ */
+export const VOID_SHIELD_REFRESH = 15;
+
 /** 法宝池 */
 export const TREASURE_POOL: Treasure[] = [
+  // ===== 凡品法宝（开局馈赠 / 弟子执事掉落兜底）=====
+  // 凡品不可合成、会碎裂、熔铸只值 2 业值：它们只在「还没有 build」的阶段有用，
+  // 用来把开局的空白期填上，而不是又一条能滚雪球的成长线。
+  {
+    id: 'm1', name: '诛邪·烬世', grade: 'mortal', element: 'none',
+    desc: '基础伤害 +10；每次击杀有 0.6% 几率碎裂',
+    effect: { damageAdd: 10, shatterOnKillChance: 0.006 },
+  },
+  {
+    id: 'm2', name: '守拙·归墟', grade: 'mortal', element: 'none',
+    desc: '生命上限 +120；每次受伤有 0.8% 几率碎裂',
+    effect: { maxHpAdd: 120, shatterOnHitChance: 0.008 },
+  },
+  {
+    id: 'm3', name: '渡厄·忘川', grade: 'mortal', element: 'none',
+    desc: `获得 200 点临时护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
+    effect: { voidShield: 200 },
+  },
+
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
   {
     id: 'h1', name: '青木符', grade: 'human', element: 'wood',
@@ -264,16 +303,17 @@ export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): 
 }
 
 /**
- * 天意馈赠：开局三选一的人品法宝候选。
+ * 天意馈赠：开局三选一的**凡品**法宝候选。
  *
- * 不重复、不含 `synthesizeOnly`（合成专用件本来就不该被白送），
- * 且天然跳过「已装备」—— 开局装备栏是空的，这里不需要额外过滤。
+ * 凡品目前正好 3 件，所以「三选一」= 三件全都摆出来、必选其一：
+ * 这是开局唯一的初始法宝，作用是把「还没有任何 build」的前两分钟垫起来。
  *
- * 抽不满时回退到整池随机（人品法宝目前 9 件，正常不会触发）。
+ * 不重复、不含 `synthesizeOnly`（合成专用件本来就不该被白送）。
+ * 抽不满时回退到整池随机（正常不会触发）。
  */
 export function rollInitialTreasureChoices(count = 3): Treasure[] {
-  const pool = TREASURE_POOL.filter(t => t.grade === 'human' && !t.effect.synthesizeOnly);
-  const source = pool.length >= count ? pool : TREASURE_POOL.filter(t => t.grade === 'human');
+  const pool = TREASURE_POOL.filter(t => t.grade === 'mortal' && !t.effect.synthesizeOnly);
+  const source = pool.length >= count ? pool : TREASURE_POOL.filter(t => t.grade === 'mortal');
   const picked: Treasure[] = [];
   const remain = [...source];
   while (picked.length < count && remain.length > 0) {
@@ -283,24 +323,49 @@ export function rollInitialTreasureChoices(count = 3): Treasure[] {
   return picked;
 }
 
+/** 凡品判定：凡是「不可合成 / 会碎裂 / 熔铸只值 2」的规则都以它为准 */
+export function isMortalTreasure(t: Treasure): boolean {
+  return t.grade === 'mortal';
+}
+
 /** 法宝品级名称 */
 export const GRADE_NAMES: Record<TreasureGrade, string> = {
-  // ⚠ 值里**已经带「品」**（人品 / 地品 / 天品），拼文案时直接接「法宝」，
+  // ⚠ 值里**已经带「品」**（凡品 / 人品 / 地品 / 天品），拼文案时直接接「法宝」，
   // 不要再写 `${GRADE_NAMES[g]}品法宝` —— 那就是「人品品法宝」。
+  mortal: '凡品',
   human: '人品',
   earth: '地品',
   heaven: '天品',
 };
 
-/** 法宝品级颜色 */
+/**
+ * 法宝品级颜色 —— 四阶一套色（凡 → 人 → 地 → 天）。
+ *
+ * 2026-12-01 重做：旧配色是「凡品钢灰 / 人品狼灰 / 地品青 / 天品金」，
+ * 凡与人都是灰系，在五格装备栏里根本分不出来，玩家只能靠数格子认品阶。
+ * 新配色同时拉开**色相**与**亮度**两条轴，任一条都能单独认出来：
+ *
+ * | 阶 | 色值 | 色相 | 直觉 |
+ * | --- | --- | --- | --- |
+ * | 凡品 | `0x8fa3ad` 冷灰 | 200° 低饱和 | 素、随手可得 |
+ * | 人品 | `0x4db6ac` 青碧 | 174° | 有了点灵气 |
+ * | 地品 | `0x7e57c2` 玄紫 | 262° | 压手、厚重 |
+ * | 天品 | `0xffca28` 琥珀金 | 43° | 最高亮、最扎眼 |
+ *
+ * 避让：不取五行主色（金 `#ffd54f` / 木 `#66bb6a` / 水 `#4fc3f7` / 火橙 / 土赭）——
+ * 人品特意选了偏蓝的 teal 而不是木行的黄绿，地品选了紫而不是水行蓝。
+ * 天品的金与金行同族，但品阶文案永远带「天品法宝」四字，不会读错。
+ */
 export const GRADE_COLORS: Record<TreasureGrade, number> = {
-  human: COLORS.ENEMY_WOLF,    // 灰
-  earth: COLORS.PLAYER,    // 青
-  heaven: COLORS.TEXT_GOLD,   // 金
+  mortal: 0x8fa3ad,
+  human: 0x4db6ac,
+  earth: 0x7e57c2,
+  heaven: 0xffca28,
 };
 
-/** 法宝品级升级路径：人→地→天 */
+/** 法宝品级升级路径：人→地→天；凡品没有升阶（不可合成） */
 export const GRADE_UPGRADE: Record<TreasureGrade, TreasureGrade | null> = {
+  mortal: null,
   human: 'earth',
   earth: 'heaven',
   heaven: null,
@@ -320,14 +385,18 @@ export interface TreasureDropEntry {
  * 改成概率表后，法宝重新变成「需要等的资源」，而不是击杀计时器的附属品。
  *
  * 表里没列到的部分就是**不掉落**；所以只有概率之和 < 1 才会出现空手。
+ *
+ * 注意：弟子与执事的「空手」并不是真的空手 —— `DeathRewardSystem` 会在
+ * 掷空时兜底掉一件**凡品**（见 `MORTAL_FALLBACK_GRADE`）。老祖表已合计 100%，
+ * 不会走到兜底分支。
  */
 export const TREASURE_DROP: Record<'disciple' | 'innerDisciple' | 'ancestor', readonly TreasureDropEntry[]> = {
-  /** 门派弟子：40% 人品 / 5% 地品 / 55% 不掉 */
+  /** 门派弟子：40% 人品 / 5% 地品 / 55% 兜底凡品 */
   disciple: [
     { grade: 'human', chance: 0.40 },
     { grade: 'earth', chance: 0.05 },
   ],
-  /** 内门执事：45% 人品 / 5% 地品 / 50% 不掉 */
+  /** 内门执事：45% 人品 / 5% 地品 / 50% 兜底凡品 */
   innerDisciple: [
     { grade: 'human', chance: 0.45 },
     { grade: 'earth', chance: 0.05 },
@@ -340,9 +409,12 @@ export const TREASURE_DROP: Record<'disciple' | 'innerDisciple' | 'ancestor', re
   ],
 };
 
+/** 弟子 / 执事掷空时兜底掉落的品阶 */
+export const MORTAL_FALLBACK_GRADE: TreasureGrade = 'mortal';
+
 /**
  * 按掉落表掷一次。
- * @returns 掉落的品阶；`null` = 这一只不掉法宝
+ * @returns 掉落的品阶；`null` = 这一只没掉到人 / 地 / 天品（由调用方决定是否兜底凡品）
  */
 export function rollTreasureGrade(table: readonly TreasureDropEntry[]): TreasureGrade | null {
   let r = Math.random();
@@ -353,9 +425,14 @@ export function rollTreasureGrade(table: readonly TreasureDropEntry[]): Treasure
   return null;
 }
 
-/** 图鉴文案：例如「人品法宝 30% · 地品法宝 5%」，由掉落表派生 */
-export function treasureDropText(table: readonly TreasureDropEntry[]): string {
-  return table.map(e => `${GRADE_NAMES[e.grade]}法宝 ${Math.round(e.chance * 100)}%`).join(' · ');
+/**
+ * 图鉴文案：例如「人品法宝 30% · 地品法宝 5%」。
+ * 传入 `fallback` 时追加「其余凡品法宝」，让图鉴和实际掉落一致
+ * （弟子 / 执事掷空会兜底凡品，不写出来玩家会以为真的空手）。
+ */
+export function treasureDropText(table: readonly TreasureDropEntry[], fallback?: TreasureGrade): string {
+  const base = table.map(e => `${GRADE_NAMES[e.grade]}法宝 ${Math.round(e.chance * 100)}%`).join(' · ');
+  return fallback ? `${base} · 其余${GRADE_NAMES[fallback]}法宝` : base;
 }
 
 /** 合成表：3个相同id法宝合成更高品级 */
@@ -364,6 +441,8 @@ export function canSynthesize(treasures: Treasure[]): { index: number; treasure:
   const counts: Record<string, { indices: number[]; treasure: Treasure }> = {};
   for (let i = 0; i < treasures.length; i++) {
     const t = treasures[i];
+    // 凡品不参与任何合成：它没有升阶件，也不该被当成「3 个相同」的垫料
+    if (isMortalTreasure(t)) continue;
     const key = t.id + '_' + t.grade;
     if (!counts[key]) counts[key] = { indices: [], treasure: t };
     counts[key].indices.push(i);

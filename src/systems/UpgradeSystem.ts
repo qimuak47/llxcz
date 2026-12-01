@@ -271,13 +271,15 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   // 木行：加速 + 回血
   {
-    id: 'spell_wood', name: '青木长生诀', desc: '每5秒恢复25生命，移速短暂+30%',
+    id: 'spell_wood', name: '青木长生诀', desc: '每5秒恢复30生命，移速短暂+30%',
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'wood', element: 'wood', name: '青木长生诀',
       trigger: 'auto', interval: 5, type: 'buff',
       damageKind: 'heal',
-      value: 25, duration: 4,
+      // 2026-12-01：25 → 30。5 秒一跳的节奏没变，只是单跳值抬高 ——
+      // 25 在中期跟不上杂兵接触伤害，玩家读到的不是「续航」而是「杯水车薪」。
+      value: 30, duration: 4,
       desc: '每5秒恢复生命，移速短暂+30%',
     } },
   },

@@ -13,7 +13,7 @@ import {
 import { rollCritMultiplier } from '../systems/CritSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
-  DebuffSystem, IDebuffable, RUST_DEBUFF, DebuffType,
+  DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, DebuffType,
   BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
 } from '../systems/DebuffSystem';
 import {
@@ -49,6 +49,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public treasureElementReductionBonus = 0;
   /** 法宝提供的普攻雷弹倍率（由 GameScene 在装备变化时写入，初始 1） */
   public treasureBasicAttackDamageMul = 1;
+  /**
+   * 凡品「渡厄·忘川」的临时护盾（当前值 / 上限）。
+   *
+   * 与土行护盾（按生命上限、破碎后恢复）不同：它是**固定 200 点、
+   * 每 15 秒回满**的一次性资源，且归零就意味着法宝碎裂（由 GameScene 处理）。
+   * 上限由 GameScene 按「已装备的忘川件数」写入 —— 两件就是 400，
+   * 一件碎掉时上限跟着掉，不会凭空留下 200 点护盾。
+   */
+  public voidShield = 0;
+  private voidShieldMax = 0;
 
   // ===== 锈蚀（水行神使散弹附加）=====
   // 这些字段原先全部通过 (this as any) 动态挂载，外部无法类型检查，
@@ -347,7 +357,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 防御更新
     DefenseSystem.updateDefense(this.defense, dt);
     // Debuff 更新
-    const debuffResult = DebuffSystem.updateDebuffs(this.debuffContainer, dt, this.x, this.y);
+    // 撕裂的单层伤害按「当前实际每秒生命恢复 × 6%」现算：
+    // 回血是本作唯一跟着 build 一起成长的续航指标，撕裂挂在它上面，
+    // 开局不会一刀砍死、后期也不会变成挠痒。
+    const tearDamagePer20px = Math.max(0, this.effectiveHpRegen) * TEAR_DEBUFF.regenRatio;
+    const debuffResult = DebuffSystem.updateDebuffs(
+      this.debuffContainer, dt, this.x, this.y, tearDamagePer20px,
+    );
     if (debuffResult.tearDamage > 0 && !this.magicImmune) {
       this.hp -= debuffResult.tearDamage;  // 无视防御
       if (this.hp <= 0) {
@@ -1119,6 +1135,26 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
+    // 凡品「渡厄·忘川」：固定 200 点的临时护盾，每 15 秒回满（回满由场景推进）。
+    // 排在火盾之后、土行护盾之前 —— 它是最廉价的一层（白送、可再刷），
+    // 该先替玩家吃掉伤害；打空即碎，所以「剩多少」是玩家能读到的资源。
+    if (this.voidShield > 0) {
+      const absorbed = Math.min(this.voidShield, amount);
+      this.voidShield -= absorbed;
+      amount -= absorbed;
+      this.scene.events.emit('void-shield-absorb', this.x, this.y, absorbed);
+      if (this.voidShield <= 0.001) {
+        this.voidShield = 0;
+        // 碎裂判定交给场景：法宝槽、被动重算都归它管，玩家这里只报事实
+        this.scene.events.emit('void-shield-broken');
+      }
+      // 全吸收：不掉血，但**仍然算挨了一次打**（受击反击照常）
+      if (amount <= 0.001) {
+        this.respondToHit(0, origin);
+        return true;
+      }
+    }
+
     // 土行护盾（商店法术）：抵消伤害+反弹
     if (this.earthShield > 0) {
       if (amount >= this.earthShield) {
@@ -1173,6 +1209,27 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 进化（坚震甲胄）：护盾存在期间额外防御 / 五行减伤，见 getDefenseTotal 与 elementReductionTotal
     this.shieldDefenseBonus = Math.max(0, defenseBonus);
     this.shieldElementReduction = Math.max(0, Math.min(1, elementReduction));
+  }
+
+  /**
+   * 同步「渡厄·忘川」的护盾上限（由 GameScene 按已装备件数写入）。
+   *
+   * 上限只能通过这里改：直接写 `voidShield` 会让「两件 400 → 一件碎掉」
+   * 之后仍挂着 400 中的剩余值。上限降低时当前值跟着夹取。
+   */
+  setVoidShieldMax(max: number): void {
+    this.voidShieldMax = Math.max(0, max);
+    if (this.voidShield > this.voidShieldMax) this.voidShield = this.voidShieldMax;
+  }
+
+  /** 忘川回到满值（每 15 秒一次；没有装备时上限为 0，不做任何事） */
+  refreshVoidShield(): void {
+    if (this.voidShieldMax > 0) this.voidShield = this.voidShieldMax;
+  }
+
+  /** 当前忘川护盾上限（HUD / 验证脚本读它，不直接碰私有字段） */
+  get voidShieldCap(): number {
+    return this.voidShieldMax;
   }
 
   /**

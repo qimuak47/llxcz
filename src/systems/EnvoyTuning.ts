@@ -44,17 +44,21 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     attackType: 'sword', attackInterval: 2.0,
   },
   wood: {
-    element: 'wood', name: '青木瘟神', hp: 900, damage: 22, speed: 60, radius: 30,
+    element: 'wood', name: '青木瘟神', hp: 600, damage: 22, speed: 60, radius: 30,
     // 伤害演进：50 → 40（配合间隔 0.256→0.33，单发威胁降下来、压力改为「连绵不断」）
     // → 30（2026-11-30，三个早期神使统一 −10）
     // → 22（2026-12-01，再 −8）
     // 间隔 0.33 → 0.45（2026-11-30 二次调整）：0.33 秒一串符箓配上 3% 回春，
     // 木行神使变成「打不动又打不退」的消耗战；放宽到 0.45 让它落下可读的输出窗口。
+    // 生命 900 → 600（2026-12-01，−300）：回春按最大生命百分比走，
+    // 900 血 = 27/秒、600 血 = 18/秒 —— 减血顺带把续航一起削了，不再打不动。
     attackType: 'talisman', attackInterval: 0.45,
   },
   water: {
-    element: 'water', name: '玄冰霜神', hp: 1300, damage: 65, speed: 65, radius: 30,
-    attackType: 'shotgun', attackInterval: 1.44,
+    element: 'water', name: '玄冰霜神', hp: 1300, damage: 50, speed: 65, radius: 30,
+    // 伤害 65 → 50、间隔 1.44 → 1.6（2026-12-01）：水行是霰弹多弹丸，单发数字看着不高，
+    // 实际一轮贴脸能糊掉半管血；压低单发 + 放宽节奏，给玩家一次拉开的窗口。
+    attackType: 'shotgun', attackInterval: 1.6,
   },
   fire: {
     element: 'fire', name: '烈焰焚神', hp: 1600, damage: 60, speed: 75, radius: 30,

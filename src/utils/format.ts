@@ -18,7 +18,9 @@ export const COIN_NAME = '灵钱';
 export function wrapByChars(text: string, charsPerLine: number): string {
   let result = '';
   let count = 0;
-  for (const ch of text) {
+  const chars = [...text];
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
     result += ch;
     if (/[\u4e00-\u9fff]/.test(ch)) {
       count += 1;
@@ -26,6 +28,10 @@ export function wrapByChars(text: string, charsPerLine: number): string {
       count += 0.5;
     }
     if (count >= charsPerLine) {
+      // 不在数字 / 英文词中间断行：「每 15 秒」被拆成「每 1 / 5 秒」读起来像错字。
+      // 允许这一行多放一两个半角字符，等这串连续字符结束再换行。
+      const next = chars[i + 1];
+      if (next && /[0-9A-Za-z.%]/.test(ch) && /[0-9A-Za-z.%]/.test(next)) continue;
       result += '\n';
       count = 0;
     }
