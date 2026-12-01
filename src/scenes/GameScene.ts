@@ -3506,6 +3506,11 @@ export class GameScene extends Phaser.Scene {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '14px',
         color: '#b0bec5',
+        // 描边：描述底色是浅灰，落在浅色地面上会糊成一片（v0.9.6）
+        stroke: '#000',
+        strokeThickness: 3,
+        align: 'center',
+        wordWrap: { width: 520 },
       }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
     this.tweens.add({ targets: [text1, text2, text3], alpha: 1, duration: 400, yoyo: true, hold: 2500, onComplete: () => { text1.destroy(); text2.destroy(); text3.destroy(); } });
   }
