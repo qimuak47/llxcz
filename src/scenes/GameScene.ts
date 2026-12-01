@@ -4032,7 +4032,7 @@ export class GameScene extends Phaser.Scene {
     const debuffs: { name: string; time: number }[] = [];
     if (this.player.healBlockTimer > 0) debuffs.push({ name: '禁疗', time: this.player.healBlockTimer });
     if (this.player.poisonTimer > 0) debuffs.push({ name: '中毒', time: this.player.poisonTimer });
-    // 燃烧可叠 3 层、撕裂可叠 5 层：层数写进名字，时间取最晚到期的一层
+    // 燃烧可叠 3 层、撕裂可叠 10 层：层数写进名字，时间取最晚到期的一层
     if (this.player.burnTimer > 0) {
       const stacks = this.player.burnStackCount;
       debuffs.push({ name: stacks > 1 ? `燃烧×${stacks}` : '燃烧', time: this.player.burnTimer });

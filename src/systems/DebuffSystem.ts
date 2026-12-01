@@ -3,7 +3,7 @@
  * 遵循开闭原则：通过组合方式扩展实体 debuff
  *
  * 支持的 debuff：
- * - 撕裂：每移动20距离受到1.5点无视防御的伤害，最多叠 5 层（每层独立计时与位移累计）
+ * - 撕裂：每移动20距离受到1.5点无视防御的伤害，最多叠 10 层（每层独立计时与位移累计）
  * - 眩晕：无法进行任何行动（攻击/法术/移动）
  */
 
@@ -23,7 +23,7 @@ const TEAR_DAMAGE_PER_20PX = 1.5;
  * 玩家看到 5 层却几乎吃不到伤害。
  */
 export const TEAR_DEBUFF = {
-  maxStacks: 5,
+  maxStacks: 10,
   damagePer20px: TEAR_DAMAGE_PER_20PX,
 } as const;
 
@@ -149,7 +149,7 @@ export class DebuffSystem {
 
   /**
    * 施加 debuff。
-   * - 撕裂：最多 5 层，每层独立；满层时刷新剩余时间最短的一层
+   * - 撕裂：最多 10 层，每层独立；满层时刷新剩余时间最短的一层
    * - 眩晕 / 衰弱 / 重伤：同类取最长持续时间
    */
   static applyDebuff(d: IDebuffable, type: DebuffType, duration: number): void {

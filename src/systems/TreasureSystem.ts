@@ -152,8 +152,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e3', name: '九转火丹', grade: 'earth', element: 'fire',
-    desc: '火行法术伤害 +33%，范围 +13%，暴击率 +10%',
-    effect: { elementBonus: { fire: { damageMul: 1.33, rangeMul: 1.13 } }, critChance: 0.10 },
+    desc: '火行法术伤害 +33%，范围 +13%，暴击率 +15%',
+    effect: { elementBonus: { fire: { damageMul: 1.33, rangeMul: 1.13 } }, critChance: 0.15 },
   },
   {
     id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
@@ -201,8 +201,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't3', name: '焚天火莲', grade: 'heaven', element: 'fire',
-    desc: '火行法术伤害 +75%，范围 +30%，频率 +13%，暴击率 +25%',
-    effect: { elementBonus: { fire: { damageMul: 1.75, rangeMul: 1.3, speedMul: 1.13 } }, critChance: 0.25 },
+    desc: '火行法术伤害 +75%，范围 +30%，频率 +13%，暴击率 +40%',
+    effect: { elementBonus: { fire: { damageMul: 1.75, rangeMul: 1.3, speedMul: 1.13 } }, critChance: 0.40 },
   },
   {
     id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
@@ -227,8 +227,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成28倍伤害。所有法术伤害+25%，生命上限+200，每秒生命恢复+15，防御+12，移速+40，暴击率+12%',
-    effect: { special: 'sword_circle', specialValue: 28, specialCooldown: 6, spellDamageMul: 1.25, maxHpAdd: 200, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40, critChance: 0.12 },
+    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成28倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+40，状态抗性+18%，暴击率+20%',
+    effect: { special: 'sword_circle', specialValue: 28, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40, statusResistance: 0.18, critChance: 0.20 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',

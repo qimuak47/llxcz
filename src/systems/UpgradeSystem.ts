@@ -192,9 +192,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlock: 'chain' },
   },
   {
-    id: 'def1', name: '铜筋铁骨', desc: '防御 +4',
+    id: 'def1', name: '铜筋铁骨', desc: '防御 +5',
     rarity: 'common', maxStacks: 8,
-    effect: { defenseAdd: 4 },
+    effect: { defenseAdd: 5 },
   },
 
   // ===== 磁场领域 =====
@@ -642,7 +642,7 @@ export function createInitialStats(): PlayerStats {
     pickupRange: 312,     // 240 → 312（2026-11-30 初始吸附半径 +30%；更早 140→240）
     xpMul: 1.0,
     critChance: BASE_CRIT_CHANCE,
-    hpRegen: 3.0,         // 2.0 → 3.0（基础回血上调）
+    hpRegen: 5.0,         // 3.0 → 5.0（基础回血上调：前期站桩容错）
     projectileCount: 1,
     pierce: 0,
     hasChain: false,
