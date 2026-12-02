@@ -406,7 +406,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   /** 防御属性 */
   public defense: IDefensible = DefenseSystem.createDefense();
 
-  /** 末法魔化（受到的所有伤害减少90%） */
+  /** 末法魔化（受到的所有伤害减少92%） */
   public magicDesolation = false;
 
   /** 受伤
@@ -422,7 +422,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
   ): boolean {
     if (this.isDead) return true;
-    // 末法魔化减伤88%（按百分比结算的特效除外）；护盾反弹连这一层一起无视
+    // 末法魔化减伤92%（按百分比结算的特效除外）；护盾反弹连这一层一起无视
     if (this.magicDesolation && !pierceDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 防御减免（进化飞刃直接跳过这一步）
     if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);

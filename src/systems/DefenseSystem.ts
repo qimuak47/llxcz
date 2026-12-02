@@ -9,12 +9,12 @@
 /**
  * 末法魔化：伤害通过率。
  *
- * 减伤 88% ⇒ `amount * 0.12`（旧值 `0.05` = 减伤 95%，v0.7.7 下调）。
+ * 减伤 92% ⇒ `amount * 0.08`（更早是 `0.05` 即 95%、`0.12` 即 88%）。
  * 六类主线实体（`Enemy` / `Disciple` / `Ancestor` / `Envoy` / `GodHand` / `WoodDragon`）
  * 都在 `takeDamage` 里用它，抽到此处保证改一处生效、不会两边不一致。
  * 按最大生命百分比结算的法宝特效走 `pierceDesolation`，跳过这一步。
  */
-export const DESOLATION_DAMAGE_MUL = 0.12;
+export const DESOLATION_DAMAGE_MUL = 0.08;
 
 /**
  * 单次伤害的可选项。由**攻击方**带来（不是目标的属性），

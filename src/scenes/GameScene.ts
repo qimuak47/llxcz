@@ -2192,7 +2192,7 @@ export class GameScene extends Phaser.Scene {
       // 显式设置 —— 反弹由 Player.takeDamage 触发，可能发生在某段带标签的调用栈里。
       const prevTag = damageStats.setTag('other', 'shield_reflect', '护盾反弹');
       // 无视所有减伤：反弹读作「把吃进去的那一份原样还回去」。
-      // 不减伤的话，一发 0.4 倍生命的反弹打妖兽只剩 5%（末端 ×0.12 末法魔化再扣防御），
+      // 不减伤的话，一发 0.4 倍生命的反弹打妖兽只剩 5%（末端 ×0.08 末法魔化再扣防御），
       // 玩家会看到「反弹数字很大、实际掉血很少」。
       const opts = { ignoreAllReduction: true };
       // 坚震甲胄：每次反弹额外附加一次「玩家当前防御值」的土行伤害。

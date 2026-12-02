@@ -9,7 +9,7 @@ import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
 import { COUNTER_PALM } from '../systems/SpellConstants';
-import { SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
+import { SPIRIT_TREASURE_POOL, MELT_VALUES } from '../systems/SpiritTreasureSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
@@ -50,6 +50,23 @@ const HP_GLOW_PAD = 8;
  * 否则背包多一件就会把详情块顶出面板。
  */
 const TREASURE_DETAIL_H = 92;
+/**
+ * 矮屏（390 高的横屏手机）专用的详情块高度。
+ *
+ * 面板高度上限由 PanelFrame 自己再夹一次（`H - 40` = 350），
+ * 92 高的详情块 + 一行 68 的装备格 + 背包格在那条线上放不下，
+ * 表现是背包格顶穿详情块（改动前就存在）。矮屏把详情块压到 60，
+ * 描述降到两行 —— 熔铸按钮仍在里面，功能不减。
+ */
+const TREASURE_DETAIL_H_SHORT = 60;
+/**
+ * 法宝详情块右侧给「熔铸」按钮让出的宽度（含左侧留白）。
+ *
+ * 熔铸按钮不单独占一行：面板高度是逐格反算出来的，
+ * 在 390 高的横屏上再塞一行会把背包格顶到熔铸条上（实测直接重叠）。
+ * 所以按钮钉在详情块右侧一列，描述折行宽度同步减掉这一列。
+ */
+const TREASURE_MELT_COL_W = 84;
 
 /**
  * 竖屏断点：小于此宽度改为两行布局。
@@ -876,6 +893,10 @@ export class UIScene extends Phaser.Scene {
    * 常驻渲染一块详情（名称 / 品级 / 五行 / 描述），不依赖鼠标。
    */
   private treasureDetailShown: any = null;
+  /** 熔铸成功的一次性反馈文案（下一次点栏位即清空），避免为一次提示拉起 toast 系统 */
+  private treasureMeltMsg: string | null = null;
+  /** 本次打开的面板里详情块占多高：矮屏走压缩档，开面板时定一次，渲染都读它 */
+  private treasureDetailH = TREASURE_DETAIL_H - 8;
   private spiritFrame: PanelFrame | null = null;
 
   /**
@@ -968,14 +989,28 @@ export class UIScene extends Phaser.Scene {
     const chipCols = narrow ? 2 : 4;
     const spellCols = short ? 4 : (narrow ? 2 : 3);
 
-    const CHIP_H = short ? 38 : 44;
+    /**
+     * 数值格高度：手机竖屏（narrow）再压一档。
+     *
+     * 竖屏 2 列 × 6 行，44+8 的格子光上半屏就吃掉 312px，法术区被挤到只剩
+     * 三四行（小屏机上还会被面板上限裁掉）。压到 34+5 = 234 后腾出约 78px，
+     * 正好多出一整行法术卡（2 个法术）；格子还容得下「标签 10px + 数值 14px」。
+     */
+    const chipCompact = narrow && !short;
+    const CHIP_H = short ? 38 : (chipCompact ? 34 : 44);
     const CARD_H = short ? 22 : 34;
-    const GAP = short ? 6 : 8;
+    const GAP = short ? 6 : (chipCompact ? 5 : 8);
     const CARD_GAP = short ? 4 : 6;
-    const TOP = short ? 64 : 74;      // 标题 + 副标题
+    const TOP = short ? 64 : (chipCompact ? 68 : 74);   // 标题 + 副标题
     const DIV = short ? 10 : 14;      // 分隔线上下留白
     const SECTION = 22;               // 「五行法术」标题
     const BOTTOM = 34;                // 底部留白（要压住「点击空白处…」那一行）
+
+    /** 格子内部的文字基线随格子高度走：34 高的格子按 44 的排版会顶到边框 */
+    const chipDense = CHIP_H < 40;
+    const chipLabelDy = chipDense ? 3 : 7;
+    const chipValueDy = chipDense ? 15 : 20;
+    const chipValueFont = chipDense ? '14px' : '15px';
 
     const chipRows = Math.ceil((chips.length + 1) / chipCols);
     const spellRows = Math.max(1, Math.ceil(spellsAll.length / spellCols));
@@ -1033,21 +1068,21 @@ export class UIScene extends Phaser.Scene {
     chips.forEach((c, i) => {
       const cx = startX + (i % chipCols) * (cellW + GAP);
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
-      frame.add(this.add.text(cx + 10, cy + 7, c.label, {
+      frame.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '10px',
         color: '#78909c',
       }));
-      frame.add(this.add.text(cx + 10, cy + 20, c.value, {
+      frame.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
         fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '15px',
+        fontSize: chipValueFont,
         color: colorToStr(c.color),
         fontStyle: 'bold',
       }));
     });
 
     // 五行相克：五个小珠按相克顺序排一行，读一次就记住谁克谁
-    frame.add(this.add.text(gcx + 10, gcy + 7, '五行相克 ×2', {
+    frame.add(this.add.text(gcx + 10, gcy + chipLabelDy, '五行相克 ×2', {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '10px',
       color: '#9fa8da',
@@ -1060,13 +1095,13 @@ export class UIScene extends Phaser.Scene {
       { el: 'fire', ch: '火' },
     ];
     {
-      const R = short ? 6 : 7;
+      const R = chipDense ? 6 : 7;
       const usable = cellW - 22 - R * 2;
       const step = Math.min(R * 3.4, usable / (ELEM_ROW.length - 1));
       const orbG = this.add.graphics();
       ELEM_ROW.forEach(({ el, ch }, i) => {
         const ox = gcx + 12 + R + i * step;
-        const oy = gcy + (short ? 27 : 30);
+        const oy = gcy + (chipDense ? 24 : 30);
         const col = ELEMENT_COLORS[el] ?? COLORS.TEXT_CYAN;
         orbG.fillStyle(col, 0.2);
         orbG.fillCircle(ox, oy, R);
@@ -1413,14 +1448,17 @@ export class UIScene extends Phaser.Scene {
     const gap = 8;
     const areaW = frameW - 44;
     const maxH = Math.min(560, viewH(this) - 56);
+    // 矮屏压缩档：先按可用高度定详情块高度，再逐档试格子尺寸
+    this.treasureDetailH = maxH < 420 ? TREASURE_DETAIL_H_SHORT : TREASURE_DETAIL_H - 8;
+    const detailBlockH = this.treasureDetailH;
     let slotSize = 68;
     let panelH = 400;
     for (; slotSize >= 40; slotSize -= 4) {
       const cols = Math.max(1, Math.floor((areaW + gap) / (slotSize + gap)));
       const rows = Math.max(1, Math.ceil(bagCount / cols));
       const gridH = rows * slotSize + (rows - 1) * gap;
-      // 末尾多留 TREASURE_DETAIL_H：底部常驻详情块的固定高度
-      panelH = 78 + 24 + slotSize + 16 + 24 + gridH + 44 + TREASURE_DETAIL_H;
+      // 末尾多留详情块（熔铸按钮钉在它内部，不吃额外高度）
+      panelH = 78 + 24 + slotSize + 16 + 24 + gridH + 44 + detailBlockH + 8;
       // 装备栏固定 5 格，必须也能排进面板宽度（窄屏上这是真正的约束）
       if (slotSize * 5 + gap * 4 <= areaW && panelH <= maxH) break;
     }
@@ -1440,11 +1478,13 @@ export class UIScene extends Phaser.Scene {
         this.treasureSlots = [];
         this.treasureSelected = null;
         this.treasureDetailShown = null;
+        this.treasureMeltMsg = null;
         if (this.treasureFrame === frame) this.treasureFrame = null;
       },
     });
     this.treasureFrame = frame;
     this.treasureSelected = null;
+    this.treasureMeltMsg = null;
 
     this.renderTreasureSlots(stats);
   }
@@ -1462,8 +1502,8 @@ export class UIScene extends Phaser.Scene {
     const gap = 8;
     const areaW = frame.width - 44;
     const top = -hh + 78;
-    // 底部留出详情块的高度：网格不允许压进去
-    const bottomLimit = hh - 30 - TREASURE_DETAIL_H;
+    // 底部留出详情块的高度（熔铸按钮就钉在这块里，不额外占高）：网格不允许压进去
+    const bottomLimit = hh - 30 - this.treasureDetailH;
     const bag = stats.treasures as any[];
 
     // 档位自适应：优先 68px，装不下就逐档缩小到 44px，尽量把所有法宝放进一屏
@@ -1473,9 +1513,12 @@ export class UIScene extends Phaser.Scene {
     for (; size >= 40; size -= 4) {
       cols = Math.max(1, Math.floor((areaW + gap) / (size + gap)));
       const gridTop = top + 24 + size + 16 + 24;
-      rows = Math.max(1, Math.floor((bottomLimit - gridTop + gap) / (size + gap)));
-      if (size * 5 + gap * 4 <= areaW && cols * rows >= bag.length) break;
+      // 这里不能 `Math.max(1, ...)` 兜底：矮屏上算出来是 0 行时假装有 1 行，
+      // 循环会立刻以 68 的大格子"成功"退出，结果背包格直接压到详情块上（旧版就是这样）。
+      rows = Math.floor((bottomLimit - gridTop + gap) / (size + gap));
+      if (rows >= 1 && size * 5 + gap * 4 <= areaW && cols * rows >= bag.length) break;
     }
+    rows = Math.max(1, rows);
     const capacity = cols * rows;
 
     // ---- 装备栏 ----
@@ -1485,6 +1528,14 @@ export class UIScene extends Phaser.Scene {
       color: colorToStr(COLORS.TEXT_GOLD),
       fontStyle: 'bold',
     }));
+    // 业值常驻在这一行右端：熔铸的产物要有地方"落账"，
+    // 放段标行而不是新开一行，面板高度一分不涨。
+    this.treasureSlots.push(this.add.text(hw - 22, top, `业值 ${stats.karma ?? 0}`, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: '#ffd54f',
+      fontStyle: 'bold',
+    }).setOrigin(1, 0));
 
     const equipTotalW = 5 * size + 4 * gap;
     const equipX0 = -equipTotalW / 2 + size / 2;
@@ -1535,6 +1586,102 @@ export class UIScene extends Phaser.Scene {
     frame.add(...this.treasureSlots);
   }
 
+  /** 这件法宝是否就是「当前选中、且还真的在栏位里」的熔铸目标 */
+  private isMeltTarget(treasure: any): boolean {
+    const sel = this.treasureSelected;
+    if (!sel || !treasure) return false;
+    const stats = (this.scene.get('Game') as any)?.stats;
+    if (!stats) return false;
+    const cur = sel.type === 'equip' ? stats.equippedTreasures[sel.index] : stats.treasures[sel.index];
+    return cur === treasure;
+  }
+
+  /**
+   * 详情块右侧的「熔铸」按钮：把当前选中的法宝换成业值（与坊市同一套 `MELT_VALUES`）。
+   *
+   * 为什么既不铺一片熔铸格、也不单开一行按钮：
+   *   · 坊市那套格子是为「一次挑一件卖」设计的，而这里玩家已经在法宝栏里看着它了；
+   *   · 面板高度是逐格反算出来的，390 高横屏上再多一行，背包格会直接压到详情块上（实测重叠）。
+   * 所以只留这一个按钮，钉在详情块右侧一列，副标签写「得 N 业」——
+   * 价目跟着当前选中的法宝走，不用再解释一遍。
+   *
+   * **只在「详情里这件 == 当前选中件」时画出来**：详情块在选中项被熔掉后会回退去显示别的法宝，
+   * 那时按钮如果还在，就等于给了个「熔的和你看到的不是同一件」的入口。
+   */
+  private renderTreasureMeltButton(treasure: any, blockW: number, cy: number): void {
+    const frame = this.treasureFrame;
+    if (!frame || frame.isClosed || !treasure) return;
+    const stats = (this.scene.get('Game') as any)?.stats;
+    if (!stats || !this.isMeltTarget(treasure)) return;
+
+    const gain = MELT_VALUES[treasure.grade] ?? 10;
+    const bw = 72;
+    const bh = 34;
+    // 右边缘收在详情块边框内 10px：出了框就成了"贴在面板上的补丁"
+    const bx = blockW / 2 - 10 - bw / 2;
+    const by = cy + 4;
+    const g = this.add.graphics();
+    const paint = (hover: boolean): void => {
+      g.clear();
+      g.fillStyle(COLORS.BLACK, 0.45);
+      g.fillRoundedRect(bx - bw / 2 + 1, by - bh / 2 + 2, bw, bh, 8);
+      g.fillStyle(COLORS.DANGER, hover ? 0.95 : 0.8);
+      g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 8);
+      g.lineStyle(1.3, COLORS.WHITE, hover ? 0.8 : 0.45);
+      g.strokeRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 8);
+    };
+    paint(false);
+    this.treasureSlots.push(g);
+    this.treasureSlots.push(this.add.text(bx, by - 7, '熔铸', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: '#ffffff',
+      fontStyle: 'bold',
+    }).setOrigin(0.5));
+    this.treasureSlots.push(this.add.text(bx, by + 8, `得 ${gain} 业`, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '9px',
+      color: '#ffe082',
+    }).setOrigin(0.5));
+
+    const hit = this.add.rectangle(bx, by, bw, bh, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerover', () => paint(true));
+    hit.on('pointerout', () => paint(false));
+    hit.on('pointerdown', () => {
+      const v = this.meltSelectedTreasure(stats);
+      if (v <= 0) return;
+      this.treasureMeltMsg = `熔铸成功 · 获得 ${v} 业`;
+      this.renderTreasureSlots(stats);
+    });
+    this.treasureSlots.push(hit);
+  }
+
+  /**
+   * 熔铸当前选中的法宝，返回获得的业值（0 = 没熔成）。
+   *
+   * 与坊市 `ShopSystem.meltTreasure` 保持同一份数据契约：
+   *   · 装备栏是定长 5 槽，熔掉只把该槽置 null，不 splice（否则后面的槽位会整体挪位，
+   *     玩家刚记住的"第 3 格"就变成了别的东西）；
+   *   · 背包是可变长数组，熔掉直接 splice；
+   *   · 被动加成（生命上限 / 伤害 / 防御）由 GameScene 每帧的
+   *     `applyTreasurePassiveStats()` 差值重算，这里不重复申请，
+   *     也不手动改 hp —— 面板打开时 Game 是暂停的，恢复后第一帧就会补上。
+   */
+  private meltSelectedTreasure(stats: any): number {
+    const sel = this.treasureSelected;
+    if (!sel) return 0;
+    const arr = sel.type === 'equip' ? stats.equippedTreasures : stats.treasures;
+    const t = arr[sel.index];
+    if (!t) return 0;
+    const v = MELT_VALUES[t.grade] ?? 10;
+    if (sel.type === 'equip') arr[sel.index] = null;
+    else arr.splice(sel.index, 1);
+    stats.karma = (stats.karma ?? 0) + v;
+    this.treasureSelected = null;
+    return v;
+  }
+
   /**
    * 面板底部的法宝详情块。
    *
@@ -1550,7 +1697,7 @@ export class UIScene extends Phaser.Scene {
     const hw = frame.halfW;
     const hh = frame.halfH;
     const blockW = frame.width - 44;
-    const blockH = TREASURE_DETAIL_H - 8;
+    const blockH = this.treasureDetailH;
     const cy = hh - 30 - blockH / 2;
 
     // 详情目标失效（例如被合成掉了）时回退到第一件已装备法宝
@@ -1588,6 +1735,8 @@ export class UIScene extends Phaser.Scene {
     const gradeName = GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES];
     const elemName = ELEMENT_NAMES[(t.element ?? 'none') as Element] ?? '无';
     const isEquipped = equipped.includes(t);
+    // 详情里这件 == 当前选中件时，右侧那一列归熔铸按钮，文字全部让开
+    const showMelt = this.isMeltTarget(t);
 
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 9, t.name, {
       fontFamily: 'Microsoft YaHei, sans-serif',
@@ -1595,15 +1744,19 @@ export class UIScene extends Phaser.Scene {
       color: colorToStr(accent),
       fontStyle: 'bold',
     }));
-    this.treasureSlots.push(this.add.text(-blockW / 2 + blockW - 12, cy - blockH / 2 + 12,
-      `${gradeName} · ${elemName}行 · ${isEquipped ? '已装备' : '背包中'}`, {
+    // 右侧状态行：平时报品级 / 五行 / 所在处，刚熔铸过就顶一条金色结果（点下一个栏位即清）
+    this.treasureSlots.push(this.add.text(
+      blockW / 2 - 12 - (showMelt ? TREASURE_MELT_COL_W : 0), cy - blockH / 2 + 12,
+      this.treasureMeltMsg ?? `${gradeName} · ${elemName}行${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '11px',
-        color: '#90a4ae',
+        color: this.treasureMeltMsg ? '#ffd54f' : '#90a4ae',
       }).setOrigin(1, 0));
 
-    // 描述：11px 字宽，每行可容纳 (宽度-20)/11 个全角字
-    const charsPerLine = Math.max(8, Math.floor((blockW - 28) / 11));
+    // 描述：11px 字宽，每行可容纳 (宽度-20)/11 个全角字；
+    // 右侧要让出熔铸按钮那一列，否则长描述会从按钮底下穿过去
+    const charsPerLine = Math.max(8,
+      Math.floor((blockW - 28 - (showMelt ? TREASURE_MELT_COL_W : 0)) / 11));
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 32,
       wrapByChars(t.desc ?? '', charsPerLine).replace(/\n$/, ''), {
         fontFamily: 'Microsoft YaHei, sans-serif',
@@ -1611,6 +1764,9 @@ export class UIScene extends Phaser.Scene {
         color: '#cfd8dc',
         lineSpacing: 3,
       }));
+
+    // 选中件才出现：详情里这件 == 当前选中件
+    if (showMelt) this.renderTreasureMeltButton(t, blockW, cy);
   }
 
   /** 创建单个法宝栏位 */
@@ -1709,6 +1865,8 @@ export class UIScene extends Phaser.Scene {
       (t2 === 'equip' ? stats.equippedTreasures[i] : stats.treasures[i]);
     const clicked = pick(type, index);
     const cur = this.treasureSelected;
+    // 换了选中对象，上一次的「熔铸成功」反馈就该退场，否则会挂在条上误导人
+    this.treasureMeltMsg = null;
 
     if (!cur) {
       // 没有选中：选中当前栏位（空栏位不可作为拖动源）

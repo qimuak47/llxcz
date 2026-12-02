@@ -25,11 +25,11 @@ export const PLAYER_BODY_RADIUS = 14;
 export const SACRIFICE_HP_COST_RATIO = 0.15;
 
 /**
- * 定身寒针的伤害判定半径：基础 8 → 14.4（+80%）→ **18.72（再 +30%）**。
+ * 定身寒针的伤害判定半径：基础 8 → 14.4（+80%）→ 18.72（+30%）→ **22.46（再 +20%）**。
  * 冰针本体只有几像素宽、飞行速度 1500，判定过小会直接从怪身上"穿过去"。
  * 两轮都放大**判定**而不是加粗针身 —— 针身一粗就失去「细长冰针」的辨识度。
  */
-export const ICE_NEEDLE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS * 1.8 * 1.3;
+export const ICE_NEEDLE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS * 1.8 * 1.3 * 1.2;
 
 /**
  * 千机飞刃（多目标点射）参数。

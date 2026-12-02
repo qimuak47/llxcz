@@ -1,6 +1,6 @@
 /**
  * 法宝系统 - 凡 / 人 / 地 / 天四品级
- * 凡品：开局天意馈赠 · 弟子/执事掉落兜底；不可合成、会碎裂、熔铸只值 2 业值
+ * 凡品：开局天意馈赠 · 弟子/执事掉落兜底；不可合成、会碎裂、熔铸只值 4 业值
  * 人品：门派弟子掉落
  * 地品：宗门老祖掉落
  * 天品：神之手掉落
@@ -268,8 +268,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成28倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+40，状态抗性+18%，暴击率+20%',
-    effect: { special: 'sword_circle', specialValue: 28, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40, statusResistance: 0.18, critChance: 0.20 },
+    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成25倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+40，状态抗性+18%，暴击率+20%',
+    effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40, statusResistance: 0.18, critChance: 0.20 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',

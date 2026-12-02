@@ -46,6 +46,12 @@ import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+import {
+  CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
+  CINE_IVORY, CINE_MUTED, CINE_DIM, CINE_GOLD, CINE_BRIGHT_GOLD,
+  CINE_INK, CINE_INK_DEEP, CINE_GOLD_HEX, CINE_BRIGHT_GOLD_HEX,
+  bakeCinematicBackdrop, paintChamfer,
+} from '../ui/CinematicStyle';
 
 import { UI_DEPTH } from '../utils/depth';
 
@@ -488,47 +494,64 @@ export class CodexScene extends Phaser.Scene {
     const H = viewH(this);
     const isMobile = W < 700;
 
-    // ---- 背景：深底 + 顶部一层冷光，避免整屏死黑 ----
-    const bg = this.add.rectangle(W / 2, H / 2, W, H, COLORS.BG_DARK, 1);
+    // ---- 背景：与电影风主菜单同一张雷暴山脉（整体压暗，供阅读）----
+    // 烘焙纹理按窗口尺寸缓存，旋转屏幕会得到新 key，不会糊。
+    const backdrop = bakeCinematicBackdrop(this, 'codex', W, H, { dim: 0.34, moon: 0.22 });
+    const bg = this.add.image(W / 2, H / 2, backdrop).setDisplaySize(W, H);
     bg.setDepth(UI_DEPTH.OVERLAY);
     this.elements.push(bg);
-    const glow = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
-    glow.fillGradientStyle(0x1b2b45, 0x1b2b45, COLORS.BG_DARK, COLORS.BG_DARK, 0.9, 0.9, 0, 0);
-    glow.fillRect(0, 0, W, H * 0.45);
-    this.elements.push(glow);
 
-    // ---- 标题 + 两侧饰线 ----
-    const title = this.add.text(W / 2, 26, '图  鉴', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '22px',
-      color: '#ffd54f',
-      fontStyle: 'bold',
-    }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT);
+    // 上下黑边（电影画幅）：只留 4px，多了会吃掉本就紧张的高度
+    const bars = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
+    bars.fillStyle(0x000000, 0.82);
+    bars.fillRect(0, 0, W, 4);
+    bars.fillRect(0, H - 4, W, 4);
+    this.elements.push(bars);
+
+    // ---- 标题：金线细眉题 + 楷体大字 ----
+    const eyebrow = this.add.text(W / 2, 8, '万 法 图 鉴   /   T H E   C O D E X', {
+      fontFamily: CINE_EN_FONT,
+      fontSize: '9px',
+      color: CINE_GOLD,
+    }).setOrigin(0.5, 0).setDepth(UI_DEPTH.CONTENT);
+    this.elements.push(eyebrow);
+
+    const title = this.add.text(W / 2, 22, '图  鉴', {
+      fontFamily: CINE_DISPLAY_FONT,
+      fontSize: '24px',
+      color: CINE_IVORY,
+      stroke: '#4d402d',
+      strokeThickness: 1,
+    }).setOrigin(0.5, 0).setShadow(0, 3, '#000000', 10).setDepth(UI_DEPTH.CONTENT);
     this.elements.push(title);
     const deco = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
-    const halfGap = title.width / 2 + 16;
+    // 标题两侧：一道金线 + 末端菱形，与主菜单 title 下那条横线同一语言
+    const halfGap = title.width / 2 + 18;
     for (const sx of [-1, 1]) {
       const x0 = W / 2 + sx * halfGap;
-      const x1 = W / 2 + sx * (halfGap + 60);
-      deco.lineStyle(1, COLORS.TEXT_GOLD, 0.35);
+      const x1 = W / 2 + sx * (halfGap + 54);
+      deco.lineStyle(1, CINE_GOLD_HEX, 0.32);
       deco.beginPath();
-      deco.moveTo(x0, 26);
-      deco.lineTo(x1, 26);
+      deco.moveTo(x0, 36);
+      deco.lineTo(x1, 36);
       deco.strokePath();
-      deco.fillStyle(COLORS.TEXT_GOLD, 0.75);
-      deco.fillPoints([
-        new Phaser.Geom.Point(x1 + sx * 3, 26),
-        new Phaser.Geom.Point(x1 + sx * 8, 22.5),
-        new Phaser.Geom.Point(x1 + sx * 13, 26),
-        new Phaser.Geom.Point(x1 + sx * 8, 29.5),
-      ], true);
+      deco.fillStyle(CINE_GOLD_HEX, 0.7);
+      deco.fillTriangle(
+        x1 + sx * 2, 36,
+        x1 + sx * 8, 32.5,
+        x1 + sx * 8, 39.5,
+      );
     }
     this.elements.push(deco);
 
     // ---- 分类页签 ----
+    // 竖屏 4 个页签挤在 390px 里：页签宽度按「屏宽 − 边距 − 间隙」分摊，
+    // 且留 16px 边距 —— 否则选中的切角板会顶到屏幕边上，看着像被切掉了。
     const tabY = 62;
-    const tabW = isMobile ? Math.min(96, (W - 40) / TABS.length) : 104;
-    const tabGap = 10;
+    const tabGap = isMobile ? 8 : 10;
+    const tabW = isMobile
+      ? Math.min(96, (W - 32 - (TABS.length - 1) * tabGap) / TABS.length)
+      : 104;
     const tabTotal = TABS.length * tabW + (TABS.length - 1) * tabGap;
     TABS.forEach((tab, i) => {
       const tx = W / 2 - tabTotal / 2 + tabW / 2 + i * (tabW + tabGap);
@@ -556,36 +579,42 @@ export class CodexScene extends Phaser.Scene {
     this.drawButton(W / 2, H - 24, 108, 32, '返回', COLORS.DANGER, () => returnToPreferredMenu(this));
   }
 
-  /** 分类页签（选中态：底色提亮 + 主题色描边 + 顶部指示条） */
+  /**
+   * 分类页签：切角板块 + 极细金线。
+   *
+   * 电影风的层级只靠「金线粗细 / 亮金 vs 暗金」表达，不用色块铺底：
+   * 选中 = 暗金边(0.7) + 左侧亮金竖条 + 亮金文字；未选中 = 灰边(0.18) + 灰字。
+   */
   private drawTab(x: number, y: number, w: number, h: number, tab: typeof TABS[number], active: boolean): void {
     const g = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
     const hw = w / 2;
     const hh = h / 2;
-    g.fillStyle(COLORS.BLACK, 0.4);
-    g.fillRoundedRect(x - hw, y - hh + 2, w, h, 8);
-    g.fillStyle(active ? COLORS.BG_LIGHT : COLORS.BG_MID, active ? 0.95 : 0.7);
-    g.fillRoundedRect(x - hw, y - hh, w, h, 8);
+    paintChamfer(g, x - hw, y - hh, w, h, {
+      cut: 7,
+      fill: CINE_INK,
+      fillAlpha: active ? 0.92 : 0.66,
+      stroke: active ? CINE_GOLD_HEX : 0x6f6a5f,
+      strokeAlpha: active ? 0.72 : 0.18,
+      lineWidth: active ? 1.3 : 1,
+    });
     if (active) {
-      g.fillStyle(tab.color, 0.22);
-      g.fillRoundedRect(x - hw, y - hh, w, h, 8);
-      // 顶部指示条
-      g.fillStyle(tab.color, 1);
-      g.fillRoundedRect(x - hw + 8, y - hh - 2, w - 16, 2.6, 1.3);
+      // 左侧亮金竖条：与主菜单按钮的左侧竖条同一读法（"这是当前项"）
+      g.fillStyle(CINE_BRIGHT_GOLD_HEX, 0.95);
+      g.fillRect(x - hw, y - hh + 7, 2.4, h - 14);
     }
-    g.lineStyle(active ? 1.8 : 1, active ? tab.color : COLORS.HP_BG, active ? 0.95 : 0.6);
-    g.strokeRoundedRect(x - hw, y - hh, w, h, 8);
     this.elements.push(g);
 
-    const icon = this.add.image(x - hw + (w < 84 ? 12 : 18), y, glyphTexture(this, tab.glyph))
-      .setDisplaySize(14, 14)
-      .setTint(active ? tab.color : 0x90a4ae)
+    const compactTab = w < 92;
+    const icon = this.add.image(x - hw + (compactTab ? 12 : 18), y, glyphTexture(this, tab.glyph))
+      .setDisplaySize(compactTab ? 12 : 14, compactTab ? 12 : 14)
+      .setTint(active ? CINE_BRIGHT_GOLD_HEX : 0x7d7a72)
       .setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(icon);
 
-    const t = this.add.text(x - hw + (w < 84 ? 24 : 30), y, tab.label, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: w < 84 ? '11px' : '13px',
-      color: active ? '#ffffff' : '#90a4ae',
+    const t = this.add.text(x - hw + (compactTab ? 24 : 30), y, tab.label, {
+      fontFamily: CINE_FONT,
+      fontSize: compactTab ? '11px' : '13px',
+      color: active ? CINE_BRIGHT_GOLD : CINE_DIM,
       fontStyle: active ? 'bold' : 'normal',
     }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(t);
@@ -601,50 +630,62 @@ export class CodexScene extends Phaser.Scene {
     this.elements.push(hit);
   }
 
-  /** 通用按钮（圆角 + 角饰 + hover） */
+  /** 通用按钮：切角板块 + 左侧亮金竖条 + 悬停提亮（与主菜单按钮同一套） */
   private drawButton(x: number, y: number, w: number, h: number, label: string, color: number, onClick: () => void): void {
     const g = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
     const paint = (hover: boolean): void => {
       g.clear();
-      const hw = w / 2;
-      const hh = h / 2;
-      g.fillStyle(COLORS.BLACK, 0.45);
-      g.fillRoundedRect(x - hw, y - hh + 2, w, h, 8);
-      g.fillStyle(COLORS.BG_MID, hover ? 1 : 0.9);
-      g.fillRoundedRect(x - hw, y - hh, w, h, 8);
-      g.fillStyle(color, hover ? 0.3 : 0.16);
-      g.fillRoundedRect(x - hw, y - hh, w, h, 8);
-      g.lineStyle(hover ? 2 : 1.4, color, hover ? 1 : 0.8);
-      g.strokeRoundedRect(x - hw, y - hh, w, h, 8);
+      paintChamfer(g, x - w / 2, y - h / 2, w, h, {
+        cut: 8,
+        fill: CINE_INK,
+        fillAlpha: hover ? 0.98 : 0.9,
+        stroke: hover ? CINE_GOLD_HEX : 0x8f8979,
+        strokeAlpha: hover ? 0.9 : 0.42,
+        lineWidth: hover ? 1.4 : 1,
+      });
+      g.fillStyle(hover ? CINE_BRIGHT_GOLD_HEX : CINE_GOLD_HEX, hover ? 1 : 0.72);
+      g.fillRect(x - w / 2, y - h / 2 + 8, 2.4, h - 16);
+      // 悬停时板内一层极淡的金色斜光，不改变文字对比
+      if (hover) {
+        g.fillStyle(CINE_GOLD_HEX, 0.10);
+        g.fillTriangle(
+          x - w / 2 + 3, y - h / 2,
+          x + w / 2, y - h / 2,
+          x - w / 2 + 3, y + h / 2,
+        );
+      }
+      void color;
     };
     paint(false);
     this.elements.push(g);
 
     const t = this.add.text(x, y, label, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: CINE_FONT,
       fontSize: '14px',
-      color: '#e8eef5',
+      color: CINE_IVORY,
       fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(t);
 
     const hit = this.add.rectangle(x, y, w, h, COLORS.BLACK, 0)
       .setDepth(UI_DEPTH.CONTENT_3).setInteractive({ useHandCursor: true });
-    hit.on('pointerover', () => { paint(true); t.setColor('#ffffff'); });
-    hit.on('pointerout', () => { paint(false); t.setColor('#e8eef5'); });
+    hit.on('pointerover', () => { paint(true); t.setColor(CINE_BRIGHT_GOLD); });
+    hit.on('pointerout', () => { paint(false); t.setColor(CINE_IVORY); });
     hit.on('pointerdown', onClick);
     this.elements.push(hit);
   }
 
-  /** 列表区（含滚动条与分类色点） */
+  /** 列表区：切角墨板 + 金线，行选中用左侧亮金竖条（不再是圆角高亮块） */
   private drawListPanel(x: number, y: number, w: number, h: number, cols: number): void {
     const g = this.add.graphics().setDepth(UI_DEPTH.OVERLAY_2);
-    g.fillStyle(COLORS.BLACK, 0.35);
-    g.fillRoundedRect(x, y, w, h, 10);
-    g.fillStyle(COLORS.BG_MID, 0.85);
-    g.fillRoundedRect(x, y, w, h, 10);
-    g.lineStyle(1, COLORS.PLAYER, 0.22);
-    g.strokeRoundedRect(x, y, w, h, 10);
+    paintChamfer(g, x, y, w, h, {
+      cut: 10,
+      fill: CINE_INK_DEEP,
+      fillAlpha: 0.9,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: 0.22,
+      lineWidth: 1,
+    });
     this.elements.push(g);
 
     const pad = 8;
@@ -669,24 +710,36 @@ export class CodexScene extends Phaser.Scene {
       const selected = i === this.selectedIndex;
 
       const rowG = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
-      rowG.fillStyle(selected ? COLORS.BG_LIGHT : COLORS.BG_DARK, selected ? 0.95 : 0.55);
-      rowG.fillRoundedRect(ix + 2, iy + 2, colW - 6, ROW_H - 4, 6);
       if (selected) {
-        rowG.lineStyle(1.6, COLORS.TEXT_GOLD, 0.95);
-        rowG.strokeRoundedRect(ix + 2, iy + 2, colW - 6, ROW_H - 4, 6);
+        paintChamfer(rowG, ix + 2, iy + 2, colW - 6, ROW_H - 4, {
+          cut: 5,
+          fill: 0x1b1a15,
+          fillAlpha: 0.95,
+          stroke: CINE_GOLD_HEX,
+          strokeAlpha: 0.6,
+          lineWidth: 1,
+          shadow: false,
+        });
+        rowG.fillStyle(CINE_BRIGHT_GOLD_HEX, 0.95);
+        rowG.fillRect(ix + 2, iy + 5, 2.2, ROW_H - 10);
+      } else {
+        // 未选中不铺底色：一整列色块会把金线体系压成"蓝玻璃卡片"，
+        // 只用一条极淡的分隔线定位行。
+        rowG.fillStyle(COLORS.WHITE, 0.035);
+        rowG.fillRect(ix + 2, iy + ROW_H - 3, colW - 6, 1);
       }
       this.elements.push(rowG);
 
-      // 分类色点
+      // 分类色点：保留（属性识别），但压暗到 0.75/0.5，不抢金线
       const dot = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
-      dot.fillStyle(this.entryColor(entry), selected ? 1 : 0.75);
+      dot.fillStyle(this.entryColor(entry), selected ? 0.95 : 0.5);
       dot.fillCircle(ix + 14, iy + ROW_H / 2, 3);
       this.elements.push(dot);
 
       const t = this.add.text(ix + 24, iy + ROW_H / 2, entry.name, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: CINE_FONT,
         fontSize: cols > 1 ? '12px' : '13px',
-        color: selected ? '#ffd54f' : '#cfd8dc',
+        color: selected ? CINE_BRIGHT_GOLD : '#c9c4b5',
         fontStyle: selected ? 'bold' : 'normal',
       }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2);
       this.elements.push(t);
@@ -701,17 +754,17 @@ export class CodexScene extends Phaser.Scene {
       this.elements.push(hit);
     }
 
-    // 滚动条
+    // 滚动条：暗金细轨
     if (maxScroll > 0) {
       const trackH = innerH - 8;
       const trackX = x + w - 6;
       const thumbH = Math.max(24, trackH * (visibleRows / Math.ceil(this.filtered.length / cols)));
       const thumbY = y + pad + 4 + (trackH - thumbH) * (this.scrollOffset / maxScroll);
       const sb = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
-      sb.fillStyle(COLORS.BLACK, 0.35);
-      sb.fillRoundedRect(trackX - 1.5, y + pad + 4, 3, trackH, 1.5);
-      sb.fillStyle(COLORS.PLAYER, 0.65);
-      sb.fillRoundedRect(trackX - 2, thumbY, 4, thumbH, 2);
+      sb.fillStyle(0x000000, 0.4);
+      sb.fillRect(trackX - 1, y + pad + 4, 2, trackH);
+      sb.fillStyle(CINE_GOLD_HEX, 0.6);
+      sb.fillRect(trackX - 1.5, thumbY, 3, thumbH);
       this.elements.push(sb);
     }
   }
@@ -728,12 +781,14 @@ export class CodexScene extends Phaser.Scene {
    */
   private drawDetailPanel(x: number, y: number, w: number, h: number): void {
     const g = this.add.graphics().setDepth(UI_DEPTH.OVERLAY_2);
-    g.fillStyle(COLORS.BLACK, 0.35);
-    g.fillRoundedRect(x, y, w, h, 10);
-    g.fillStyle(COLORS.BG_MID, 0.8);
-    g.fillRoundedRect(x, y, w, h, 10);
-    g.lineStyle(1, COLORS.PLAYER, 0.22);
-    g.strokeRoundedRect(x, y, w, h, 10);
+    paintChamfer(g, x, y, w, h, {
+      cut: 10,
+      fill: CINE_INK_DEEP,
+      fillAlpha: 0.9,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: 0.2,
+      lineWidth: 1,
+    });
     this.elements.push(g);
 
     const entry = this.filtered[this.selectedIndex];
@@ -769,23 +824,28 @@ export class CodexScene extends Phaser.Scene {
     const growthH = growthLines.length > 0 ? growthLines.length * 13 + 6 : 0;
     const footTop = y + h - 12 - footH - growthH;
 
-    // 背景水印：只在桌面端画 —— 竖屏详情卡被网格填满了，再叠一层就是脏斑。
-    if (isWide) {
-      this.elements.push(this.add.image(x + w - 130, y + h - 170, this.previewArt(entry).texture)
-        .setDisplaySize(240, 240).setTint(accent).setAlpha(0.06).setDepth(UI_DEPTH.CONTENT));
-    }
+    // 背景水印已去掉：法宝/妖兽的美术底是深色块，tint 之后像一片脏斑；
+    // 电影风靠背景的月、山脊与胶片颗粒撑质感就够了。
 
-    // ---- 预览窗 ----
+    // ---- 预览窗：切角墨盒 + 金线，底部一层元素色地台 ----
     const pvX = x + padX;
     const pvY = y + padY;
     const pv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
-    pv.fillStyle(COLORS.BG_DARK, 0.9);
-    pv.fillRoundedRect(pvX, pvY, previewSize, previewSize, 10);
-    pv.lineStyle(1.6, accent, 0.55);
-    pv.strokeRoundedRect(pvX, pvY, previewSize, previewSize, 10);
+    paintChamfer(pv, pvX, pvY, previewSize, previewSize, {
+      cut: 9,
+      fill: 0x080c0d,
+      fillAlpha: 0.92,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: 0.34,
+      lineWidth: 1,
+      shadow: false,
+    });
     // 底部元素色地台
     pv.fillStyle(accent, 0.16);
     pv.fillEllipse(pvX + previewSize / 2, pvY + previewSize - 16, previewSize * 0.62, 12);
+    // 左上角一道元素色短饰线：五行身份的唯一彩色锚点
+    pv.fillStyle(accent, 0.8);
+    pv.fillRect(pvX + 1, pvY + 8, 2.2, previewSize * 0.34);
     this.elements.push(pv);
 
     const pvCenterX = pvX + previewSize / 2;
@@ -808,12 +868,11 @@ export class CodexScene extends Phaser.Scene {
 
     // ---- 名称与分类 ----
     const textX = pvX + previewSize + 18;
-    const name = this.add.text(textX, pvY + 2, entry.name, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: isWide ? '24px' : (compact ? '18px' : '22px'),
-      color: '#ffd54f',
-      fontStyle: 'bold',
-    }).setDepth(UI_DEPTH.CONTENT_2);
+    const name = this.add.text(textX, pvY + (isWide ? 0 : -2), entry.name, {
+      fontFamily: CINE_DISPLAY_FONT,
+      fontSize: isWide ? '26px' : (compact ? '19px' : '23px'),
+      color: CINE_BRIGHT_GOLD,
+    }).setShadow(0, 2, '#000000', 8).setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(name);
 
     const tags: { text: string; color: number }[] = [];
@@ -838,13 +897,19 @@ export class CodexScene extends Phaser.Scene {
       if (!tag.text) continue;
       const tw = tag.text.length * 13 + 16;
       const tg = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
-      tg.fillStyle(tag.color, 0.16);
-      tg.fillRoundedRect(tagX, tagY, tw, 20, 10);
-      tg.lineStyle(1, tag.color, 0.6);
-      tg.strokeRoundedRect(tagX, tagY, tw, 20, 10);
+      // 标签也从圆角胶囊改成切角小牌：整屏不能只有它还是"圆角"语言
+      paintChamfer(tg, tagX, tagY, tw, 20, {
+        cut: 5,
+        fill: tag.color,
+        fillAlpha: 0.12,
+        stroke: tag.color,
+        strokeAlpha: 0.55,
+        lineWidth: 1,
+        shadow: false,
+      });
       this.elements.push(tg);
       this.elements.push(this.add.text(tagX + tw / 2, tagY + 10, tag.text, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: CINE_FONT,
         fontSize: '11px',
         color: '#' + tag.color.toString(16).padStart(6, '0'),
       }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT_2));
@@ -887,7 +952,7 @@ export class CodexScene extends Phaser.Scene {
     const headerGap = compact ? 10 : 14;
     const divY = pvY + previewSize + headerGap;
     const dv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
-    dv.lineStyle(1, accent, 0.28);
+    dv.lineStyle(1, CINE_GOLD_HEX, 0.18);
     dv.beginPath();
     dv.moveTo(x + padX, divY);
     dv.lineTo(x + w - padX, divY);
@@ -930,7 +995,7 @@ export class CodexScene extends Phaser.Scene {
       const gridGfx = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
       for (let r = 1; r < gridRows; r++) {
         const ly = contentTop + r * rowH - 3;
-        gridGfx.lineStyle(1, COLORS.PLAYER, 0.12);
+        gridGfx.lineStyle(1, CINE_GOLD_HEX, 0.10);
         gridGfx.beginPath();
         gridGfx.moveTo(x + padX, ly);
         gridGfx.lineTo(x + w - padX, ly);
@@ -946,14 +1011,14 @@ export class CodexScene extends Phaser.Scene {
         const labelDy = rowH >= 32 ? 8 : 6;
         const valueDy = rowH >= 32 ? 4 : 2;
         addContent(this.add.text(cxx, cyy + labelDy, item.key, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: CINE_FONT,
           fontSize: '10px',
-          color: '#8095ad',
+          color: CINE_DIM,
         }).setDepth(UI_DEPTH.CONTENT));
         addContent(this.add.text(cxx + 54, cyy + valueDy, item.value, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: CINE_FONT,
           fontSize: isWide ? '16px' : '14px',
-          color: '#e8eef5',
+          color: CINE_IVORY,
           fontStyle: 'bold',
         }).setDepth(UI_DEPTH.CONTENT_2));
       });
@@ -973,9 +1038,9 @@ export class CodexScene extends Phaser.Scene {
         }
       }
       addContent(this.add.text(x + padX, bodyTop, shown.join('\n'), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: CINE_FONT,
         fontSize: `${fontSize}px`,
-        color: '#dbe4ee',
+        color: '#c9c4b5',
         lineSpacing,
       }).setDepth(UI_DEPTH.CONTENT));
       contentBottom = bodyTop + shown.length * lineH;
@@ -1000,19 +1065,19 @@ export class CodexScene extends Phaser.Scene {
 
       if (this.detailScrollMax > 0) {
         this.elements.push(this.add.text(x + w - padX, divY - 10, '↕ 滑动', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: CINE_FONT,
           fontSize: '10px',
-          color: '#8095ad',
+          color: CINE_DIM,
         }).setOrigin(1, 0.5).setDepth(UI_DEPTH.CONTENT_2));
         const sb = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
         const trackX = x + w - 5;
-        sb.fillStyle(COLORS.BLACK, 0.35);
-        sb.fillRoundedRect(trackX - 1.5, viewportTop, 3, viewportH, 1.5);
+        sb.fillStyle(0x000000, 0.4);
+        sb.fillRect(trackX - 1, viewportTop, 2, viewportH);
         const thumbH = Math.max(24, viewportH * (viewportH / totalH));
         const thumbY = viewportTop + (viewportH - thumbH)
           * (this.detailScrollOffset / this.detailScrollMax);
-        sb.fillStyle(accent, 0.65);
-        sb.fillRoundedRect(trackX - 2, thumbY, 4, thumbH, 2);
+        sb.fillStyle(CINE_GOLD_HEX, 0.6);
+        sb.fillRect(trackX - 1.5, thumbY, 3, thumbH);
         this.elements.push(sb);
       }
     } else {
@@ -1024,9 +1089,9 @@ export class CodexScene extends Phaser.Scene {
     // ---- 左下：成长曲线（桌面端独立一条，正文被截断也不影响）----
     if (growthLines.length > 0) {
       this.elements.push(this.add.text(x + padX, footTop + 6, growthLines.join('\n'), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: CINE_FONT,
         fontSize: '10px',
-        color: '#6d8298',
+        color: CINE_DIM,
         lineSpacing: 3,
       }).setDepth(UI_DEPTH.CONTENT));
     }
@@ -1034,7 +1099,7 @@ export class CodexScene extends Phaser.Scene {
     // ---- 底部：出没 / 掉落（桌面右对齐；移动端折行后左对齐）----
     if (footRows.length > 0) {
       const fl = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
-      fl.lineStyle(1, accent, 0.16);
+      fl.lineStyle(1, CINE_GOLD_HEX, 0.14);
       fl.beginPath();
       fl.moveTo(x + padX, footTop + 2);
       fl.lineTo(x + w - padX, footTop + 2);
@@ -1044,9 +1109,9 @@ export class CodexScene extends Phaser.Scene {
         isWide ? x + w - padX : x + padX,
         y + h - 12,
         footRows.join('\n'), {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: CINE_FONT,
           fontSize: isWide ? '11px' : '10px',
-          color: '#9fb3c8',
+          color: '#a9a49a',
           align: isWide ? 'right' : 'left',
           lineSpacing: isWide ? 6 : 2,
         },

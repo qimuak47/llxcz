@@ -44,9 +44,9 @@ export const SPIRIT_TREASURE_POOL: SpiritTreasure[] = [
 
 /** 法宝熔铸为业的数值 */
 export const MELT_VALUES: Record<string, number> = {
-  // 凡品是「会碎的消耗品」，熔铸只值 2 业值 —— 它不该成为业值来源，
+  // 凡品是「会碎的消耗品」，熔铸只值 4 业值 —— 它不该成为业值来源，
   // 否则玩家会专门刷凡品来换钱，把「会碎」的风险变成收益。
-  mortal: 2,
+  mortal: 4,
   human: 10,
   earth: 30,
   heaven: 100,

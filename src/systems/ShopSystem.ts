@@ -51,6 +51,8 @@ interface ShopArrowItem {
   color: number;
   life: number;
   t: number;
+  /** 额外往玩家方向拉近的距离（普通坊市 50，其余 0） */
+  pullIn?: number;
 }
 
 interface UpgradeChoice {
@@ -721,12 +723,21 @@ export class ShopSystem {
     };
   }
 
-  showShopArrow(shopX: number, shopY: number, color: number): void {
+  /**
+   * 开一支指向坊市的箭头。
+   *
+   * @param pullIn 把箭头从「玩家 + 半径」的位置再往玩家方向拉近多少像素。
+   *   普通坊市给 50：180 的半径配上 52 宽箭头，手机上箭头贴在屏幕边缘，
+   *   玩家第一眼往往只看到它的一半，反而认不出指向哪里；拉近 50 后整枚箭头落在
+   *   视野内更好读。红色坊市不开（它的箭头已经和坊市重叠，再拉近会指到玩家脚下）。
+   */
+  showShopArrow(shopX: number, shopY: number, color: number, pullIn = 0): void {
     this.host.shopArrows.push({
       handle: createShopArrow(this.host.scene, color),
       shopX, shopY, color,
       life: SHOP_ARROW_SECONDS,
       t: 0,
+      pullIn,
     });
   }
 
@@ -794,8 +805,11 @@ export class ShopSystem {
       return;
     }
     const ang = Math.atan2(dy, dx);
-    // 固定 180；坊市更近时收在两者之间，避免"指过头"
-    const r = Math.min(SHOP_ARROW_RADIUS, dist - 50);
+    // 固定 180；坊市更近时收在两者之间，避免"指过头"。
+    // pullIn 是各坊市自己的附加内缩（普通坊市 50）：在「两者之间」之后再往玩家挪，
+    // 下限 56 是箭头本体（52 宽）不压到玩家身上的最小距离。
+    const r = Math.max(56,
+      Math.min(SHOP_ARROW_RADIUS, dist - 50) - (a.pullIn ?? 0));
     const fade = a.life < SHOP_ARROW_FADE ? a.life / SHOP_ARROW_FADE : 1;
     // 呼吸而非硬闪：0.78~1.0 之间正弦脉动，约 1.15Hz
     const pulse = 0.78 + 0.22 * Math.sin(a.t * 7.2);
@@ -831,8 +845,8 @@ export class ShopSystem {
     y = Phaser.Math.Clamp(y, 80, WORLD_H - 80);
     const shop = new Shop(this.host.scene, x, y);
     this.host.shops.add(shop);
-    // 金色闪烁箭头指示方向
-    this.showShopArrow(x, y, COLORS.TEXT_GOLD);
+    // 金色闪烁箭头指示方向（pullIn 50：箭头整体往玩家挪近，手机上不再贴屏幕边缘）
+    this.showShopArrow(x, y, COLORS.TEXT_GOLD, 50);
 
     // 商店出现提示（用相机中心）
     const { cx, cy } = this.host.getCameraCenter();
