@@ -63,7 +63,9 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     attackType: 'shotgun', attackInterval: 1.6,
   },
   fire: {
-    element: 'fire', name: '烈焰焚神', hp: 1600, damage: 60, speed: 75, radius: 30,
+    // 生命 1600 → 1300（2026-12-02）：火焰弹是持续贴身压制，1600 血让它成为
+    // 五个神使里最耗时的一个（土是「血厚但慢」，火是「又疼又耐打」）。
+    element: 'fire', name: '烈焰焚神', hp: 1300, damage: 60, speed: 75, radius: 30,
     attackType: 'flame', attackInterval: 1.4,
   },
   earth: {

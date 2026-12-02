@@ -122,8 +122,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'm2', name: '守拙·归墟', grade: 'mortal', element: 'none',
-    desc: '生命上限 +120；每次受伤有 0.8% 几率碎裂',
-    effect: { maxHpAdd: 120, shatterOnHitChance: 0.008 },
+    desc: '生命上限 +150；每次受伤有 0.8% 几率碎裂',
+    effect: { maxHpAdd: 150, shatterOnHitChance: 0.008 },
   },
   {
     id: 'm3', name: '渡厄·忘川', grade: 'mortal', element: 'none',

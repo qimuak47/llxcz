@@ -301,8 +301,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       // 否则一开魔免，身上已挂的燃烧层就永远烧不完。
       const burnRaw = tickBurnStacks(this.burnStacks, dt);
       const burn = this.magicImmune ? 0 : burnRaw * this.burnTakenMul;
-      if (burn > 0) {
-        this.hp -= burn;
+      // v1.0.5：燃烧先吃护盾。DoT 不再是「护盾挡不住的那一段」——
+      // 它和直伤走同一层资源，玩家拿卡换来的护盾对持续伤害同样有效。
+      const burnToHp = burn > 0 ? this.absorbDotByShields(burn) : 0;
+      if (burnToHp > 0) {
+        this.hp -= burnToHp;
         if (this.hp <= 0) {
           this.hp = 0;
           this.scene.events.emit('player-dead');
@@ -1074,6 +1077,42 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * `origin` 为攻击者 / 攻击来源的位置，仅供受击响应类法术（罡气反震）取朝向。
    * 拿不到时留空，由 `lastNearest` 兜底。
    */
+  /**
+   * DoT 专用的护盾吸收：火盾 → 忘川 → 土行护盾，返回穿透到生命的那部分。
+   *
+   * 为什么不复用 `takeDamage`：燃烧是**逐帧**结算的（一 tick 常常只有零点几点），
+   * 照搬直伤流程会每一帧 emit 一次 `earth-shield-reflect` —— 反弹伤害变成持续免费输出，
+   * 屏幕上还会糊一层白光。所以这里只扣护盾值：打空照样进入冷却恢复、忘川照样碎裂，
+   * 但**不结算反弹**（反弹属于「挨了一发」的奖励，不属于每秒十几跳的 DoT）。
+   */
+  private absorbDotByShields(amount: number): number {
+    let left = amount;
+    if (this.fireShield > 0) {
+      const a = Math.min(this.fireShield, left);
+      this.fireShield -= a;
+      left -= a;
+    }
+    if (left > 0 && this.voidShield > 0) {
+      const a = Math.min(this.voidShield, left);
+      this.voidShield -= a;
+      left -= a;
+      if (this.voidShield <= 0.001) {
+        this.voidShield = 0;
+        this.scene.events.emit('void-shield-broken');
+      }
+    }
+    if (left > 0 && this.earthShield > 0) {
+      const a = Math.min(this.earthShield, left);
+      this.earthShield -= a;
+      left -= a;
+      if (this.earthShield <= 0.001) {
+        this.earthShield = 0;
+        this.earthShieldCooldown = this.earthShieldRecoverTime;
+      }
+    }
+    return Math.max(0, left);
+  }
+
   takeDamage(
     amount: number,
     origin?: SpellPoint,
