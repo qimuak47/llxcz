@@ -597,6 +597,7 @@ export class GameScene extends Phaser.Scene {
       get earthWalls() { return scene.earthWalls; },
       get fireVortices() { return scene.fireVortices; },
       get swordSpirits() { return scene.swordSpirits; },
+      get gems() { return scene.gems; },
       getFrostPatches: () => this.frostPatches,
       getPullFields: () => this.pullFields,
       getPullDispelAcc: () => this.pullDispelAcc,

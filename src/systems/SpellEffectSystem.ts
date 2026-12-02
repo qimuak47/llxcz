@@ -32,6 +32,7 @@ import { EarthWall } from '../entities/EarthWall';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FireVortex } from '../entities/FireVortex';
 import { PullField, PullTarget } from '../entities/PullField';
+import { XPGem } from '../entities/XPGem';
 import { FrostPatch } from './FrostPatch';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { Element, elementMultiplier, ELEMENT_COLORS } from './ElementSystem';
@@ -100,6 +101,8 @@ export interface SpellEffectHost {
   readonly earthWalls: Phaser.GameObjects.Group;
   readonly fireVortices: Phaser.GameObjects.Group;
   readonly swordSpirits: SwordSpiritGroup;
+  /** 地上的灵石：焚血符击杀后要把这一发掉落的灵石直接吸过来 */
+  readonly gems: Phaser.GameObjects.Group;
 
   /** 冰面 / 牵引场域 / 草根汲取领域：字段仍在 GameScene */
   getFrostPatches(): FrostPatch[];
@@ -529,7 +532,8 @@ export class SpellEffectSystem {
       case 'shieldFx': {
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 72);
         break;
-      }      case 'sacrifice': {
+      }
+      case 'sacrifice': {
         // 自损爆发：屏幕级表现，不做「从落点扩散的元素环」（半径是全屏，扩散动画会失真）
         h.cameras.main.flash(160, 255, 96, 32, false);
         h.shakeSpell(180, 0.012);
@@ -546,6 +550,12 @@ export class SpellEffectSystem {
           }
           return EVOLVED.sacrificeShieldRatio.minion;
         };
+        // 焚血符的特殊待遇：它烧的是自己的血，战果要当场落袋 ——
+        // 这一发打死的目标掉出来的灵石无视拾取半径，直接飞向玩家。
+        // 做法是「结算前后对比地上的灵石集合」：死亡掉落发生在 takeDamage →
+        // dispatchDeath 的同步栈里，新增的那些就是本次爆发的战果；
+        // 不去改掉落逻辑，也不会把先前散落在场的灵石一起白送（那是另一笔账）。
+        const gemsBefore = new Set<Phaser.GameObjects.GameObject>(h.gems.getChildren());
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           onKill: () => { kills++; },
           onDamage: (t, dealt) => { shieldGain += dealt * shieldRatio(t); },
@@ -558,6 +568,12 @@ export class SpellEffectSystem {
           effect.x, effect.y, effect.radius, effect.damage, effect.element,
         );
         shieldGain += dragonDealt * EVOLVED.sacrificeShieldRatio.minion;
+        // 本发新掉落的灵石：forceAttract 会去掉阻尼并跳过距离判定，
+        // 之后由 updatePickupsAndFx 每帧推进、贴脸即收（远在屏幕外的也会一路飞过来）。
+        for (const g of h.gems.getChildren()) {
+          if (gemsBefore.has(g)) continue;
+          (g as XPGem).forceAttract();
+        }
         const player = h.getPlayer();
         if (kills > 0 && player?.active) {
           const before = player.hp;

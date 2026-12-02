@@ -19,7 +19,7 @@ export const GOD_HAND_STATS = {
   baseHp: 1800,
   hpCap: 20000,
   /** 基础攻击 */
-  damage: 80,
+  damage: 100,
   defense: 50,
   /** 追踪移速 */
   moveSpeed: 60,

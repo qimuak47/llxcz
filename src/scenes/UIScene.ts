@@ -1556,6 +1556,48 @@ export class UIScene extends Phaser.Scene {
       fontStyle: 'bold',
     }));
 
+    // ---- 一键熔铸凡品 ----
+    // 凡品是「会碎的消耗品」，攒一堆之后逐件点太啰嗦，给个批量入口。
+    // **只扫背包**：装备栏里的凡品（守拙 / 诛邪 / 渡厄）正在给生命上限 / 伤害 / 护盾，
+    // 一键把它们融掉等于在玩家没注意时抽走一条被动，那是另一回事。
+    // 按钮钉在【背包】标题行右侧，不吃任何额外高度（面板高度是逐格反算出来的）。
+    const mortalInBag = bag.filter((t: any) => t && t.grade === 'mortal').length;
+    if (mortalInBag > 0) {
+      const bw = 118;
+      const bh = 22;
+      const bx = hw - 22 - bw / 2;
+      const by = bagTitleY + 9;
+      const bg = this.add.graphics();
+      const paintBulk = (hover: boolean): void => {
+        bg.clear();
+        bg.fillStyle(COLORS.BLACK, 0.4);
+        bg.fillRoundedRect(bx - bw / 2 + 1, by - bh / 2 + 2, bw, bh, 7);
+        bg.fillStyle(COLORS.DANGER, hover ? 0.9 : 0.62);
+        bg.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 7);
+        bg.lineStyle(1, COLORS.TEXT_GOLD, hover ? 0.9 : 0.5);
+        bg.strokeRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 7);
+      };
+      paintBulk(false);
+      this.treasureSlots.push(bg);
+      this.treasureSlots.push(this.add.text(bx, by, `一键熔铸凡品 ×${mortalInBag}`, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '11px',
+        color: '#ffffff',
+        fontStyle: 'bold',
+      }).setOrigin(0.5));
+      const bulkHit = this.add.rectangle(bx, by, bw, bh, COLORS.BLACK, 0)
+        .setInteractive({ useHandCursor: true });
+      bulkHit.on('pointerover', () => paintBulk(true));
+      bulkHit.on('pointerout', () => paintBulk(false));
+      bulkHit.on('pointerdown', () => {
+        const r = this.meltAllMortalTreasures(stats);
+        if (r.count <= 0) return;
+        this.treasureMeltMsg = `熔铸 ${r.count} 件凡品 · 获得 ${r.karma} 业`;
+        this.renderTreasureSlots(stats);
+      });
+      this.treasureSlots.push(bulkHit);
+    }
+
     const gridTop = bagTitleY + 24;
     const usedCols = Math.max(1, Math.min(cols, bag.length));
     const gridW = usedCols * size + (usedCols - 1) * gap;
@@ -1584,6 +1626,29 @@ export class UIScene extends Phaser.Scene {
 
     // 统一挂进面板内容层
     frame.add(...this.treasureSlots);
+  }
+
+  /**
+   * 一键熔铸**背包**里的全部凡品，返回 { 件数, 获得业值 }。
+   *
+   * 价目与单件熔铸同一份（`MELT_VALUES.mortal`）；装备栏不参与 —— 那里的凡品正生效。
+   * 熔完把详情块切回第一件已装备的法宝：原详情可能正指着刚被融掉的那件。
+   */
+  private meltAllMortalTreasures(stats: any): { count: number; karma: number } {
+    const arr = stats.treasures as any[];
+    const gain = MELT_VALUES.mortal ?? 0;
+    let count = 0;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i]?.grade !== 'mortal') continue;
+      arr.splice(i, 1);
+      count++;
+    }
+    if (count > 0) {
+      stats.karma = (stats.karma ?? 0) + gain * count;
+      this.treasureSelected = null;
+      this.treasureDetailShown = (stats.equippedTreasures as any[]).find(t => t) ?? null;
+    }
+    return { count, karma: gain * count };
   }
 
   /** 这件法宝是否就是「当前选中、且还真的在栏位里」的熔铸目标 */

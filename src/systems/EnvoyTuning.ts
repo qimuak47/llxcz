@@ -129,7 +129,7 @@ export const ENVOY_FIRE_COUNTER = {
  */
 export const ENVOY_WATER_SUMMON = {
   /** 召唤冷却（秒），期间受击不重复召唤 */
-  cooldown: 2,
+  cooldown: 1.5,
   /**
    * 场上同时存在的蛟龙上限。
    * 冷却只是节流：持续挨打（DoT / 高频命中）时没有上限，一条神使能刷出几十条龙，
@@ -221,10 +221,10 @@ export const METAL_SPEAR_HALF_GAP =
 
 /**
  * 水行神使散弹的锈蚀概率：**每发独立判定**。
- * 5 发全中时至少挂 1 层约 97%，单发贴脸只剩 50% ——
+ * 5 发全中时至少挂 1 层约 92%，单发贴脸 40% ——
  * 与玄水蟹「钳击必中」形成对比，两种水行敌人的压迫感由此分开。
  */
-export const ENVOY_WATER_RUST_CHANCE = 0.5;
+export const ENVOY_WATER_RUST_CHANCE = 0.4;
 
 /**
  * 最终决战「死战」压力递增（死战 BUFF）。
