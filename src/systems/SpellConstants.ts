@@ -213,8 +213,8 @@ export const SWORD_SPIRIT = {
   orbitRadius: 76,
   /** 环绕角速度（弧度/秒） */
   orbitSpeed: 0.85,
-  /** 自动索敌开火的间隔（秒） */
-  fireInterval: 1.1,
+  /** 自动索敌开火的间隔（秒）；v1.1.3 1.1 → 1.25：单发更重、节奏更慢 */
+  fireInterval: 1.25,
   /** 飞剑飞行速度（主线 2000 的飞剑对剑灵太快，单发读不出来） */
   boltSpeed: 1050,
   /** 飞剑判定半径 */

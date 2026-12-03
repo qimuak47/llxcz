@@ -564,7 +564,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 间隔即「补员 / 刷新」节奏，寿命是另一个数（`SWORD_SPIRIT.duration = 30`）：
       // 30 > 12 意味着进化后每轮都是满员，间隔只决定「献祭掉的那只多久补回来」。
       trigger: 'auto', interval: SWORD_SPIRIT.summonInterval, type: 'summon',
-      damageMul: 0.55,
+      damageMul: 0.85,
       desc: '召唤剑灵随行，自动向附近敌人发射飞剑，剑灵数量上限3；进化后上限5且在低血量时自动献祭剑灵回血',
     } },
   },

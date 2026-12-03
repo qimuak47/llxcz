@@ -19,7 +19,7 @@ export const GOD_HAND_STATS = {
   baseHp: 1800,
   hpCap: 20000,
   /** 基础攻击 */
-  damage: 100,
+  damage: 150,
   defense: 50,
   /** 追踪移速 */
   moveSpeed: 60,
@@ -27,10 +27,10 @@ export const GOD_HAND_STATS = {
   elementReduction: 0.4,
   /** 不屈：单次受击最多扣除的生命值（不管原始伤害多高） */
   maxHpLossPerHit: 300,
-  /** 不屈：每秒最多失去的最大生命比例 */
-  maxHpLossPerSecond: 0.15,
-  /** 存在多少秒后狂暴 */
-  enrageSeconds: 60,
+  /** 不屈：每秒最多失去的最大生命比例（v1.1.3：15% → 10%，拖长消耗战） */
+  maxHpLossPerSecond: 0.1,
+  /** 存在多少秒后狂暴（v1.1.3：60 → 30，提前 30 秒进狂暴） */
+  enrageSeconds: 30,
   /** 狂暴伤害倍率（+100%，即在基础攻击上翻倍） */
   enrageDamageMul: 2.0,
   /** 每秒回血比例 */

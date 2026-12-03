@@ -9,6 +9,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
@@ -135,6 +136,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   private config: EnvoyConfig;
 
   private hitFlash = 0;
+  /** 闪白冷却：避免高频伤害把闪白刷成常亮（见 utils/hitFlash.ts） */
+  private flashCooldown = 0;
   private attackTimer = 1.5;  // 首次攻击延迟
   /**
    * 金行副攻击（并排双枪）是否已在本轮主攻击间隔里打出。
@@ -324,6 +327,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     }
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.flashCooldown > 0) this.flashCooldown -= dt;
     this.phase += dt * 0.6;
     this.syncArt();
   }
@@ -631,9 +635,13 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     if (flashing !== this.tinted) {
       this.tinted = flashing;
       for (const img of [this.art, this.halo]) {
-        if (flashing) img.setTintFill(COLORS.WHITE);
-        else if (this.sharedFate && img === this.halo) img.setTint(COLORS.MAGNETIC);
-        else img.clearTint();
+        if (flashing) {
+          img.setTintFill(COLORS.WHITE).setAlpha(HIT_FLASH_ALPHA);
+        } else {
+          img.setAlpha(1);
+          if (this.sharedFate && img === this.halo) img.setTint(COLORS.MAGNETIC);
+          else img.clearTint();
+        }
       }
     }
 
@@ -738,7 +746,10 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     // 走的是「已经过末法魔化 / 五行减伤 / 防御」之后的净值，和正常掉血同口径。
     if (this.sharedFate) {
       this.lastHitDamage = 0;   // 自己不掉血，不飘字
-      if (!skipFlash) this.hitFlash = 0.08;
+      if (!skipFlash && this.flashCooldown <= 0) {
+        this.hitFlash = HIT_FLASH_TIME;
+        this.flashCooldown = HIT_FLASH_COOLDOWN;
+      }
       this.onSharedDamage?.(amount);
       return false;
     }
@@ -748,7 +759,10 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
-    if (!skipFlash) this.hitFlash = 0.08;
+    if (!skipFlash && this.flashCooldown <= 0) {
+      this.hitFlash = HIT_FLASH_TIME;
+      this.flashCooldown = HIT_FLASH_COOLDOWN;
+    }
     // 受击响应（火行反击 / 水行召龙）：只在仍存活时触发，致命一击不再追加
     if (this.hp > 0) this.handleHitReactions(amount);
     if (this.hp <= 0) {

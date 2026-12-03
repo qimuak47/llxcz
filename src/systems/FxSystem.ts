@@ -15,6 +15,10 @@ export const SPELL_SHAKE_MUL = 0.5;
 export const HIT_FX_PER_HIT = 6;
 export const HIT_FX_LIFE = 0.3;
 export const HIT_FX_MAX = 320;
+
+/** 暴击数字抖动：时长与基础振幅（像素，实际按剩余时间衰减） */
+export const SHAKE_DURATION = 0.3;
+const SHAKE_BASE_AMP = 5;
 /** 飘字池上限 */
 export const FLOAT_TEXT_MAX = 24;
 
@@ -32,6 +36,10 @@ interface HitParticle {
 interface FloatText {
   txt: Phaser.GameObjects.Text;
   vy: number; drift: number; life: number; maxLife: number;
+  /** 剩余抖动时间（秒）。暴击数字会在 0.3 秒内持续震动 */
+  shake: number;
+  /** 上一帧施加的抖动偏移，下一帧先减掉再叠新值，避免随机游走把数字带跑 */
+  shx: number; shy: number;
 }
 
 export class FxSystem {
@@ -187,7 +195,7 @@ export class FxSystem {
 
   emitFloatText(
     x: number, y: number, content: string, color: number,
-    opts: { size?: number; life?: number; vy?: number; drift?: number } = {},
+    opts: { size?: number; life?: number; vy?: number; drift?: number; shake?: number } = {},
   ): void {
     if (this.floatTexts.length >= FLOAT_TEXT_MAX) return;
     const size = opts.size ?? 13;
@@ -213,6 +221,9 @@ export class FxSystem {
       drift: opts.drift ?? 0,
       life,
       maxLife: life,
+      shake: opts.shake ?? 0,
+      shx: 0,
+      shy: 0,
     });
   }
 
@@ -229,8 +240,24 @@ export class FxSystem {
       }
       const age = f.maxLife - f.life;
       const t = f.life / f.maxLife;      // 1 → 0
+      // 抖动：先把上一帧的偏移撤掉，保证位移基准干净（否则随机偏移会累积成漂移）
+      if (f.shx !== 0 || f.shy !== 0) {
+        f.txt.x -= f.shx;
+        f.txt.y -= f.shy;
+        f.shx = 0;
+        f.shy = 0;
+      }
       f.txt.x += f.drift * dt;
       f.txt.y += f.vy * dt;
+      if (f.shake > 0) {
+        f.shake = Math.max(0, f.shake - dt);
+        // 振幅随剩余时间衰减，收尾自然停下
+        const amp = SHAKE_BASE_AMP * (0.35 + 0.65 * (f.shake / SHAKE_DURATION));
+        f.shx = (Math.random() - 0.5) * 2 * amp;
+        f.shy = (Math.random() - 0.5) * 1.4 * amp;
+        f.txt.x += f.shx;
+        f.txt.y += f.shy;
+      }
       f.txt.setAlpha(Math.min(1, t * 2.4));
       const s = age < 0.12
         ? 0.7 + (age / 0.12) * 0.45               // 弹出

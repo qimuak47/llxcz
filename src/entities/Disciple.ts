@@ -5,6 +5,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
@@ -81,6 +82,8 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
 
   /** 受伤闪烁 */
   private hitFlash = 0;
+  /** 闪白冷却：避免高频伤害把闪白刷成常亮（见 utils/hitFlash.ts） */
+  private flashCooldown = 0;
   /** 攻击计时器 */
   private attackTimer = 2;
   /** 符箓使用计时器（每5秒） */
@@ -237,6 +240,7 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     }
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.flashCooldown > 0) this.flashCooldown -= dt;
     this.syncArt();
   }
 
@@ -276,8 +280,12 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     const flashing = this.hitFlash > 0;
     if (flashing !== this.tinted) {
       this.tinted = flashing;
-      if (flashing) this.art.setTintFill(COLORS.WHITE);
-      else this.art.clearTint();
+      if (flashing) {
+        // 压一点透明度：高频伤害下是「被打得发白」，不是整只变成白色模型
+        this.art.setTintFill(COLORS.WHITE).setAlpha(HIT_FLASH_ALPHA);
+      } else {
+        this.art.clearTint().setAlpha(1);
+      }
     }
 
     // 状态标记：仅在状态变化时换纹理
@@ -353,7 +361,10 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
-    if (!skipFlash) this.hitFlash = 0.08;
+    if (!skipFlash && this.flashCooldown <= 0) {
+      this.hitFlash = HIT_FLASH_TIME;
+      this.flashCooldown = HIT_FLASH_COOLDOWN;
+    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.isDead = true;

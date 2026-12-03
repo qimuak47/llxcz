@@ -55,7 +55,7 @@ import { BASE_CRIT_CHANCE } from '../systems/CritSystem';
 import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
-import { SpiritTreasureId } from '../systems/SpiritTreasureSystem';
+import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL } from '../systems/SpiritTreasureSystem';
 import { showEventBanner } from '../ui/EventBanner';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
@@ -2578,7 +2578,7 @@ export class GameScene extends Phaser.Scene {
 
   private emitFloatText(
     x: number, y: number, content: string, color: number,
-    opts: { size?: number; life?: number; vy?: number; drift?: number } = {},
+    opts: { size?: number; life?: number; vy?: number; drift?: number; shake?: number } = {},
   ): void {
     this.fx.emitFloatText(x, y, content, color, opts);
   }
@@ -2830,11 +2830,18 @@ export class GameScene extends Phaser.Scene {
         e.x + (Math.random() - 0.5) * 14, e.y - 18,
         `${Math.round(dealt)}`,
         crit ? COLORS.TEXT_GOLD : COLORS.WHITE,
-        { size: crit ? 17 : 13, life: crit ? 0.72 : 0.6, vy: crit ? -62 : -50 },
+        // 暴击数字放大一倍（17 → 34）并抖动 0.3 秒：伤害必须一眼看出「这一下是暴击」
+        {
+          size: crit ? 34 : 13,
+          life: crit ? 0.82 : 0.6,
+          vy: crit ? -66 : -50,
+          shake: crit ? 0.3 : 0,
+        },
       );
       if (crit) {
-        // 相克提示与伤害数字错开高度；金色读作「奖励」，比原来的红色警告更贴合克制语义
-        this.emitFloatText(e.x, e.y - 40, '克制!', COLORS.LIGHTNING, {
+        // 相克提示与伤害数字错开高度；金色读作「奖励」，比原来的红色警告更贴合克制语义。
+        // 数字放大到 34px 后提示要再上移，否则会压在数字上。
+        this.emitFloatText(e.x, e.y - 58, '克制!', COLORS.LIGHTNING, {
           size: 15, life: 0.78, vy: -34,
         });
       }
@@ -3967,7 +3974,7 @@ export class GameScene extends Phaser.Scene {
             if (entity.dpsHitSet.has(e)) continue;
             if (!entity.isPointNearScanLine(e.x, e.y, 15)) continue;
             entity.dpsHitSet.add(e);
-            const dead = e.takeDamage(this.stats.damage * 45);
+            const dead = e.takeDamage(this.stats.damage * FU_CANG_LONG_DAMAGE_MUL);
             applyGrievousTo(e, 5);
             this.onEnemyHit(e as any, COLORS.DANGER);
             if (dead) this.dispatchDeath(e);

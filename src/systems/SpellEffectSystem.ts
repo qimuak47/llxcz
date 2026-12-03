@@ -116,7 +116,7 @@ export interface SpellEffectHost {
   applyThunderMark(target: unknown, element: Element): void;
   emitFloatText(
     x: number, y: number, content: string, color: number,
-    opts?: { size?: number; life?: number; vy?: number; drift?: number },
+    opts?: { size?: number; life?: number; vy?: number; drift?: number; shake?: number },
   ): void;
   showHealFloat(x: number, y: number, amount: number, big?: boolean): void;
   shakeSpell(durationMs: number, intensity: number): void;

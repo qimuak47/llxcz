@@ -15,6 +15,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
@@ -140,6 +141,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
 
   /** 受伤闪烁计时 */
   private hitFlash = 0;
+  /** 闪白冷却：避免高频伤害把闪白刷成常亮（见 utils/hitFlash.ts） */
+  private flashCooldown = 0;
   /** 美术层：烘焙纹理，每帧只更新位置 / 帧号 / tint */
   private art: Phaser.GameObjects.Image;
   /** 状态标记层（减速 / 中毒）：一张共享纹理的 Image，仅状态变化时换纹理 */
@@ -270,6 +273,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.moveToward(dt, targetX, targetY);
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.flashCooldown > 0) this.flashCooldown -= dt;
 
     this.syncArt();
   }
@@ -359,8 +363,12 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const flashing = this.hitFlash > 0;
     if (flashing !== this.tinted) {
       this.tinted = flashing;
-      if (flashing) this.art.setTintFill(COLORS.WHITE);
-      else this.art.clearTint();
+      if (flashing) {
+        // 压一点透明度：高频伤害下是「被打得发白」，不是整只变成白色模型
+        this.art.setTintFill(COLORS.WHITE).setAlpha(HIT_FLASH_ALPHA);
+      } else {
+        this.art.clearTint().setAlpha(1);
+      }
     }
 
     // 状态标记：仅在状态变化时换纹理（减速 / 中毒都很少变动）
@@ -430,7 +438,10 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
-    if (!skipFlash) this.hitFlash = 0.08;
+    if (!skipFlash && this.flashCooldown <= 0) {
+      this.hitFlash = HIT_FLASH_TIME;
+      this.flashCooldown = HIT_FLASH_COOLDOWN;
+    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.isDead = true;

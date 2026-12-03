@@ -10,7 +10,7 @@
  * 才在文案里显式标注（见 EVOLVE_TEXT）。
  */
 import Phaser from 'phaser';
-import { viewW, viewH } from '../utils/render';
+import { viewW, viewH, applyRenderScale } from '../utils/render';
 import { returnToPreferredMenu } from '../systems/MenuPreference';
 import {
   CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
@@ -107,6 +107,9 @@ export class GuideScene extends Phaser.Scene {
 
   create(): void {
     this.build();
+    // 手机上必须切到超采样相机（画布是 CSS×2、相机 zoom 反向补回），
+    // 漏掉这一步整页会按 1/2 尺寸缩在左上角 —— 图鉴同理，见 CodexScene。
+    applyRenderScale(this);
     // 横竖屏切换 / 窗口缩放：版式是纯静态文本，直接重建最省事
     const onResize = (): void => {
       if (this.scene.isActive()) this.scene.restart();

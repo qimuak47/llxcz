@@ -5,6 +5,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
@@ -54,6 +55,8 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
   private radius = ANCESTOR_RADIUS;
 
   private hitFlash = 0;
+  /** 闪白冷却：避免高频伤害把闪白刷成常亮（见 utils/hitFlash.ts） */
+  private flashCooldown = 0;
   private attackTimer = 1.5;
   private talismanTimer = 3.5;  // 老祖符箓间隔3.5秒
   public earthShield = 0;
@@ -175,6 +178,7 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     }
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    if (this.flashCooldown > 0) this.flashCooldown -= dt;
     this.syncArt();
   }
 
@@ -206,8 +210,8 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     if (flashing !== this.tinted) {
       this.tinted = flashing;
       for (const img of [this.art, this.ring]) {
-        if (flashing) img.setTintFill(COLORS.WHITE);
-        else img.clearTint();
+        if (flashing) img.setTintFill(COLORS.WHITE).setAlpha(HIT_FLASH_ALPHA);
+        else img.clearTint().setAlpha(1);
       }
     }
 
@@ -263,7 +267,10 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     damageStats.recordRaw(amount, this.hp);
     this.hp -= amount;
     this.lastHitDamage = amount;
-    if (!skipFlash) this.hitFlash = 0.08;
+    if (!skipFlash && this.flashCooldown <= 0) {
+      this.hitFlash = HIT_FLASH_TIME;
+      this.flashCooldown = HIT_FLASH_COOLDOWN;
+    }
     if (this.hp <= 0) {
       this.hp = 0;
       this.isDead = true;
