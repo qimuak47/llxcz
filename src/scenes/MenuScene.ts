@@ -628,6 +628,11 @@ export class MenuScene extends Phaser.Scene {
       width: 230, height: 52,
     });
     this.uiAdd(codex);
+
+    const guide = this.createButton(cx, H * 0.73, '说  明', GOLD, () => this.scene.start('Guide'), {
+      width: 230, height: 52,
+    });
+    this.uiAdd(guide);
   }
 
   /**

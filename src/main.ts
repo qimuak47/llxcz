@@ -11,6 +11,7 @@ import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
 import { GameOverScene } from './scenes/GameOverScene';
 import { CodexScene } from './scenes/CodexScene';
+import { GuideScene } from './scenes/GuideScene';
 import { RENDER_SCALE } from './utils/render';
 
 /** 视口尺寸（横屏基准；主线地图常量在 GameScene 内） */
@@ -70,7 +71,10 @@ const config: Phaser.Types.Core.GameConfig = {
     antialias: true,
     pixelArt: false,
   },
-  scene: [BootScene, MenuScene, CinematicMenuScene, CodexScene, GameScene, UIScene, GameOverScene],
+  scene: [
+    BootScene, MenuScene, CinematicMenuScene, CodexScene, GuideScene,
+    GameScene, UIScene, GameOverScene,
+  ],
 };
 
 const game = new Phaser.Game(config);

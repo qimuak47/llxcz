@@ -555,9 +555,11 @@ export class CinematicMenuScene extends Phaser.Scene {
     this.uiRoot.add(rule);
 
     const buttonW = landscape ? clamp(W * 0.30, 310, 420) : Math.min(W - 40, 430);
-    const buttonH = compact ? 48 : landscape ? 58 : 64;
-    const gap = compact ? 56 : landscape ? 68 : 78;
-    const startY = landscape ? H * (compact ? 0.535 : 0.535) : H * 0.46;
+    // 四个按钮（启程 / 图鉴 / 说明 / 战绩）：行高与间距按屏高收紧，
+    // 保证最下面那个按钮不会压到版本号与「经典界面」切换。
+    const buttonH = compact ? 44 : landscape ? 56 : 60;
+    const gap = compact ? 44 : landscape ? Math.min(64, H * 0.115) : 72;
+    const startY = landscape ? H * (compact ? 0.46 : 0.50) : H * 0.44;
     const buttonX = landscape ? left + buttonW / 2 : W / 2;
 
     this.createButton(this.uiRoot, buttonX, startY, buttonW, buttonH, {
@@ -576,6 +578,13 @@ export class CinematicMenuScene extends Phaser.Scene {
       onClick: () => this.navigateTo('Codex'),
     });
     this.createButton(this.uiRoot, buttonX, startY + gap * 2, buttonW, buttonH, {
+      label: '玩法说明',
+      subtitle: '玩法流程与各类减益',
+      english: 'HOW TO PLAY',
+      action: 'guide',
+      onClick: () => this.navigateTo('Guide'),
+    });
+    this.createButton(this.uiRoot, buttonX, startY + gap * 3, buttonW, buttonH, {
       label: '修行战绩',
       subtitle: '查看此生的修行痕迹',
       english: 'LEGACY & RECORDS',
@@ -905,7 +914,7 @@ export class CinematicMenuScene extends Phaser.Scene {
   // 导航
   // ---------------------------------------------------------------------------
 
-  private navigateTo(sceneKey: 'Game' | 'Codex'): void {
+  private navigateTo(sceneKey: 'Game' | 'Codex' | 'Guide'): void {
     if (this.navigating) return;
     this.navigating = true;
     this.cameras.main.fadeOut(220, 0, 0, 0);

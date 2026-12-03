@@ -39,7 +39,11 @@ const STAR_SPEED = 3.4;      // 弧度/秒
 /** 各种持续粒子的发射间隔（秒）。柔光层已铺出状态色，粒子只做动态点缀 */
 const POISON_INTERVAL = 0.55;   // 1.8 粒/秒
 const BURN_INTERVAL = 0.14;     // 7 粒/秒
-const TEAR_INTERVAL = 0.28;     // 滴血
+const TEAR_INTERVAL = 0.28;     // 静止时：滴血
+/** 撕裂 + 跑动：**每粒**的发射间隔（≈ 150 粒/秒，跑起来背后是一条血线） */
+const TEAR_SPRAY_INTERVAL = 0.0065;
+/** 单帧最多补发几粒（卡顿时不补整条血线，只丢积压） */
+const TEAR_SPRAY_MAX_PER_FRAME = 6;
 const RUST_INTERVAL = 0.22;     // 锈屑，层数越高越密
 const WEAKEN_INTERVAL = 0.3;    // 紫雾
 
@@ -60,6 +64,8 @@ const TINT_SLOW = 0xc8ecff;
 const TINT_WEAKEN = 0xdcccf5;
 const TINT_RUST = 0xe8d5bd;
 const TINT_TEAR = 0xffcccc;
+/** 撕裂 + 跑动：本体压得更红，配合血雾一眼可辨 */
+const TINT_TEAR_RUNNING = 0xffb3b3;
 
 export class DebuffAura {
   private scene: Phaser.Scene;
@@ -82,11 +88,22 @@ export class DebuffAura {
   /** 燃烧：贴身橙色火气（柔光，脉动） */
   private burnAura: Phaser.GameObjects.Image;
   private burnPhase = 0;
+  /** 撕裂 + 跑动：身后的血雾团（让「在飙血」这件事在平视距离也一眼可见） */
+  private tearMist: Phaser.GameObjects.Image | null = null;
+  private tearMistPhase = 0;
 
   /** 各持续特效的发射累加器 */
   private acc: Record<AccKey, number> = {
     poison: 0, burn: 0, tear: 0, rust: 0, weaken: 0,
   };
+
+  /** 撕裂喷洒的独立累加器（与静止滴血分开，切模式时不会互相补帧） */
+  private tearSprayAcc = 0;
+  /** 上一帧位置，用来在没有物理 body 时兜底判断「是否在移动」 */
+  private lastX = Number.NaN;
+  private lastY = Number.NaN;
+  /** 本帧是否判定为移动（撕裂色调与喷洒共用，避免一帧算两次） */
+  private tearRunning = false;
 
   constructor(scene: Phaser.Scene, emit: AuraParticleEmit) {
     this.scene = scene;
@@ -189,22 +206,50 @@ export class DebuffAura {
       .setDepth(WORLD_DEPTH.PLAYER_GLOW)
       .setTint(0xff8a52)
       .setVisible(false);
+    // 血雾复用同一张柔光纹理，压暗成暗红，跑动时贴在身后
+    this.tearMist = scene.add.image(0, 0, glowTex)
+      .setDepth(WORLD_DEPTH.PLAYER_GLOW)
+      .setTint(0xc62828)
+      .setVisible(false);
   }
 
   /** 每帧推进（由 GameScene.update 调用） */
   update(dt: number, player: Player): void {
     if (!player || !player.active) return;
+    // 移动判定每帧只算一次：撕裂的「跑动喷洒」与本体色调都要用
+    this.tearRunning = this.isPlayerMoving(player);
     this.updateBodyTint(player);
     this.updateStars(dt, player);
     this.updateFrost(dt, player);
     this.updateGrieve(dt, player);
     this.updateWeakenRing(dt, player);
     this.updateMistAndFlame(dt, player);
+    this.updateTearMist(dt, player);
     this.emitPoison(dt, player);
     this.emitBurn(dt, player);
     this.emitTear(dt, player);
     this.emitRust(dt, player);
     this.emitWeaken(dt, player);
+  }
+
+  /**
+   * 玩家是否在移动。
+   *
+   * 优先读物理体速度（最准）；没有 body 时退回「帧间位移」，
+   * 阈值取得很低（约 24 px/s），因为撕裂的视觉切换只需要区分
+   * 「站着滴血」和「跑着喷血」，不需要精确速度。
+   */
+  private isPlayerMoving(player: Player): boolean {
+    const body = player.body as Phaser.Physics.Arcade.Body | null;
+    if (body && typeof body.velocity?.x === 'number') {
+      if (body.velocity.x * body.velocity.x + body.velocity.y * body.velocity.y > 24 * 24) return true;
+    }
+    const moved = Number.isNaN(this.lastX)
+      ? 0
+      : Math.hypot(player.x - this.lastX, player.y - this.lastY);
+    this.lastX = player.x;
+    this.lastY = player.y;
+    return moved > 1.2;
   }
 
   /** 中毒绿雾 / 燃烧火气：贴在角色身后的柔光团，只改 alpha 与尺寸 */
@@ -232,6 +277,32 @@ export class DebuffAura {
     }
   }
 
+  /** 撕裂 + 跑动：身后一团脉动的暗红血雾，半径随呼吸轻微涨缩 */
+  private updateTearMist(dt: number, player: Player): void {
+    const mist = this.tearMist;
+    if (!mist) return;
+    const show = this.tearRunning && DebuffSystem.hasDebuff(player.debuffContainer, 'tear');
+    if (!show) {
+      if (mist.visible) mist.setVisible(false);
+      return;
+    }
+    this.tearMistPhase += dt;
+    const p = 0.5 + 0.5 * Math.sin(this.tearMistPhase * 11);
+    // 往速度反方向偏 8px：血是被甩在身后的，不是缠在身上
+    const body = player.body as Phaser.Physics.Arcade.Body | null;
+    let bx = 0;
+    let by = 0;
+    if (body && (body.velocity.x || body.velocity.y)) {
+      const len = Math.hypot(body.velocity.x, body.velocity.y) || 1;
+      bx = -body.velocity.x / len;
+      by = -body.velocity.y / len;
+    }
+    mist.setVisible(true);
+    mist.setPosition(player.x + bx * 8, player.y + by * 8 - 1);
+    mist.setScale(0.72 + p * 0.1, 0.6 + p * 0.08);
+    mist.setAlpha(0.2 + p * 0.16);
+  }
+
   /**
    * 本体色调：同时中多个状态时只取一个（优先级越高越先判），
    * 否则多个 tint 相乘会把小人压成灰黑。
@@ -244,7 +315,9 @@ export class DebuffAura {
     else if (player.slowTimer > 0) tint = TINT_SLOW;
     else if (DebuffSystem.hasDebuff(player.debuffContainer, 'weaken')) tint = TINT_WEAKEN;
     else if (((player as unknown as { rustTimer?: number }).rustTimer ?? 0) > 0) tint = TINT_RUST;
-    else if (DebuffSystem.hasDebuff(player.debuffContainer, 'tear')) tint = TINT_TEAR;
+    else if (DebuffSystem.hasDebuff(player.debuffContainer, 'tear')) {
+      tint = this.tearRunning ? TINT_TEAR_RUNNING : TINT_TEAR;
+    }
     player.setDebuffTint(tint);
   }
 
@@ -363,16 +436,84 @@ export class DebuffAura {
     }
   }
 
-  /** 撕裂：从身上往下滴落的血珠 */
+  /**
+   * 撕裂：
+   *   - 静止：维持原表现，从身上慢慢往下滴血珠（TEAR_INTERVAL）；
+   *   - 移动：剧烈喷洒——往后甩出一束高速血珠 + 少量暗红血雾，
+   *     频率高一个量级，跑动时背后会拖出一条血线（撕裂本来就是
+   *     「按移动距离结算伤害」，视觉上就该越跑越飙血）。
+   */
   private emitTear(dt: number, player: Player): void {
     const has = DebuffSystem.hasDebuff(player.debuffContainer, 'tear');
-    const n = this.drain('tear', dt, TEAR_INTERVAL, has);
-    for (let i = 0; i < n; i++) {
-      const ox = (Math.random() - 0.5) * 18;
+    if (!has) {
+      this.acc.tear = 0;
+      this.tearSprayAcc = 0;
+      return;
+    }
+
+    if (!this.tearRunning) {
+      // 静止：原样保留滴血，跑动期间积压的喷洒计时一并清零
+      this.tearSprayAcc = 0;
+      const n = this.drain('tear', dt, TEAR_INTERVAL, true);
+      for (let i = 0; i < n; i++) {
+        const ox = (Math.random() - 0.5) * 18;
+        this.emit(
+          player.x + ox, player.y - 6 + Math.random() * 10,
+          ox * 0.5, 26 + Math.random() * 12,
+          0xe53935, 0.5, 1.1, false, 1,
+        );
+      }
+      return;
+    }
+
+    // 移动：滴血累加器归零，避免停下瞬间补出一串血珠
+    this.acc.tear = 0;
+    this.tearSprayAcc += dt;
+    const burst = Math.min(TEAR_SPRAY_MAX_PER_FRAME, Math.floor(this.tearSprayAcc / TEAR_SPRAY_INTERVAL));
+    this.tearSprayAcc -= burst * TEAR_SPRAY_INTERVAL;
+    // 累加器不许为负，也不留超过两粒的积压（否则停/走切换时会喷一大坨）
+    if (this.tearSprayAcc < 0 || this.tearSprayAcc > TEAR_SPRAY_INTERVAL * 2) this.tearSprayAcc = 0;
+
+    // 喷洒方向 = 移动方向的反向（血往后甩，读作「被撕开的口子在漏」）
+    const body = player.body as Phaser.Physics.Arcade.Body | null;
+    let dx = 0;
+    let dy = 1;
+    if (body && (body.velocity.x || body.velocity.y)) {
+      const len = Math.hypot(body.velocity.x, body.velocity.y) || 1;
+      dx = -body.velocity.x / len;
+      dy = -body.velocity.y / len;
+    }
+
+    for (let i = 0; i < burst; i++) {
+      const spread = (Math.random() - 0.5) * 1.5;   // ±43° 扇形
+      const cos = Math.cos(spread);
+      const sin = Math.sin(spread);
+      const speed = 165 + Math.random() * 215;
+      const vx = (dx * cos - dy * sin) * speed;
+      const vy = (dx * sin + dy * cos) * speed;
+      // 亮红为主，掺一成暗红让血束有层次（全亮红会糊成一片粉）
+      const dark = Math.random() < 0.18;
       this.emit(
-        player.x + ox, player.y - 6 + Math.random() * 10,
-        ox * 0.5, 26 + Math.random() * 12,
-        0xe53935, 0.5, 1.1, false, 1,
+        player.x + (Math.random() - 0.5) * 12,
+        player.y - 6 + Math.random() * 13,
+        vx + (Math.random() - 0.5) * 60,
+        vy + (Math.random() - 0.5) * 60,
+        dark ? 0xb71c1c : (Math.random() < 0.35 ? 0xff4d42 : 0xf1231f),
+        0.28 + Math.random() * 0.22,
+        1.55 + Math.random() * 1.35,
+        false,
+        1,
+      );
+    }
+
+    // 每帧补一粒贴身的低速血雾：血束之外还有一团扩散的红，远看也扎眼
+    if (burst > 0 && Math.random() < 0.45) {
+      this.emit(
+        player.x + (Math.random() - 0.5) * 12,
+        player.y - 3 + Math.random() * 10,
+        -dx * 40 + (Math.random() - 0.5) * 40,
+        -dy * 40 + (Math.random() - 0.5) * 40,
+        0x8e0000, 0.34, 3.2, true, 0.5,
       );
     }
   }
@@ -417,5 +558,7 @@ export class DebuffAura {
     this.weakenRing.destroy();
     this.poisonMist.destroy();
     this.burnAura.destroy();
+    this.tearMist?.destroy();
+    this.tearMist = null;
   }
 }

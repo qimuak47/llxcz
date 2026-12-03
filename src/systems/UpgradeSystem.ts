@@ -391,9 +391,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_fire', element: 'fire', name: '火焰漩涡',
-      trigger: 'auto', interval: 5, type: 'vortex',
-      range: 135, damageMul: 2.5, duration: 3,  // 初始range 135（175 → 135，配合牵引增强）
-      desc: '每5秒发射火球，爆炸生成3秒火焰漩涡；进化后普通攻击漩涡内敌人附加额外伤害',
+      trigger: 'auto', interval: 6, type: 'vortex',
+      range: 135, damageMul: 2.8, duration: 3,  // 初始range 135（175 → 135，配合牵引增强）
+      desc: '每6秒发射火球，爆炸生成3秒火焰漩涡；进化后普通攻击漩涡内敌人附加额外伤害',
     } },
   },
   // 金：千机飞刃 - 多点齐射。
