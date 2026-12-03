@@ -206,9 +206,9 @@ export const UPGRADE_POOL: Upgrade[] = [
 
   // ===== 肉身强化 =====
   {
-    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +80',
+    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +90',
     rarity: 'common', maxStacks: 8,
-    effect: { maxHpAdd: 80 },
+    effect: { maxHpAdd: 90 },
   },
   {
     id: 'regen1', name: '生生不息', desc: '每秒恢复 8 点生命',
@@ -526,7 +526,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_water3', element: 'water', name: '残影寒潭',
       trigger: 'passive', type: 'frostTrail',
       // range 是「静止霜爆」的半径；冰面半径在 SpellConstants.FROST_TRAIL 里
-      range: 160, damageMul: 0.9,
+      range: 100, damageMul: 0.9,
       desc: '移动时脚下留下冰面，玩家停止移动1秒后冰面爆炸造成伤害并施加3秒重伤；进化后根据敌人已损失生命值造成追伤',
     } },
   },

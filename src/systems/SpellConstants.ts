@@ -64,7 +64,7 @@ export const FROST_TRAIL = {
   /** 移动时每隔多少秒落一块冰面 */
   stepInterval: 0.25,
   /** 冰面半径（像素）—— 判定与视觉共用，玩家靠它判断铺到哪 */
-  patchRadius: 46,
+  patchRadius: 64,
   /** 冰面存活秒数 */
   patchDuration: 3,
   /** 冰面减速倍率（0.6 = 只剩六成速度） */
@@ -88,7 +88,7 @@ export const FROST_TRAIL = {
   /**
    * 冰面融化时霜爆伤害的倍率（× 该冰面生成时的 `damage`）。
    * 取 1.0 = 与静止霜爆同一发伤害，是「融化即造成霜爆伤害」的字面实现。
-   * 范围刻意限制在冰面自身半径 46px（而非霜爆 130~276px）：
+   * 范围刻意限制在冰面自身半径 64px（而非静止霜爆的 `range`）：
    * 稳态每 0.25s 就有一块自然到期，用大圈等于全屏持续伤害。
    * [PLACEHOLDER] 未经 playtest；若走位流 DPS 压过站桩，优先下调此值而非改范围。
    */
@@ -237,7 +237,7 @@ export const SWORD_SPIRIT = {
  */
 export const PULL_FIELD = {
   /** 作用半径 */
-  radius: 175,
+  radius: 250,
   /** 持续秒数（3.6 → 4.6：一次落点能多覆盖约 1/4 的牵引周期，DPS 总量随之 +28%） */
   duration: 4.6,
   /** 径向牵引速度（px/s）；比漩涡的 90 高一倍多，否则精英怪纹丝不动 */
