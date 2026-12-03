@@ -1298,7 +1298,7 @@ export class GameScene extends Phaser.Scene {
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
         const dead = e.takeDamage(p.damage);
-        this.onEnemyHit(e, COLORS.LIGHTNING);
+        this.onEnemyHit(e, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         // 进化（引雷印）：普通攻击也叠一层引雷
         this.applyBasicAttackThunderMark(e);
         if (dead) {
@@ -1322,7 +1322,7 @@ export class GameScene extends Phaser.Scene {
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
         const dead = d.takeDamage(p.damage);
-        this.onEnemyHit(d as any, COLORS.LIGHTNING);
+        this.onEnemyHit(d as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(d);
         if (dead) this.onDiscipleDeath(d);
         // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
@@ -1342,7 +1342,7 @@ export class GameScene extends Phaser.Scene {
       try {
         e.setAttackElement('none');
         const dead = e.takeDamage(p.damage);
-        this.onEnemyHit(e as any, COLORS.LIGHTNING);
+        this.onEnemyHit(e as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(e);
         if (dead) this.onEnvoyDeath();
         // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
@@ -1368,7 +1368,7 @@ export class GameScene extends Phaser.Scene {
         e.setAttackElement(p.element);
         const dead = e.takeDamage(finalDmg, false, this.pierceOpts(p));
         if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
-        this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element);
+        this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
           this.onEnvoyDeath();
         } else if (wasRooted && (e.lastHitDamage ?? 0) > 0) {
@@ -1376,7 +1376,7 @@ export class GameScene extends Phaser.Scene {
           // 不再追加，避免把"吸收回血"结算两次。
           e.setAttackElement(p.element);
           const extraDead = e.takeDamage(finalDmg, false, this.pierceOpts(p));
-          this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element);
+          this.onEnemyHit(e as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(e.x, e.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
@@ -1406,13 +1406,13 @@ export class GameScene extends Phaser.Scene {
       try {
         const dead = e.takeDamage(finalDmg, false, false, this.pierceOpts(p));
         if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
-        this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
+        this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
           this.onEnemyDeath(e);
         } else if (wasRooted) {
           // 进化（定身寒针）：打已经定身的目标，追加一次同额寒针伤害
           const extraDead = e.takeDamage(finalDmg);
-          this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element);
+          this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(e.x, e.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
@@ -1439,12 +1439,12 @@ export class GameScene extends Phaser.Scene {
       try {
         const dead = d.takeDamage(finalDmg, false, false, this.pierceOpts(p));
         if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
-        this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element);
+        this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
           this.onDiscipleDeath(d);
         } else if (wasRooted && (d.lastHitDamage ?? 0) > 0) {
           const extraDead = d.takeDamage(finalDmg, false, false, this.pierceOpts(p));
-          this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element);
+          this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(d.x, d.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
@@ -1566,12 +1566,12 @@ export class GameScene extends Phaser.Scene {
       try {
         const dead = a.takeDamage(finalDmg, false, false, this.pierceOpts(p));
         if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
-        this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element);
+        this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
           this.onAncestorDeath(a);
         } else if (wasRooted && (a.lastHitDamage ?? 0) > 0) {
           const extraDead = a.takeDamage(finalDmg, false, false, this.pierceOpts(p));
-          this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element);
+          this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(a.x, a.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
@@ -1752,8 +1752,9 @@ export class GameScene extends Phaser.Scene {
       this.events.removeAllListeners(evt);
     }
     // 玩家发射
-    this.events.on('player-fire', (x: number, y: number, vx: number, vy: number, dmg: number, pierce: number, chain: boolean, chainDmg: number) => {
+    this.events.on('player-fire', (x: number, y: number, vx: number, vy: number, dmg: number, pierce: number, chain: boolean, chainDmg: number, crit = false) => {
       const proj = new Projectile(this, x, y, vx, vy, dmg, pierce, chain, chainDmg);
+      proj.critHit = crit;
       this.projectiles.add(proj);
     });
 
@@ -2810,7 +2811,9 @@ export class GameScene extends Phaser.Scene {
     else if (e instanceof Envoy) this.onEnvoyDeath();
   }
 
-  private onEnemyHit(e: MarkTarget, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element): void {
+  private onEnemyHit(
+    e: MarkTarget, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element, critHit = false,
+  ): void {
     this.drawHitFx(e.x, e.y, color);
 
     /**
@@ -2825,23 +2828,24 @@ export class GameScene extends Phaser.Scene {
     const lastAt = carrier._floatAt ?? -1e9;
     if (dealt >= 1 && now - lastAt >= FLOAT_TEXT_GAP * 1000) {
       carrier._floatAt = now;
-      const crit = mul >= 2.0;
+      // 三种飘字：暴击（⚡ 30px + 抖动）> 五行克制（24px 金字）> 普通（13px）
+      const advantage = mul >= 2.0;
+      const big = critHit || advantage;
       this.emitFloatText(
         e.x + (Math.random() - 0.5) * 14, e.y - 18,
-        `${Math.round(dealt)}`,
-        crit ? COLORS.TEXT_GOLD : COLORS.WHITE,
-        // 暴击数字放大一倍（17 → 34）并抖动 0.3 秒：伤害必须一眼看出「这一下是暴击」
+        critHit ? `⚡${Math.round(dealt)}` : `${Math.round(dealt)}`,
+        big ? COLORS.TEXT_GOLD : COLORS.WHITE,
         {
-          size: crit ? 34 : 13,
-          life: crit ? 0.82 : 0.6,
-          vy: crit ? -66 : -50,
-          shake: crit ? 0.3 : 0,
+          size: critHit ? 30 : (advantage ? 24 : 13),
+          life: big ? 0.82 : 0.6,
+          vy: big ? -66 : -50,
+          shake: critHit ? 0.3 : 0,
         },
       );
-      if (crit) {
+      if (advantage) {
         // 相克提示与伤害数字错开高度；金色读作「奖励」，比原来的红色警告更贴合克制语义。
         // 数字放大到 34px 后提示要再上移，否则会压在数字上。
-        this.emitFloatText(e.x, e.y - 58, '克制!', COLORS.LIGHTNING, {
+        this.emitFloatText(e.x, e.y - (big ? 58 : 44), '克制!', COLORS.LIGHTNING, {
           size: 15, life: 0.78, vy: -34,
         });
       }
@@ -5189,11 +5193,11 @@ export class GameScene extends Phaser.Scene {
                 // 进化飞刃的无视防御 / 无视五行减伤同样对神之手生效；
                 // 末法魔化不在这两个开关里（GodHand.takeDamage 只让 ignoreAllReduction 跳过它）
                 const dead = gh.takeDamage(p.damage, false, this.pierceOpts(p));
-                this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
+                this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element, p.critHit);
                 if (!dead && wasRooted && (gh.lastHitDamage ?? 0) > 0) {
                   gh.setAttackElement(p.element);
                   gh.takeDamage(p.damage, false, this.pierceOpts(p));
-                  this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element);
+                  this.onEnemyHit(gh as any, ELEMENT_COLORS[p.element], 1.0, p.element, p.critHit);
                   this.emitFloatText(gh.x, gh.y - 60, '寒针追伤', ELEMENT_COLORS[p.element], {
                     size: 12, life: 0.6, vy: -42,
                   });

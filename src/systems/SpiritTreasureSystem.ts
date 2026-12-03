@@ -18,10 +18,10 @@ export interface SpiritTreasure {
 export const BU_GU_PO_FA_CLEANSE_INTERVAL = 3;
 /**
  * 缚苍龙金索扫击的伤害系数（× 玩家基础伤害）。
- * v1.1.3：45 → 31.5（-30%）—— 它是「抵消投射物 + 减疗」的功能型灵宝，
- * 不该同时兼任最高单次伤害来源。
+ * v1.1.3：45 → 31.5（-30%）；v1.1.4 再压到 20 —— 它是「抵消投射物 + 减疗」
+ * 的功能型灵宝，不该同时兼任最高单次伤害来源。
  */
-export const FU_CANG_LONG_DAMAGE_MUL = 31.5;
+export const FU_CANG_LONG_DAMAGE_MUL = 20;
 /** 不顾破法之责的被动生命上限加成 */
 export const BU_GU_PO_FA_BONUS_HP = 200;
 

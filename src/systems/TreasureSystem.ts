@@ -109,6 +109,8 @@ export const GREEN_TIME_FIXED_SPEED = 400;
  * 图鉴文案与卡面说明读同一份，避免「文案写 15 秒、代码 12 秒」。
  */
 export const VOID_SHIELD_REFRESH = 15;
+/** 凡品「渡厄·忘川」的单件护盾值（v1.1.4：200 → 150） */
+export const VOID_SHIELD_VALUE = 150;
 
 /** 法宝池 */
 export const TREASURE_POOL: Treasure[] = [
@@ -127,8 +129,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'm3', name: '渡厄·忘川', grade: 'mortal', element: 'none',
-    desc: `获得 200 点临时护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
-    effect: { voidShield: 200 },
+    desc: `获得 ${VOID_SHIELD_VALUE} 点临时护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
+    effect: { voidShield: VOID_SHIELD_VALUE },
   },
 
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====

@@ -187,6 +187,8 @@ export class SpellEffectSystem {
   }
 
   applySpellEffect(effect: WorldSpellEffect): void {
+    // 本次施法是否暴击（planSpell 已把标记盖在效果上；伤害本身早就乘过了）
+    const castCrit = (effect as { crit?: boolean }).crit === true;
     const h = this.h;
     switch (effect.kind) {
       case 'projectile': {
@@ -209,6 +211,7 @@ export class SpellEffectSystem {
         }
         // 青玉飞剑（剑灵随行的弹体）：配色跟着剑灵走，不跟 element 隐式绑定
         if (effect.jadeBlade) proj.isJadeBlade = true;
+        proj.critHit = castCrit;
         h.spells.add(proj);
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 70, 'muzzle');
         break;
@@ -304,6 +307,7 @@ export class SpellEffectSystem {
           proj.bonusVsRooted = effect.bonusVsRooted === true;
           proj.setHitRadius(effect.hitRadius);
           proj.maxPierceOverride = 999;
+          proj.critHit = castCrit;
           h.spells.add(proj);
         }
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 60, 'muzzle');
@@ -335,6 +339,7 @@ export class SpellEffectSystem {
           proj.isVolleyBlade = true;
           // 进化：这一发无视防御与五行减伤（末法魔化仍生效，见各 takeDamage）
           proj.pierceDefense = effect.evolved === true;
+          proj.critHit = castCrit;
           h.spells.add(proj);
         }
         break;
@@ -379,6 +384,7 @@ export class SpellEffectSystem {
         // 进化标记随弹体带到落地的漩涡上（普攻追加火行伤害只认这个）
         proj.vortexEvolved = effect.evolved === true;
         proj.setHitRadius(effect.hitRadius);
+        proj.critHit = castCrit;
         h.spells.add(proj);
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 80, 'muzzle');
         break;

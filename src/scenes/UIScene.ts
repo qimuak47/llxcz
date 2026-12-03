@@ -1031,6 +1031,13 @@ export class UIScene extends Phaser.Scene {
     });
     this.statsFrame = frame;
 
+    /**
+     * 内容层：数值格 + 法术卡全部塞进这个容器。
+     * 条目超出面板高度时只滚动它，标题/关闭键保持不动 —— 原来的做法是
+     * 按剩余高度截断并写「…还有 N 项」，手机上等于永远看不全自己的法术。
+     */
+    const content = frame.content;
+
     const hw = frame.halfW;
     const hh = frame.halfH;
     const padX = 22;
@@ -1063,17 +1070,17 @@ export class UIScene extends Phaser.Scene {
     const gcx = startX + (guideIdx % chipCols) * (cellW + GAP);
     const gcy = chipTop + Math.floor(guideIdx / chipCols) * (CHIP_H + GAP);
     paintCell(gcx, gcy, CHIP_H, COLORS.MAGNETIC);
-    frame.add(chipsG);
+    content.add(chipsG);
 
     chips.forEach((c, i) => {
       const cx = startX + (i % chipCols) * (cellW + GAP);
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
-      frame.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
+      content.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '10px',
         color: '#78909c',
       }));
-      frame.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
+      content.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: chipValueFont,
         color: colorToStr(c.color),
@@ -1082,7 +1089,7 @@ export class UIScene extends Phaser.Scene {
     });
 
     // 五行相克：五个小珠按相克顺序排一行，读一次就记住谁克谁
-    frame.add(this.add.text(gcx + 10, gcy + chipLabelDy, '五行相克 ×2', {
+    content.add(this.add.text(gcx + 10, gcy + chipLabelDy, '五行相克 ×2', {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '10px',
       color: '#9fa8da',
@@ -1115,14 +1122,14 @@ export class UIScene extends Phaser.Scene {
           orbG.lineTo(ox + step - R - 2, oy);
           orbG.strokePath();
         }
-        frame.add(this.add.text(ox, oy, ch, {
+        content.add(this.add.text(ox, oy, ch, {
           fontFamily: 'Microsoft YaHei, sans-serif',
           fontSize: '10px',
           color: colorToStr(col),
           fontStyle: 'bold',
         }).setOrigin(0.5));
       });
-      frame.add(orbG);
+      content.add(orbG);
     }
 
     // ===== 分隔线 =====
@@ -1133,11 +1140,11 @@ export class UIScene extends Phaser.Scene {
     divG.moveTo(startX, divY);
     divG.lineTo(hw - padX, divY);
     divG.strokePath();
-    frame.add(divG);
+    content.add(divG);
 
     // ===== 五行法术：两行式卡片 =====
     let cursor = divY + DIV / 2 + 4;
-    frame.add(this.add.text(startX, cursor, '五行法术', {
+    content.add(this.add.text(startX, cursor, '五行法术', {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '13px',
       color: colorToStr(COLORS.TEXT_CYAN),
@@ -1165,18 +1172,17 @@ export class UIScene extends Phaser.Scene {
     };
 
     if (spellsAll.length === 0) {
-      frame.add(this.add.text(startX + 6, cursor + 2, '（暂无）', {
+      content.add(this.add.text(startX + 6, cursor + 2, '（暂无）', {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#546e7a',
       }));
     } else {
-      // 条目超过一屏时按剩余高度截断（极端的「横屏小面板 + 全法术」组合才会触发）
-      const maxRows = Math.max(1, Math.floor((bottomLimit - cursor + CARD_GAP) / (CARD_H + CARD_GAP)));
-      const visible = Math.min(spellsAll.length, maxRows * spellCols);
+      // 不再按剩余高度截断：超出部分靠拖动 / 滚轮查看（见函数末尾的滚动配置）
+      const visible = spellsAll.length;
       const cardsG = this.add.graphics();
       // **必须先入容器再画**：Graphics 是即时绘制的，层级由它在容器里的位置决定。
-      // 原实现把 `frame.add(cardsG)` 放在循环之后，整块卡底就盖在了所有文字上面 ——
+      // 原实现把 `content.add(cardsG)` 放在循环之后，整块卡底就盖在了所有文字上面 ——
       // 0.8 不透明度的深底一压，卡片文字自然全线发闷，改颜色、提亮度都治不好。
-      frame.add(cardsG);
+      content.add(cardsG);
 
       for (let i = 0; i < visible; i++) {
         const sp = spellsAll[i];
@@ -1208,7 +1214,7 @@ export class UIScene extends Phaser.Scene {
         const fullName = sp.name + (sp.evolved ? ' ★' : '');
         if (short) {
           // 压缩档（横屏）：名称与数值挤在同一行，22 高的卡才排得进 3 行
-          frame.add(this.add.image(x + 10, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
+          content.add(this.add.image(x + 10, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
             .setDisplaySize(11, 11).setTint(ec));
           // 压缩档里「伤害 23」这四个字太占宽：只留数字，含义交给颜色与详情弹窗
           const dmgShort = dmg === null
@@ -1216,37 +1222,37 @@ export class UIScene extends Phaser.Scene {
             : `${Math.round(dmg)}`;
           const tail = `${lvLabel} · ${dmgShort}`;
           const tailW = Math.min(cardW * 0.5, estWidth(tail, 10) + 4);
-          frame.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
+          content.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
             color: brightenHex(ec, 0.55),
           }).setOrigin(1, 0.5));
-          frame.add(this.add.text(x + 18, y + CARD_H / 2,
+          content.add(this.add.text(x + 18, y + CARD_H / 2,
             ellipsize(fullName, 11, cardW - 24 - tailW), {
               fontFamily: 'Microsoft YaHei, sans-serif',
               fontSize: '11px',
               color: '#e8eef5',
             }).setOrigin(0, 0.5));
         } else {
-          frame.add(this.add.image(x + 12, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
+          content.add(this.add.image(x + 12, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
             .setDisplaySize(13, 13).setTint(ec));
 
           // 三要素分三级视觉重量，和上方数值格同一套读法：
           //   名称 11px 亮白独占一行（不再被等级挤掉）+ 等级 10px 灰（挂件）+ 数值 12px 粗亮色（主信息）
           // 4 列窄卡时若把等级塞进第一行右侧，5 字法术名会被截成「青木…」，所以等级下移到第二行行首。
-          frame.add(this.add.text(x + 24, y + 5, ellipsize(fullName, 11, cardW - 32), {
+          content.add(this.add.text(x + 24, y + 5, ellipsize(fullName, 11, cardW - 32), {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '11px',
             color: '#e8eef5',
           }));
           const lvW = estWidth(lvLabel, 10);
-          frame.add(this.add.text(x + 24, y + 19, lvLabel, {
+          content.add(this.add.text(x + 24, y + 19, lvLabel, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
             color: '#8fa6b8',
           }));
           const dmgFs = estWidth(dmgLabel, 12) + lvW + 30 > cardW ? 11 : 12;
-          frame.add(this.add.text(x + 24 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
+          content.add(this.add.text(x + 24 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: `${dmgFs}px`,
             color: brightenHex(ec, 0.5),
@@ -1259,6 +1265,8 @@ export class UIScene extends Phaser.Scene {
         hit.on('pointerover', () => hit.setFillStyle(COLORS.WHITE, 0.06));
         hit.on('pointerout', () => hit.setFillStyle(COLORS.WHITE, 0));
         hit.on('pointerdown', () => {
+          // 输入不受遮罩约束：卡片滚出可视区后不该还能点开详情
+          if (y + content.y < viewTopLocal - 2 || y + content.y + CARD_H > viewBottomLocal + 2) return;
           // desc 是池子里的初始文案，叠加后数值早变了：补一行实时的当前值
           const live = this.spellLiveLine(sp, stats);
           const lvTitle = cap > 0 ? `等级 Lv.${stacks} / ${cap}` : `等级 Lv.${stacks}`;
@@ -1266,15 +1274,61 @@ export class UIScene extends Phaser.Scene {
             [`${lvTitle}${sp.evolved ? ' · ★ 已进化' : ''}`, sp.desc, live]
               .filter(s => s).join('\n'), ec);
         });
-        frame.add(hit);
+        content.add(hit);
       }
 
-      if (spellsAll.length > visible) {
-        frame.add(this.add.text(startX + 24, cursor + Math.ceil(visible / spellCols) * (CARD_H + CARD_GAP) + 1,
-          `…还有 ${spellsAll.length - visible} 项`, {
-            fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
-          }));
-      }
+
+    }
+    // ===== 溢出滚动：拖动 / 滚轮查看剩余法术 =====
+    // 内容底边（面板局部坐标）：needH 已含全部条目与底部留白
+    const contentEnd = -hh + needH - BOTTOM;
+    // 可视区上沿压在副标题下（-hh+TOP-2），下沿停在底部提示行之上：
+    // 之前上沿算到了副标题里侧，滚动时格子会从标题字上划过去
+    const viewTopLocal = -hh + TOP - 2;
+    const viewBottomLocal = hh - BOTTOM;
+    const scrollMax = Math.max(0, contentEnd - (viewBottomLocal - 4));
+    if (scrollMax > 0) {
+      const W = viewW(this);
+      const H = viewH(this);
+      // 遮罩用世界坐标：内容在 root(屏幕中心) → content → 本容器三层里
+      const maskG = this.make.graphics({ x: 0, y: 0 }, false);
+      maskG.fillStyle(0xffffff);
+      maskG.fillRect(
+        W / 2 - hw + 10, H / 2 + viewTopLocal,
+        frame.width - 20, viewBottomLocal - viewTopLocal,
+      );
+      content.setMask(maskG.createGeometryMask());
+
+      let dragging = false;
+      let dragStartY = 0;
+      let dragStartScroll = 0;
+      let moved = 0;
+      const applyScroll = (next: number): void => {
+        const v = Phaser.Math.Clamp(Math.round(next / 6) * 6, 0, scrollMax);
+        if (v !== -content.y) content.y = -v;
+      };
+      this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+        // 只接管面板正文区域：标题栏与关闭键不能被拖拽吃掉
+        if (p.worldY < H / 2 + viewTopLocal || p.worldY > H / 2 + viewBottomLocal) return;
+        if (Math.abs(p.worldX - W / 2) > hw) return;
+        dragging = true;
+        moved = 0;
+        dragStartY = p.worldY;
+        dragStartScroll = -content.y;
+      });
+      this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+        if (!dragging) return;
+        const dy = p.worldY - dragStartY;
+        if (Math.abs(dy) > moved) moved = Math.abs(dy);
+        applyScroll(dragStartScroll - dy);
+      });
+      const endDrag = (): void => { dragging = false; };
+      this.input.on('pointerup', endDrag);
+      this.input.on('pointerupoutside', endDrag);
+      this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+        applyScroll(-content.y + dy * 0.5);
+      });
+      void moved;
     }
   }
 

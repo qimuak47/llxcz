@@ -52,10 +52,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /**
    * 凡品「渡厄·忘川」的临时护盾（当前值 / 上限）。
    *
-   * 与土行护盾（按生命上限、破碎后恢复）不同：它是**固定 200 点、
+   * 与土行护盾（按生命上限、破碎后恢复）不同：它是**固定值（v1.1.4 起 150 点）、
    * 每 15 秒回满**的一次性资源，且归零就意味着法宝碎裂（由 GameScene 处理）。
    * 上限由 GameScene 按「已装备的忘川件数」写入 —— 两件就是 400，
-   * 一件碎掉时上限跟着掉，不会凭空留下 200 点护盾。
+   * 一件碎掉时上限跟着掉，不会凭空留下护盾。
    */
   public voidShield = 0;
   private voidShieldMax = 0;
@@ -865,7 +865,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       // 暴击：每颗雷弹各掷一次（见 systems/CritSystem.ts）
       const critMul = rollCritMultiplier(this.stats.critChance);
       this.scene.events.emit(
-        'player-fire', this.x, this.y, vx, vy, boltDmg * critMul, this.stats.pierce, this.stats.hasChain, chainDmg,
+        'player-fire', this.x, this.y, vx, vy, boltDmg * critMul, this.stats.pierce,
+        this.stats.hasChain, chainDmg, critMul > 1,
       );
     }
     this.scene.events.emit('player-attack-fx', this.x, this.y, target.x, target.y, arcDmg);
@@ -1174,7 +1175,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
-    // 凡品「渡厄·忘川」：固定 200 点的临时护盾，每 15 秒回满（回满由场景推进）。
+    // 凡品「渡厄·忘川」：固定 150 点的临时护盾（VOID_SHIELD_VALUE），每 15 秒回满。
     // 排在火盾之后、土行护盾之前 —— 它是最廉价的一层（白送、可再刷），
     // 该先替玩家吃掉伤害；打空即碎，所以「剩多少」是玩家能读到的资源。
     if (this.voidShield > 0) {

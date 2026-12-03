@@ -652,6 +652,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    * 万剑游匣用 `t.id/t.name`，化镜为刃在 `deflect` 时重写。
    */
   public sourceKey: string | null = null;
+  /** 本次施法是否暴击（伤害已乘好，标记只用于飘字样式） */
+  public critHit = false;
   public sourceLabel: string | null = null;
 
   // --- 视觉类型 ---

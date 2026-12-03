@@ -76,6 +76,8 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
    * 不传时退回旧行为（主弹 60%），避免其它调用点漏改。
    */
   public chainDamage: number;
+  /** 这一发是否暴击（伤害已乘好，标记只用于飘字样式） */
+  public critHit = false;
   /** 已命中敌人集合（防止穿透时重复命中） */
   private hitSet: Set<Enemy> = new Set();
   /** 雷链已经跳过的目标（与 hitSet 分开：写进 hitSet 会让穿透计数提前满足、弹体自毁） */

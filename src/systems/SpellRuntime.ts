@@ -503,7 +503,9 @@ export function planSpell(
   const range = getSpellRange(spell, stats);
   const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
   // 暴击：每次施法掷一次，该次施法的所有弹体共用结果（见 systems/CritSystem.ts）
-  const damage = (getSpellDamage(spell, stats) ?? 0) * rollCritMultiplier(stats.critChance);
+  const critMul = rollCritMultiplier(stats.critChance);
+  const crit = critMul > 1;
+  const damage = (getSpellDamage(spell, stats) ?? 0) * critMul;
   const element = spell.element;
   const target = ctx.nearest ?? { x: ctx.x + 1, y: ctx.y };
   const angle = Math.atan2(target.y - ctx.y, target.x - ctx.x);
@@ -802,6 +804,9 @@ export function planSpell(
     w.spellId = spell.id;
     w.spellName = spell.name;
   }
+
+  // 暴击标记随效果下发：投射物要拿它决定飘字样式（伤害已经乘过，这里只带标记）
+  for (const w of world) (w as { crit?: boolean }).crit = crit;
 
   return {
     spell,

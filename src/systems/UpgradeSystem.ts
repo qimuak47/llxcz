@@ -341,7 +341,7 @@ export const UPGRADE_POOL: Upgrade[] = [
 ];
 
 /**
- * 巨门化暗的固定伤害项：每层 90（`90 × 层数 + 面板 × 1.4`）。
+ * 巨门化暗的固定伤害项：每层 90（`90 × 层数 + 面板 × 1.2`）。
  *
  * 定义在这里是为了让**卡面文案与数据字段同源** —— 以前 90 同时出现在
  * 描述字符串和伤害公式的 `case 'shop_earth2'` 里，改一个忘一个；
@@ -424,18 +424,18 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       desc: '生成最大生命20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
-  // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.4倍基础土行伤害
+  // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.2倍基础土行伤害
   // damageMul 就是「面板写的倍数」，不要再藏一层固定系数（曾用 3.0 + 隐式 ×1.2，
   // 导致字段值与描述/实际伤害三者对不上）；固定项写在 `flatDamagePerStack` 上，
   // 公式里不再按 id 判。
   {
-    id: 'shop_earth2', name: '巨门化暗', desc: `化气为暗：${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.4倍伤害`,
+    id: 'shop_earth2', name: '巨门化暗', desc: `化气为暗：${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害`,
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
-      range: 300, damageMul: 1.4, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
-      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.4倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免`,
+      range: 300, damageMul: 1.2, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
+      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免`,
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
