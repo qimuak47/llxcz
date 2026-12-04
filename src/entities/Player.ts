@@ -148,7 +148,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public earthShieldMax = 0;    // 护盾上限
   /**
    * 火焰护盾（焚血符进化）：把焚血符造成的实际伤害折成的临时护盾。
-   * 上限是最大生命的 80%，10 秒内烧尽 —— 它是「这一发打出去多少」的即时回馈，
+   * 上限是面板伤害 × 6（v1.1.5 起，原为最大生命 80%），10 秒内烧尽 —— 它是「这一发打出去多少」的即时回馈，
    * 不是可以攒起来慢慢用的第二条命。
    */
   public fireShield = 0;
@@ -1304,12 +1304,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /**
    * 进化（焚血符）：把本发造成的实际伤害折成火焰护盾。
    *
-   * 叠加而不是覆盖（同一发打中一群怪会调用很多次），上限是最大生命的 80%；
+   * 叠加而不是覆盖（同一发打中一群怪会调用很多次），上限是**面板伤害 × 6**（v1.1.5 起）；
    * 每次获取都**刷新** 10 秒计时 —— 它的含义是「刚打出去的那一发还在烧」。
    */
   public applyFireShield(amount: number): void {
     if (amount <= 0) return;
-    this.fireShieldMax = this.stats.maxHp * EVOLVED.sacrificeShieldCap;
+    this.fireShieldMax = this.stats.damage * EVOLVED.sacrificeShieldCapDamageMul;
     this.fireShield = Math.min(this.fireShieldMax, this.fireShield + amount);
     this.fireShieldTimer = EVOLVED.sacrificeShieldDuration;
   }

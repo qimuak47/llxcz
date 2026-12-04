@@ -110,9 +110,9 @@ export class DeathRewardSystem {
     this.h.thunder.detonateThunderOnDeath(e);
     this.h.getPlayer()?.notifySpellTrigger('onKill', { x: e.x, y: e.y });
     this.addKill();
-    // 妖兽统领死亡：500范围黑色爆发，对玩家施加3秒80%减速+3秒禁疗
+    // 妖兽统领死亡：400 范围黑色爆发（v1.1.5 起由 500 收窄），对玩家施加3秒80%减速+3秒禁疗
     if (e.kind === 'boss') {
-      const burstRange = 500;
+      const burstRange = 400;
       // 黑色爆发特效
       const burst = this.h.add.circle(e.x, e.y, 10, COLORS.BLACK, 0.8).setStrokeStyle(8, COLORS.ENEMY_BOSS, 1);
       burst.setDepth(WORLD_DEPTH.FX);

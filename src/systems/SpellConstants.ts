@@ -311,8 +311,13 @@ export const EVOLVED = {
   sacrificeShieldRatio: { minion: 0.05, elite: 0.15, envoy: 0.5 },
   /** 火焰护盾持续秒数（每次获取刷新） */
   sacrificeShieldDuration: 10,
-  /** 火焰护盾上限（× 最大生命） */
-  sacrificeShieldCap: 0.8,
+  /**
+   * 火焰护盾上限（× 玩家面板伤害）。
+   *
+   * v1.1.5 起从「最大生命的 80%」改为「面板伤害 × 6」：血上限会随体修流派膨胀，
+   * 而焚血符的产出只跟打出去的伤害有关，用血量做上限会让它在高血量构筑里变成无敌盾。
+   */
+  sacrificeShieldCapDamageMul: 6,
   /**
    * 残影寒潭（进化）：造成伤害时附加一次水行伤害 = 命中前缺失血量 × 该系数。
    * 不设「每 10% 生命损失」阈值 —— 触发点是寒潭自己造成伤害的那一刻。

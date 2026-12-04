@@ -4920,6 +4920,8 @@ export class GameScene extends Phaser.Scene {
    * 这些都不碰实体，只推进数值与索引，所以单独成段。
    */
   private updateRunTimers(dt: number): void {
+    // 暂停口径：坊市 / 升级三选一 / 天劫奖励都走 `pauseForOverlay()`，此时 update 直接 return，
+    // 所以这里的死战计时天然不会推进（实测红坊市、普通坊市各挂 3 秒，计时恒为 0）。
     // 死战 BUFF：最终决战开始后每 DEATH_STRIFE.interval 秒，存活的神使 / 神之手伤害 +10%，
     // 同时叠一层 10% 五行减伤。封顶 maxStacks：没有上限的话拖到 5 分钟就是 ×7，
     // 一局从「打得慢」变成「不可能赢」。
