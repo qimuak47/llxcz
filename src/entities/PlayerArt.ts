@@ -7,8 +7,8 @@
  * 这也是 v0.5 里主角跟水墨背景、矢量妖兽、发光特效并列时最刺眼的原因。
  *
  * 风格锚点（见 docs/老雷幸存者-美术缺陷复查与修改计划.md §四）：
- * 单一墨线勾边（`INK` + 1.3~1.6px）+ 石青三阶（`#2f929a / #1f6f78 / #123a41`）
- * + 一点朱砂（发带）+ 腰带金线。
+ * 单一墨线勾边（`INK` + 1.3~1.6px）+ 玄黑三阶（`#3b3e46 / #1f2126 / #0c0d10`）
+ * + 白色云纹点缀 + 一点朱砂（发带）+ 腰带金线。
  */
 import Phaser from 'phaser';
 import { bakeCanvasTexture } from '../utils/artCache';
@@ -71,7 +71,7 @@ function drawLeg(
   ctx.rotate(stride * 0.05);
 
   rr(ctx, -2.6, -1, 5.2, 10.6, 2.4);
-  ctx.fillStyle = '#22313a';
+  ctx.fillStyle = '#17181c';
   ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.3;
@@ -95,7 +95,7 @@ function drawArm(
   ctx.rotate(side * 0.24 - swingArm * side * 0.15);
 
   rr(ctx, -2.5, -1, 5, 12.2, 2.4);
-  ctx.fillStyle = '#16535c';
+  ctx.fillStyle = '#1b1d22';
   ctx.fill();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 1.3;
@@ -109,6 +109,40 @@ function drawArm(
   ctx.arc(0, 13.4, 2.2, 0, TAU);
   ctx.fillStyle = SKIN;
   ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * 一朵祥云（白线勾边）：三个云头 + 一条托底云尾。
+ *
+ * 只勾边、不填色：玄黑袍身上要的是「一点白」，填实心会变成补丁。
+ * 造型用「三拱一底」而不是螺旋 —— 螺旋缩到 3px 会读成数字「9」，
+ * 三拱的轮廓在 1:1 下仍能认出是云。
+ * `s` 是缩放，线宽按 `1/s` 反算，保证任何大小下线宽都是 1px。
+ */
+function drawCloud(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, s: number, alpha: number,
+): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.strokeStyle = `rgba(255,255,255,${alpha})`;
+  ctx.lineWidth = 1 / s;
+  // 三段云头各自 moveTo 起笔：不靠 arc 自动连线，否则弧与弧之间会被补上斜线，
+  // 1:1 下整朵云糊成一个白疙瘩。
+  const bump = (cx: number, cy: number, r: number, a0: number, a1: number): void => {
+    ctx.moveTo(cx + r * Math.cos(a0), cy + r * Math.sin(a0));
+    ctx.arc(cx, cy, r, a0, a1);
+  };
+  ctx.beginPath();
+  bump(-2.1, 0.2, 1.3, 1.0 * Math.PI, 1.95 * Math.PI);      // 左云头
+  bump(-0.3, -0.7, 1.7, 1.08 * Math.PI, 1.92 * Math.PI);    // 主云头
+  bump(1.8, 0.1, 1.4, 1.12 * Math.PI, 2.02 * Math.PI);      // 右云头
+  // 托底：从左云头外沿拖到右云头外沿，两端各留一点翘角
+  ctx.moveTo(-3.4, 0.9);
+  ctx.quadraticCurveTo(-0.4, 2.1, 3.2, 1.3);
   ctx.stroke();
   ctx.restore();
 }
@@ -145,20 +179,24 @@ export function drawPlayerBody(
   const shoulderY = y - 26;
   const hemY = y - 5.5;
 
-  ctx.beginPath();
-  ctx.moveTo(cx - 9.2, shoulderY);
-  ctx.lineTo(cx - 10.8, hemY);
-  ctx.quadraticCurveTo(cx - 11.1, hemY + 2.4, cx - 8.4, hemY + 2.6);
-  ctx.lineTo(cx + 8.4, hemY + 2.6);
-  ctx.quadraticCurveTo(cx + 11.1, hemY + 2.4, cx + 10.8, hemY);
-  ctx.lineTo(cx + 9.2, shoulderY);
-  ctx.quadraticCurveTo(cx, shoulderY - 2.8, cx - 9.2, shoulderY);
-  ctx.closePath();
+  /** 袍身轮廓：填充 / 描边 / 云纹裁剪共用同一条路径 */
+  const robePath = (): void => {
+    ctx.beginPath();
+    ctx.moveTo(cx - 9.2, shoulderY);
+    ctx.lineTo(cx - 10.8, hemY);
+    ctx.quadraticCurveTo(cx - 11.1, hemY + 2.4, cx - 8.4, hemY + 2.6);
+    ctx.lineTo(cx + 8.4, hemY + 2.6);
+    ctx.quadraticCurveTo(cx + 11.1, hemY + 2.4, cx + 10.8, hemY);
+    ctx.lineTo(cx + 9.2, shoulderY);
+    ctx.quadraticCurveTo(cx, shoulderY - 2.8, cx - 9.2, shoulderY);
+    ctx.closePath();
+  };
+  robePath();
 
   const robeGrad = ctx.createLinearGradient(cx - 11, shoulderY, cx + 10, hemY);
-  robeGrad.addColorStop(0, '#2f929a');
-  robeGrad.addColorStop(0.42, '#1f6f78');
-  robeGrad.addColorStop(1, '#123a41');
+  robeGrad.addColorStop(0, '#3b3e46');
+  robeGrad.addColorStop(0.42, '#1f2126');
+  robeGrad.addColorStop(1, '#0c0d10');
   ctx.fillStyle = robeGrad;
   ctx.fill();
   ctx.strokeStyle = INK;
@@ -166,7 +204,7 @@ export function drawPlayerBody(
   ctx.stroke();
 
   // 衣褶：两道竖向暗线 + 一道左侧受光
-  ctx.strokeStyle = 'rgba(8,32,36,0.30)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.42)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx - 4.6, shoulderY + 5);
@@ -174,15 +212,24 @@ export function drawPlayerBody(
   ctx.moveTo(cx + 4.4, shoulderY + 5.4);
   ctx.quadraticCurveTo(cx + 5.0, shoulderY + 12, cx + 5.4, hemY + 1.6);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(120,214,220,0.20)';
+  ctx.strokeStyle = 'rgba(170,180,205,0.13)';
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(cx - 7.8, shoulderY + 3.5);
   ctx.quadraticCurveTo(cx - 7.8, shoulderY + 11, cx - 8.2, hemY - 1);
   ctx.stroke();
 
-  // 下摆金边
-  ctx.strokeStyle = 'rgba(201,162,39,0.55)';
+  // 白色云纹：裁在袍身轮廓里，避免云头压到墨线上
+  ctx.save();
+  robePath();
+  ctx.clip();
+  // 只放在腰带以下、双手之间的中段：肩胸那块被交领和袖子占满，
+  // 画上去只会糊成灰点（1:1 下 2px 的卷根本认不出是云）。
+  drawCloud(ctx, cx, y - 11.4, 1.25, 0.9);                  // 袍摆正中：一朵祥云
+  ctx.restore();
+
+  // 下摆白边（与云纹同一套白，不再用金线抢戏）
+  ctx.strokeStyle = 'rgba(255,255,255,0.34)';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   ctx.moveTo(cx - 10.2, hemY + 1.6);
