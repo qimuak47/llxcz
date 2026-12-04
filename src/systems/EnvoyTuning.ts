@@ -246,7 +246,7 @@ export const ENVOY_WATER_RUST_CHANCE = 0.4;
  */
 export const DEATH_STRIFE = {
   /** 叠一层的间隔（秒） */
-  interval: 5,
+  interval: 7,
   /** 每层伤害增幅（0.1 = +10%） */
   perStack: 0.1,
   /** 每层五行减伤增幅（0.1 = 剩余伤害再打 9 折，逐层连乘） */

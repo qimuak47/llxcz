@@ -115,7 +115,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   /** 最近一次实际承受的伤害（含减伤），供飘字系统读取 */
   public lastHitDamage = 0;
   public damage: number;
-  /** 死战 BUFF 倍率（最终决战专用，每 5 秒 +0.1，默认 1） */
+  /** 死战 BUFF 倍率（最终决战专用，每 7 秒 +0.1，默认 1） */
   public finalBattleDamageMul = 1;
   /** 独狼：已叠层数、距下一层的计时 */
   private soloStacks = 0;

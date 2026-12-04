@@ -134,7 +134,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
-  /** 死战 BUFF 倍率（最终决战专用，每 5 秒 +0.1，默认 1） */
+  /** 死战 BUFF 倍率（最终决战专用，每 7 秒 +0.1，默认 1） */
   public finalBattleDamageMul = 1;
   /** 计入死战 BUFF 后的实际攻击力 */
   public get attackDamage(): number {

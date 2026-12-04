@@ -535,7 +535,7 @@ export class GameScene extends Phaser.Scene {
   private godHandKills = 0;
   /** 最终阶段状态 */
   private finalPhase: 'none' | 'finalBattle' | 'victory' = 'none';
-  /** 死战 BUFF：最终战累计秒数与已叠层数（每 5 秒 +0.1 伤害） */
+  /** 死战 BUFF：最终战累计秒数与已叠层数（每 7 秒 +0.1 伤害） */
   private deathStrifeTime = 0;
   private deathStrifeStacks = 0;
 
@@ -3537,7 +3537,7 @@ export class GameScene extends Phaser.Scene {
       envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
       envoy.defense.defense += defenseBonusAt(this.elapsed);
       envoy.magicDesolation = this.magicDesolation;
-      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 5 秒节拍再补，
+      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 7 秒节拍再补，
       // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
       // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
       envoy.finalBattleDamageMul = this.deathStrifeMul();
