@@ -277,8 +277,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'wood', element: 'wood', name: '青木长生诀',
       trigger: 'auto', interval: 5, type: 'buff',
       damageKind: 'heal',
-      // 2026-12-01：25 → 30。5 秒一跳的节奏没变，只是单跳值抬高 ——
-      // 25 在中期跟不上杂兵接触伤害，玩家读到的不是「续航」而是「杯水车薪」。
+      // 2026-12-01：25 → 30。5 秒一跳的节奏没变，只是单跳值抬高
       value: 30, duration: 4,
       desc: '每5秒恢复生命，移速短暂+30%',
     } },
@@ -335,7 +334,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'earth', element: 'earth', name: '厚土壁垒',
       trigger: 'auto', interval: 6, type: 'wall',
       range: 100, duration: 3.3, damageMul: 1.2,
-      desc: '周期性生成土墙，阻挡敌人和投射物',
+      desc: '周期性在周围生成土墙，阻挡敌人和投射物',
     } },
   },
 ];
@@ -353,7 +352,7 @@ const DARK_DOOR_FLAT_PER_STACK = 90;
 export const SHOP_SPELL_POOL: Upgrade[] = [
   // 金：杀伐之斧 - 近战慢挥砍，范围高伤
   {
-    id: 'shop_metal', name: '杀伐之斧', desc: '金行：近战挥砍，范围高伤（频率慢）',
+    id: 'shop_metal', name: '杀伐之斧', desc: '金行：近战挥砍，范围高伤',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal', element: 'metal', name: '杀伐之斧',
@@ -376,7 +375,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   },
   // 水：定身寒针 - 发射冰针定身
   {
-    id: 'shop_water', name: '定身寒针', desc: '水行：四向发射冰针，命中定身',
+    id: 'shop_water', name: '定身寒针', desc: '水行：发射穿透冰针，命中定身',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_water', element: 'water', name: '定身寒针',
@@ -393,7 +392,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_fire', element: 'fire', name: '火焰漩涡',
       trigger: 'auto', interval: 6, type: 'vortex',
       range: 135, damageMul: 2.8, duration: 3,  // 初始range 135（175 → 135，配合牵引增强）
-      desc: '每6秒发射火球，爆炸生成3秒火焰漩涡；进化后普通攻击漩涡内敌人附加额外伤害',
+      desc: '发射火球，击中敌人爆炸生成火焰漩涡；进化后普通攻击漩涡内敌人附加额外伤害',
     } },
   },
   // 金：千机飞刃 - 多点齐射。
@@ -403,13 +402,13 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 面板也说不清「升一级多几枚」）。目标不足时剩下的飞刃全部压给最近那名，
   // 见 `SpellRuntime.planVolleyShots`。
   {
-    id: 'shop_metal2', name: '千机飞刃', desc: '金行：多名敌人各射一枚，每叠加 2 层 +1 枚',
+    id: 'shop_metal2', name: '千机飞刃', desc: '金行：瞄准敌人发射3枚飞刃',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal2', element: 'metal', name: '千机飞刃',
       trigger: 'auto', interval: 3.5, type: 'volley',
       damageMul: 1.5, value: 3, valueScale: 'fixed',
-      desc: '射出数枚中低伤害飞刃（每 2 级 +1 枚）；进化后无视防御和部分减伤',
+      desc: '射出数枚中低伤害飞刃（初始3，每 2 级 +1）；进化后无视防御和部分减伤',
     } },
   },
   // 土：坚震甲胄 - 护盾抵消伤害+反弹
@@ -421,7 +420,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 12, type: 'shield',
       damageKind: 'shield',
       value: 0.2, duration: 5,
-      desc: '生成最大生命20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
+      desc: '生成最大HP20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
   // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.2倍基础土行伤害
@@ -429,7 +428,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 导致字段值与描述/实际伤害三者对不上）；固定项写在 `flatDamagePerStack` 上，
   // 公式里不再按 id 判。
   {
-    id: 'shop_earth2', name: '巨门化暗', desc: `化气为暗：${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害`,
+    id: 'shop_earth2', name: '巨门化暗', desc: `土行：${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害`,
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
@@ -443,7 +442,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 它不是周期施法，而是玩家**受伤**才触发，且落点取攻击者位置而不是自身。
   // interval 只用于推算内置冷却（getTriggerCooldown → 1.5 s），不驱动施法。
   {
-    id: 'shop_metal3', name: '罡气反震', desc: '金行：受击时向攻击者反震，附加「已损失生命」等量的金行伤害',
+    id: 'shop_metal3', name: '罡气反震', desc: '金行：受击时向攻击者反震',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal3', element: 'metal', name: '罡气反震',
@@ -451,7 +450,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       range: 200, damageMul: 3.0,
       // v0.10.0：不带每层伤害系数（原先也没有），成长只靠叠加缩短的冷却 + 已损失生命
       // 冷却不写死秒数：叠加会缩短 interval，冷却随之变短（这是它的成长方向）
-      desc: '每次受击向攻击方向反震，造成伤害 + 自身已损失生命等量的金行伤害；进化后掉血触发额外反击',
+      desc: '受击向攻击方向反震，造成基础伤害 + 部分已损失生命的额外伤害；进化后掉血触发额外反击并且根据敌人当前生命值的10%附加伤害',
     } },
   },
   // 土：化镜为刃 —— 打破「结算动词只有伤害 / 控制」这个公约数：
@@ -460,14 +459,14 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 「结算动词被替换」这件事只有在这一发「仍然疼、但没那么疼」时才成立。
   // passive：不进 auto 计时器，也不被战斗事件唤起，由场景在弹体命中玩家时查询。
   {
-    id: 'shop_earth3', name: '化镜为刃', desc: '土行：弹体命中时伤害减半，化为己方飞剑反打',
+    id: 'shop_earth3', name: '化镜为刃', desc: '土行：弹体命中时减伤并化为己方飞剑反打',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth3', element: 'earth', name: '化镜为刃',
       trigger: 'passive', interval: 3, type: 'deflect',
       // 反弹飞剑 = 1.6 + (层数−1) × 1.2；每层增量写在数据字段上，公式里不按 id 判
       damageMul: 1.6, damageMulPerStack: MIRROR_BLADE.stackDamageBonus,
-      desc: '敌方弹体命中时本次伤害减半，弹体化为己方飞剑返回；进化后免疫触发时的伤害并返回3把飞剑',
+      desc: '敌方弹体命中时本次伤害减半，然后反弹为己方飞剑；进化后免疫触发时的伤害并返回3把飞剑',
     } },
   },
   // 火：焚血符 —— 打破「法术不花资源」这个公约数：
@@ -476,7 +475,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 伤害 = **1.5 倍基础 + 本次实际自损的生命**：烧掉多少就打出去多少，
   // 让「血条」直接成为伤害资源（不再是「扣一点血换一发固定伤害」）。
   {
-    id: 'shop_fire3', name: '焚血符', desc: '火行：燃血成符，自损的生命计入全场伤害',
+    id: 'shop_fire3', name: '焚血符', desc: '火行：燃血成符，造成全场伤害',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_fire3', element: 'fire', name: '焚血符',
@@ -499,7 +498,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 不设 interval：引爆倒计时由 MarkSystem 的 MARK_TUNING.thunderDuration 统一管，
   // 若写在这里会被叠加逻辑的 ×0.85 改小，面板与实际就会脱钩。
   {
-    id: 'shop_metal4', name: '引雷印', desc: '木行：命中叠层，延迟引爆并传导',
+    id: 'shop_metal4', name: '引雷印', desc: '木行：法术命中叠层，延迟引爆并传导',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_metal4', element: 'wood', name: '引雷印',
@@ -510,7 +509,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 0.8 → 0.5 → 0.4：引雷印在伤害统计里长期占比过高（定时引爆 + 死亡殉爆 + 传导三条链
       // 同时在跑），把单体倍率压回 0.4、殉爆另压到 0.3。
       damageMul: 0.4,
-      desc: '任意法术命中叠1层引雷（上限5层），1.4秒后按层数引爆并传导给附近1名敌人；进化后普攻可叠层，上限12层',
+      desc: '任意法术命中叠1层引雷（上限5），1.4秒后按层数引爆并传导给附近1名敌人；进化后普攻可叠层，上限12层',
     } },
   },
   // ===== 差异化机制批次 · 第三期（设计文档 A5 / A3 / B5 / C3）=====
@@ -527,7 +526,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'passive', type: 'frostTrail',
       // range 是「静止霜爆」的半径；冰面半径在 SpellConstants.FROST_TRAIL 里
       range: 100, damageMul: 0.9,
-      desc: '移动时脚下留下冰面，玩家停止移动1秒后冰面爆炸造成伤害并施加3秒重伤；进化后根据敌人已损失生命值造成追伤',
+      desc: '移动时留下延迟冰爆，停止时每隔1秒原地冰爆，冰爆造成低伤害并施加3秒重伤；进化后根据敌人已损失生命值造成追伤',
     } },
   },
   // 火：回旋炎波 —— 打破「穿透 = 一次打穿多个」这个唯一的弹道成长方式：
@@ -546,7 +545,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_metal5', element: 'fire', name: '回旋炎波',
       trigger: 'auto', interval: 2.2, type: 'bounce',
       damageMul: 1.6,
-      desc: '每2.2秒掷出回旋炎波，撞墙或敌人反弹（每升级一次+1）；进化后玩家触碰也可反弹，每次反弹增加伤害',
+      desc: '每2.2秒掷出回旋炎波，撞墙或敌人反弹（每升级一次+1）；进化后玩家触碰也可反弹，且每次反弹增加伤害',
     } },
   },
   // 木：剑灵随行 —— 打破「层数只加数值」这个公约数：
@@ -576,7 +575,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // 场域按 0.2s tick 结算且不挂五行印记 —— 5 Hz 挂印记会让玩家白嫖满屏反应。
   // 净化是**基础机制**（1 层 3.3 秒、每层 −0.4 秒）；进化换成落地时按人数爆发。
   {
-    id: 'shop_water4', name: '沧溟引潮', desc: '水行：牵引敌人聚成一团，每秒附带水行伤害；站在场内净化负面状态',
+    id: 'shop_water4', name: '沧溟引潮', desc: '水行：牵引敌人聚成一团附带低伤害，在场内净化负面状态',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_water4', element: 'water', name: '沧溟引潮',
@@ -584,8 +583,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 每秒伤害系数（× 玩家基础伤害），不是单次命中伤害
       damageMul: 0.5,
       desc: '在最近敌群处生成水阵，把敌人拉向场心并造成低伤害；'
-        + '站在水阵内每3.3秒驱散一层debuff，每升1级减少0.4秒；'
-        + '进化后按范围内敌人数量造成一定额外伤害',
+        + '玩家在水阵内每3.3秒驱散一层debuff，每升1级减少0.4秒；'
+        + '进化后按范围内敌人数量造成高额伤害',
     } },
   },
 ];

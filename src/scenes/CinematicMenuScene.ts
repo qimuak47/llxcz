@@ -76,6 +76,12 @@ export class CinematicMenuScene extends Phaser.Scene {
   create(): void {
     applyRenderScale(this);
     this.navigating = false;
+    // 场景实例是复用的：`scene.start()` 只会重跑 create，不会重新 new。
+    // 这两个字段若不清，从游戏 / 图鉴 / 说明返回主菜单后仍指向早已销毁的旧容器，
+    // `showChapter()` / `showRecords()` 开头的 `if (this.modal) return` 会直接返回
+    // —— 表现就是「点按钮完全没反应」。
+    this.modal = null;
+    this.modalKind = null;
     this.build(true);
     this.scale.on('resize', this.onResize);
     this.input.keyboard?.on('keydown-ESC', this.onEscape, this);
@@ -87,6 +93,9 @@ export class CinematicMenuScene extends Phaser.Scene {
     this.input.keyboard?.off('keydown-ESC', this.onEscape, this);
     this.resizeDebounce?.remove();
     this.resizeDebounce = null;
+    // 销毁时一并断掉引用，别把已死的容器留在字段里
+    this.modal = null;
+    this.modalKind = null;
   }
 
   private onEscape(): void {

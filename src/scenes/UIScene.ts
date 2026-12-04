@@ -854,7 +854,9 @@ export class UIScene extends Phaser.Scene {
     // 左端会压到摇杆，右端还要给五行小字让位 —— 底边整条被占满。
     const opts = { width: PANEL_BTN, round: true as const };
     const damageBtn = createIconButton(this, 0, 0, {
-      ...opts, icon: 'chart', color: COLORS.LIGHTNING,
+      // 统计固定用紫色：其余三颗（灵宝红 / 法宝金 / 属性青）都是暖或中性色，
+      // 紫色与它们区分度最高，也不会和任何五行元素色撞。
+      ...opts, icon: 'chart', color: COLORS.MAGNETIC,
       onClick: () => this.showDamagePanel(),
     });
     const spiritBtn = createIconButton(this, 0, 0, {
