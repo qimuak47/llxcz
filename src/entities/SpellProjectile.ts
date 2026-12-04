@@ -636,6 +636,13 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /** 发射者。混战中用于避免命中自己；受击反击也用它追踪真实伤害来源 */
   public ownerEnemy: object | null = null;
   /**
+   * 敌方弹体的招式名（击杀记录归因用）。
+   *
+   * 必须随对象携带：弹体生成后若干帧才结算，发射栈早已出栈，命中时读不到
+   * 「当时是哪个事件建的弹」。由各发射事件在建弹时写死（冷羽 / 御剑 / 白镰 …）。
+   */
+  public enemyAttackLabel: string | null = null;
+  /**
    * 伤害统计的来源分类，随弹体对象走。
    *
    * 必须随对象携带而不是在命中时读「当前上下文」：弹体在生成后若干帧才结算，
@@ -1052,8 +1059,10 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
     // 石柱破碎逻辑
     if (this.isPillar && this.flightTime >= this.pillarBreakTime) {
-      // 破碎：触发范围伤害事件
-      this.scene.events.emit('pillar-break', this.x, this.y, this.pillarBreakDmg, this.element);
+      // 破碎：触发范围伤害事件（带发射者，结算处才知道是谁的石柱）
+      this.scene.events.emit(
+        'pillar-break', this.x, this.y, this.pillarBreakDmg, this.element, this.ownerEnemy,
+      );
       this.destroy();
       return;
     }
@@ -1078,7 +1087,9 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.canceled = true;
 
     if (this.isPillar && this.pillarBreakDmg > 0) {
-      this.scene.events.emit('pillar-break', this.x, this.y, this.pillarBreakDmg, this.element);
+      this.scene.events.emit(
+        'pillar-break', this.x, this.y, this.pillarBreakDmg, this.element, this.ownerEnemy,
+      );
     }
     if (this.spawnVortexOnHit) {
       this.scene.events.emit('spawn-water-vortex', this.x, this.y,

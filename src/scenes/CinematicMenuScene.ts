@@ -8,6 +8,7 @@ import Phaser from 'phaser';
 import { applyRenderScale, viewH, viewW } from '../utils/render';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { SaveSystem } from '../systems/SaveSystem';
+import { formatDeathLine } from '../systems/DeathRecord';
 import { formatTime } from '../utils/format';
 import {
   CLASSIC_MENU_SCENE,
@@ -55,6 +56,9 @@ export class CinematicMenuScene extends Phaser.Scene {
   private uiRoot!: Phaser.GameObjects.Container;
   private modal: Phaser.GameObjects.Container | null = null;
   private modalKind: ModalKind = null;
+  /** 当前浮层面板的尺寸（createModal 写入，内容排布读它） */
+  private modalWidth = 0;
+  private modalHeight = 0;
   private resizeDebounce: Phaser.Time.TimerEvent | null = null;
   private embers: Ember[] = [];
   private fogBands: FogBand[] = [];
@@ -747,7 +751,10 @@ export class CinematicMenuScene extends Phaser.Scene {
   // 章节与战绩浮层
   // ---------------------------------------------------------------------------
 
-  private createModal(kind: Exclude<ModalKind, null>): Phaser.GameObjects.Container {
+  private createModal(
+    kind: Exclude<ModalKind, null>,
+    size?: { width?: number; height?: number },
+  ): Phaser.GameObjects.Container {
     this.closeModal();
     this.modalKind = kind;
     const W = viewW(this);
@@ -759,8 +766,11 @@ export class CinematicMenuScene extends Phaser.Scene {
     modal.add(this.add.rectangle(W / 2, H / 2, W, H, 0x020405, 0.80));
 
     const portrait = H > W * 1.12;
-    const width = portrait ? W - 30 : Math.min(800, W - 56);
-    const height = Math.min(portrait ? 570 : 450, H - 64);
+    const width = size?.width ?? (portrait ? W - 30 : Math.min(800, W - 56));
+    const height = size?.height ?? Math.min(portrait ? 570 : 450, H - 64);
+    // 面板尺寸记在场景上：内容排布要读它，而内容又是由调用方按尺寸算的
+    this.modalWidth = width;
+    this.modalHeight = height;
     const panel = this.add.container(W / 2, H / 2);
     modal.add(panel);
     const cut = 16;
@@ -847,11 +857,21 @@ export class CinematicMenuScene extends Phaser.Scene {
 
   private showRecords(): void {
     if (this.modal) return;
-    const panel = this.createModal('records');
+    const W = viewW(this);
+    const H = viewH(this);
+    const portrait = H > W * 1.12;
+    // 战绩浮层要装下「最近 50 条陨落记录」，比章节浮层高一档
+    const panel = this.createModal('records', {
+      width: portrait ? W - 30 : Math.min(880, W - 56),
+      height: Math.min(portrait ? 640 : 540, H - 56),
+    });
     const bounds = this.modalPanelBounds(panel);
-    const save = SaveSystem.load();
     const left = -bounds.width / 2 + 38;
     const top = -bounds.height / 2;
+    const contentW = bounds.width - 76;
+    // 横屏宽面板：左侧统计、右侧记录；窄面板（竖屏）：统计在上、记录在下
+    const twoCol = !portrait && bounds.width >= 640;
+
     panel.add(this.add.text(left, top + 38, 'LEGACY  /  RECORDS OF CULTIVATION', {
       fontFamily: 'Georgia, serif', fontSize: '11px', color: GOLD,
     }));
@@ -859,6 +879,7 @@ export class CinematicMenuScene extends Phaser.Scene {
       fontFamily: DISPLAY_FONT, fontSize: '36px', color: IVORY,
     }));
 
+    const save = SaveSystem.load();
     const stats: Array<[string, string]> = [
       ['累计修行', `${save.totalRuns} 次`],
       ['累计击杀', `${save.totalKills}`],
@@ -867,7 +888,8 @@ export class CinematicMenuScene extends Phaser.Scene {
       ['累计灵石', `${save.totalGems}`],
       ['武会参赛', `${save.arenaRuns} 次`],
     ];
-    const colW = (bounds.width - 76) / 2;
+    const statsW = twoCol ? contentW * 0.46 : contentW;
+    const colW = statsW / 2;
     stats.forEach(([label, value], index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
@@ -885,7 +907,93 @@ export class CinematicMenuScene extends Phaser.Scene {
       panel.add(line);
     });
 
-    this.createButton(panel, 0, bounds.height / 2 - 42, Math.min(250, bounds.width - 76), 48, {
+    // ---- 陨落记录（最近 50 条，分页）----
+    const log = SaveSystem.getDeathLog();
+    const listX = twoCol ? left + statsW + 26 : left;
+    const listW = twoCol ? contentW - statsW - 26 : contentW;
+    const listTop = twoCol ? top + 136 : top + 356;
+    const listBottom = bounds.height / 2 - 96;
+    const rowH = 44;
+    const perPage = Math.max(1, Math.floor((listBottom - listTop - 30) / rowH));
+    const pageCount = Math.max(1, Math.ceil(log.length / perPage));
+
+    const divider = this.add.graphics();
+    divider.lineStyle(1, 0x8f8979, 0.22);
+    if (twoCol) {
+      divider.lineBetween(listX - 13, top + 136, listX - 13, listBottom);
+    } else {
+      divider.lineBetween(left, listTop - 16, left + contentW, listTop - 16);
+    }
+    panel.add(divider);
+
+    // 翻页只重绘本区：统计与按钮不动
+    const pageRoot = this.add.container(0, 0);
+    panel.add(pageRoot);
+    let page = 0;
+
+    const renderPage = (): void => {
+      pageRoot.removeAll(true);
+
+      pageRoot.add(this.add.text(listX, listTop - 6, `陨 落 记 录`, {
+        fontFamily: FONT, fontSize: '13px', color: BRIGHT_GOLD,
+      }));
+      pageRoot.add(this.add.text(listX + listW, listTop - 6, `共 ${log.length} 条`, {
+        fontFamily: FONT, fontSize: '11px', color: '#858a85',
+      }).setOrigin(1, 0));
+
+      const startY = listTop + 24;
+      if (log.length === 0) {
+        pageRoot.add(this.add.text(listX + listW / 2, startY + 40, '尚无陨落记录 —— 活下来才是本事', {
+          fontFamily: FONT, fontSize: '13px', color: '#858a85',
+        }).setOrigin(0.5));
+        return;
+      }
+
+      const slice = log.slice(page * perPage, (page + 1) * perPage);
+      slice.forEach((rec, i) => {
+        const y = startY + i * rowH;
+        const no = page * perPage + i + 1;
+        pageRoot.add(this.add.text(listX, y, `${String(no).padStart(2, '0')}   Lv.${rec.level}   存活 ${formatTime(rec.time)}`, {
+          fontFamily: FONT, fontSize: '11px', color: '#858a85',
+        }));
+        pageRoot.add(this.add.text(listX, y + 16, formatDeathLine(rec), {
+          fontFamily: FONT,
+          fontSize: '13px',
+          color: '#e0d5bd',
+          wordWrap: { width: listW, useAdvancedWrap: true },
+        }));
+        const line = this.add.graphics();
+        line.lineStyle(1, 0x8f8979, 0.12);
+        line.lineBetween(listX, y + rowH - 6, listX + listW, y + rowH - 6);
+        pageRoot.add(line);
+      });
+
+      if (pageCount > 1) {
+        const pagerY = listBottom - 4;
+        const prev = this.add.text(listX + listW / 2 - 58, pagerY, '‹ 上一页', {
+          fontFamily: FONT, fontSize: '12px', color: page > 0 ? BRIGHT_GOLD : '#55585a',
+        }).setOrigin(0.5);
+        const next = this.add.text(listX + listW / 2 + 58, pagerY, '下一页 ›', {
+          fontFamily: FONT, fontSize: '12px', color: page < pageCount - 1 ? BRIGHT_GOLD : '#55585a',
+        }).setOrigin(0.5);
+        const indicator = this.add.text(listX + listW / 2, pagerY, `${page + 1} / ${pageCount}`, {
+          fontFamily: 'Georgia, serif', fontSize: '12px', color: '#b8b3a7',
+        }).setOrigin(0.5);
+        pageRoot.add([prev, next, indicator]);
+
+        if (page > 0) {
+          prev.setInteractive({ useHandCursor: true });
+          prev.on('pointerdown', () => { page--; renderPage(); });
+        }
+        if (page < pageCount - 1) {
+          next.setInteractive({ useHandCursor: true });
+          next.on('pointerdown', () => { page++; renderPage(); });
+        }
+      }
+    };
+    renderPage();
+
+    this.createButton(panel, 0, bounds.height / 2 - 42, Math.min(250, contentW), 48, {
       label: '返  回',
       english: 'BACK',
       action: 'close-records',
@@ -893,15 +1001,8 @@ export class CinematicMenuScene extends Phaser.Scene {
     });
   }
 
-  private modalPanelBounds(panel: Phaser.GameObjects.Container): { width: number; height: number } {
-    const W = viewW(this);
-    const H = viewH(this);
-    const portrait = H > W * 1.12;
-    void panel;
-    return {
-      width: portrait ? W - 30 : Math.min(800, W - 56),
-      height: Math.min(portrait ? 570 : 450, H - 64),
-    };
+  private modalPanelBounds(_panel: Phaser.GameObjects.Container): { width: number; height: number } {
+    return { width: this.modalWidth, height: this.modalHeight };
   }
 
   private closeModal(): void {

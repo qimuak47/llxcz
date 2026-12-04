@@ -26,6 +26,7 @@ import { EmitParticleFn } from '../utils/fx';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import type { Player } from './Player';
+import type { DamageOrigin } from '../systems/DeathRecord';
 
 /** 漩涡作用半径（同时用于绘制与伤害判定，保持视觉与数值一致） */
 const VORTEX_RADIUS = 100;
@@ -394,7 +395,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
    * 伤害按 1 秒一跳：玩家的 takeDamage 会写 0.6s 无敌帧，
    * 逐帧结算的话几乎全被无敌帧吃掉，看起来像「漩涡没伤害」。
    */
-  applyEffectToPlayer(player: Player, dt: number): void {
+  applyEffectToPlayer(player: Player, dt: number, source?: DamageOrigin): void {
     const dist = Phaser.Math.Distance.Between(this.x, this.y, player.x, player.y);
     if (dist >= this.radius) {
       this.playerHitAcc = 0;
@@ -416,7 +417,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     this.playerHitAcc += dt;
     if (this.playerHitAcc >= VORTEX_PLAYER_DAMAGE_TICK) {
       this.playerHitAcc -= VORTEX_PLAYER_DAMAGE_TICK;
-      player.takeDamage(this.damage * VORTEX_PLAYER_DAMAGE_TICK);
+      player.takeDamage(this.damage * VORTEX_PLAYER_DAMAGE_TICK, undefined, { source });
     }
   }
 

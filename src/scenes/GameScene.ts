@@ -16,7 +16,7 @@ import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '
 import { GODHAND_SCYTHE, GODHAND_WATER_VORTEX, godHandVortexDps } from '../systems/GodHandTuning';
 import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
+import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_METAL_BERSERK, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
@@ -49,6 +49,11 @@ import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
 import { damageStats, DamageSnapshot } from '../systems/DamageStats';
+import {
+  ATTACK, BEAST_CONTACT_ATTACK, ANCESTOR_NAME, DISCIPLE_NAME, INNER_DISCIPLE_NAME,
+  DRAGON_NAMES, GOD_HAND_NAME, UNKNOWN_ORIGIN, enemyKindName,
+  createDeathRecord, DamageOrigin, DeathRecord,
+} from '../systems/DeathRecord';
 import { levelAuraScale, xpNeededAtLevel, MAGNETIC_BURST_DURATION } from '../systems/PlayerGrowth';
 import { xpPerGem } from '../systems/XpDropTable';
 import { BASE_CRIT_CHANCE } from '../systems/CritSystem';
@@ -1466,7 +1471,9 @@ export class GameScene extends Phaser.Scene {
       const lastHit = (e as any)._lastDebuffTime ?? 0;
       if (now - lastHit < 500) return;  // 0.5秒冷却
       (e as any)._lastDebuffTime = now;
-      p.takeDamage(e.damage, { x: e.x, y: e.y });
+      p.takeDamage(e.damage, { x: e.x, y: e.y }, {
+        source: { enemy: enemyKindName(e.kind), attack: BEAST_CONTACT_ATTACK[e.kind] },
+      });
       // 根据小怪种类施加debuff
       if (e.kind === 'rabbit') {
         // 缠绕：减速99%，0.6秒
@@ -1476,10 +1483,10 @@ export class GameScene extends Phaser.Scene {
         this.applyPlayerDebuff(p, 'stun', 0.2);
       } else if (e.kind === 'wolf') {
         // 中毒：每秒3%最大生命金行伤害，5秒
-        p.applyPoison(0.03, 5);
+        p.applyPoison(0.03, 5, { enemy: enemyKindName(e.kind), attack: ATTACK.poison });
       } else if (e.kind === 'bat') {
         // 燃烧2秒（dps按玩家最大生命5%）
-        p.applyBurn(p.stats.maxHp * 0.05, 2);
+        p.applyBurn(p.stats.maxHp * 0.05, 2, { enemy: enemyKindName(e.kind), attack: ATTACK.burn });
       } else if (e.kind === 'crab') {
         // 蟹钳夹住并锈蚀：施加一层锈蚀（减速 + 削防，见 RUST_DEBUFF）。
         // 原先只挂一个 1.2 秒的减速 —— 那与妖兔、雷羽枭的附加效果同构，
@@ -1492,7 +1499,7 @@ export class GameScene extends Phaser.Scene {
         this.applyPlayerDebuff(p, 'stun', 0.15);
       } else if (e.kind === 'toad') {
         // 泥沼蟾：接触即沾毒，每秒 2% 最大生命，4 秒
-        p.applyPoison(0.02, 4);
+        p.applyPoison(0.02, 4, { enemy: enemyKindName(e.kind), attack: ATTACK.poison });
       }
     });
 
@@ -1500,7 +1507,9 @@ export class GameScene extends Phaser.Scene {
     this.physics.add.overlap(this.disciples, this.player, (disc, player) => {
       const d = disc as Disciple;
       const p = player as Player;
-      p.takeDamage(d.damage, { x: d.x, y: d.y });
+      p.takeDamage(d.damage, { x: d.x, y: d.y }, {
+        source: { enemy: this.originEnemyName(d), attack: ATTACK.contact },
+      });
     });
 
     // 神使 vs 玩家（接触伤害，更高）
@@ -1511,7 +1520,9 @@ export class GameScene extends Phaser.Scene {
       // 同一次冲撞只结算一次；冲刺之外的贴身接触照旧走普通接触伤害。
       if (e.isCharging) {
         if (!e.consumeCrushHit()) return;
-        const hit = p.takeDamage(e.crushDamage, { x: e.x, y: e.y });
+        const hit = p.takeDamage(e.crushDamage, { x: e.x, y: e.y }, {
+          source: { enemy: this.originEnemyName(e), attack: ATTACK.crush },
+        });
         // 伤害被无敌帧 / 护盾吃掉时不再追加眩晕：无敌帧本来就该连控制一起挡掉，
         // 否则「挡下了伤害但被定住一秒」会让玩家觉得护盾是负收益。
         if (hit) this.applyPlayerDebuff(p, 'stun', ENVOY_EARTH_CRUSH.stunDuration);
@@ -1520,14 +1531,18 @@ export class GameScene extends Phaser.Scene {
       }
       // 独狼：单独出战的神使伤害整体 +40%/层。死战倍率不在此列，但二者互斥
       // （五神使同场时独狼不成立），接触伤害因此只需乘这一份。
-      p.takeDamage(e.damage * e.loneWolfDamageMul, { x: e.x, y: e.y });
+      p.takeDamage(e.damage * e.loneWolfDamageMul, { x: e.x, y: e.y }, {
+        source: { enemy: this.originEnemyName(e), attack: ATTACK.contact },
+      });
     });
 
     // 老祖 vs 玩家（接触伤害）
     this.physics.add.overlap(this.ancestors, this.player, (anc, player) => {
       const a = anc as Ancestor;
       const p = player as Player;
-      p.takeDamage(a.damage, { x: a.x, y: a.y });
+      p.takeDamage(a.damage, { x: a.x, y: a.y }, {
+        source: { enemy: ANCESTOR_NAME, attack: ATTACK.contact },
+      });
     });
 
     // 神之手 vs 玩家（接触伤害）
@@ -1638,11 +1653,16 @@ export class GameScene extends Phaser.Scene {
           // 只有金行神使的主 / 副攻击带这个标记，其余弹体走原结算
           ignoreElementReduction: (p as any).ignoreElementReduction === true,
           pure: pureRatio !== undefined,
+          source: this.projectileOrigin(p),
         });
       }
+      // 归因用：这一发附带的持续伤害也算在同一个发射者头上
+      const ownerName = this.originEnemyName(p.ownerEnemy);
       // 火行投射物附加燃烧
       if ((p as any).burnDps) {
-        pl.applyBurn?.((p as any).burnDps, (p as any).burnDuration);
+        pl.applyBurn?.((p as any).burnDps, (p as any).burnDuration, {
+          enemy: ownerName, attack: ATTACK.burn,
+        });
       }
       // 金行神之手兵器附加禁疗
       if ((p as any).applyHealBlock) {
@@ -1650,7 +1670,9 @@ export class GameScene extends Phaser.Scene {
       }
       // 金行符箓附加中毒（每秒3%最大生命，持续20秒）
       if ((p as any).applyPoisonOnHit) {
-        pl.applyPoison?.((p as any).poisonRatio ?? 0.03, (p as any).poisonDuration ?? 20);
+        pl.applyPoison?.((p as any).poisonRatio ?? 0.03, (p as any).poisonDuration ?? 20, {
+          enemy: ownerName, attack: ATTACK.poison,
+        });
       }
       // 水行神使散弹：每发独立 50% 几率施加 1 层锈蚀（层数/减速/降防见 RUST_DEBUFF）。
       // 旧标记 applyRust 仍保留为「必中」通道，供玄水蟹以外的来源复用。
@@ -1668,7 +1690,9 @@ export class GameScene extends Phaser.Scene {
       }
       // 木行神使投射物附加撕裂
       if ((p as any).applyTear) {
-        this.applyPlayerDebuff(pl, 'tear', (p as any).tearDuration ?? 3);
+        this.applyPlayerDebuff(pl, 'tear', (p as any).tearDuration ?? 3, {
+          enemy: ownerName, attack: ATTACK.tear,
+        });
       }
       // 木行神使符箓击退玩家（随机方向50距离，平滑推着移动）
       if ((p as any).applyKnockback) {
@@ -1798,6 +1822,7 @@ export class GameScene extends Phaser.Scene {
       const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
       (proj as any).fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
+      proj.enemyAttackLabel = ATTACK.feather;
       (proj as any).isFeather = true;   // 细长羽矢造型，与弟子御剑区分
       proj.setHitRadius(10);            // 羽矢很细，判定给一点余量
       this.spellProjectiles.add(proj);
@@ -1825,6 +1850,7 @@ export class GameScene extends Phaser.Scene {
       const proj = new SpellProjectile(this, x, y, vx, vy, dmg, element, 0, 0);
       (proj as any).fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
+      proj.enemyAttackLabel = ATTACK.sword;
       this.spellProjectiles.add(proj);
     });
 
@@ -1838,6 +1864,7 @@ export class GameScene extends Phaser.Scene {
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, 15, 'metal', 0, 0);
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
+          proj.enemyAttackLabel = ATTACK.metalTalisman;
           (proj as any).applyPoisonOnHit = true;
           (proj as any).poisonRatio = 0.03;
           (proj as any).poisonDuration = 12;  // 中毒持续12秒
@@ -1898,7 +1925,18 @@ export class GameScene extends Phaser.Scene {
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
-          (proj as any).isBigSword = true;
+          proj.enemyAttackLabel = ATTACK.envoySword;
+          // 半血以下换成方天画戟造型（复用神之手那把戟的纹理）。
+          // **只换外观**：伤害、无视五行减伤、衰弱、弹速与判定半径（24）全部照旧 ——
+          // 戟在 `SpellProjectile` 里只影响 `auraScale / resolveArtKind / artBaseScale`。
+          // 阈值复用金行残血狂暴的 `halfHpRatio`，与「半血进入狂暴」同一个口径。
+          const casterHp = caster as { hp?: number; maxHp?: number } | undefined;
+          const isHalfBlood = typeof casterHp?.hp === 'number'
+            && typeof casterHp?.maxHp === 'number'
+            && casterHp.maxHp > 0
+            && casterHp.hp / casterHp.maxHp < ENVOY_METAL_BERSERK.halfHpRatio;
+          (proj as any).isBigSword = !isHalfBlood;
+          (proj as any).isHalberd = isHalfBlood;
           // 金行神使主攻击：无视玩家的五行减伤（金 = 破防）
           (proj as any).ignoreElementReduction = true;
           (proj as any).applyWeaken = true;
@@ -1916,6 +1954,7 @@ export class GameScene extends Phaser.Scene {
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
           proj.fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
+          proj.enemyAttackLabel = ATTACK.envoySpear;
           proj.isMetalSpear = true;
           // 副攻击与主攻击同源同属性：一样无视五行减伤
           (proj as any).ignoreElementReduction = true;
@@ -1929,6 +1968,7 @@ export class GameScene extends Phaser.Scene {
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'wood', 0, 0);
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
+          proj.enemyAttackLabel = ATTACK.envoyTalisman;
           (proj as any).applyTear = true;
           (proj as any).tearDuration = 5;  // 撕裂持续5秒
           (proj as any).isWoodTalisman = true;  // 标记为木行神使符箓（追踪）
@@ -1949,6 +1989,7 @@ export class GameScene extends Phaser.Scene {
             const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, 'water', 0, 0);
             (proj as any).fromEnemy = true;
             proj.ownerEnemy = caster ?? null;
+            proj.enemyAttackLabel = ATTACK.envoyShotgun;
             (proj as any).rustChance = ENVOY_WATER_RUST_CHANCE;  // 命中时按概率施加 1 层锈蚀
             this.spellProjectiles.add(proj);
           }
@@ -1962,6 +2003,7 @@ export class GameScene extends Phaser.Scene {
             const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg * 0.5, 'fire', 0, 0);
             (proj as any).fromEnemy = true;
             proj.ownerEnemy = caster ?? null;
+            proj.enemyAttackLabel = ATTACK.envoyFlame;
             (proj as any).burnDps = dmg * 0.3;
             // 燃烧时长从 3 秒砍半到 1.5 秒：7 发扇形在同一轮里会多次叠层，
             // 单发挂 3 秒等于「吃满一轮就必须停下来处理」，压迫感过头。
@@ -1985,6 +2027,7 @@ export class GameScene extends Phaser.Scene {
       );
       proj.fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
+      proj.enemyAttackLabel = ATTACK.envoyFireCounter;
       proj.isFlame = true;
       proj.flameScale = ENVOY_FIRE_COUNTER.sizeMul;
       proj.burnDps = dmg * ENVOY_FIRE_COUNTER.burnDpsRatio;
@@ -2036,6 +2079,7 @@ export class GameScene extends Phaser.Scene {
       const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'earth', 0, 0);
       (proj as any).fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
+      proj.enemyAttackLabel = ATTACK.envoyPillar;
       (proj as any).isPillar = true;
       (proj as any).pillarImpactDmg = dmg;
       (proj as any).pillarBreakTime = 1.0;
@@ -2109,7 +2153,9 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 石柱破碎：范围伤害 + 飞溅动画
-    this.events.on('pillar-break', (x: number, y: number, dmg: number, element: Element) => {
+    this.events.on('pillar-break', (
+      x: number, y: number, dmg: number, element: Element, caster?: object,
+    ) => {
       // 飞溅碎片动画（更多碎片，更大范围）
       for (let i = 0; i < 20; i++) {
         const a = Math.random() * Math.PI * 2;
@@ -2140,7 +2186,9 @@ export class GameScene extends Phaser.Scene {
       });
       const dist = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (dist < 200) {  // 碎裂范围200
-        this.player.takeDamage(dmg, { x, y });
+        this.player.takeDamage(dmg, { x, y }, {
+          source: { enemy: this.originEnemyName(caster), attack: ATTACK.pillarBreak },
+        });
         // 碎裂飞溅眩晕1秒
         this.applyPlayerDebuff(this.player, 'stun', 0.7);  // 碎裂眩晕0.7秒
       }
@@ -2282,6 +2330,7 @@ export class GameScene extends Phaser.Scene {
         const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg + gemBonus, 'metal', 0, 0);
         (proj as any).fromEnemy = true;
         proj.ownerEnemy = caster ?? null;
+        proj.enemyAttackLabel = ATTACK.halberd;
         // v0.9.9：造型从飞剑换成方天画戟。
         // 不再借用 isBigSword（那是「同一张剑纹理放大 3 倍」的口径，戟按自己的
         // 2.2 倍烘焙尺度走，见 SpellProjectile.artBaseScale）。
@@ -2308,6 +2357,7 @@ export class GameScene extends Phaser.Scene {
           );
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
+          proj.enemyAttackLabel = ATTACK.scythe;
           (proj as any).isScythe = true;
           // 纯粹伤害：命中时按玩家**当前生命**的 30% 结算，无视防御与减伤
           (proj as any).pureHpRatio = GODHAND_SCYTHE.hpRatio;
@@ -2343,6 +2393,7 @@ export class GameScene extends Phaser.Scene {
         const proj = new SpellProjectile(this, x, y, Math.cos(a) * speed, Math.sin(a) * speed, dmg, 'water', 0, 0);
         (proj as any).fromEnemy = true;
         proj.ownerEnemy = caster ?? null;
+        proj.enemyAttackLabel = ATTACK.iceShard;
         (proj as any).applySlowOnHit = true;
         (proj as any).slowMul = 0.2;
         (proj as any).slowDuration = 3;
@@ -2362,6 +2413,7 @@ export class GameScene extends Phaser.Scene {
           const proj = new SpellProjectile(this, this.godHand.x, this.godHand.y, Math.cos(angle) * iceSpeed, Math.sin(angle) * iceSpeed, dmg * 0.8, 'water', 0, 0);
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
+          proj.enemyAttackLabel = ATTACK.bigIce;
           (proj as any).isBigIce = true;  // 标记为巨大黑色冰晶
           (proj as any).applySlowOnHit = true;
           (proj as any).slowMul = 0.3;
@@ -2395,10 +2447,14 @@ export class GameScene extends Phaser.Scene {
       // 范围伤害+燃烧
       const dist = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (dist < fireRange) {
-        this.player.takeDamage(dmg, { x, y });
+        this.player.takeDamage(dmg, { x, y }, {
+          source: { enemy: GOD_HAND_NAME, attack: ATTACK.fireRing },
+        });
         // 燃烧系数 0.3 → 0.45（2026-11-28）：神之手火的压迫感主要来自「打完之后还在烧」，
         // 5 秒烧 1.5 倍 → 2.25 倍。与神使火焰弹的 0.3 分开调，避免把神使一起抬上去。
-        this.player.applyBurn?.(dmg * GOD_HAND_FIRE_BURN_RATIO, 5);
+        this.player.applyBurn?.(dmg * GOD_HAND_FIRE_BURN_RATIO, 5, {
+          enemy: GOD_HAND_NAME, attack: ATTACK.burn,
+        });
       }
       this.cameras.main.shake(300, 0.015);
     });
@@ -2408,6 +2464,7 @@ export class GameScene extends Phaser.Scene {
       const proj = new SpellProjectile(this, x, y, vx, vy, dmg, 'earth', 0, 0);
       (proj as any).fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
+      proj.enemyAttackLabel = ATTACK.rock;
       (proj as any).isPillar = true;
       // 巨石命中玩家附加 0.5 秒眩晕（复用敌方投射物已有的 applyStun 通道）
       (proj as any).applyStun = true;
@@ -2772,8 +2829,37 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 给玩家挂 debuff 的唯一入口：魔免只挡「新施加」，不清已有的 */
-  private applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
-    this.spellEffects.applyPlayerDebuff(p, type, duration);
+  private applyPlayerDebuff(
+    p: Player, type: DebuffType, duration: number, source?: DamageOrigin,
+  ): void {
+    this.spellEffects.applyPlayerDebuff(p, type, duration, source);
+  }
+
+  /**
+   * 取任意「施法者 / 攻击者」的显示名（击杀记录归因用）。
+   *
+   * 弹体与场域只带着 `ownerEnemy` 这个 `object`，名字必须在这里现取：
+   * 敌人显示名的唯一来源是 `systems/DeathRecord`，不在各实体里各存一份。
+   * 认不出的对象落兜底名，绝不出现空名字。
+   */
+  private originEnemyName(owner: unknown): string {
+    if (owner instanceof Enemy) return enemyKindName(owner.kind);
+    if (owner instanceof Disciple) {
+      return owner.tier === 'inner' ? INNER_DISCIPLE_NAME : DISCIPLE_NAME;
+    }
+    if (owner instanceof Envoy) return owner.name;
+    if (owner instanceof Ancestor) return ANCESTOR_NAME;
+    if (owner instanceof GodHand) return GOD_HAND_NAME;
+    if (owner instanceof WoodDragon) return DRAGON_NAMES[owner.variant];
+    return UNKNOWN_ORIGIN.enemy;
+  }
+
+  /** 敌方弹体的来源：发射者 + 建弹时写死的招式名 */
+  private projectileOrigin(p: SpellProjectile): DamageOrigin {
+    return {
+      enemy: this.originEnemyName(p.ownerEnemy),
+      attack: p.enemyAttackLabel ?? ATTACK.projectile,
+    };
   }
 
   /** 沧溟引潮：站在自己的场里周期性驱散一层 debuff */
@@ -4443,6 +4529,17 @@ export class GameScene extends Phaser.Scene {
     SaveSystem.addStats({ totalKills: this.kills, totalRuns: 1, totalGems: this.gemsCollected });
     SaveSystem.updateBest(this.level, this.elapsed);
 
+    // 击杀记录：谁 + 哪一招 + 实际落地伤害。Player 在生命归零那一刻已登记 `lethal`，
+    // 这里只负责落盘与传给结算页（同一份对象，结算页显示的和存档里的是同一条）。
+    const lethal = this.player.lethal;
+    const death: DeathRecord = createDeathRecord(
+      lethal?.source ?? UNKNOWN_ORIGIN,
+      lethal?.damage ?? 0,
+      this.level,
+      this.elapsed,
+    );
+    SaveSystem.recordDeath(death);
+
     // 快照在停场景之前取：scene.start 会 shutdown GameScene，单例随后被禁用
     const damage = this.snapshotDamageWithLevels();
 
@@ -4455,6 +4552,7 @@ export class GameScene extends Phaser.Scene {
         time: this.elapsed,
         gems: this.gemsCollected,
         damage,
+        death,
       });
     });
   }
@@ -4781,7 +4879,9 @@ export class GameScene extends Phaser.Scene {
         const inRange = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y) < FIRE_BLAST_RANGE;
         // takeDamage 返回 true 表示"这一下被吃掉了"（掉血 or 护盾吸收），可以移除；
         // 返回 false 说明玩家还在无敌帧里，留到下帧再判。
-        if (inRange && this.player.takeDamage(t.dmg, { x: t.x, y: t.y })) {
+        if (inRange && this.player.takeDamage(t.dmg, { x: t.x, y: t.y }, {
+          source: { enemy: this.originEnemyName(t.caster), attack: ATTACK.fireTalisman },
+        })) {
           this.removeFireTalisman(i);
           continue;
         }
@@ -5172,7 +5272,9 @@ export class GameScene extends Phaser.Scene {
         for (const rp of rockPositions) {
           const d = Phaser.Math.Distance.Between(rp.x, rp.y, this.player.x, this.player.y);
           if (d < 20) {
-            const hit = this.player.takeDamage(this.godHand.damage * 2, { x: rp.x, y: rp.y });
+            const hit = this.player.takeDamage(this.godHand.damage * 2, { x: rp.x, y: rp.y }, {
+              source: { enemy: GOD_HAND_NAME, attack: ATTACK.rock },
+            });
             // 伤害被无敌帧/护盾吃掉时不追加眩晕，否则「挡下了却还被定住」
             if (hit) this.applyPlayerDebuff(this.player, 'stun', 0.5);
           }
@@ -5286,11 +5388,15 @@ export class GameScene extends Phaser.Scene {
         // 木行游龙挂 2 秒撕裂，水行蛟龙挂 1 层锈蚀（护甲越打越薄，与它主人同一条线）
         const dist = Phaser.Math.Distance.Between(d.x, d.y, this.player.x, this.player.y);
         if (dist < 20 && !d.hitPlayer) {
-          this.player.takeDamage(d.damage + 5, { x: d.x, y: d.y });
+          this.player.takeDamage(d.damage + 5, { x: d.x, y: d.y }, {
+            source: { enemy: DRAGON_NAMES[d.variant], attack: ATTACK.dragonRam },
+          });
           if (d.variant === 'water') {
             this.player.applyRust(1);
           } else {
-            this.applyPlayerDebuff(this.player, 'tear', 2);
+            this.applyPlayerDebuff(this.player, 'tear', 2, {
+              enemy: DRAGON_NAMES[d.variant], attack: ATTACK.tear,
+            });
           }
           d.hitPlayer = true;
         }
@@ -5444,7 +5550,9 @@ export class GameScene extends Phaser.Scene {
       v.update(dt);
       if (v.kind === 'water') {
         // 水行漩涡是神之手留下的场地危险：打玩家、拖玩家（玩家没有统计 sink）
-        v.applyEffectToPlayer(this.player, dt);
+        v.applyEffectToPlayer(this.player, dt, {
+          enemy: GOD_HAND_NAME, attack: ATTACK.waterVortex,
+        });
       } else {
         // 火焰漩涡是法术落地后的持续场域，逐帧在 update 里结算，不在 spell-effects
         // 的同步栈内 —— 每个漩涡每帧设一次标签，退出即恢复。

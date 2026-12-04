@@ -15,12 +15,19 @@ import { COLORS } from '../utils/colors';
 import { PanelFrame } from './PanelFrame';
 
 export interface ResultRow {
-  /** 已烘焙的图标/纹样纹理 key */
+  /** 已烘焙的图标/纹样纹理 key（通栏行可不给） */
   tex: string;
   /** 单色纹理的染色 */
   tint?: number;
   label: string;
   value: string;
+  /**
+   * 通栏行：只画 `value`（左对齐、无图标与标签），用于死因这类一整句的长文本。
+   * 高度仍占一个 `rowHeight`，因此卡面定高公式不变。
+   */
+  wide?: boolean;
+  /** 通栏行的文字色（缺省白色） */
+  color?: string;
 }
 
 export interface ResultPanelOptions {
@@ -80,28 +87,39 @@ export function createResultPanel(
     // 图标底座 + 图标
     const plate = scene.add.graphics();
     const accent = row.tint ?? COLORS.PLAYER;
-    plate.fillStyle(COLORS.BLACK, 0.32);
-    plate.fillRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);
-    plate.lineStyle(1, accent, 0.42);
-    plate.strokeRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);
-    frame.content.add(plate);
+    if (row.wide === true) {
+      // 通栏行：一句长文本（死因），左对齐铺满卡宽
+      frame.content.add(scene.add.text(left + 22, ry, row.value, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '13px',
+        color: row.color ?? '#ffffff',
+        fontStyle: 'bold',
+        wordWrap: { width: frameW - 44, useAdvancedWrap: true },
+      }).setOrigin(0, 0.5));
+    } else {
+      plate.fillStyle(COLORS.BLACK, 0.32);
+      plate.fillRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);
+      plate.lineStyle(1, accent, 0.42);
+      plate.strokeRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);
+      frame.content.add(plate);
 
-    const icon = scene.add.image(left + 22, ry, row.tex).setDisplaySize(ICON, ICON);
-    if (row.tint !== undefined) icon.setTint(row.tint);
-    frame.content.add(icon);
+      const icon = scene.add.image(left + 22, ry, row.tex).setDisplaySize(ICON, ICON);
+      if (row.tint !== undefined) icon.setTint(row.tint);
+      frame.content.add(icon);
 
-    frame.content.add(scene.add.text(left + 50, ry, row.label, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '14px',
-      color: '#90a4ae',
-    }).setOrigin(0, 0.5));
+      frame.content.add(scene.add.text(left + 50, ry, row.label, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '14px',
+        color: '#90a4ae',
+      }).setOrigin(0, 0.5));
 
-    frame.content.add(scene.add.text(right - 24, ry, row.value, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '18px',
-      color: '#ffffff',
-      fontStyle: 'bold',
-    }).setOrigin(1, 0.5));
+      frame.content.add(scene.add.text(right - 24, ry, row.value, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '18px',
+        color: '#ffffff',
+        fontStyle: 'bold',
+      }).setOrigin(1, 0.5));
+    }
 
     // 行分隔线
     if (i < opts.rows.length - 1) {

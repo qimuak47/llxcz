@@ -40,6 +40,7 @@ import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED } from './SpellConstants';
 import { WorldSpellEffect, planVolleyShots } from './SpellRuntime';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import { damageStats } from './DamageStats';
+import type { DamageOrigin } from './DeathRecord';
 import { CombatResolver, SpiritTarget } from './CombatResolver';
 import { playElementCast } from './SpellFx';
 import { playDarkDoor, burstDark, type DarkDoorHost } from './DarkDoorFx';
@@ -473,7 +474,7 @@ export class SpellEffectSystem {
         const godHandIsMain = !!gh && ghDist < 70 && ghDist < mainDist;
         if (godHandIsMain && gh) {
           const mul = elementMultiplier(effect.element, 'none');
-          gh.takeDamage(effect.damage * mul);
+          this.damageGodHand(gh, effect.damage * mul, effect.element);
           h.onEnemyHit(gh, ELEMENT_COLORS[effect.element], mul, effect.element);
           if (!gh.isDead) gh.applySlow(0.15, effect.stunDuration);
         }
@@ -932,8 +933,8 @@ export class SpellEffectSystem {
   }
 
   /** 老雷的 debuff 入口：状态抗性的时长缩短在 Player 侧，这里只转发。 */
-  applyPlayerDebuff(p: Player, type: DebuffType, duration: number): void {
-    p.applyControlDebuff(type, duration);
+  applyPlayerDebuff(p: Player, type: DebuffType, duration: number, source?: DamageOrigin): void {
+    p.applyControlDebuff(type, duration, source);
   }
 
   /**
@@ -1040,6 +1041,23 @@ export class SpellEffectSystem {
   }
 
   /** 神之手单独吃一发范围伤害（它不在 SpiritTarget 联合里，也不吃击退/减速） */
+  /**
+   * 打神之手：**先记五行，再结算**。
+   *
+   * `GodHand` 的五行减伤判的是 `lastAttackElement`，而它每次 `takeDamage` 结尾都会把
+   * 这个字段复位成 `'none'`。所以谁漏了 `setAttackElement`，这一发就被当成「无属性」，
+   * 40%（决战 80%）减伤整段跳过 —— 范围法术以前正是这么漏的：只有弹体命中在
+   * `GameScene` 里显式设过五行，AoE / 掌路 / 扇形 / 雷链五个落点全都没设。
+   *
+   * 所有对神之手的伤害都必须走这里，不要再直接 `gh.takeDamage(...)`。
+   * 返回实际扣血（`lastHitDamage`），供需要累加总伤害的调用方使用。
+   */
+  damageGodHand(gh: GodHand, amount: number, element: Element): number {
+    gh.setAttackElement(element);
+    gh.takeDamage(amount);
+    return gh.lastHitDamage ?? 0;
+  }
+
   damageGodHandIfInRange(
     x: number, y: number, radius: number, damage: number, element: Element,
     opts: {
@@ -1053,14 +1071,11 @@ export class SpellEffectSystem {
     if (!gh || !gh.active || gh.isDead) return 0;
     if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return 0;
     const hpBefore = (gh as unknown as { hp?: number }).hp ?? 0;
-    gh.takeDamage(damage * elementMultiplier(element, 'none'));
-    let dealt = gh.lastHitDamage ?? 0;
+    let dealt = this.damageGodHand(gh, damage * elementMultiplier(element, 'none'), element);
     if (opts.bonusDamage && !gh.isDead) {
       const bonus = opts.bonusDamage(gh, hpBefore);
-      if (bonus > 0) {
-        gh.takeDamage(bonus);
-        dealt += gh.lastHitDamage ?? 0;
-      }
+      // 附加伤害同样是五行伤害：主伤害结算已把 lastAttackElement 复位，这里要重新记一次
+      if (bonus > 0) dealt += this.damageGodHand(gh, bonus, element);
     }
     // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
     // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
@@ -1154,7 +1169,7 @@ export class SpellEffectSystem {
       if (d < radius) {
         const ang = Phaser.Math.Angle.Between(x, y, gh.x, gh.y);
         if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) <= halfAngle) {
-          gh.takeDamage(damage);
+          this.damageGodHand(gh, damage, element);
           if (!gh.isDead) h.applyThunderMark(gh, element);
         }
       }
@@ -1221,7 +1236,13 @@ export class SpellEffectSystem {
     const gh = h.getGodHand();
     if (gh && gh.active && !gh.isDead && inside(gh.x, gh.y)) {
       hits++;
-      gh.takeDamage(damage);
+      this.damageGodHand(gh, damage, element);
+      // 派生追加伤害（罡气反震进化）对神之手同样生效：它不在 SpiritTarget 联合里，
+      // 少这一次调用就等于「打 Boss 时进化不存在」。追加伤害的算法与四类目标同源。
+      if (opts.afterDamage && !gh.isDead) {
+        gh.setAttackElement(element);   // 主伤害结算已把该字段复位，追伤要重新记一次
+        opts.afterDamage(gh as unknown as SpiritTarget);
+      }
       if (opts.slow && !gh.isDead) gh.applySlow?.(opts.slow.mul, opts.slow.duration);
     }
 
@@ -1230,6 +1251,8 @@ export class SpellEffectSystem {
       if (!inside(d.x, d.y)) continue;
       hits++;
       d.takeDamage(damage, element);
+      // 同上：游龙也是独立落点，追加伤害不能漏
+      opts.afterDamage?.(d as unknown as SpiritTarget);
       if (opts.slow && !d.isDead) d.applySlow(opts.slow.mul, opts.slow.duration);
     }
     return hits;
@@ -1465,7 +1488,7 @@ export class SpellEffectSystem {
       const gh = h.getGodHand();
       if (gh && gh.active && !gh.isDead
         && Phaser.Math.Distance.Between(x, y, gh.x, gh.y) < r) {
-        gh.takeDamage(amount);
+        this.damageGodHand(gh, amount, element);
         if (!gh.isDead) h.applyThunderMark(gh, element);
       }
     } finally {

@@ -22,6 +22,7 @@ import { PanelFrame, colorToStr } from '../ui/PanelFrame';
 import { layoutDamagePanel } from '../ui/DamageBreakdown';
 import { DamagePanelView } from '../ui/DamagePanelView';
 import { createEmptyDamageSnapshot, DamageSnapshot } from '../systems/DamageStats';
+import { DeathRecord, formatDeathLine } from '../systems/DeathRecord';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { cssColor, roundRectPath } from '../utils/canvas';
 
@@ -41,6 +42,13 @@ interface GameOverData {
    * 缺省（旧调用 / 直接启动结算页）时使用全 0 快照。
    */
   damage?: DamageSnapshot;
+  /**
+   * 本局死因（谁 + 哪一招 + 实际落地伤害）。
+   *
+   * 由 `GameScene.onPlayerDeath` 组装并已写入存档，结算页只负责显示。
+   * 通关（victory）与旧调用点不传，失败页则退化为只有氛围副标题。
+   */
+  death?: DeathRecord;
 }
 
 /** 上升弹 */
@@ -132,8 +140,18 @@ export class GameOverScene extends Phaser.Scene {
       { tex: iconTexture(this, 'clock'), tint: COLORS.TEXT_GOLD, label: '存活', value: formatTime(data.time) },
       { tex: iconTexture(this, 'spirit'), tint: COLORS.GEM, label: '灵石', value: `${data.gems} 颗` },
     ];
+    // 失败页多一行死因：放进卡内做通栏行，而不是标题下方 —— 540 高的横屏里
+    // 副标题本来就被卡面盖住，标题区再加一行必然看不见。
+    const hasDeathRow = !isVictory && data.death !== undefined;
+    if (hasDeathRow) {
+      rows.push({
+        tex: '', label: '', wide: true, color: '#ff8a80',
+        value: formatDeathLine(data.death!),
+      });
+    }
 
-    const rowH = 46;
+    // 五行时把行高压到 40：多一行也不会把「历史最佳」与按钮顶出屏幕
+    const rowH = hasDeathRow ? 40 : 46;
     const frameH = 64 + rows.length * rowH + 14;
     const topReserve = H * 0.31;
     const bottomReserve = 170;
@@ -170,7 +188,8 @@ export class GameOverScene extends Phaser.Scene {
     }
 
     // ---- 按钮 ----
-    const btnY = Math.max(bestY + 92, H * 0.865);
+    // 夹到屏幕内：540 高的横屏里「历史最佳 + 绶带 + 按钮」本来就会溢出十几像素
+    const btnY = Math.min(Math.max(bestY + 92, H * 0.865), H - 30);
     const btnW = Math.min(190, (W - 56) / 2);
     const gap = Math.min(28, W * 0.03);
 

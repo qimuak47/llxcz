@@ -15,7 +15,9 @@ import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
   DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, DebuffType,
   BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
+  burnDominantSource,
 } from '../systems/DebuffSystem';
+import { DamageOrigin, UNKNOWN_ORIGIN } from '../systems/DeathRecord';
 import {
   planSpell, MAIN_SPELL_TUNING, getTriggerCooldown, getDeflectCooldown,
   findDeflectSpell,
@@ -180,6 +182,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 中毒状态（弟子金行符箓，每秒最大生命3%） */
   public poisonTimer = 0;
   public poisonDpsRatio = 0;
+  /** 中毒的施加者（毒只有一条状态，取最近一次施加；击杀记录归因用） */
+  private poisonSource?: DamageOrigin;
+
+  /**
+   * 致命一击的来源与实际落地伤害。
+   *
+   * 在生命归零那一刻登记，**只记第一次**：同一帧里后续的伤害入口不该把
+   * 「谁打死的老雷」改掉。数值是已过减伤 / 防御 / 护盾的落地值，
+   * 与局内伤害统计同一口径。
+   */
+  public lethal: { source: DamageOrigin; damage: number } | null = null;
 
   /** 行走/待机动画相位 */
   private animPhase = 0;
@@ -308,6 +321,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.hp -= burnToHp;
         if (this.hp <= 0) {
           this.hp = 0;
+          this.noteLethal(burnDominantSource(this.burnStacks), burnToHp);
           this.scene.events.emit('player-dead');
         }
       }
@@ -345,12 +359,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 中毒（每秒最大生命3%）
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
-      if (!this.magicImmune) this.hp -= this.stats.maxHp * this.poisonDpsRatio * dt;
+      const poisonDamage = this.magicImmune ? 0 : this.stats.maxHp * this.poisonDpsRatio * dt;
+      if (poisonDamage > 0) this.hp -= poisonDamage;
       if (this.hp <= 0) {
         this.hp = 0;
+        this.noteLethal(this.poisonSource, poisonDamage);
         this.scene.events.emit('player-dead');
       }
-      if (this.poisonTimer <= 0) this.poisonDpsRatio = 0;
+      if (this.poisonTimer <= 0) {
+        this.poisonDpsRatio = 0;
+        this.poisonSource = undefined;
+      }
     }
     // 减速衰减
     if (this.slowTimer > 0) {
@@ -371,6 +390,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.hp -= debuffResult.tearDamage;  // 无视防御
       if (this.hp <= 0) {
         this.hp = 0;
+        this.noteLethal(debuffResult.tearSource, debuffResult.tearDamage);
         this.scene.events.emit('player-dead');
       }
     }
@@ -1044,6 +1064,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 登记致命一击（生命归零那一刻调用）。
+   *
+   * 只记第一次：死亡后的同一帧里还可能有别的伤害入口进来（弹体、DoT、接触），
+   * 它们都不是「凶手」。`source` 缺省时落 `UNKNOWN_ORIGIN`，绝不留下空名字。
+   */
+  private noteLethal(source: DamageOrigin | undefined, damage: number): void {
+    if (this.lethal) return;
+    this.lethal = { source: source ?? UNKNOWN_ORIGIN, damage: Math.max(0, damage) };
+  }
+
+  /**
    * 一次「挨打」的完整回应：受击反击法术 + 进化累积反震。
    *
    * **掉血与被护盾全吸收都走这里**。护盾挡住的是伤害，不是「被打」这个事实 ——
@@ -1135,6 +1166,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
        * 玩家花卡换来的整套防御在镰刀面前全部作废，只剩无敌帧可读。
        */
       pure?: boolean;
+      /**
+       * 这一发的来源（谁 + 哪一招），只用于阵亡时的击杀记录归因，
+       * 不参与任何数值结算。缺省时死亡记录落「未知敌人 / 未知伤害」。
+       */
+      source?: DamageOrigin;
     },
   ): boolean {
     if (this.invuln > 0) return false;
@@ -1235,6 +1271,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.respondToHit(amount, origin);
     if (this.hp <= 0) {
       this.hp = 0;
+      // 归因必须在这里登记：amount 是过完减伤 / 防御 / 护盾后真正扣掉的那一份
+      this.noteLethal(opts?.source, amount);
       this.scene.events.emit('player-dead');
     }
     return true;
@@ -1401,17 +1439,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    *
    * 与其余 debuff 方法一样在 Player 里收口：`GameScene.applyPlayerDebuff` 只做转发，
    * 时长缩短不会散落到场景代码里，也就不会漏掉某一条施加路径。
+   *
+   * @param source 施加者 + 招式（击杀记录归因用；只有撕裂会打死人）
    */
-  applyControlDebuff(type: DebuffType, duration: number): void {
+  applyControlDebuff(type: DebuffType, duration: number, source?: DamageOrigin): void {
     if (this.magicImmune) return;
-    DebuffSystem.applyDebuff(this.debuffContainer, type, this.debuffDuration(duration));
+    DebuffSystem.applyDebuff(this.debuffContainer, type, this.debuffDuration(duration), source);
   }
 
   /** 施加中毒（每秒扣除 ratio × maxHp） */
-  applyPoison(ratio: number, duration: number): void {
+  applyPoison(ratio: number, duration: number, source?: DamageOrigin): void {
     if (this.magicImmune) return;
     this.poisonDpsRatio = Math.max(this.poisonDpsRatio, ratio);
     this.poisonTimer = Math.max(this.poisonTimer, this.debuffDuration(duration));
+    if (source) this.poisonSource = source;
   }
 
   /** 施加减速（水行符箓） */
@@ -1449,10 +1490,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 所以「2 秒的小火」不会把「5 秒的大火」覆盖掉，两者会同时跳伤害。
    * 满层（`BURN_DEBUFF.maxStacks`）后按「剩余总伤害最低」替换；
    * 新层连最弱的一层都不如时直接丢弃，避免廉价小火反复顶掉高伤层。
+   *
+   * @param source 施加者 + 招式（击杀记录归因用，随层保存）
    */
-  applyBurn(dps: number, duration: number): void {
+  applyBurn(dps: number, duration: number, source?: DamageOrigin): void {
     if (this.magicImmune) return;
-    addBurnStack(this.burnStacks, dps, this.debuffDuration(duration));
+    addBurnStack(this.burnStacks, dps, this.debuffDuration(duration), source);
   }
 
   /** 清空全部燃烧层（净化类效果走这里，避免只清掉一半状态） */

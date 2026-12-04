@@ -17,6 +17,7 @@ import { XPGem } from '../entities/XPGem';
 import { PlayerStats, rollUpgrades, applyUpgrade } from './UpgradeSystem';
 import { TreasureGrade, rollTreasureGrade, TREASURE_DROP, MORTAL_FALLBACK_GRADE } from './TreasureSystem';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from './ElementSystem';
+import { ATTACK, enemyKindName } from './DeathRecord';
 import {
   BOSS_DROP_GEMS, BEAST_DROP_GEMS, DISCIPLE_DROP_GEMS, INNER_DISCIPLE_DROP_GEMS,
   ANCESTOR_DROP_GEMS, ENVOY_DROP_GEMS,
@@ -133,7 +134,9 @@ export class DeathRewardSystem {
         this.h.getPlayer().applyHealBlock(3);  // 禁疗3秒
         // 五行爆发：50 + 存活秒数 × 0.3（走 takeDamage，五行减伤 / 防御 / 无敌帧照常生效）
         const burstDamage = BOSS_DEATH_BURST_BASE + this.h.elapsed * BOSS_DEATH_BURST_TIME_MUL;
-        this.h.getPlayer().takeDamage(burstDamage);
+        this.h.getPlayer().takeDamage(burstDamage, undefined, {
+          source: { enemy: enemyKindName(e.kind), attack: ATTACK.bossBurst },
+        });
         // 元素飘字：让「挨了一下五行爆发」有明确归因，而不是只看到血条掉
         this.h.fx.emitFloatText(
           this.h.getPlayer().x, this.h.getPlayer().y - 42,
@@ -207,7 +210,9 @@ export class DeathRewardSystem {
       c.remaining -= dt;
       if (c.consumed || c.remaining <= 0 || !player || player.hp <= 0) continue;
       if (Phaser.Math.Distance.Between(c.x, c.y, player.x, player.y) < c.radius) {
-        player.applyPoison(TOAD_DEATH_POISON_RATIO, TOAD_DEATH_POISON_SECONDS);
+        player.applyPoison(TOAD_DEATH_POISON_RATIO, TOAD_DEATH_POISON_SECONDS, {
+          enemy: enemyKindName('toad'), attack: ATTACK.toadCloud,
+        });
         player.applySlow(TOAD_DEATH_SLOW_MUL, TOAD_DEATH_SLOW_SECONDS);
         c.consumed = true;
       }

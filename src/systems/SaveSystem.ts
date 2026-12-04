@@ -4,6 +4,8 @@
  * 单次 run 数据不持久化（死亡即清空，符合肉鸽特性）
  */
 
+import { DEATH_LOG_LIMIT, DeathRecord, sanitizeDeathLog } from './DeathRecord';
+
 const SAVE_KEY = 'lao_lei_save_v1';
 
 export interface SaveData {
@@ -25,6 +27,8 @@ export interface SaveData {
   arenaWins: number;
   /** 论星武会：累计击杀 */
   arenaKills: number;
+  /** 最近被击杀记录（最新在前，上限 DEATH_LOG_LIMIT 条） */
+  deathLog: DeathRecord[];
   /** 上次存档时间戳 */
   lastSaved: number;
 }
@@ -39,6 +43,7 @@ const DEFAULT_SAVE: SaveData = {
   arenaRuns: 0,
   arenaWins: 0,
   arenaKills: 0,
+  deathLog: [],
   lastSaved: 0,
 };
 
@@ -118,6 +123,23 @@ export class SaveSystem {
       arenaWins: cur.arenaWins,
       arenaKills: cur.arenaKills,
     };
+  }
+
+  /**
+   * 记录一次被击杀（最新在前，超出上限丢最旧的）。
+   *
+   * 旧存档没有 `deathLog` 字段或内容被改坏时走 `sanitizeDeathLog` 清洗，
+   * 一条非法记录不会让整个列表读不出来。
+   */
+  static recordDeath(record: DeathRecord): void {
+    const cur = this.load();
+    const log = [record, ...sanitizeDeathLog(cur.deathLog)].slice(0, DEATH_LOG_LIMIT);
+    this.save({ deathLog: log });
+  }
+
+  /** 读取被击杀记录（最新在前；存档损坏时返回空数组） */
+  static getDeathLog(): DeathRecord[] {
+    return sanitizeDeathLog(this.load().deathLog);
   }
 
   /** 清空存档（调试用） */

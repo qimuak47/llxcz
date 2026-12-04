@@ -8,6 +8,8 @@
  * - 眩晕：无法进行任何行动（攻击/法术/移动）
  */
 
+import type { DamageOrigin } from './DeathRecord';
+
 /** Debuff 类型 */
 export type DebuffType = 'tear' | 'stun' | 'weaken' | 'grievous';
 
@@ -53,6 +55,8 @@ export const BURN_DEBUFF = {
 export interface BurnStack {
   dps: number;
   remaining: number;
+  /** 施加者 + 招式（击杀记录归因用；缺省表示旧调用点未标注） */
+  source?: DamageOrigin;
 }
 
 /**
@@ -60,10 +64,12 @@ export interface BurnStack {
  * 满层时不新增，而是替换「剩余总伤害（dps × 剩余时间）最低」的一层；
  * 新层连最弱的一层都不如时直接丢弃 —— 否则一次廉价小火会把叠好的高伤层顶掉。
  */
-export function addBurnStack(stacks: BurnStack[], dps: number, duration: number): void {
+export function addBurnStack(
+  stacks: BurnStack[], dps: number, duration: number, source?: DamageOrigin,
+): void {
   if (dps <= 0 || duration <= 0) return;
   if (stacks.length < BURN_DEBUFF.maxStacks) {
-    stacks.push({ dps, remaining: duration });
+    stacks.push({ dps, remaining: duration, source });
     return;
   }
   let idx = 0;
@@ -76,7 +82,22 @@ export function addBurnStack(stacks: BurnStack[], dps: number, duration: number)
     }
   }
   if (dps * duration <= lowest) return;
-  stacks[idx] = { dps, remaining: duration };
+  stacks[idx] = { dps, remaining: duration, source };
+}
+
+/**
+ * 取当前「贡献最大的一层」的来源（击杀记录归因用）。
+ *
+ * 一帧的燃烧伤害是各层相加，谁是「凶手」本身无解；取 dps 最高的那一层最接近
+ * 玩家的直觉（烧得最狠的那把火）。只在生命归零那一刻调用一次，不进每帧路径。
+ */
+export function burnDominantSource(stacks: readonly BurnStack[]): DamageOrigin | undefined {
+  let best: BurnStack | undefined;
+  for (const s of stacks) {
+    if (!s.source) continue;
+    if (!best || s.dps > best.dps) best = s;
+  }
+  return best?.source;
 }
 
 /**
@@ -150,6 +171,8 @@ export interface DebuffInstance {
   lastY?: number;
   /** 撕裂累计距离 */
   accDist?: number;
+  /** 施加者 + 招式（击杀记录归因用；只有撕裂会打死人，其余状态留着不影响） */
+  source?: DamageOrigin;
 }
 
 /** Debuff 持有者接口 */
@@ -168,25 +191,32 @@ export class DebuffSystem {
    * 施加 debuff。
    * - 撕裂：最多 10 层，每层独立；满层时刷新剩余时间最短的一层
    * - 眩晕 / 衰弱 / 重伤：同类取最长持续时间
+   *
+   * `source` 只用于击杀记录归因（谁挂的），不参与任何数值结算。
    */
-  static applyDebuff(d: IDebuffable, type: DebuffType, duration: number): void {
+  static applyDebuff(
+    d: IDebuffable, type: DebuffType, duration: number, source?: DamageOrigin,
+  ): void {
     if (type === 'tear') {
       const tears = d.debuffs.filter(db => db.type === 'tear');
       if (tears.length < TEAR_DEBUFF.maxStacks) {
-        d.debuffs.push({ type, remaining: duration, accDist: 0 });
+        d.debuffs.push({ type, remaining: duration, accDist: 0, source });
         return;
       }
       // 满层：刷新最早到期的一层，不新增实例
       let soonest = tears[0];
       for (const t of tears) if (t.remaining < soonest.remaining) soonest = t;
       soonest.remaining = Math.max(soonest.remaining, duration);
+      // 刷新的是「刚被重新挂上的那一层」，归因跟着最新施加者走
+      if (source) soonest.source = source;
       return;
     }
     const existing = d.debuffs.find(db => db.type === type);
     if (existing) {
       existing.remaining = Math.max(existing.remaining, duration);
+      if (source) existing.source = source;
     } else {
-      d.debuffs.push({ type, remaining: duration, accDist: 0 });
+      d.debuffs.push({ type, remaining: duration, accDist: 0, source });
     }
   }
 
@@ -216,8 +246,9 @@ export class DebuffSystem {
   static updateDebuffs(
     d: IDebuffable, dt: number, currentX: number, currentY: number,
     tearDamagePer20px = 0,
-  ): { tearDamage: number } {
+  ): { tearDamage: number; tearSource?: DamageOrigin } {
     let tearDamage = 0;
+    let tearSource: DamageOrigin | undefined;
     for (let i = d.debuffs.length - 1; i >= 0; i--) {
       const db = d.debuffs[i];
       db.remaining -= dt;
@@ -236,12 +267,14 @@ export class DebuffSystem {
           while (db.accDist >= 20) {
             db.accDist -= 20;
             tearDamage += tearDamagePer20px;
+            // 归因取「本帧最后一个真正结算了伤害的实例」
+            if (db.source) tearSource = db.source;
           }
         }
         db.lastX = currentX;
         db.lastY = currentY;
       }
     }
-    return { tearDamage };
+    return { tearDamage, tearSource };
   }
 }

@@ -25,6 +25,9 @@ import {
   ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
 } from '../entities/Envoy';
 import { RUST_DEBUFF } from '../systems/DebuffSystem';
+import {
+  enemyKindName, DISCIPLE_NAME, INNER_DISCIPLE_NAME, ANCESTOR_NAME, GOD_HAND_NAME, DRAGON_NAMES,
+} from '../systems/DeathRecord';
 import { GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WOOD_DRAGON_STATS, woodDragonStats, dragonPreviewTexture } from '../entities/WoodDragon';
 import {
@@ -191,13 +194,13 @@ export class CodexScene extends Phaser.Scene {
       });
     }
     this.entries.push({
-      id: 'disciple', name: '门派弟子', category: 'enemy',
+      id: 'disciple', name: DISCIPLE_NAME, category: 'enemy',
       spawn: `每 ${DISCIPLE_SPAWN_MIN_SECONDS}~${DISCIPLE_SPAWN_MAX_SECONDS} 秒`,
       drop: `经验灵石 ×${DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.disciple, MORTAL_FALLBACK_GRADE)}`,
       growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
-        '种类：门派弟子（精英怪）',
+        `种类：${DISCIPLE_NAME}（精英怪）`,
         '五行：随机',
         `生命：${DISCIPLE_STATS.hp}`,
         `伤害：${DISCIPLE_STATS.damage}`,
@@ -208,13 +211,13 @@ export class CodexScene extends Phaser.Scene {
       ],
     });
     this.entries.push({
-      id: 'inner_disciple', name: '内门执事', category: 'enemy',
+      id: 'inner_disciple', name: INNER_DISCIPLE_NAME, category: 'enemy',
       spawn: `${INNER_DISCIPLE_UNLOCK_SECONDS} 秒后 · 每击杀 ${INNER_DISCIPLE_KILLS_PER_SPAWN} 名外门弟子`,
       drop: `经验灵石 ×${INNER_DISCIPLE_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.innerDisciple, MORTAL_FALLBACK_GRADE)}`,
       growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
-        '种类：内门执事（精英怪 · 弟子强化版）',
+        `种类：${INNER_DISCIPLE_NAME}（精英怪 · 弟子强化版）`,
         '五行：随机',
         `生命：${INNER_DISCIPLE_STATS.hp}`,
         `伤害：${INNER_DISCIPLE_STATS.damage}`,
@@ -225,13 +228,13 @@ export class CodexScene extends Phaser.Scene {
       ],
     });
     this.entries.push({
-      id: 'ancestor', name: '宗门老祖', category: 'enemy',
+      id: 'ancestor', name: ANCESTOR_NAME, category: 'enemy',
       spawn: `每击杀 ${ANCESTOR_KILLS_PER_SPAWN} 名弟子`,
       drop: `经验灵石 ×${ANCESTOR_DROP_GEMS}（固定经验）· ${treasureDropText(TREASURE_DROP.ancestor)}`,
       growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
-        '种类：宗门老祖（复仇 BOSS）',
+        `种类：${ANCESTOR_NAME}（复仇 BOSS）`,
         '五行：随机',
         `生命：${ANCESTOR_STATS.hp}`,
         `伤害：${ANCESTOR_STATS.damage}`,
@@ -309,13 +312,13 @@ export class CodexScene extends Phaser.Scene {
       });
     }
     this.entries.push({
-      id: 'godhand', name: '神之手', category: 'enemy',
+      id: 'godhand', name: GOD_HAND_NAME, category: 'enemy',
       spawn: `${ENVOYS_PER_ROUND} 名神使陨落后 · 天劫终章`,
       drop: `经验灵石 ×${GOD_HAND_DROP_GEMS}（固定经验，见击杀经验表）· 天品法宝`,
       growth: `每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒生命与伤害 +${pct(TRIBULATION_SCALE_STEP)}；`
         + `每经历一次天劫生命倍率 +${pct(TRIBULATION_EXTRA_HP_STEP)}；上限 ${GOD_HAND_STATS.hpCap} 生命`,
       details: [
-        '种类：神之手（最终 BOSS）',
+        `种类：${GOD_HAND_NAME}（最终 BOSS）`,
         '五行：全',
         `生命：${GOD_HAND_STATS.baseHp}`,
         `伤害：${GOD_HAND_STATS.damage}`,
@@ -331,14 +334,14 @@ export class CodexScene extends Phaser.Scene {
     });
     const dragonBase = woodDragonStats(0);
     this.entries.push({
-      id: 'wooddragon', name: '木行游龙', category: 'enemy',
+      id: 'wooddragon', name: DRAGON_NAMES.wood, category: 'enemy',
       element: 'wood',
       spawn: '神之手木行法术召唤 · 每次 4 条',
       drop: '无',
       growth: `生命 = ${WOOD_DRAGON_STATS.baseHp} + 时间 × ${WOOD_DRAGON_STATS.hpPerSecond}；`
         + `伤害 = ${WOOD_DRAGON_STATS.baseDamage} + 时间 × ${WOOD_DRAGON_STATS.damagePerSecond}`,
       details: [
-        '种类：木行游龙（神之手召唤）',
+        `种类：${DRAGON_NAMES.wood}（神之手召唤）`,
         '五行：木',
         `生命：${fmtNum(dragonBase.hp)}`,
         `伤害：${fmtNum(dragonBase.damage)}`,
@@ -348,13 +351,13 @@ export class CodexScene extends Phaser.Scene {
     });
     // 水行蛟龙：同一实体的水行变体（数值完全一致，只换配色 / 五行 / 附加状态）
     this.entries.push({
-      id: 'waterdragon', name: '水行蛟龙', category: 'enemy',
+      id: 'waterdragon', name: DRAGON_NAMES.water, category: 'enemy',
       element: 'water',
       spawn: `玄冰霜神受击召唤 · 冷却 ${ENVOY_WATER_SUMMON.cooldown} 秒、场上最多 ${ENVOY_WATER_SUMMON.maxAlive} 条`,
       drop: '无',
       growth: '与木行游龙同源：生命与伤害随战局时间线性成长（见木行游龙）',
       details: [
-        '种类：水行蛟龙（水行神使召唤）',
+        `种类：${DRAGON_NAMES.water}（水行神使召唤）`,
         '五行：水',
         `生命：${fmtNum(dragonBase.hp)}（基础值，随战局时间成长）`,
         `伤害：${fmtNum(dragonBase.damage)}（基础值，随战局时间成长）`,
@@ -461,12 +464,7 @@ export class CodexScene extends Phaser.Scene {
   }
 
   private getEnemyName(kind: EnemyKind): string {
-    const names: Record<EnemyKind, string> = {
-      rabbit: '妖兔', snake: '石蟒', wolf: '灵狼', bat: '妖蝠',
-      crab: '玄水蟹', owl: '雷羽枭', toad: '泥沼蟾',
-      boss: '妖兽统领',
-    };
-    return names[kind];
+    return enemyKindName(kind);
   }
 
   private getAttackTypeName(type: string): string {

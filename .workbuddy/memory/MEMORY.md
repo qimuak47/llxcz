@@ -28,7 +28,9 @@
 - Playwright 摸屏必须 `hasTouch: true`；无头 rAF ~1 Hz，计时断言用 `__P.step()`。
 
 ## 行尾
-CRLF：`GameScene / GameOverScene / ArenaScene / SpellProjectile / UpgradeSystem / Player / CodexScene / ArenaPlayer / UIScene / colors`（只用 Edit 或 Python `newline=''`／显式 `\r\n`）。LF：`SpellRuntime / SpellConstants / SwordSpirit / EnvoyTuning / ui/EventBanner / ui/ShopArrow / utils/canvas`。
+**判定一律用 `git cat-file blob HEAD:<path>` + 字节判断**：`grep -c $'\r'` / `git show | grep $'\r'` 在 Git Bash 下会误判（管道做行尾转换）。
+HEAD 实测 **LF**：`Player / GameScene / DebuffSystem / SaveSystem / SpellEffectSystem / DeathRewardSystem / SpellProjectile / CinematicMenuScene / CodexScene / SpellRuntime / SpellConstants / SwordSpirit / EnvoyTuning`；
+**CRLF**：`FireVortex / GameOverScene / ResultPanel / colors / ArenaScene / UpgradeSystem / UIScene`。改完文件按 HEAD 原始行尾还原，否则整文件假 diff。
 
 ## 关键口径
 - 伤害统计五类互斥、和 = 总伤害；埋点唯一 `DamageStats.recordRaw`；绘制唯一 `ui/DamageBreakdown`；切页唯一 `ui/DamagePanelView`。明细 key 用 id，不用显示名。
