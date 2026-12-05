@@ -61,6 +61,7 @@ import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale,
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL } from '../systems/SpiritTreasureSystem';
+import { envoyTrace } from '../utils/envoyTrace';
 import { showEventBanner } from '../ui/EventBanner';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
@@ -3440,6 +3441,20 @@ export class GameScene extends Phaser.Scene {
 
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
   private onEnvoyDeath(): void {
+    // 诊断：把「判死这一刻」的全场状态留痕 —— 血量、active、是否真的死了，三者对不上就是幽灵死亡
+    envoyTrace('death', {
+      t: Math.round(this.elapsed),
+      cur: this.currentEnvoy
+        ? {
+          el: this.currentEnvoy.element, hp: Math.round(this.currentEnvoy.hp),
+          maxHp: Math.round(this.currentEnvoy.maxHp), active: this.currentEnvoy.active,
+          isDead: this.currentEnvoy.isDead,
+        }
+        : null,
+      alive: (this.envoys.getChildren() as Envoy[])
+        .filter((e) => e.active && !e.isDead)
+        .map((e) => `${e.element}:${Math.round(e.hp)}`),
+    });
     this.deathReward.onEnvoyDeath();
   }
 
@@ -4782,6 +4797,10 @@ export class GameScene extends Phaser.Scene {
 
     this.events.emit('envoy-spawn', { name: envoy.name, hp: envoy.hp, maxHp: envoy.maxHp, element });
     this.cameras.main.shake(400, 0.015);
+    envoyTrace('spawn', {
+      el: element, hp: Math.round(envoy.hp), maxHp: Math.round(envoy.maxHp),
+      def: Math.round(envoy.defense.defense), t: Math.round(this.elapsed), round: this.envoyRoundKills,
+    });
   }
 
   /** 召唤神之手（5神使一轮后） */

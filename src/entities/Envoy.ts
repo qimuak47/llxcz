@@ -13,6 +13,7 @@ import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hi
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
+import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
@@ -711,6 +712,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
    */
   public enterSharedFate(): boolean {
     if (!this.canShareFate) return false;
+    envoyTrace('enter-shared-fate', { el: this.element, hp: Math.round(this.hp) });
     this.hp = 0;
     if (!this.sharedFate) {
       this.sharedFate = true;
@@ -724,6 +726,10 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
+    // 诊断日志（默认关闭）：原始伤害必须在减伤链之前取，否则看不出「是不是一发就秒」
+    const trace = envoyTraceOn();
+    const rawAmount = amount;
+    const hpBefore = this.hp;
     // 末法魔化减伤；护盾反弹连这一层一起无视
     if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 同属性吸收：不掉血且按比例回血
@@ -733,6 +739,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       this.hp = Math.min(this.maxHp, this.hp + amount * ENVOY_ABSORB_HEAL_RATIO);
       this.lastAttackElement = 'none';
       this.lastHitDamage = 0;   // 未掉血，飘字系统不应显示数字
+      if (trace) envoyTrace('absorb', { el: this.element, raw: Math.round(rawAmount), hp: Math.round(this.hp) });
       return false;
     }
     // 五行减伤（仅对五行攻击生效，普通攻击不减伤；进化飞刃 / 护盾反弹无视）
@@ -751,6 +758,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
         this.hitFlash = HIT_FLASH_TIME;
         this.flashCooldown = HIT_FLASH_COOLDOWN;
       }
+      if (trace) envoyTrace('shared-fate-transfer', { el: this.element, raw: Math.round(rawAmount), net: Math.round(amount), hp: 0 });
       this.onSharedDamage?.(amount);
       return false;
     }
@@ -758,6 +766,17 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     // 伤害统计：同生共死分支已在上面返回，本体不掉血时不会记录；
     // 转嫁由受让方自己的 takeDamage 记录，不需要在这里补记。
     damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
+    if (trace) {
+      const src = damageStats.traceSource;
+      envoyTrace('hit', {
+        el: this.element,
+        src: `${src.tag}:${src.key}`,
+        raw: Math.round(rawAmount),
+        net: Math.round(amount),
+        hpBefore: Math.round(hpBefore),
+        hpAfter: Math.round(this.hp - amount),
+      });
+    }
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash && this.flashCooldown <= 0) {
@@ -776,7 +795,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return false;
   }
 
+  /** 诊断：被外部停用（幽灵死亡的主要嫌疑路径）时留痕；正常死亡 `active` 也会变 false，故连 hp 一起记。 */
+  setActive(value: boolean): this {
+    if (!value) envoyTrace('setActive(false)', { el: this.element, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp), isDead: this.isDead });
+    return super.setActive(value);
+  }
+
   destroy(fromScene?: boolean): void {
+    envoyTrace('destroy', { el: this.element, hp: Math.round(this.hp), isDead: this.isDead });
     this.halo.destroy();
     this.art.destroy();
     this.hpBar.destroy();
