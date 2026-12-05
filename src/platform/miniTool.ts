@@ -64,13 +64,20 @@ export async function getClientVersion(): Promise<number | null> {
   if (sync !== null) return Math.floor(sync / 1000);
   const api = miniTool();
   if (!api || typeof api.getLaunchOptions !== 'function') return null;
-  try {
-    const launchOptions = await api.getLaunchOptions();
-    const value = readBuildVersion(launchOptions);
-    return value === null ? null : Math.floor(value / 1000);
-  } catch {
-    return null;
+  const launchOptions = await withTimeout(api.getLaunchOptions(), 600, 'getLaunchOptions');
+  const value = readBuildVersion(launchOptions || undefined);
+  return value === null ? null : Math.floor(value / 1000);
+}
+
+/** 容器 SDK 可能晚于页面脚本注入：最多等这么久再判定「没有」 */
+async function waitForMiniTool(ms: number): Promise<MiniToolApi | undefined> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const api = miniTool();
+    if (api) return api;
+    await new Promise((r) => setTimeout(r, 50));
   }
+  return miniTool();
 }
 
 declare const __WEB_STORAGE_FALLBACK__: boolean | undefined;
@@ -83,6 +90,38 @@ declare const __WEB_STORAGE_FALLBACK__: boolean | undefined;
 const WEB_FALLBACK: boolean = typeof __WEB_STORAGE_FALLBACK__ === 'boolean'
   ? __WEB_STORAGE_FALLBACK__
   : true;
+
+/**
+ * 给任何 Promise 套一层「最多等这么久」。
+ *
+ * 容器里踩过的坑：`getStorage` / `getLaunchOptions` 在某些客户端 / 模拟器上
+ * 既不 resolve 也不 reject，`await` 就永远停在那里 —— 表现是首屏 splash 一直转，
+ * 游戏根本没开始（真机上只看到「正在准备战场…」）。
+ * 所有预热都必须有上限，超时按「读不到」处理，绝不阻塞开局。
+ */
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T | null> {
+  return new Promise<T | null>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      console.warn(`[miniTool] ${label} 超时（${ms}ms），按不可用处理`);
+      resolve(null);
+    }, ms);
+    p.then((v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(v);
+    }, (e) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      console.warn(`[miniTool] ${label} 失败`, e);
+      resolve(null);
+    });
+  });
+}
 
 type StoreMode = 'web' | 'container' | 'memory';
 
@@ -106,7 +145,7 @@ export async function initMiniToolStorage(): Promise<void> {
     return;
   }
 
-  const api = miniTool();
+  const api = await waitForMiniTool(800);
   const version = await getClientVersion();
   if (version === null) {
     storeMode = 'memory';
@@ -126,14 +165,16 @@ export async function initMiniToolStorage(): Promise<void> {
 
   storeMode = 'container';
   for (const key of STORAGE_KEYS) {
+    let res: { data?: string | null } | null = null;
     try {
-      const res = await api.getStorage({ key });
-      const data = res && res.data;
-      // iOS 在 key 不存在时仍 resolve，data 为 "" 或 null，按无缓存处理
-      if (typeof data === 'string' && data !== '') memory.set(key, data);
+      res = await withTimeout(api.getStorage({ key }), 600, `getStorage(${key})`);
     } catch (e) {
+      // 同步抛错（参数 / 权限）也只影响这一个 key
       console.warn(`[miniTool] 读取 ${key} 失败，按无存档处理`, e);
     }
+    const data = res && res.data;
+    // iOS 在 key 不存在时仍 resolve，data 为 "" 或 null，按无缓存处理
+    if (typeof data === 'string' && data !== '') memory.set(key, data);
   }
 }
 

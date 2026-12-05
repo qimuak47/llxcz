@@ -62,8 +62,8 @@ if (/\son[a-z]+="/i.test(html)) {
 writeFileSync(join(OUT_DIR, 'index.html'), html, 'utf8');
 
 // 3. JS 收尾：去掉 webpack 的 new Function 全局探测（classic script 下 this 就是 window）
-const appJs = join(OUT_DIR, 'assets', 'app.js');
-if (!existsSync(appJs)) throw new Error('未找到 assets/app.js');
+const appJs = join(OUT_DIR, 'app.js');
+if (!existsSync(appJs)) throw new Error('未找到 app.js');
 let js = readFileSync(appJs, 'utf8');
 const before = js.length;
 js = js.split('new Function("return this")()').join('window');

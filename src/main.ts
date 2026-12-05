@@ -84,36 +84,70 @@ const config: Phaser.Types.Core.GameConfig = {
  * 容器存储是异步接口，必须在建游戏之前把存档灌进内存 —— 各场景 create() 里都是同步读档。
  * 预热失败不阻断启动：内存兜底，本次会话不持久化。
  */
+function setSplashStatus(text: string): void {
+  const status = document.querySelector('#boot-splash [data-role="status"]');
+  if (status) status.textContent = text;
+}
+
 function removeSplash(): void {
   const splash = document.getElementById('boot-splash');
   if (splash) splash.remove();
 }
 
 function showBootError(): void {
-  const splash = document.getElementById('boot-splash');
-  if (!splash) return;
-  const status = splash.querySelector('[data-role="status"]');
-  if (status) status.textContent = '载入失败，请退出后重新打开';
+  setSplashStatus('载入失败，请退出后重新打开');
 }
 
+/** 预热上限：再慢也不许把开局拖住（容器 SDK 异常时可能永不回调） */
+const STORAGE_PREPARE_MAX_MS = 2500;
+/** 看门狗：这么久还没进游戏，就把失败原因写在首屏上，别让用户对着转圈猜 */
+const BOOT_WATCHDOG_MS = 12000;
+
 async function boot(): Promise<void> {
+  setSplashStatus('读取存档…');
   try {
-    await initMiniToolStorage();
+    // 预热内部每一步都有超时，这里再兜一层总上限：任何异常都按「本次不持久化」继续
+    await Promise.race([
+      initMiniToolStorage(),
+      new Promise((r) => setTimeout(r, STORAGE_PREPARE_MAX_MS)),
+    ]);
   } catch (e) {
     // 预热出错也不能挡着开局：内存兜底
     console.warn('[boot] 存储预热失败', e);
   }
 
+  setSplashStatus('载入引擎…');
   const game = new Phaser.Game(config);
   // 暴露game对象到window用于测试
   (window as any).PhaserGame = game;
 
-  game.events.once(Phaser.Core.Events.READY, () => {
+  const onGameReady = (): void => {
     removeSplash();
     // 游戏进行时申请屏幕常亮（客户端 9.55+，失败只打日志）
     setKeepScreenOn(true);
-  });
+  };
+  game.events.once(Phaser.Core.Events.READY, onGameReady);
+
+  // Phaser 在 `document.readyState` 已是 interactive/complete 时会**同步**跑完 boot，
+  // READY 在构造函数里就发完了，上面那行 once 永远等不到 —— 经典脚本 defer 正好是这个情形。
+  // 所以补一条：立即判一次 + 轮询兜底。
+  if (game.isBooted) {
+    onGameReady();
+  } else {
+    const poll = window.setInterval(() => {
+      if (!game.isBooted) return;
+      window.clearInterval(poll);
+      if (document.getElementById('boot-splash')) onGameReady();
+    }, 100);
+    window.setTimeout(() => window.clearInterval(poll), BOOT_WATCHDOG_MS);
+  }
+
   window.addEventListener('pagehide', () => setKeepScreenOn(false));
+
+  // 首屏没被移除 = 引擎没起来（渲染上下文失败 / 场景 create 抛错），给出可读提示
+  window.setTimeout(() => {
+    if (document.getElementById('boot-splash')) showBootError();
+  }, BOOT_WATCHDOG_MS);
 
   /** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
   function handleResize(): void {
