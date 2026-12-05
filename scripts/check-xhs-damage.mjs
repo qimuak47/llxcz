@@ -36,8 +36,20 @@ await page.evaluate(() => window.PhaserGame.scene.getScene('UI').showDamagePanel
 await page.waitForTimeout(1000);
 await page.screenshot({ path: '/tmp/xhs-damage-overview.png' });
 
-await page.mouse.click(200, 411); // 「普通攻击」行 → 明细
+// 点第一行可下钻的分类（布局会随版本变，坐标写死容易失效，这里直接找命中矩形触发 pointerdown）
+const picked = await page.evaluate(() => {
+  const ui = window.PhaserGame.scene.getScene('UI');
+  const frame = ui.damageFrame && (ui.damageFrame.content || ui.damageFrame.root);
+  if (!frame) return 'no-frame';
+  const rows = frame.list
+    .filter((o) => o.type === 'Rectangle' && o.input && o.width > 100 && o.height < 60)
+    .sort((a, b) => a.y - b.y);
+  if (!rows.length) return 'no-row';
+  rows[0].emit('pointerdown');
+  return rows[0].width;
+});
 await page.waitForTimeout(1200);
+console.log('picked row width:', picked);
 await page.screenshot({ path: '/tmp/xhs-damage-detail.png' });
 
 const state = await page.evaluate(() => {
