@@ -8,7 +8,7 @@ import { COLORS } from '../utils/colors';
 import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
-import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
@@ -46,6 +46,7 @@ export function ancestorPreviewTexture(scene: Phaser.Scene, element: Element): s
 }
 
 export class Ancestor extends Phaser.Physics.Arcade.Sprite {
+  get damageTargetClass(): DamageTargetClass { return 'nonBoss'; }
   public hp: number;
   public maxHp: number;
   public damage: number;
@@ -264,7 +265,7 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
       }
     }
     // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 护盾 / 防御）
-    damageStats.recordRaw(amount, this.hp);
+    damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash && this.flashCooldown <= 0) {

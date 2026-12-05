@@ -15,12 +15,14 @@ import { COLORS } from '../utils/colors';
 import { PanelFrame } from './PanelFrame';
 import {
   drawDamageBreakdown, drawDamageDetailList, layoutDamageDetail,
-  DamagePanelLayout, DamageDetailLayout, ROWS,
+  DamagePanelLayout, DamageDetailLayout, DamageTargetFilter, ROWS,
 } from './DamageBreakdown';
 import { DamageSnapshot, DamageSource, DAMAGE_SOURCE_LABELS } from '../systems/DamageStats';
 
 export class DamagePanelView {
   private drill: DamageSource | null = null;
+  /** 总览目标筛选；进入明细后仍固定展示全部目标，返回时保留选择。 */
+  private targetFilter: DamageTargetFilter = 'all';
   /** 明细页顶部块（不滚动、不进遮罩） */
   private header: Phaser.GameObjects.Container | null = null;
   /** 明细页列表块（平移 y 实现滚动，挂几何遮罩） */
@@ -55,7 +57,15 @@ export class DamagePanelView {
     this.closeDetail();
     this.frame.content.removeAll(true);
     if (this.drill) this.renderDetail(this.drill);
-    else drawDamageBreakdown(this.scene, this.frame, this.snap, this.layout, s => this.drillInto(s));
+    else drawDamageBreakdown(
+      this.scene, this.frame, this.snap, this.layout,
+      s => this.drillInto(s), this.targetFilter,
+      filter => {
+        if (this.targetFilter === filter) return;
+        this.targetFilter = filter;
+        this.render();
+      },
+    );
   }
 
   drillInto(source: DamageSource): void {

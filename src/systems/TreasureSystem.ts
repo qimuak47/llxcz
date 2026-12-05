@@ -156,8 +156,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'h5', name: '厚土印', grade: 'human', element: 'earth',
-    desc: '土行法术范围 +25%，防御 +3',
-    effect: { elementBonus: { earth: { rangeMul: 1.25 } }, defenseAdd: 3 },
+    desc: '土行法术范围 +25%，防御 +4',
+    effect: { elementBonus: { earth: { rangeMul: 1.25 } }, defenseAdd: 4 },
   },
   {
     id: 'h6', name: '聚灵佩', grade: 'human', element: 'none',
@@ -205,8 +205,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
-    desc: '土行法术伤害 +20%，范围 +10%，防御 +9',
-    effect: { elementBonus: { earth: { damageMul: 1.2, rangeMul: 1.1 } }, defenseAdd: 9 },
+    desc: '土行法术伤害 +20%，范围 +10%，防御 +12',
+    effect: { elementBonus: { earth: { damageMul: 1.2, rangeMul: 1.1 } }, defenseAdd: 12 },
   },
   {
     id: 'e6', name: '万灵宝匣', grade: 'earth', element: 'none',

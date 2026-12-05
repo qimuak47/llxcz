@@ -12,7 +12,7 @@ import { COLORS } from '../utils/colors';
 import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
-import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
@@ -110,6 +110,7 @@ export function envoyCodexTexture(scene: Phaser.Scene, element: Element): string
 }
 
 export class Envoy extends Phaser.Physics.Arcade.Sprite {
+  get damageTargetClass(): DamageTargetClass { return 'boss'; }
   public hp: number;
   public maxHp: number;
   /** 最近一次实际承受的伤害（含减伤），供飘字系统读取 */
@@ -756,7 +757,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
     // 伤害统计：同生共死分支已在上面返回，本体不掉血时不会记录；
     // 转嫁由受让方自己的 takeDamage 记录，不需要在这里补记。
-    damageStats.recordRaw(amount, this.hp);
+    damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash && this.flashCooldown <= 0) {

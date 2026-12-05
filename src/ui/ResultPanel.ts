@@ -88,14 +88,17 @@ export function createResultPanel(
     const plate = scene.add.graphics();
     const accent = row.tint ?? COLORS.PLAYER;
     if (row.wide === true) {
-      // 通栏行：一句长文本（死因），左对齐铺满卡宽
-      frame.content.add(scene.add.text(left + 22, ry, row.value, {
+      // 通栏行：一句长文本（死因），居中于卡宽。
+      // 左对齐时它会比上面几行的标签列（left+50）还靠左，宽屏上读作“没对齐”；
+      // 居中后与卡片标题、历史最佳等共享同一条中轴。
+      frame.content.add(scene.add.text(0, ry, row.value, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '13px',
         color: row.color ?? '#ffffff',
         fontStyle: 'bold',
+        align: 'center',
         wordWrap: { width: frameW - 44, useAdvancedWrap: true },
-      }).setOrigin(0, 0.5));
+      }).setOrigin(0.5, 0.5));
     } else {
       plate.fillStyle(COLORS.BLACK, 0.32);
       plate.fillRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);

@@ -83,7 +83,7 @@ export class TreasureSpecials {
           if (d < range && e.kind !== 'boss') {
             // 秒杀没有数值伤害：按**剩余血量**折算成法宝输出（口径 5）。
             // 必须在置 isDead 之前取 —— 之后实体可能被 destroy，hp 不再可信。
-            damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
+            damageStats.recordDealt(e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
             e.isDead = true;
             h.onEnemyDeath(e);
           }
@@ -103,7 +103,7 @@ export class TreasureSpecials {
             // 蓝色闪电特效
             h.drawLightningArc(x, y - 200, e.x, e.y, COLORS.INFO, 0.9, 200);
             // 秒杀按剩余血量折算（口径 5），取值必须在 isDead / destroy 之前
-            damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
+            damageStats.recordDealt(e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
             e.isDead = true;
             h.onEnemyDeath(e);
           }
@@ -146,7 +146,7 @@ export class TreasureSpecials {
             continue;
           }
           // 秒杀按剩余血量折算（口径 5）
-          damageStats.recordDealt(e.hp, 'treasure', t.id, t.name);
+          damageStats.recordDealt(e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
           e.isDead = true;
           h.onEnemyDeath(e);
         }
@@ -191,11 +191,11 @@ export class TreasureSpecials {
               e.hp = 0;
               // 直伤不经 takeDamage：按实际血量变化折算（口径 5）。
               // 紧随其后的 enterSharedFate() 只接管死亡流程，不会放大这一段。
-              damageStats.recordDealt(hpBefore, 'treasure', t.id, t.name);
+              damageStats.recordDealt(hpBefore, e.damageTargetClass, 'treasure', t.id, t.name);
               // 最终战的神使即使被绕过减伤的直伤打空，也只转入同生共死
               if (!e.enterSharedFate()) { e.isDead = true; h.onEnvoyDeath(); }
             } else {
-              damageStats.recordDealt(hpBefore - e.hp, 'treasure', t.id, t.name);
+              damageStats.recordDealt(hpBefore - e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
             }
           }
         }
@@ -211,7 +211,7 @@ export class TreasureSpecials {
             (gh as any).hitFlash = 0.08;
             if (gh.hp <= 0) gh.hp = 0;
             // 同神使：直伤按实际血量变化折算（口径 5）
-            damageStats.recordDealt(hpBefore - gh.hp, 'treasure', t.id, t.name);
+            damageStats.recordDealt(hpBefore - gh.hp, gh.damageTargetClass, 'treasure', t.id, t.name);
             if (gh.hp <= 0) { gh.isDead = true; h.onGodHandDeath(); }
           }
         }

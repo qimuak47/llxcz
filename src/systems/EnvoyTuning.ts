@@ -40,7 +40,7 @@ export interface EnvoyConfig {
  */
 export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
   metal: {
-    element: 'metal', name: '庚金杀神', hp: 500, damage: 25, speed: 70, radius: 30,
+    element: 'metal', name: '庚金杀神', hp: 600, damage: 25, speed: 70, radius: 30,
     attackType: 'sword', attackInterval: 2.0,
   },
   wood: {

@@ -18,7 +18,7 @@ import { COLORS } from '../utils/colors';
 import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
-import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { drawEnemyArt, enemyArtSize } from './EnemyArt';
@@ -122,6 +122,7 @@ export function enemyPreviewTexture(scene: Phaser.Scene, kind: EnemyKind): strin
 }
 
 export class Enemy extends Phaser.Physics.Arcade.Sprite {
+  get damageTargetClass(): DamageTargetClass { return this.kind === 'boss' ? 'boss' : 'nonBoss'; }
   public kind: EnemyKind;
   public hp: number;
   public maxHp: number;
@@ -435,7 +436,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     // 防御减免（进化飞刃直接跳过这一步）
     if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 防御 / 护盾）
-    damageStats.recordRaw(amount, this.hp);
+    damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash && this.flashCooldown <= 0) {

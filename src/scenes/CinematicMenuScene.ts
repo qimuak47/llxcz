@@ -521,7 +521,7 @@ export class CinematicMenuScene extends Phaser.Scene {
     const titleY = landscape ? H * (compact ? 0.085 : 0.105) : H * 0.075;
     const origin = landscape ? 0 : 0.5;
 
-    const eyebrow = this.add.text(left, titleY, '东方暗黑幸存者  /  A DARK EASTERN TALE', {
+    const eyebrow = this.add.text(left, titleY, '幸存者肉鸽  /  Survivors-like GAME', {
       fontFamily: FONT,
       fontSize: `${Math.round(11 * k)}px`,
       color: GOLD,
