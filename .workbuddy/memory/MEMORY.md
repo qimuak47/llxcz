@@ -5,6 +5,7 @@
 
 ## 交付
 `npm run pack`（**PowerShell**；Bash 下小写 `d:\` 触发 Vite 大小写错误）→ `dist/老雷幸存者-<版本>-<时间戳>.html`；版本号唯一 `src/version.ts`。
+小红书小工具是**独立产物线**（分支 `tmp/xhs-minitool`，`npm run pack:xhs` / `smoke:xhs`）：主分支数值或功能改动后必须重打重传，流程与四条容器硬约束见 `docs/小红书小工具发布手册.md`。
 
 ## 架构
 - 场景间走事件总线；外部监听器与自己 launch 的场景在 `shutdown` 清理；持续对象 `create()` 清空。

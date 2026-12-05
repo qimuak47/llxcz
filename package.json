@@ -10,7 +10,8 @@
     "pack": "npm run build && node scripts/pack-single-file.mjs",
     "release:web": "npm run pack && node scripts/release-web.mjs",
     "build:xhs": "vite build --config vite.config.xhs.ts",
-    "pack:xhs": "node scripts/pack-xhs.mjs"
+    "pack:xhs": "node scripts/pack-xhs.mjs",
+    "smoke:xhs": "node scripts/smoke-xhs.mjs"
   },
   "dependencies": {
     "phaser": "^3.80.1"

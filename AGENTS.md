@@ -15,6 +15,7 @@
 | 引擎无关层 | `SpellRuntime / SpellConstants / EnvoyTuning / MarkSystem / UpgradeSystem` 不许 import Phaser |
 | 唯一分派点 | `planSpell` 是唯一 `switch (spell.type)`；`applySpellEffect` 只按 `kind` 落地；`onEnemyHit` 是唯一印记施加点；`dispatchDeath` 是唯一死亡分派点 |
 | 远端 | `main` = 源码；`gh-pages` = 线上试玩页（GitHub Pages 源）。**更新玩页用 `npm run release:web`，不是 push main** |
+| 小红书小工具 | 适配分支 `tmp/xhs-minitool`：`npm run pack:xhs` → `dist/*-小红书.zip`，`npm run smoke:xhs` 冒烟。**主分支的数值 / 功能改动不会自动同步到已发布的小工具，必须重新打包并重新上传**；容器四条硬约束与踩坑见 `docs/小红书小工具发布手册.md` |
 
 ---
 
@@ -160,3 +161,4 @@ document.addEventListener('DOMContentLoaded', () => {
 4. 版本号唯一来源 `src/version.ts`，一次批次只递增一次。
 5. 数值改动同步 `docs/老雷幸存者-法术数据汇总.md`（头部修订号 + 对应 §7.x）。
 6. 日志追加 `.workbuddy/memory/YYYY-MM-DD.md`；`MEMORY.md` 保持精简（约 6KB），超了归并重写。
+7. 小红书小工具（独立产物线）：切到 `tmp/xhs-minitool` → `npx tsc --noEmit` → `npm run pack:xhs` → `npm run smoke:xhs` → 上传创服平台。主分支改过数值 / 功能后**必须重打重传**，流程见 `docs/小红书小工具发布手册.md`。
