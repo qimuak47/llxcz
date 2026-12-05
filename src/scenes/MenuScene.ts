@@ -593,7 +593,7 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5));
 
     // 剧情引子：短句、按宽度折行，避免长段说明压住按钮
-    const story = '一道惊雷劈下，老雷坠入群山。磁场转动，放电御敌。';
+    const story = '一道惊雷劈下，老雷闪亮登场。磁场转动，放电御敌。';
     const storySize = Math.round(15 * k);
     const perLine = Math.max(8, Math.floor((W * 0.86) / storySize));
     this.uiAdd(this.add.text(cx, vy + 22 * k, wrapByChars(story, perLine), {
@@ -607,7 +607,7 @@ export class MenuScene extends Phaser.Scene {
 
   /** 右下角切换至独立电影式菜单；偏好由公共导航模块持久化。 */
   private buildMenuSwitch(W: number, H: number, k: number): void {
-    const button = this.createButton(W - 96 * k, H - 28 * k, '3A 主菜单', GOLD, () => {
+    const button = this.createButton(W - 96 * k, H - 28 * k, '电影风菜单', GOLD, () => {
       setPreferredMenuScene(CINEMATIC_MENU_SCENE);
       this.scene.start(CINEMATIC_MENU_SCENE);
     }, { width: 168, height: 38 });
