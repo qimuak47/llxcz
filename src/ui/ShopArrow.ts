@@ -31,13 +31,22 @@ function arrowTexture(scene: Phaser.Scene, color: number): string {
       new Phaser.Geom.Point(cx - 12, cy + 13),
     ], true);
     // 主体（尾端内凹的五边形）
-    g.fillStyle(color, 1);
-    g.fillPoints([
+    const body = [
       new Phaser.Geom.Point(cx + 19, cy),
       new Phaser.Geom.Point(cx - 11, cy - 11),
       new Phaser.Geom.Point(cx - 3, cy),
       new Phaser.Geom.Point(cx - 11, cy + 11),
-    ], true);
+    ];
+    // 外圈描边：深墨粗线，**先描边后填充**。
+    // 三种坊市（金 / 蓝 / 红）的箭头都贴在世界层，底下随时可能压着同色系的法术特效
+    // （烈焰爆裂的红、霜爆的蓝、引雷印的黄），只靠同色填充会被整片吃掉。
+    // 近黑描边不吃任何元素色，能在亮特效上把轮廓「抠」出来。
+    // 顺序不能反：描边是居中线，先画后填充只会外露 1.6 px 的黑边；
+    // 反过来（填充后描边）黑线会盖进箭头内部，把窄处的彩色整条吃掉。
+    g.lineStyle(3.2, 0x120c06, 0.95);
+    g.strokePoints(body, true, true);
+    g.fillStyle(color, 1);
+    g.fillPoints(body, true);
     // 高光：上半片亮色，读出厚度
     g.fillStyle(COLORS.WHITE, 0.38);
     g.fillPoints([
@@ -52,7 +61,14 @@ function arrowTexture(scene: Phaser.Scene, color: number): string {
 function trailTexture(scene: Phaser.Scene, color: number): string {
   const key = `ui/shop-trail/${color.toString(16)}`;
   return bakeArt(scene, key, 48, (g, cx, cy) => {
-    g.lineStyle(3, color, 0.55);
+    // 尾迹同样压一道暗底：它比箭头更细，落在同色特效里最先消失
+    g.lineStyle(5.4, 0x120c06, 0.55);
+    g.beginPath();
+    g.moveTo(cx - 16, cy - 8);
+    g.lineTo(cx + 2, cy);
+    g.lineTo(cx - 16, cy + 8);
+    g.strokePath();
+    g.lineStyle(3, color, 0.62);
     g.beginPath();
     g.moveTo(cx - 16, cy - 8);
     g.lineTo(cx + 2, cy);
