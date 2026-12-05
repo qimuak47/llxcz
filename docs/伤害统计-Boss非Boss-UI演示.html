@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>伤害统计 · Boss / 非Boss UI 演示</title>
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --panel-top: #141b2e;
+    --panel-bottom: #0f1524;
+    --panel-line: #3949ab;
+    --text: #e8eef5;
+    --muted: #90a4ae;
+    --dim: #546e7a;
+    --gold: #ffd54f;
+    --boss: #ff5252;
+    --normal: #78909c;
+    --row-hover: rgba(255, 255, 255, 0.055);
+    --panel-w: 460px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background:
+      radial-gradient(circle at 50% 18%, rgba(55, 73, 139, 0.22), transparent 42%),
+      radial-gradient(circle at 50% 100%, rgba(124, 77, 255, 0.10), transparent 46%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; }
+  .demo-toolbar {
+    position: fixed;
+    z-index: 10;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 10px 8px 14px;
+    border: 1px solid rgba(144, 164, 174, 0.22);
+    border-radius: 10px;
+    background: rgba(10, 14, 26, 0.88);
+    backdrop-filter: blur(8px);
+    white-space: nowrap;
+  }
+  .demo-toolbar .demo-label {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .width-switch {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .width-switch button {
+    border: 0;
+    border-radius: 5px;
+    padding: 5px 9px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .width-switch button.active {
+    background: #3949ab;
+    color: #fff;
+  }
+  .stage {
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 78px 16px 28px;
+  }
+  .panel {
+    position: relative;
+    width: min(var(--panel-w), calc(100vw - 32px));
+    height: 620px;
+    max-height: calc(100vh - 122px);
+    border: 1px solid rgba(77, 208, 225, 0.42);
+    border-radius: 14px;
+    background: linear-gradient(180deg, var(--panel-top), var(--panel-bottom));
+    box-shadow:
+      0 0 0 1px rgba(77, 208, 225, 0.08),
+      0 22px 70px rgba(0, 0, 0, 0.48),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    overflow: hidden;
+  }
+  .panel::before,
+  .panel::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    width: 26px;
+    height: 26px;
+    pointer-events: none;
+  }
+  .panel::before {
+    left: 8px;
+    top: 8px;
+    border-left: 1px solid rgba(77, 208, 225, 0.55);
+    border-top: 1px solid rgba(77, 208, 225, 0.55);
+    border-radius: 6px 0 0 0;
+  }
+  .panel::after {
+    right: 8px;
+    bottom: 8px;
+    border-right: 1px solid rgba(77, 208, 225, 0.55);
+    border-bottom: 1px solid rgba(77, 208, 225, 0.55);
+    border-radius: 0 0 6px 0;
+  }
+  .title-plaque {
+    position: absolute;
+    z-index: 3;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 150px;
+    justify-content: center;
+    padding: 5px 18px 6px;
+    border: 1px solid rgba(77, 208, 225, 0.5);
+    border-radius: 8px;
+    background: #0a0e1a;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  .title-plaque h1 {
+    margin: 0;
+    color: #4dd0e1;
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: 1px;
+  }
+  .title-plaque .gem {
+    width: 6px;
+    height: 6px;
+    background: #4dd0e1;
+    transform: rotate(45deg);
+    opacity: 0.9;
+  }
+  .close-btn {
+    position: absolute;
+    z-index: 4;
+    top: 18px;
+    right: 20px;
+    width: 26px;
+    height: 26px;
+    border: 1px solid rgba(255, 82, 82, 0.72);
+    border-radius: 50%;
+    background: rgba(10, 14, 26, 0.9);
+    color: #ff8a80;
+    font-size: 18px;
+    line-height: 20px;
+    cursor: pointer;
+  }
+  .close-btn:hover {
+    background: #ff5252;
+    color: #fff;
+  }
+  .panel-content {
+    height: 100%;
+    padding: 70px 22px 34px;
+    overflow: hidden;
+  }
+  .view-enter { animation: viewIn 160ms ease-out; }
+  @keyframes viewIn {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .total-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  .eyebrow {
+    color: #78909c;
+    font-size: 11px;
+    margin-bottom: 3px;
+  }
+  .total-number {
+    color: var(--gold);
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.12;
+    font-variant-numeric: tabular-nums;
+  }
+  .target-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.055);
+    flex: none;
+  }
+  .target-tabs button {
+    border: 0;
+    border-radius: 6px;
+    padding: 6px 10px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .target-tabs button.active {
+    background: #3949ab;
+    color: #fff;
+  }
+  .denom {
+    color: var(--dim);
+    font-size: 11px;
+    padding-bottom: 4px;
+    white-space: nowrap;
+  }
+  .target-legend {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .target-legend .boss { color: var(--boss); font-weight: 700; }
+  .target-legend .normal { color: #b0bec5; font-weight: 700; }
+  .target-bar {
+    display: flex;
+    height: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.35);
+    outline: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 16px;
+  }
+  .target-bar .boss-fill { background: var(--boss); }
+  .target-bar .normal-fill { background: var(--normal); }
+  .source-bar {
+    display: flex;
+    height: 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.35);
+    margin-bottom: 12px;
+  }
+  .source-list { display: flex; flex-direction: column; gap: 2px; }
+  .source-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 43px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 120ms ease;
+  }
+  .source-row:nth-child(odd) { background: rgba(255, 255, 255, 0.025); }
+  .source-row:hover { background: var(--row-hover); }
+  .source-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .source-name { flex: 1; font-size: 13px; }
+  .source-value {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .source-pct {
+    width: 50px;
+    text-align: right;
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .source-arrow { color: #b0bec5; font-size: 17px; width: 10px; text-align: right; }
+  .panel-hint {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 13px;
+    text-align: center;
+    color: var(--dim);
+    font-size: 11px;
+    pointer-events: none;
+  }
+  .detail-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .back-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    padding: 0;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .back-btn:hover { color: var(--text); }
+  .detail-title-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+  .detail-title { color: #78909c; font-size: 11px; margin-bottom: 3px; }
+  .detail-total { font-size: 25px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .detail-scope {
+    color: var(--dim);
+    font-size: 11px;
+    padding-bottom: 4px;
+  }
+  .detail-list {
+    height: calc(100% - 188px);
+    overflow-y: auto;
+    padding-right: 5px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(144, 164, 174, 0.35) transparent;
+  }
+  .detail-list::-webkit-scrollbar { width: 5px; }
+  .detail-list::-webkit-scrollbar-thumb {
+    background: rgba(144, 164, 174, 0.35);
+    border-radius: 3px;
+  }
+  .detail-row {
+    padding: 11px 2px 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  }
+  .detail-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .detail-name { flex: 1; min-width: 0; }
+  .detail-value {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .detail-share {
+    width: 48px;
+    text-align: right;
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .detail-split {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-left: 15px;
+  }
+  .split-label {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .split-label.boss { width: 62px; color: var(--boss); }
+  .split-label.normal { width: 78px; text-align: right; color: var(--muted); }
+  .split-track {
+    flex: 1;
+    display: flex;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.35);
+  }
+  .split-track .boss-fill { background: var(--boss); }
+  .split-track .normal-fill { background: var(--normal); }
+  .empty-note {
+    padding: 30px 0;
+    text-align: center;
+    color: var(--dim);
+    font-size: 12px;
+  }
+  @media (max-width: 380px) {
+    .panel-content { padding-left: 16px; padding-right: 16px; }
+    .total-number { font-size: 26px; }
+    .target-tabs button { padding: 6px 8px; }
+    .denom { display: none; }
+    .detail-split { padding-left: 10px; gap: 6px; }
+    .split-label.boss { width: 56px; }
+    .split-label.normal { width: 70px; }
+    .source-row { gap: 8px; padding-left: 6px; padding-right: 6px; }
+    .source-pct { width: 44px; }
+  }
+</style>
+</head>
+<body>
+  <div class="demo-toolbar">
+    <span class="demo-label">伤害统计 UI 演示</span>
+    <div class="width-switch" aria-label="面板宽度">
+      <button type="button" data-width="460" class="active">460</button>
+      <button type="button" data-width="390">390</button>
+      <button type="button" data-width="320">320</button>
+    </div>
+  </div>
+
+  <main class="stage">
+    <section class="panel" id="panel" aria-label="伤害统计面板">
+      <div class="title-plaque">
+        <span class="gem"></span>
+        <h1 id="panelTitle">伤害统计</h1>
+        <span class="gem"></span>
+      </div>
+      <button class="close-btn" id="closeBtn" type="button" aria-label="返回总览" style="display:none">×</button>
+      <div class="panel-content" id="view"></div>
+      <div class="panel-hint" id="panelHint">点击分类查看明细 ›</div>
+    </section>
+  </main>
+
+<script>
+  const SOURCES = [
+    {
+      key: "basic", label: "普通攻击", color: "#ffeb3b",
+      items: [
+        { name: "放电", total: 260000, boss: 180000 },
+        { name: "震击", total: 160000, boss: 80000 },
+      ],
+    },
+    {
+      key: "spell", label: "五行法术", color: "#7c4dff",
+      items: [
+        { name: "引雷印", level: 3, total: 186400, boss: 152848 },
+        { name: "千机飞刃", level: 2, total: 142900, boss: 91456 },
+        { name: "沧溟引潮", level: 1, total: 98200, boss: 20622 },
+        { name: "万剑游匣", level: 1, total: 58500, boss: 27495 },
+        { name: "土行符", level: 2, total: 48600, boss: 34020 },
+      ],
+    },
+    {
+      key: "treasure", label: "法宝", color: "#ffd54f",
+      items: [
+        { name: "灭世雷劫", total: 128000, boss: 102400 },
+        { name: "斩阎罗", total: 92000, boss: 73600 },
+      ],
+    },
+    {
+      key: "spirit", label: "先天灵宝", color: "#ff5252",
+      items: [
+        { name: "万剑归宗", total: 90000, boss: 45000 },
+      ],
+    },
+    {
+      key: "other", label: "其他·派生", color: "#90a4ae",
+      items: [
+        { name: "雷链", total: 40000, boss: 12000 },
+        { name: "持续伤害", total: 30000, boss: 6000 },
+      ],
+    },
+  ];
+
+  const state = { view: "main", filter: "all", sourceKey: null };
+  const view = document.getElementById("view");
+  const panelTitle = document.getElementById("panelTitle");
+  const panelHint = document.getElementById("panelHint");
+  const closeBtn = document.getElementById("closeBtn");
+
+  const fmt = (n) => Math.round(n).toLocaleString("zh-CN");
+  const pct = (n) => n.toFixed(1) + "%";
+  const sum = (arr, fn) => arr.reduce((acc, x) => acc + fn(x), 0);
+
+  function sourceTotal(source) { return sum(source.items, (x) => x.total); }
+  function sourceBoss(source) { return sum(source.items, (x) => x.boss); }
+  function globalTotal() { return sum(SOURCES, sourceTotal); }
+  function globalBoss() { return sum(SOURCES, sourceBoss); }
+
+  function filterValue(source) {
+    const total = sourceTotal(source);
+    const boss = sourceBoss(source);
+    if (state.filter === "boss") return boss;
+    if (state.filter === "normal") return total - boss;
+    return total;
+  }
+  function filterTotal() { return sum(SOURCES, filterValue); }
+
+  function targetBar(bossValue, totalValue) {
+    const bossPct = totalValue > 0 ? (bossValue / totalValue) * 100 : 0;
+    return `
+      <div class="target-legend">
+        <span class="boss">Boss ${pct(bossPct)}</span>
+        <span class="normal">非Boss ${pct(100 - bossPct)}</span>
+      </div>
+      <div class="target-bar" aria-label="Boss ${pct(bossPct)}，非Boss ${pct(100 - bossPct)}">
+        <div class="boss-fill" style="width:${bossPct}%"></div>
+        <div class="normal-fill" style="width:${100 - bossPct}%"></div>
+      </div>
+    `;
+  }
+
+  function renderMain() {
+    state.view = "main";
+    state.sourceKey = null;
+    panelTitle.textContent = "伤害统计";
+    panelHint.textContent = "点击分类查看明细 ›";
+    closeBtn.style.display = "none";
+
+    const total = globalTotal();
+    const boss = globalBoss();
+    const shownTotal = filterTotal();
+    const filterLabel = state.filter === "boss" ? "Boss 总伤害" : state.filter === "normal" ? "非Boss 总伤害" : "总伤害";
+    const denom = state.filter === "all" ? "五类互斥 · 合计等于总伤害" : `当前分母 · ${filterLabel}`;
+
+    const sourceBar = SOURCES.map((s) => {
+      const value = filterValue(s);
+      const width = shownTotal > 0 ? (value / shownTotal) * 100 : 0;
+      return value > 0 ? `<div style="width:${width}%;background:${s.color}"></div>` : "";
+    }).join("");
+
+    const rows = SOURCES.map((s) => {
+      const value = filterValue(s);
+      const share = shownTotal > 0 ? (value / shownTotal) * 100 : 0;
+      return `
+        <div class="source-row" data-source="${s.key}" role="button" tabindex="0">
+          <span class="source-dot" style="background:${s.color}"></span>
+          <span class="source-name">${s.label}</span>
+          <span class="source-value" style="color:${s.color}">${fmt(value)}</span>
+          <span class="source-pct">${pct(share)}</span>
+          <span class="source-arrow">›</span>
+        </div>
+      `;
+    }).join("");
+
+    view.innerHTML = `
+      <div class="view-enter">
+        <div class="total-row">
+          <div>
+            <div class="eyebrow">${filterLabel}</div>
+            <div class="total-number">${fmt(shownTotal)}</div>
+          </div>
+          <div class="target-tabs" aria-label="目标筛选">
+            <button type="button" data-filter="all" class="${state.filter === "all" ? "active" : ""}">全部</button>
+            <button type="button" data-filter="boss" class="${state.filter === "boss" ? "active" : ""}">Boss</button>
+            <button type="button" data-filter="normal" class="${state.filter === "normal" ? "active" : ""}">非Boss</button>
+          </div>
+        </div>
+        <div class="denom" style="margin-bottom:12px">${denom}</div>
+        ${targetBar(boss, total)}
+        <div class="source-bar" aria-label="五类来源占比">${sourceBar}</div>
+        <div class="source-list">${rows}</div>
+      </div>
+    `;
+
+    view.querySelectorAll("[data-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.filter = btn.dataset.filter;
+        renderMain();
+      });
+    });
+    view.querySelectorAll("[data-source]").forEach((row) => {
+      const open = () => renderDetail(row.dataset.source);
+      row.addEventListener("click", open);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }
+      });
+    });
+  }
+
+  function renderDetail(key) {
+    const source = SOURCES.find((s) => s.key === key);
+    if (!source) return;
+    state.view = "detail";
+    state.sourceKey = key;
+    panelTitle.textContent = source.label;
+    panelHint.textContent = "行内百分比以该项总伤害为分母 · 按总伤害降序";
+    closeBtn.style.display = "block";
+
+    const total = sourceTotal(source);
+    const boss = sourceBoss(source);
+    const globalShare = globalTotal() > 0 ? (total / globalTotal()) * 100 : 0;
+    const items = [...source.items].sort((a, b) => b.total - a.total);
+
+    const rows = items.map((item) => {
+      const itemBossPct = item.total > 0 ? (item.boss / item.total) * 100 : 0;
+      const itemNormal = item.total - item.boss;
+      const share = total > 0 ? (item.total / total) * 100 : 0;
+      const level = item.level ? ` Lv.${item.level}` : "";
+      return `
+        <div class="detail-row" title="Boss ${fmt(item.boss)} / 非Boss ${fmt(itemNormal)}">
+          <div class="detail-top">
+            <span class="source-dot" style="background:${source.color}"></span>
+            <span class="detail-name">${item.name}${level}</span>
+            <span class="detail-value" style="color:${source.color}">${fmt(item.total)}</span>
+            <span class="detail-share">${pct(share)}</span>
+          </div>
+          <div class="detail-split">
+            <span class="split-label boss">Boss ${pct(itemBossPct)}</span>
+            <div class="split-track" aria-label="Boss ${pct(itemBossPct)}，非Boss ${pct(100 - itemBossPct)}">
+              <div class="boss-fill" style="width:${itemBossPct}%"></div>
+              <div class="normal-fill" style="width:${100 - itemBossPct}%"></div>
+            </div>
+            <span class="split-label normal">非Boss ${pct(100 - itemBossPct)}</span>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    view.innerHTML = `
+      <div class="view-enter">
+        <div class="detail-head">
+          <button class="back-btn" id="backBtn" type="button">‹ 返回总览</button>
+          <span>占总量 ${pct(globalShare)} · ${items.length} 项</span>
+        </div>
+        <div class="detail-title-row">
+          <div>
+            <div class="detail-title">${source.label}</div>
+            <div class="detail-total" style="color:${source.color}">${fmt(total)}</div>
+          </div>
+          <div class="detail-scope">全部目标 · 类内构成</div>
+        </div>
+        ${targetBar(boss, total)}
+        <div class="detail-list">${rows || '<div class="empty-note">本局尚未造成该类伤害</div>'}</div>
+      </div>
+    `;
+
+    document.getElementById("backBtn").addEventListener("click", renderMain);
+  }
+
+  closeBtn.addEventListener("click", renderMain);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.view === "detail") renderMain();
+  });
+
+  function setPanelWidth(width) {
+    document.documentElement.style.setProperty("--panel-w", width + "px");
+    document.querySelectorAll("[data-width]").forEach((b) => {
+      b.classList.toggle("active", Number(b.dataset.width) === width);
+    });
+  }
+  document.querySelectorAll("[data-width]").forEach((btn) => {
+    btn.addEventListener("click", () => setPanelWidth(Number(btn.dataset.width)));
+  });
+
+  setPanelWidth(innerWidth <= 380 ? 320 : innerWidth <= 430 ? 390 : 460);
+  renderMain();
+</script>
+</body>
+</html>

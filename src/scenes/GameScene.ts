@@ -4138,7 +4138,7 @@ export class GameScene extends Phaser.Scene {
                 const hpBeforeCut = e.hp;
                 e.maxHp -= e.maxHp * ZHAN_YAN_LUO_MAXHP_CUT;
                 if (e.hp > e.maxHp) e.hp = e.maxHp;
-                damageStats.recordDealt(hpBeforeCut - e.hp, 'spirit', entity.id, entity.name);
+                damageStats.recordDealt(hpBeforeCut - e.hp, e.damageTargetClass, 'spirit', entity.id, entity.name);
                 const dead = e.takeDamage(this.stats.damage * 60);  // 60倍无属性伤害
                 this.onEnemyHit(e as any, COLORS.DANGER);
                 if (dead) this.dispatchDeath(e);

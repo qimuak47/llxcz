@@ -7,7 +7,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DESOLATION_DAMAGE_MUL, DamageOptions } from '../systems/DefenseSystem';
-import { damageStats, DOT_DETAIL_SLOT } from '../systems/DamageStats';
+import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
@@ -131,6 +131,7 @@ export function prewarmGodHandArt(scene: Phaser.Scene): void {
 }
 
 export class GodHand extends Phaser.Physics.Arcade.Sprite {
+  get damageTargetClass(): DamageTargetClass { return 'boss'; }
   public hp: number;
   public maxHp: number;
   public damage: number;
@@ -593,7 +594,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       amount = DefenseSystem.applyDefense(this.defense, amount);
     }
     // 伤害统计：不屈 / 五行减伤 / 防御都已结算完，记录实际扣血
-    damageStats.recordRaw(amount, this.hp);
+    damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
     this.hp -= amount;
     this.lastHitDamage = amount;
     this.lastAttackElement = 'none';

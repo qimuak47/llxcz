@@ -20,7 +20,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DESOLATION_DAMAGE_MUL, DamageOptions } from '../systems/DefenseSystem';
-import { damageStats } from '../systems/DamageStats';
+import { damageStats, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
@@ -199,6 +199,7 @@ export function dragonPreviewTexture(scene: Phaser.Scene, variant: DragonVariant
 }
 
 export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
+  get damageTargetClass(): DamageTargetClass { return 'nonBoss'; }
   public hp: number;
   public maxHp: number;
   public damage: number;
@@ -355,7 +356,7 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
     if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     if (!opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：本行/土行免疫已在上面返回，这里记录的是实际扣血
-    damageStats.recordRaw(amount, this.hp);
+    damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
     this.hp -= amount;
     if (!skipFlash) this.hitFlash = 0.08;
     if (this.hp <= 0) {

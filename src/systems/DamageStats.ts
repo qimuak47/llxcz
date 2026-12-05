@@ -47,11 +47,26 @@ export const DAMAGE_SOURCE_LABELS: Record<DamageSource, string> = {
 /** 未携带明细 key 时的显示名；作为每类预置槽位存在，不是「不记录」的分支。 */
 export const UNKNOWN_DETAIL_LABEL = '未分类';
 
+/** 目标分类与来源维度正交；分类由受击实体声明，不由伤害发射方猜测。 */
+export type DamageTargetClass = 'boss' | 'nonBoss';
+
+export interface DamageTargetTotals {
+  total: number;
+  basic: number;
+  spell: number;
+  treasure: number;
+  spirit: number;
+  other: number;
+}
+
 /** 明细数据项：只在快照里构造，内部不存对象。 */
 export interface DamageDetailSnapshot {
   key: string;
   label: string;
   value: number;
+  /** 目标构成：分母固定为该项 `value`，两项之和 = value。 */
+  boss: number;
+  nonBoss: number;
   /** 法术当前等级（由面板构造方从 spellStacks 注入，非法术来源留空） */
   level?: number;
 }
@@ -68,6 +83,8 @@ export interface DamageSnapshot {
    * 已过滤 `value <= 0`，无数据时为空数组。
    */
   details: Record<DamageSource, DamageDetailSnapshot[]>;
+  /** 目标维度：boss + nonBoss 的每个来源值都等于对应总来源值。 */
+  byTarget: Record<DamageTargetClass, DamageTargetTotals>;
 }
 
 /**
@@ -87,6 +104,9 @@ const IDX = {
 } as const;
 
 const SLOT_COUNT = 6;
+
+/** 每个目标类各存 total + 五类来源；运行时是两组 Float64Array。 */
+const TARGET_SLOT_COUNT = SLOT_COUNT * 2;
 
 /** 明细槽位上限：法术 20 + 法宝 4 + 灵宝 2 + 派生约 10，留一倍余量。 */
 const MAX_DETAIL_SLOTS = 96;
@@ -112,6 +132,10 @@ function emptyDetails(): Record<DamageSource, DamageDetailSnapshot[]> {
   return { basic: [], spell: [], treasure: [], spirit: [], other: [] };
 }
 
+function emptyTargetTotals(): DamageTargetTotals {
+  return { total: 0, basic: 0, spell: 0, treasure: 0, spirit: 0, other: 0 };
+}
+
 /** 空快照：UI 在缺省数据或 `total = 0` 时使用，避免每个展示入口各写一份零值对象。 */
 export function createEmptyDamageSnapshot(): DamageSnapshot {
   return {
@@ -122,6 +146,7 @@ export function createEmptyDamageSnapshot(): DamageSnapshot {
     spirit: 0,
     other: 0,
     details: emptyDetails(),
+    byTarget: { boss: emptyTargetTotals(), nonBoss: emptyTargetTotals() },
   };
 }
 
@@ -134,8 +159,14 @@ export class DamageStats {
    */
   private tag: DamageTag = 'other';
 
+  // ===== 目标维度 =====
+  // 布局：[boss 的 total/basic/spell/treasure/spirit/other][nonBoss 同六项]
+  private targetTotals = new Float64Array(TARGET_SLOT_COUNT);
+
   // ===== 明细维度 =====
   private detailTotals = new Float64Array(MAX_DETAIL_SLOTS);
+  private detailBossTotals = new Float64Array(MAX_DETAIL_SLOTS);
+  private detailNonBossTotals = new Float64Array(MAX_DETAIL_SLOTS);
   private detailKey: string[] = [];
   private detailLabel: string[] = [];
   private detailSource: DamageSource[] = [];
@@ -170,7 +201,10 @@ export class DamageStats {
   /** 清空六项数值与全部明细数值；保留槽位注册表（key/label 不会丢）。 */
   reset(): void {
     this.totals.fill(0);
+    this.targetTotals.fill(0);
     this.detailTotals.fill(0);
+    this.detailBossTotals.fill(0);
+    this.detailNonBossTotals.fill(0);
     this.tag = 'other';
     this.detailIdx = this.unknownSlot[SRC_IDX.other];
     // 吸血是「这一局的装备状态」，不跟统计快照走；新的一局必须从 0 开始
@@ -257,8 +291,9 @@ export class DamageStats {
    *
    * 过量击杀按剩余血量裁剪；非有限数/非正伤害不写入，
    * 避免一次异常数值把整套统计污染成 NaN。
+   * `target` 由受击实体传入，必填以防新实体漏掉目标维度。
    */
-  recordRaw(amount: number, hpBefore: number): void {
+  recordRaw(amount: number, hpBefore: number, target: DamageTargetClass): void {
     if (!this.enabled) return;
     const tag = this.tag;
     if (tag === 'none') return;
@@ -269,31 +304,32 @@ export class DamageStats {
 
     const dealt = Math.min(Math.max(0, amount), Math.max(0, hpBefore));
     if (!Number.isFinite(dealt) || dealt <= 0) return;
-    this.addDealt(dealt, tag, this.detailIdx);
+    this.addDealt(dealt, tag, this.detailIdx, target);
   }
 
   /**
    * 直伤 / 秒杀折算后调用。
    *
-   * `t` 只覆盖分类，不绕过 `enabled` 与 `'none'`：
+   * `target` 是实际掉血的目标，必填；`t` 只覆盖分类，不绕过 `enabled` 与 `'none'`：
    * 例如同生共死的受让方继承原始来源，而敌方误伤仍必须被排除。
    * `key` 决定明细归项；不传时继承当前明细（`t` 缺省）或落到该类的 `unknown`。
    */
-  recordDealt(dealt: number, t?: DamageSource, key?: string, label?: string): void {
+  recordDealt(dealt: number, target: DamageTargetClass, t?: DamageSource, key?: string, label?: string): void {
     if (!this.enabled) return;
     const current = this.tag;
     if (current === 'none') return;
     if (!Number.isFinite(dealt) || dealt <= 0) return;
 
     if (key !== undefined) {
-      this.addDealt(dealt, t ?? (current as DamageSource), this.registerDetail(t ?? (current as DamageSource), key, label ?? key));
+      const source = t ?? (current as DamageSource);
+      this.addDealt(dealt, source, this.registerDetail(source, key, label ?? key), target);
       return;
     }
     if (t === undefined) {
-      this.addDealt(dealt, current as DamageSource, this.detailIdx);
+      this.addDealt(dealt, current as DamageSource, this.detailIdx, target);
       return;
     }
-    this.addDealt(dealt, t, this.unknownSlot[SRC_IDX[t]]);
+    this.addDealt(dealt, t, this.unknownSlot[SRC_IDX[t]], target);
   }
 
   snapshot(): DamageSnapshot {
@@ -303,9 +339,20 @@ export class DamageStats {
       if (v <= 0) continue;
       const src = this.detailSource[i];
       // 按槽位序 push；`Array#sort` 自 ES2019 起稳定，同值会保持这个顺序。
-      details[src].push({ key: this.detailKey[i], label: this.detailLabel[i], value: v });
+      details[src].push({
+        key: this.detailKey[i], label: this.detailLabel[i], value: v,
+        boss: this.detailBossTotals[i], nonBoss: this.detailNonBossTotals[i],
+      });
     }
     for (const s of DAMAGE_SOURCES) details[s].sort((a, b) => b.value - a.value);
+    const readTarget = (offset: number): DamageTargetTotals => ({
+      total: this.targetTotals[offset + IDX.total],
+      basic: this.targetTotals[offset + IDX.basic],
+      spell: this.targetTotals[offset + IDX.spell],
+      treasure: this.targetTotals[offset + IDX.treasure],
+      spirit: this.targetTotals[offset + IDX.spirit],
+      other: this.targetTotals[offset + IDX.other],
+    });
 
     return {
       total: this.totals[IDX.total],
@@ -315,6 +362,7 @@ export class DamageStats {
       spirit: this.totals[IDX.spirit],
       other: this.totals[IDX.other],
       details,
+      byTarget: { boss: readTarget(0), nonBoss: readTarget(SLOT_COUNT) },
     };
   }
 
@@ -326,18 +374,24 @@ export class DamageStats {
    * 记账 + 吸血。两条落地路径（`recordRaw` / `recordDealt`）共用一个出口，
    * 否则「秒杀折算」那一路（灭世雷劫 / 召雷符）会静默不吃吸血。
    */
-  private addDealt(dealt: number, tag: DamageSource, slot: number): void {
-    this.add(dealt, tag, slot);
+  private addDealt(dealt: number, tag: DamageSource, slot: number, target: DamageTargetClass): void {
+    this.add(dealt, tag, slot, target);
     // 高频路径：ratio 为 0 时只多一次浮点比较
     if (this.lifestealRatio > 0 && this.onLifesteal) this.onLifesteal(dealt * this.lifestealRatio);
   }
 
-  private add(dealt: number, tag: DamageSource, slot: number): void {
+  private add(dealt: number, tag: DamageSource, slot: number, target: DamageTargetClass): void {
+    const targetOffset = target === 'boss' ? 0 : SLOT_COUNT;
     this.totals[IDX.total] += dealt;
     this.totals[IDX[tag]] += dealt;
+    this.targetTotals[targetOffset + IDX.total] += dealt;
+    this.targetTotals[targetOffset + IDX[tag]] += dealt;
     // 兜底：只有异常路径会拿到 -1（例如外部直接改字段），
     // 正常路径由 setTag / reset 保证有效。落到 unknown 也不丢数据。
-    this.detailTotals[slot >= 0 ? slot : this.unknownSlot[SRC_IDX[tag]]] += dealt;
+    const idx = slot >= 0 ? slot : this.unknownSlot[SRC_IDX[tag]];
+    this.detailTotals[idx] += dealt;
+    if (target === 'boss') this.detailBossTotals[idx] += dealt;
+    else this.detailNonBossTotals[idx] += dealt;
   }
 }
 
