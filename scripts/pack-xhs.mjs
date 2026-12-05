@@ -76,6 +76,30 @@ if (js.includes('new XMLHttpRequest')) {
   js = js.split('new XMLHttpRequest').join('new __OfflineRequest');
   js = 'function __OfflineRequest(){throw new Error("小工具内禁止网络请求")}\n' + js;
 }
+
+// 4) 容器把 Navigator 冻结了（不可扩展）：Phaser 的 Device 特性探测会写
+//    `navigator.getUserMedia = ...` / `navigator.vibrate = ...`，赋值直接抛
+//    TypeError: can't define property "getUserMedia": Navigator is not extensible，
+//    整个 bundle 在模块初始化阶段就中断 —— 表现就是首屏一直停在「正在准备战场…」。
+//    改成只读探测（本项目不用摄像头 / 麦克风 / 振动），产物里不再对这些属性赋值。
+const camPatch = js.replace(
+  'navigator.getUserMedia=navigator.getUserMedia||navigator.webkitGetUserMedia||navigator.mozGetUserMedia||navigator.msGetUserMedia||navigator.oGetUserMedia,window.URL=window.URL||window.webkitURL||window.mozURL||window.msURL,s.getUserMedia=s.getUserMedia&&!!navigator.getUserMedia&&!!window.URL,',
+  's.getUserMedia=s.getUserMedia&&!!(navigator.getUserMedia||navigator.webkitGetUserMedia)&&!!(window.URL||window.webkitURL),',
+);
+if (camPatch === js) throw new Error('未能定位 Phaser 的 navigator.getUserMedia 赋值（上游变了？）');
+js = camPatch;
+
+const vibPatch = js.replace(
+  'navigator.vibrate=navigator.vibrate||navigator.webkitVibrate||navigator.mozVibrate||navigator.msVibrate,navigator.vibrate&&(s.vibration=!0),',
+  's.vibration=!!(navigator.vibrate||navigator.webkitVibrate),',
+);
+if (vibPatch === js) throw new Error('未能定位 Phaser 的 navigator.vibrate 赋值（上游变了？）');
+js = vibPatch;
+
+if (/navigator\.[A-Za-z]+\s*=/.test(js)) {
+  const hit = js.match(/navigator\.[A-Za-z]+\s*=/)[0];
+  throw new Error(`产物里仍有对 Navigator 的赋值：${hit}（冻结的 Navigator 上会抛错）`);
+}
 writeFileSync(appJs, js, 'utf8');
 if (js.length !== before) console.log(`▸ 已消除 new Function 全局探测（${before - js.length} 字节）`);
 

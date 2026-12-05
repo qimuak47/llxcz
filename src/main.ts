@@ -68,6 +68,9 @@ const config: Phaser.Types.Core.GameConfig = {
   input: {
     activePointers: 3,
   },
+  // 本项目零音频（无 this.sound / 无 AudioContext 调用）：不建声音管理器，
+  // 少一个容器里可能被限制的初始化路径，也省一点内存。
+  audio: { noAudio: true },
   render: {
     antialias: true,
     pixelArt: false,
