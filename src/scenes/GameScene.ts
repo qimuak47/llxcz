@@ -979,16 +979,42 @@ export class GameScene extends Phaser.Scene {
    *
    * 原先直接 add.graphics() 绘制：整幅水墨山景约 1900 条绘制指令，
    * Phaser 每帧都要重新三角化一遍（实测占剩余绘制指令的 64%）。
-   * 背景是纯静态的，烘焙成一张纹理后每帧只剩一个四边形。
+   * 背景是纯静态的，烘焙成纹理后每帧只剩几个四边形。
    *
-   * 代价：2880×1620 RGBA 纹理约 18MB 显存。
+   * 显存口径：2880×1620 RGBA 约 18MB，总占用在预算内；但**单张纹理边长**
+   * 超过小工具 WebGL 预算的 2048，所以先画在一张离屏画布上，再裁成
+   * 2×2 块（每块 1440×810）分别上传。总显存不变，单张边长合规，
+   * 顺带让屏幕外的块可以被渲染器整块剔除。
    */
   private drawArena(W: number, H: number): void {
     // 走 Canvas2D（bakeCanvasTexture）而不是 Graphics.generateTexture：
     // 底色是一次线性渐变，而 generateTexture 用的是 Canvas 渲染器，
     // 渐变是 WebGL-only 指令 → 那一笔会静默丢失，整幅纸面变全透明（v0.5 黑底事故）。
-    const key = bakeCanvasTexture(this, 'bg/world', W, H, (ctx) => this.paintArena(ctx, W, H));
-    this.add.image(0, 0, key).setOrigin(0, 0).setDepth(WORLD_DEPTH.BASE);
+    const TILE = 1440;
+    const off = document.createElement('canvas');
+    off.width = W;
+    off.height = H;
+    const full = off.getContext('2d');
+    if (!full) throw new Error('drawArena: 无法创建离屏画布');
+    this.paintArena(full, W, H);
+
+    const cols = Math.ceil(W / TILE);
+    const rows = Math.ceil(H / TILE);
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const x = col * TILE;
+        const y = row * TILE;
+        const tw = Math.min(TILE, W - x);
+        const th = Math.min(TILE, H - y);
+        const key = bakeCanvasTexture(this, `bg/world-${col}-${row}`, tw, th, (ctx) => {
+          ctx.drawImage(off, x, y, tw, th, 0, 0, tw, th);
+        });
+        this.add.image(x, y, key).setOrigin(0, 0).setDepth(WORLD_DEPTH.BASE);
+      }
+    }
+    // 离屏画布不再引用，交给 GC（GPU 侧只保留 4 张小纹理）
+    off.width = 0;
+    off.height = 0;
   }
 
   /**

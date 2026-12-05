@@ -13,6 +13,7 @@ import { GameOverScene } from './scenes/GameOverScene';
 import { CodexScene } from './scenes/CodexScene';
 import { GuideScene } from './scenes/GuideScene';
 import { RENDER_SCALE } from './utils/render';
+import { initMiniToolStorage, setKeepScreenOn } from './platform/miniTool';
 
 /** 视口尺寸（横屏基准；主线地图常量在 GameScene 内） */
 export const VIEW_W = 960;
@@ -77,20 +78,60 @@ const config: Phaser.Types.Core.GameConfig = {
   ],
 };
 
-const game = new Phaser.Game(config);
-// 暴露game对象到window用于测试
-(window as any).PhaserGame = game;
-
-/** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
-function handleResize(): void {
-  const w = Math.round(cssW() * RENDER_SCALE);
-  const h = Math.round(cssH() * RENDER_SCALE);
-  if (game.scale.width !== w || game.scale.height !== h) {
-    game.scale.resize(w, h);
-  }
-  game.scale.setZoom(1 / RENDER_SCALE);
-  game.canvas.style.width = `${cssW()}px`;
-  game.canvas.style.height = `${cssH()}px`;
+/**
+ * 启动流程。
+ *
+ * 容器存储是异步接口，必须在建游戏之前把存档灌进内存 —— 各场景 create() 里都是同步读档。
+ * 预热失败不阻断启动：内存兜底，本次会话不持久化。
+ */
+function removeSplash(): void {
+  const splash = document.getElementById('boot-splash');
+  if (splash) splash.remove();
 }
-window.addEventListener('resize', handleResize);
-window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
+
+function showBootError(): void {
+  const splash = document.getElementById('boot-splash');
+  if (!splash) return;
+  const status = splash.querySelector('[data-role="status"]');
+  if (status) status.textContent = '载入失败，请退出后重新打开';
+}
+
+async function boot(): Promise<void> {
+  try {
+    await initMiniToolStorage();
+  } catch (e) {
+    // 预热出错也不能挡着开局：内存兜底
+    console.warn('[boot] 存储预热失败', e);
+  }
+
+  const game = new Phaser.Game(config);
+  // 暴露game对象到window用于测试
+  (window as any).PhaserGame = game;
+
+  game.events.once(Phaser.Core.Events.READY, () => {
+    removeSplash();
+    // 游戏进行时申请屏幕常亮（客户端 9.55+，失败只打日志）
+    setKeepScreenOn(true);
+  });
+  window.addEventListener('pagehide', () => setKeepScreenOn(false));
+
+  /** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
+  function handleResize(): void {
+    const w = Math.round(cssW() * RENDER_SCALE);
+    const h = Math.round(cssH() * RENDER_SCALE);
+    if (game.scale.width !== w || game.scale.height !== h) {
+      game.scale.resize(w, h);
+    }
+    game.scale.setZoom(1 / RENDER_SCALE);
+    game.canvas.style.width = `${cssW()}px`;
+    game.canvas.style.height = `${cssH()}px`;
+  }
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
+}
+
+void boot().catch((e) => {
+  console.error('[boot] 启动失败', e);
+  showBootError();
+});
+

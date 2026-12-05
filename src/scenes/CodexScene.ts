@@ -806,9 +806,10 @@ export class CodexScene extends Phaser.Scene {
     if (entry.spawn) rawFootRows.push(`出没：${entry.spawn}`);
     if (entry.drop) rawFootRows.push(`掉落：${entry.drop}`);
     const footCols = Math.max(14, Math.floor((w - padX * 2) / (11 * 1.08)));
+    // 不用 Array.prototype.flatMap（ES2019 / Chrome 69），小工具基线是 Chrome 61
     const footRows = isWide
       ? rawFootRows
-      : rawFootRows.flatMap(row => wrapByChars(row, footCols).split('\n'));
+      : rawFootRows.reduce<string[]>((acc, row) => acc.concat(wrapByChars(row, footCols).split('\n')), []);
     const footLineH = isWide ? 17 : 14;
     const footH = footRows.length > 0 ? footRows.length * footLineH + 12 : 0;
     // 桌面端成长说明单独占一条；移动端并入可滚动正文，避免底部信息堆两层。

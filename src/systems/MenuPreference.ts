@@ -4,6 +4,7 @@
  * 与战斗存档分离：清空修行存档不会顺带重置界面选择；小游戏适配时也只替换这一处存储介质。
  */
 import type Phaser from 'phaser';
+import { getItem, setItem } from '../platform/miniTool';
 
 export const CLASSIC_MENU_SCENE = 'Menu';
 export const CINEMATIC_MENU_SCENE = 'MenuCinematic';
@@ -26,7 +27,7 @@ const STORAGE_KEY = 'lao_lei_menu_scene_v2';
  */
 export function getPreferredMenuScene(): MenuSceneKey {
   try {
-    return localStorage.getItem(STORAGE_KEY) === CLASSIC_MENU_SCENE
+    return getItem(STORAGE_KEY) === CLASSIC_MENU_SCENE
       ? CLASSIC_MENU_SCENE
       : CINEMATIC_MENU_SCENE;
   } catch {
@@ -36,7 +37,7 @@ export function getPreferredMenuScene(): MenuSceneKey {
 
 export function setPreferredMenuScene(sceneKey: MenuSceneKey): void {
   try {
-    localStorage.setItem(STORAGE_KEY, sceneKey);
+    setItem(STORAGE_KEY, sceneKey);
   } catch {
     // 隐私模式或存储不可用时，本次场景切换仍然有效，只是不持久化。
   }

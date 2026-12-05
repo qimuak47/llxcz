@@ -14,3 +14,7 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# 小红书小工具
+.skill/
+dist-xhs/

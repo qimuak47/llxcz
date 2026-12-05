@@ -8,7 +8,9 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "pack": "npm run build && node scripts/pack-single-file.mjs",
-    "release:web": "npm run pack && node scripts/release-web.mjs"
+    "release:web": "npm run pack && node scripts/release-web.mjs",
+    "build:xhs": "vite build --config vite.config.xhs.ts",
+    "pack:xhs": "node scripts/pack-xhs.mjs"
   },
   "dependencies": {
     "phaser": "^3.80.1"

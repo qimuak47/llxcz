@@ -174,7 +174,7 @@ export function formatDeathLine(record: DeathRecord): string {
 }
 
 /**
- * 读档清洗：把 localStorage 里的任意 JSON 洗成合法记录。
+ * 读档清洗：把存档里的任意 JSON 洗成合法记录。
  *
  * 字段缺失或类型不对的**整条丢弃**（而不是补默认值）—— 一条「未知敌人造成 0 点伤害」
  * 的记录对玩家毫无价值，还会在列表里占一个位置。

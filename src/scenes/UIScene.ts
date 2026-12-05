@@ -1,4 +1,5 @@
 import { viewW, viewH, applyRenderScale } from '../utils/render';
+import { getItem, setItem } from '../platform/miniTool';
 /**
  * UIScene - HUD 覆盖层
  * 显示：血条、经验条、等级、计时、击杀数、boss 血条、五行法术、天劫倒计时、神使血条
@@ -2263,13 +2264,13 @@ export class UIScene extends Phaser.Scene {
    * 面板入口宫格的一次性提示。
    *
    * 四个入口改成纯图标后不再自带文字，第一局给 5 秒「图标 = 什么」的对照，
-   * 看过一次就写入 localStorage，之后不再出现 —— 常驻说明才是底边拥挤的根因。
+   * 看过一次就写入本地缓存（容器内走 Storage JS API），之后不再出现 —— 常驻说明才是底边拥挤的根因。
    */
   private createPanelHint(): void {
     const KEY = 'lao_lei_hud_panel_hint_v1';
     let seen = false;
     try {
-      seen = localStorage.getItem(KEY) === '1';
+      seen = getItem(KEY) === '1';
     } catch {
       seen = true; // 存储不可用（隐私模式）时不打扰玩家
     }
@@ -2277,7 +2278,7 @@ export class UIScene extends Phaser.Scene {
     // 只在**真正播完**之后才落标记：UI 场景在对局启动时可能被重建一次，
     // 建好就写标记会让第二个实例直接跳过，玩家一次都看不到。
     const markSeen = (): void => {
-      try { localStorage.setItem(KEY, '1'); } catch { /* 存不下就下次再提示一遍 */ }
+      setItem(KEY, '1'); // 容器内存模式只在本局有效，下次还会提示一遍
     };
 
     const txt = this.add.text(0, 0, '统计 · 灵宝 · 法宝 · 属性', {

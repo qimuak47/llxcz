@@ -20,8 +20,14 @@
  * 不必再为两种对象分别补偿。跟随相机的居中由 `followOffset` 补回来。
  */
 
-/** 超采样倍率：最高 2×（3× 在中端手机上发热与掉帧明显，收益边际） */
-export const RENDER_SCALE = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+/**
+ * 超采样倍率：最高 1.5×。
+ *
+ * 原为 2×（3× 在中端手机上发热与掉帧明显）；小红书小工具的 WebGL 绘制预算要求
+ * DPR ≤ min(devicePixelRatio, 1.5)、绘制缓冲 ≤ 约 200 万像素，故压到 1.5。
+ * 代价是高 DPR 手机上的小字号略软；收益是填充率与显存占用直接降一档。
+ */
+export const RENDER_SCALE = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
 
 /** 视口宽度（设计像素）。取代旧的 `scene.scale.width` */
 export function viewW(scene: Phaser.Scene): number {

@@ -1,10 +1,11 @@
 /**
- * 存档系统 - 基于 localStorage
+ * 存档系统 —— 介质由 `platform/miniTool` 决定（容器 Storage / 网页 localStorage）
  * 肉鸽元进度：累计击杀、最高等级、解锁内容、最佳存活时间
  * 单次 run 数据不持久化（死亡即清空，符合肉鸽特性）
  */
 
 import { DEATH_LOG_LIMIT, DeathRecord, sanitizeDeathLog } from './DeathRecord';
+import { getItem, setItem, removeItem } from '../platform/miniTool';
 
 const SAVE_KEY = 'lao_lei_save_v1';
 
@@ -55,7 +56,7 @@ export class SaveSystem {
     if (this.cache) return this.cache;
     let data: SaveData = { ...DEFAULT_SAVE };
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
+      const raw = getItem(SAVE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
         // 合并默认值，防止旧存档字段缺失
@@ -73,7 +74,7 @@ export class SaveSystem {
     const current = this.load();
     this.cache = { ...current, ...data, lastSaved: Date.now() };
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.cache));
+      setItem(SAVE_KEY, JSON.stringify(this.cache));
     } catch (e) {
       console.warn('[SaveSystem] 写入存档失败', e);
     }
@@ -145,6 +146,6 @@ export class SaveSystem {
   /** 清空存档（调试用） */
   static reset(): void {
     this.cache = { ...DEFAULT_SAVE };
-    localStorage.removeItem(SAVE_KEY);
+    removeItem(SAVE_KEY);
   }
 }
