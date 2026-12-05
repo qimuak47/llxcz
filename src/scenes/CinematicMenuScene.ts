@@ -7,6 +7,7 @@
 import Phaser from 'phaser';
 import { applyRenderScale, viewH, viewW } from '../utils/render';
 import { bakeCanvasTexture } from '../utils/artCache';
+import { paintBirds, paintCliff, paintHero, paintPagoda } from '../ui/CinematicKeyArt';
 import { SaveSystem } from '../systems/SaveSystem';
 import { formatDeathLine } from '../systems/DeathRecord';
 import { formatTime } from '../utils/format';
@@ -161,7 +162,7 @@ export class CinematicMenuScene extends Phaser.Scene {
     const bakeScale = Math.min(1.5, 1600 / W, 1000 / H);
     const bw = Math.max(2, Math.round(W * bakeScale));
     const bh = Math.max(2, Math.round(H * bakeScale));
-    const key = bakeCanvasTexture(this, `cinematic-menu/storm-v1-${bw}x${bh}`, bw, bh, (ctx, w, h) => {
+    const key = bakeCanvasTexture(this, `cinematic-menu/storm-v2-${bw}x${bh}`, bw, bh, (ctx, w, h) => {
       const random = rng(7419 + bw * 3 + bh);
       const portrait = h > w * 1.12;
 
@@ -240,25 +241,20 @@ export class CinematicMenuScene extends Phaser.Scene {
       this.paintMountainLayer(ctx, w, h, h * 0.59, h * 0.19, 13, random, '#142023');
       this.paintMountainLayer(ctx, w, h, h * 0.70, h * 0.20, 11, random, '#0d1719');
 
+      // 月前几只飞鸟：纯尺度参照，让月亮显得更大。
+      paintBirds(ctx, stormX - moonR * 0.5, stormY + moonR * 0.9, moonR * 1.2, random);
+
       // 孤峰上的殿宇，作为远处尺度参照。
       const templeX = w * (portrait ? 0.22 : 0.60);
       const templeY = h * 0.565;
-      this.paintPagoda(ctx, templeX, templeY, Math.min(w, h) * 0.052);
+      paintPagoda(ctx, templeX, templeY, Math.min(w, h) * 0.052);
 
       // 前景岩壁与人物。
       const figureX = w * (portrait ? 0.70 : 0.76);
       const figureY = h * 0.79;
       const figureScale = Math.min(w, h) * (portrait ? 0.0030 : 0.0032);
-      ctx.fillStyle = '#070c0d';
-      ctx.beginPath();
-      ctx.moveTo(figureX - w * 0.18, h);
-      ctx.lineTo(figureX - w * 0.09, figureY + h * 0.035);
-      ctx.lineTo(figureX - w * 0.025, figureY - h * 0.006);
-      ctx.lineTo(figureX + w * 0.04, figureY + h * 0.012);
-      ctx.lineTo(figureX + w * 0.16, h);
-      ctx.closePath();
-      ctx.fill();
-      this.paintWanderer(ctx, figureX, figureY, figureScale);
+      paintCliff(ctx, { x: figureX, y: figureY, w, h, random });
+      paintHero(ctx, figureX, figureY, figureScale);
 
       this.paintMountainLayer(ctx, w, h, h * 0.92, h * 0.15, 9, random, '#060b0c');
 
@@ -315,69 +311,6 @@ export class CinematicMenuScene extends Phaser.Scene {
     ctx.lineTo(w, h);
     ctx.closePath();
     ctx.fill();
-  }
-
-  private paintPagoda(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.fillStyle = 'rgba(4,9,10,0.94)';
-    for (let level = 0; level < 3; level++) {
-      const ly = -level * size * 0.48;
-      const lw = size * (1.35 - level * 0.25);
-      ctx.fillRect(-lw * 0.42, ly - size * 0.28, lw * 0.84, size * 0.30);
-      ctx.beginPath();
-      ctx.moveTo(-lw, ly - size * 0.24);
-      ctx.lineTo(-lw * 0.32, ly - size * 0.48);
-      ctx.lineTo(lw * 0.32, ly - size * 0.48);
-      ctx.lineTo(lw, ly - size * 0.24);
-      ctx.lineTo(lw * 0.48, ly - size * 0.30);
-      ctx.lineTo(-lw * 0.48, ly - size * 0.30);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.fillRect(-size * 0.035, -size * 1.72, size * 0.07, size * 0.34);
-    ctx.restore();
-  }
-
-  private paintWanderer(ctx: CanvasRenderingContext2D, x: number, y: number, scale: number): void {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    ctx.fillStyle = '#030607';
-    ctx.beginPath();
-    ctx.arc(0, -102, 10, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-12, -91);
-    ctx.lineTo(12, -91);
-    ctx.lineTo(25, -44);
-    ctx.lineTo(38, -4);
-    ctx.lineTo(4, -13);
-    ctx.lineTo(-24, -2);
-    ctx.lineTo(-19, -50);
-    ctx.closePath();
-    ctx.fill();
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = '#030607';
-    ctx.beginPath();
-    ctx.moveTo(9, -81);
-    ctx.lineTo(31, -53);
-    ctx.lineTo(43, -54);
-    ctx.stroke();
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(37, -48);
-    ctx.lineTo(58, -132);
-    ctx.stroke();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = 'rgba(211,190,137,0.65)';
-    ctx.beginPath();
-    ctx.arc(-1, -103, 10, Math.PI * 0.9, Math.PI * 1.65);
-    ctx.moveTo(-12, -90);
-    ctx.lineTo(-19, -50);
-    ctx.lineTo(-24, -3);
-    ctx.stroke();
-    ctx.restore();
   }
 
   // ---------------------------------------------------------------------------
