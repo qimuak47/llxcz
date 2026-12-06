@@ -21,7 +21,7 @@ import { envoyCodexTexture } from '../entities/Envoy';
 import {
   ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
-  ENVOY_FIRE_BONUS_RATIO, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
+  ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
   ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
 } from '../entities/Envoy';
 import { RUST_DEBUFF } from '../systems/DebuffSystem';
@@ -273,7 +273,7 @@ export class CodexScene extends Phaser.Scene {
       }
       if (el === 'fire') {
         traits.push(
-          `灼烧附加：攻击附加当前生命 ${pct(ENVOY_FIRE_BONUS_RATIO)} 的伤害`,
+          `灼烧附加：攻击附加当前生命 ${pct(ENVOY_FIRE_BONUS_BASE)} + 玩家等级 × ${pct(ENVOY_FIRE_BONUS_PER_LEVEL)} 的伤害`,
           `受击反击：每损失 ${pct(ENVOY_FIRE_COUNTER.hpRatioPerTrigger)} 最大生命`
           + `自动打出一发火焰锥（与普通攻击同效，不占用攻击间隔）`,
         );

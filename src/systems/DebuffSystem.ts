@@ -21,7 +21,7 @@ export type DebuffType = 'tear' | 'stun' | 'weaken' | 'grievous';
  * （回血几千、血量上万）。挂到「每秒回复」上，它自动跟着玩家的续航成长，
  * 始终是「逼你停步」而不是「一刀砍死」或「挠痒」。
  */
-const TEAR_REGEN_RATIO = 0.06;
+const TEAR_REGEN_RATIO = 0.045;
 
 /**
  * 撕裂（作用于玩家）：可叠加的距离触发伤害。

@@ -5226,6 +5226,8 @@ export class GameScene extends Phaser.Scene {
     }
     // 更新神使
     for (const en of envoys) {
+      // 火行「附加当前生命」的系数随玩家等级成长，神使自己读不到玩家状态
+      en.playerLevel = this.player.level;
       en.update(dt, this.player.x, this.player.y, soloEnvoy);
       this.tickRustDebuff(en, dt);
       this.consumeThunderMark(en);

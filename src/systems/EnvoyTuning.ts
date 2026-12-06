@@ -66,13 +66,35 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     // 生命 1600 → 1300（2026-12-02）：火焰弹是持续贴身压制，1600 血让它成为
     // 五个神使里最耗时的一个（土是「血厚但慢」，火是「又疼又耐打」）。
     element: 'fire', name: '烈焰焚神', hp: 1300, damage: 60, speed: 75, radius: 30,
-    attackType: 'flame', attackInterval: 1.4,
+    // 间隔 1.4 → 1.7（2026-12-06）：附加伤害改成「基础 + 等级成长」后，
+    // 单发更重，节奏必须放宽，否则 7 发扇形在同一轮里就把人按死。
+    attackType: 'flame', attackInterval: 1.7,
   },
   earth: {
-    element: 'earth', name: '厚土镇神', hp: 2500, damage: 100, speed: 50, radius: 32,
+    // 基础攻击 100 → 125（2026-12-06）：冲撞提速后它贴脸更频繁，单发石柱要跟上。
+    element: 'earth', name: '厚土镇神', hp: 2500, damage: 125, speed: 50, radius: 32,
     attackType: 'pillar', attackInterval: 2.4,
   },
 };
+
+/** 同属性攻击被吸收时，按伤害的该比例回血（2026-12-06：0.4 → 0.1） */
+export const ENVOY_ABSORB_HEAL_RATIO = 0.1;
+
+/**
+ * 火行攻击附加「当前生命」的额外伤害：`基础 + 玩家等级 × 每级`。
+ *
+ * 原来是一个固定 0.1：前期过疼、后期又几乎不变（神使血量涨、玩家血量也涨，
+ * 比例不变就等于「伤害随血量膨胀」）。改成随等级线性成长后，1 级 2.75%、
+ * 20 级 7.5%、40 级 12.5% —— 惩罚跟着玩家进度走，而不是跟着血量滚雪球。
+ */
+export const ENVOY_FIRE_BONUS_BASE = 0.025;
+export const ENVOY_FIRE_BONUS_PER_LEVEL = 0.0025;
+
+/** 火行攻击附加「当前生命」的比例（按玩家等级取；等级先夹到 ≥1 的整数） */
+export function envoyFireBonusRatio(playerLevel: number): number {
+  const lv = Number.isFinite(playerLevel) ? Math.max(1, Math.floor(playerLevel)) : 1;
+  return ENVOY_FIRE_BONUS_BASE + lv * ENVOY_FIRE_BONUS_PER_LEVEL;
+}
 
 /** 五行神使初始防御（金10 / 木15 / 水17 / 火15 / 土30） */
 export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
@@ -155,10 +177,10 @@ export const ENVOY_EARTH_CRUSH = {
   interval: 3.5,
   /** 起手：原地蓄力 + 锁定方向（期间不移动、不发射石柱） */
   windup: 0.5,
-  /** 冲撞持续（秒）：900 × 1 = 900 px，约三分之二个屏宽 */
-  duration: 1,
+  /** 冲撞持续（秒）：1250 × 0.65 = 812 px，比原来略短、但前摇后的第一下更快 */
+  duration: 0.65,
   /** 冲撞速度（px/s）；不吃减速 —— 这是体重压在一条直线上，不是走位 */
-  speed: 900,
+  speed: 1250,
   /**
    * 撞到玩家的伤害 = 自身**最大生命** × 该比例（不吃攻击力成长）。
    * 12% = 216 点（1800 基础血量）：一次冲撞要读作「必须躲」，
