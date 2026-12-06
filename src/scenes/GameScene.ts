@@ -5515,6 +5515,8 @@ export class GameScene extends Phaser.Scene {
     // 更新土墙 + 抵挡敌方投射物
     const walls = this.earthWalls.getChildren() as EarthWall[];
     for (const w of walls) {
+      // 上一帧挡完最后一发、已进入碎裂动画的墙不再参与结算
+      if (!w.active) continue;
       w.update(dt);
       // 接触伤害：贴着墙的敌人每秒吃一次「本法术面板伤害」
       if (w.damage > 0) {
@@ -5540,6 +5542,9 @@ export class GameScene extends Phaser.Scene {
             const deflected = this.player ? this.tryDeflectProjectile(p, this.player) : false;
             if (!deflected) p.cancel();
             w.blockCharges--;
+            // 次数用尽：这面墙挡不住了，视觉与碰撞一起撤掉。
+            // 只藏贴图不关 body 会留下看不见的墙，比「等时间到」更误导。
+            if (w.blockCharges <= 0) w.breakDown(this.emitParticle);
             break;
           }
         }
