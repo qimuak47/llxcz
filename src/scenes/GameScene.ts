@@ -3259,6 +3259,8 @@ export class GameScene extends Phaser.Scene {
           const e = item as any;
           if (!e.active) continue;
           if (Phaser.Math.Distance.Between(w.x, w.y, e.x, e.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
+          // 土墙接触伤害是土行：不记五行，土行神使会白吃全额（同属性吸收失效）
+          if (e instanceof Envoy) e.setAttackElement('earth');
           const dead = e.takeDamage(w.damage);
           this.onEnemyHit(e, COLORS.ELEMENT_EARTH);
           if (dead) onDeath(e);

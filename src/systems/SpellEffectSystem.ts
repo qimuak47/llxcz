@@ -366,6 +366,8 @@ export class SpellEffectSystem {
               if (dead) h.dispatchDeath(e);
             }
           }
+          // 游龙不在 enemies 组里，土墙落地这一下要单独补
+          this.damageWoodDragons(wx, wy, 40, effect.damage, effect.element);
         }
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
         break;
@@ -419,11 +421,13 @@ export class SpellEffectSystem {
                 if (dist >= effect.radius) continue;
                 const mul = elementMultiplier(effect.element, e.element);
                 const hpBefore = e.hp;
+                if (e instanceof Envoy) e.setAttackElement(effect.element);
                 const dead = e.takeDamage(effect.damage * mul);
                 totalDmg += Math.max(0, hpBefore - e.hp);
                 h.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
                 if (dead) h.dispatchDeath(e);
               }
+              totalDmg += this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
             } finally {
               damageStats.restoreTag(prevTag);
             }
@@ -480,6 +484,7 @@ export class SpellEffectSystem {
         }
         if (main) {
           const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
+          if (main instanceof Envoy) main.setAttackElement(effect.element);
           const dead = main.takeDamage(effect.damage * mul);
           h.onEnemyHit(main, ELEMENT_COLORS[effect.element], mul, effect.element);
           (main as unknown as { applySlow?: (m: number, d: number) => void })
@@ -490,6 +495,7 @@ export class SpellEffectSystem {
           effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element,
           { exclude: main ? [main] : [] },
         );
+        this.damageWoodDragons(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
         if (!godHandIsMain) {
           this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
         }
@@ -744,8 +750,9 @@ export class SpellEffectSystem {
     const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
     try {
       this.damageInRadius(x, y, radius, amount, element);
-      // 神之手不在 SpiritTarget 联合里，范围伤害要单独结算一次
+      // 神之手 / 游龙都不在 SpiritTarget 联合里，范围伤害要各自单独结算一次
       this.damageGodHandIfInRange(x, y, radius, amount, element);
+      this.damageWoodDragons(x, y, radius, amount, element);
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -924,6 +931,8 @@ export class SpellEffectSystem {
     // 标签内，必须显式改成 spell，否则会被算成普通攻击。明细归「火焰漩涡」。
     const prevTag = damageStats.setTag('spell', inside.sourceKey ?? undefined, inside.sourceLabel ?? undefined);
     try {
+      // 这一发是火行伤害（虽然由普攻触发），神使的五行判定要读它
+      if (e instanceof Envoy) e.setAttackElement('fire');
       const dead = e.takeDamage(base * mul);
       h.onEnemyHit(e, ELEMENT_COLORS.fire, mul, 'fire');
       if (dead) h.dispatchDeath(e);
@@ -1019,7 +1028,12 @@ export class SpellEffectSystem {
       let bonusDead = false;
       if (opts.bonusDamage && !(e as unknown as { isDead?: boolean }).isDead) {
         const bonus = opts.bonusDamage(e, hpBefore);
-        if (bonus > 0) bonusDead = e.takeDamage(bonus);
+        // 主伤结算已把 lastAttackElement 复位成 'none'，附加伤害要重新记一次五行，
+        // 否则水行神使会把「残影寒潭追伤」当成无属性白吃
+        if (bonus > 0) {
+          if (e instanceof Envoy) e.setAttackElement(element);
+          bonusDead = e.takeDamage(bonus);
+        }
       }
       const extraDead = opts.afterDamage?.(e) ?? false;
       const dead = mainDead || bonusDead || extraDead;
@@ -1166,6 +1180,17 @@ export class SpellEffectSystem {
         }
         h.dispatchDeath(e);
       }
+    }
+    // 游龙不在 SpiritTarget 联合里，扇形要单独扫一遍（同样受半角约束，
+    // 不能图省事用 damageWoodDragons 的整圆，否则背后那只也会挨刀）
+    for (const d of [...h.getWoodDragons()]) {
+      if (!d.active || d.isDead) continue;
+      if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
+      const dAng = Phaser.Math.Angle.Between(x, y, d.x, d.y);
+      if (Math.abs(Phaser.Math.Angle.Wrap(dAng - angle)) > halfAngle) continue;
+      const dMul = elementMultiplier(element, d.element);
+      d.takeDamage(damage * dMul, element);
+      h.onEnemyHit(d as unknown as SpiritTarget, ELEMENT_COLORS[element], dMul, element);
     }
     const gh = h.getGodHand();
     if (gh && gh.active && !gh.isDead) {
@@ -1387,6 +1412,8 @@ export class SpellEffectSystem {
           if (dead) h.dispatchDeath(e);
         }
       }
+      // 磁暴是无属性伤害：传 'none' 让游龙按普通伤害吃（本行免疫不成立）
+      this.damageWoodDragons(x, y, range, dmg, 'none');
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -1431,6 +1458,7 @@ export class SpellEffectSystem {
       for (const e of h.combat.snapshotOf(all)) {
         if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
         if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+        if (e instanceof Envoy) e.setAttackElement('earth');
         const dead = e.takeDamage(dmg);
         h.onEnemyHit(e, color, 1, 'earth');
         if (dead) h.dispatchDeath(e);
@@ -1485,10 +1513,13 @@ export class SpellEffectSystem {
         if (!e.active) continue;
         if ((e as unknown as { isDead?: boolean }).isDead) continue;
         if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+        // 溢出溅射仍是这一发的金行伤害：不记五行，金行神使会白吃全额
+        if (e instanceof Envoy) e.setAttackElement(element);
         const dead = e.takeDamage(amount);
         h.onEnemyHit(e, color, 1, element);
         if (dead) h.dispatchDeath(e);
       }
+      this.damageWoodDragons(x, y, r, amount, element);
       const gh = h.getGodHand();
       if (gh && gh.active && !gh.isDead
         && Phaser.Math.Distance.Between(x, y, gh.x, gh.y) < r) {
