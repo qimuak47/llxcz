@@ -1149,6 +1149,10 @@ export class SpellEffectSystem {
       if (Math.abs(Phaser.Math.Angle.Wrap(ang - angle)) > halfAngle) continue;
       const mul = elementMultiplier(element, (e as unknown as { element?: Element }).element ?? 'none');
       const hpBefore = Math.max(0, (e as unknown as { hp: number }).hp);
+      // 神使的「同属性吸收」读的是实体上的 lastAttackElement，必须在结算前设。
+      // 近战（cone）此前没设，等于把金行斧当成无属性砍 —— 金行神使既不吸收还照常掉血，
+      // 同一函数里对神之手走 damageGodHand 是设过的，这里漏了。
+      if (e instanceof Envoy) e.setAttackElement(element);
       const dead = e.takeDamage(damage * mul);
       h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
       if (dead) {
