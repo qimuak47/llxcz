@@ -273,7 +273,7 @@ export class CodexScene extends Phaser.Scene {
       }
       if (el === 'fire') {
         traits.push(
-          `灼烧附加：攻击附加当前生命 ${pct(ENVOY_FIRE_BONUS_BASE)} + 玩家等级 × ${pct(ENVOY_FIRE_BONUS_PER_LEVEL)} 的伤害`,
+          `灼烧附加：攻击附加神使当前生命值的一定比例伤害`,
           `受击反击：每损失 ${pct(ENVOY_FIRE_COUNTER.hpRatioPerTrigger)} 最大生命`
           + `自动打出一发火焰锥（与普通攻击同效，不占用攻击间隔）`,
         );
@@ -281,8 +281,7 @@ export class CodexScene extends Phaser.Scene {
       if (el === 'earth') {
         traits.push(
           '每 3 秒驱散自身全部负面状态',
-          `泰山压顶：每 ${ENVOY_EARTH_CRUSH.interval} 秒锁定方向直线冲撞`
-          + `（${ENVOY_EARTH_CRUSH.duration} 秒 · ${ENVOY_EARTH_CRUSH.speed} px/s），`
+          `泰山压顶：每 ${ENVOY_EARTH_CRUSH.interval} 秒锁定方向直线冲撞，`
           + `撞到造成 ${pct(ENVOY_EARTH_CRUSH.damageHpRatio)} 自身最大生命伤害并眩晕 ${ENVOY_EARTH_CRUSH.stunDuration} 秒，`
           + '冲撞无视路径上的厚土壁垒',
         );
