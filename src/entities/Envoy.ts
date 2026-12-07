@@ -13,6 +13,7 @@ import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hi
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
+import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
@@ -22,6 +23,7 @@ import {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
   ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
   ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
+  ENVOY_ABSORB_HEAL_RATIO, ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
   LONE_WOLF, loneWolfDamageMultiplier, loneWolfIntervalMultiplier,
 } from '../systems/EnvoyTuning';
 /**
@@ -35,9 +37,6 @@ export {
 
 /** 五行减伤率（仅对五行攻击生效，普通攻击不减伤） */
 export const ENVOY_ELEMENT_REDUCTION = 0.25;
-
-/** 同属性攻击被吸收时，按伤害的该比例回血 */
-export const ENVOY_ABSORB_HEAL_RATIO = 0.4;
 
 /** 金行残血增伤：半血 ×1.5，1/3 血 ×2 */
 export const ENVOY_METAL_BERSERK = {
@@ -60,13 +59,11 @@ export const ENVOY_WOOD_REGEN_RATIO = 0.03;
 /** 木行重伤（grievous）时的回血倍率 */
 export const ENVOY_WOOD_GRIEVOUS_REGEN_MUL = 0.2;
 
-/** 火行攻击附加「当前生命」的额外伤害比例 */
-export const ENVOY_FIRE_BONUS_RATIO = 0.1;
-
 /** 受击行为的调参常量放在 Phaser-free 模块里（验证脚本要能直接读到） */
 export {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
   ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP, DEATH_STRIFE,
+  ENVOY_ABSORB_HEAL_RATIO, ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
   LONE_WOLF, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier,
 } from '../systems/EnvoyTuning';
 
@@ -195,6 +192,13 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   /** 引雷印状态；五行反应仍只挂妖兽，引雷印对神使照常叠层 */
   public marks: MarkState = createMarkState();
   public thunderPopPending = 0;
+  /**
+   * 玩家当前等级（由 GameScene 每帧同步）。
+   *
+   * 只给火行「附加当前生命」用：那个系数是 `0.025 + 等级 × 0.0025`，
+   * 神使自己读不到玩家状态，也不能反向依赖 GameScene 的字段布局。
+   */
+  public playerLevel = 1;
 
   constructor(scene: Phaser.Scene, x: number, y: number, element: Element, hpScale = 1) {
     super(scene, x, y, 'enemy_body');
@@ -490,7 +494,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       else if (hpRatio <= ENVOY_METAL_BERSERK.halfHpRatio) dmg *= ENVOY_METAL_BERSERK.halfHpMul;
     }
     if (this.element === 'fire') {
-      dmg += this.hp * ENVOY_FIRE_BONUS_RATIO;
+      dmg += this.hp * envoyFireBonusRatio(this.playerLevel);
     }
     return dmg;
   }
@@ -711,6 +715,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
    */
   public enterSharedFate(): boolean {
     if (!this.canShareFate) return false;
+    envoyTrace('enter-shared-fate', { el: this.element, hp: Math.round(this.hp) });
     this.hp = 0;
     if (!this.sharedFate) {
       this.sharedFate = true;
@@ -724,6 +729,10 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
+    // 诊断日志（默认关闭）：原始伤害必须在减伤链之前取，否则看不出「是不是一发就秒」
+    const trace = envoyTraceOn();
+    const rawAmount = amount;
+    const hpBefore = this.hp;
     // 末法魔化减伤；护盾反弹连这一层一起无视
     if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 同属性吸收：不掉血且按比例回血
@@ -733,6 +742,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       this.hp = Math.min(this.maxHp, this.hp + amount * ENVOY_ABSORB_HEAL_RATIO);
       this.lastAttackElement = 'none';
       this.lastHitDamage = 0;   // 未掉血，飘字系统不应显示数字
+      if (trace) envoyTrace('absorb', { el: this.element, raw: Math.round(rawAmount), hp: Math.round(this.hp) });
       return false;
     }
     // 五行减伤（仅对五行攻击生效，普通攻击不减伤；进化飞刃 / 护盾反弹无视）
@@ -751,6 +761,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
         this.hitFlash = HIT_FLASH_TIME;
         this.flashCooldown = HIT_FLASH_COOLDOWN;
       }
+      if (trace) envoyTrace('shared-fate-transfer', { el: this.element, raw: Math.round(rawAmount), net: Math.round(amount), hp: 0 });
       this.onSharedDamage?.(amount);
       return false;
     }
@@ -758,6 +769,17 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     // 伤害统计：同生共死分支已在上面返回，本体不掉血时不会记录；
     // 转嫁由受让方自己的 takeDamage 记录，不需要在这里补记。
     damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
+    if (trace) {
+      const src = damageStats.traceSource;
+      envoyTrace('hit', {
+        el: this.element,
+        src: `${src.tag}:${src.key}`,
+        raw: Math.round(rawAmount),
+        net: Math.round(amount),
+        hpBefore: Math.round(hpBefore),
+        hpAfter: Math.round(this.hp - amount),
+      });
+    }
     this.hp -= amount;
     this.lastHitDamage = amount;
     if (!skipFlash && this.flashCooldown <= 0) {
@@ -776,7 +798,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     return false;
   }
 
+  /** 诊断：被外部停用（幽灵死亡的主要嫌疑路径）时留痕；正常死亡 `active` 也会变 false，故连 hp 一起记。 */
+  setActive(value: boolean): this {
+    if (!value) envoyTrace('setActive(false)', { el: this.element, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp), isDead: this.isDead });
+    return super.setActive(value);
+  }
+
   destroy(fromScene?: boolean): void {
+    envoyTrace('destroy', { el: this.element, hp: Math.round(this.hp), isDead: this.isDead });
     this.halo.destroy();
     this.art.destroy();
     this.hpBar.destroy();

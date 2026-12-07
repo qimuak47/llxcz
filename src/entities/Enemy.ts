@@ -20,7 +20,7 @@ import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
-import { addInkOutline, bakeArt } from '../utils/artCache';
+import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnemyArt, enemyArtSize } from './EnemyArt';
 import { STATUS_ICON_ANCHOR, STATUS_ICON_KEYS } from './StatusIcon';
 
@@ -111,12 +111,10 @@ const ENEMY_ANIM: Record<EnemyKind, { frames: number; freq: number }> = {
  */
 export function enemyPreviewTexture(scene: Phaser.Scene, kind: EnemyKind): string {
   const def = ENEMY_DEFS[kind];
-  const base = bakeArt(
-    scene,
-    `enemy/${kind}/0`,
-    enemyArtSize(def.radius),
-    (g, cx, cy) => drawEnemyArt(g, cx, cy, 0, kind, def.radius, def.element),
-  );
+  const size = enemyArtSize(def.radius);
+  const base = bakeCanvasTexture(scene, `enemy/${kind}/0`, size, size, (ctx, w, h) => {
+    drawEnemyArt(ctx, w / 2, h / 2, 0, kind, def.radius, def.element);
+  });
   // 与局内共用同一条墨线，图鉴里的剪影跟场上一致
   return addInkOutline(scene, base);
 }
@@ -227,12 +225,14 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     // 外观只由 kind / 帧号决定，因此同一纹理可在所有同种妖兽间共享。
     // 底色是宣纸（≈#ded5c2），而妖兔 0xe0e0e0 几乎同亮度 —— 必须统一加一圈墨线，
     // 否则浅色妖兽在纸面上直接"消失"。
-    const base = bakeArt(
+    const size = enemyArtSize(this.radius);
+    const base = bakeCanvasTexture(
       this.scene,
       `enemy/${this.kind}/${index}`,
-      enemyArtSize(this.radius),
-      (g, cx, cy) => {
-        drawEnemyArt(g, cx, cy, index / anim.frames, this.kind, this.radius, this.element);
+      size,
+      size,
+      (ctx, w, h) => {
+        drawEnemyArt(ctx, w / 2, h / 2, index / anim.frames, this.kind, this.radius, this.element);
       },
     );
     return addInkOutline(this.scene, base);

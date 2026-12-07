@@ -107,6 +107,8 @@ export class EarthWall extends Phaser.Physics.Arcade.Sprite {
   /** 法术身份：接触伤害归到「厚土壁垒」名下，由生成方赋值 */
   public sourceKey: string | null = null;
   public sourceLabel: string | null = null;
+  /** 已进入碎裂动画（抵挡次数用尽），避免重复触发 */
+  private breaking = false;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, duration: number,
@@ -154,7 +156,41 @@ export class EarthWall extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
+  /**
+   * 抵挡次数用尽：这面墙已经「碎」了 —— 贴图、碰撞体、接触伤害一起撤掉。
+   *
+   * 只隐藏贴图而保留 body 会变成一面**看不见的墙**，比现在（过期一起消失）更误导；
+   * 所以这里先关 body，再走和「到时间消失」同一条销毁路径。
+   * 碎裂用快速压扁 + 散尘，与到期那 0.7 秒的慢淡出区分开。
+   */
+  breakDown(emit?: EmitParticleFn): void {
+    if (this.breaking || !this.active) return;
+    this.breaking = true;
+    const body = this.body as Phaser.Physics.Arcade.Body | null;
+    if (body) body.enable = false;
+    if (emit) {
+      for (let i = 0; i < 6; i++) {
+        const a = Math.random() * Math.PI * 2;
+        emit(
+          this.x + Math.cos(a) * (WALL_R * 0.5), this.y + Math.sin(a) * 6,
+          Math.cos(a) * 70, -10 - Math.random() * 26,
+          0x8d6e63, 0.35 + Math.random() * 0.2, 0.9, false, 0.7,
+        );
+      }
+    }
+    this.scene.tweens.add({
+      targets: this,
+      scaleY: 0.25,
+      alpha: 0,
+      duration: 150,
+      ease: 'Quad.easeIn',
+      onComplete: () => this.destroy(),
+    });
+  }
+
   update(dt: number): void {
+    // 碎裂动画期间不再推进寿命：否则可能和 tween 的 onComplete 抢着 destroy
+    if (this.breaking) return;
     this.life -= dt;
     if (this.life <= 0) {
       this.destroy();

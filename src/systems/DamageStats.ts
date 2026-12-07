@@ -276,6 +276,16 @@ export class DamageStats {
     this.detailIdx = (snap % TAG_SHIFT) - 1;
   }
 
+  /**
+   * 诊断用只读快照：当前生效的来源分类与明细名。
+   *
+   * 只给神使日志（`utils/envoyTrace`）用，不参与结算。
+   * 取的是 `detailKey` 而不是 label：label 是中文展示名，日志里两者都要看。
+   */
+  get traceSource(): { tag: DamageTag; key: string } {
+    return { tag: this.tag, key: this.detailIdx >= 0 ? this.detailKey[this.detailIdx] : '' };
+  }
+
   /** 低频便捷版；逐目标/逐帧循环内不要调用，避免每次创建闭包。 */
   withTag<T>(tag: DamageTag, fn: () => T): T {
     const prev = this.setTag(tag);

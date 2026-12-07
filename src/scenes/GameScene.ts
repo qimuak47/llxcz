@@ -61,6 +61,7 @@ import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale,
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL } from '../systems/SpiritTreasureSystem';
+import { envoyTrace } from '../utils/envoyTrace';
 import { showEventBanner } from '../ui/EventBanner';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
@@ -3284,6 +3285,8 @@ export class GameScene extends Phaser.Scene {
           const e = item as any;
           if (!e.active) continue;
           if (Phaser.Math.Distance.Between(w.x, w.y, e.x, e.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
+          // 土墙接触伤害是土行：不记五行，土行神使会白吃全额（同属性吸收失效）
+          if (e instanceof Envoy) e.setAttackElement('earth');
           const dead = e.takeDamage(w.damage);
           this.onEnemyHit(e, COLORS.ELEMENT_EARTH);
           if (dead) onDeath(e);
@@ -3466,6 +3469,20 @@ export class GameScene extends Phaser.Scene {
 
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
   private onEnvoyDeath(): void {
+    // 诊断：把「判死这一刻」的全场状态留痕 —— 血量、active、是否真的死了，三者对不上就是幽灵死亡
+    envoyTrace('death', {
+      t: Math.round(this.elapsed),
+      cur: this.currentEnvoy
+        ? {
+          el: this.currentEnvoy.element, hp: Math.round(this.currentEnvoy.hp),
+          maxHp: Math.round(this.currentEnvoy.maxHp), active: this.currentEnvoy.active,
+          isDead: this.currentEnvoy.isDead,
+        }
+        : null,
+      alive: (this.envoys.getChildren() as Envoy[])
+        .filter((e) => e.active && !e.isDead)
+        .map((e) => `${e.element}:${Math.round(e.hp)}`),
+    });
     this.deathReward.onEnvoyDeath();
   }
 
@@ -4808,6 +4825,10 @@ export class GameScene extends Phaser.Scene {
 
     this.events.emit('envoy-spawn', { name: envoy.name, hp: envoy.hp, maxHp: envoy.maxHp, element });
     this.cameras.main.shake(400, 0.015);
+    envoyTrace('spawn', {
+      el: element, hp: Math.round(envoy.hp), maxHp: Math.round(envoy.maxHp),
+      def: Math.round(envoy.defense.defense), t: Math.round(this.elapsed), round: this.envoyRoundKills,
+    });
   }
 
   /** 召唤神之手（5神使一轮后） */
@@ -5231,6 +5252,8 @@ export class GameScene extends Phaser.Scene {
     }
     // 更新神使
     for (const en of envoys) {
+      // 火行「附加当前生命」的系数随玩家等级成长，神使自己读不到玩家状态
+      en.playerLevel = this.player.level;
       en.update(dt, this.player.x, this.player.y, soloEnvoy);
       this.tickRustDebuff(en, dt);
       this.consumeThunderMark(en);
@@ -5518,6 +5541,8 @@ export class GameScene extends Phaser.Scene {
     // 更新土墙 + 抵挡敌方投射物
     const walls = this.earthWalls.getChildren() as EarthWall[];
     for (const w of walls) {
+      // 上一帧挡完最后一发、已进入碎裂动画的墙不再参与结算
+      if (!w.active) continue;
       w.update(dt);
       // 接触伤害：贴着墙的敌人每秒吃一次「本法术面板伤害」
       if (w.damage > 0) {
@@ -5543,6 +5568,9 @@ export class GameScene extends Phaser.Scene {
             const deflected = this.player ? this.tryDeflectProjectile(p, this.player) : false;
             if (!deflected) p.cancel();
             w.blockCharges--;
+            // 次数用尽：这面墙挡不住了，视觉与碰撞一起撤掉。
+            // 只藏贴图不关 body 会留下看不见的墙，比「等时间到」更误导。
+            if (w.blockCharges <= 0) w.breakDown(this.emitParticle);
             break;
           }
         }
