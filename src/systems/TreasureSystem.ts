@@ -141,14 +141,14 @@ export const TREASURE_POOL: Treasure[] = [
   {
     // 吃油壶：持续回血，但**只在半血以下**才可能漏底 —— 玩家残血苟活时要多担一层风险
     id: 'm4', name: '吃油壶', grade: 'mortal', element: 'none',
-    desc: '每秒生命恢复 +10；生命低于 50% 时，每次受伤有 1.2% 几率碎裂',
-    effect: { hpRegenAdd: 10, shatterOnHitChance: 0.012, shatterOnHitBelowHpRatio: 0.5 },
+    desc: '每秒生命恢复 +7；生命低于 50% 时，每次受伤有 1.2% 几率碎裂',
+    effect: { hpRegenAdd: 7, shatterOnHitChance: 0.012, shatterOnHitBelowHpRatio: 0.5 },
   },
   {
     // 馄饨钟：纯防御件，碎裂是它唯一的代价（0.9% 略高于富硒琴的 0.8%，因为防御比血上限更泛用）
     id: 'm5', name: '馄饨钟', grade: 'mortal', element: 'none',
-    desc: '防御 +8；每次受伤有 0.9% 几率碎裂',
-    effect: { defenseAdd: 8, shatterOnHitChance: 0.009 },
+    desc: '防御 +9；每次受伤有 0.9% 几率碎裂',
+    effect: { defenseAdd: 9, shatterOnHitChance: 0.009 },
   },
 
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====

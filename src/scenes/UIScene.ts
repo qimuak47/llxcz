@@ -943,7 +943,7 @@ export class UIScene extends Phaser.Scene {
     const shieldParts: string[] = [];
     if (shield > 0) shieldParts.push(`土+${shield}`);
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
-    if (voidShield > 0) shieldParts.push(`渡+${voidShield}`);
+    if (voidShield > 0) shieldParts.push(`塔+${voidShield}`);
     const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
     const statusResist = Math.round((stats.statusResistance ?? 0) * 100);
     /**
