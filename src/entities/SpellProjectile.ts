@@ -10,7 +10,7 @@ import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { boltAuraTexture } from '../systems/SpellFx';
-import { bakeArt } from '../utils/artCache';
+import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 
 import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS, BOUNCE_SWORD } from '../systems/SpellConstants';
 import type { DamageSource } from '../systems/DamageStats';
@@ -36,7 +36,7 @@ export { ICE_NEEDLE_HIT_RADIUS };
  * 场上不会再出现 100 个逐帧重绘的 Graphics。
  */
 type BoltArtKind =
-  | 'sword' | 'spike' | 'earthblade' | 'fan' | 'feather' | 'needle' | 'jade' | 'spear'
+  | 'sword' | 'spike' | 'earthblade' | 'fan' | 'feather' | 'needle' | 'jade' | 'crossbow'
   | 'flame' | 'bigice' | 'bubble' | 'enemywater'
   | 'fireball' | 'pillar' | 'bouncesword' | 'volley' | 'scythe' | 'halberd';
 
@@ -51,162 +51,11 @@ const BOLT_ART_SIZE = 96;
 /** 多帧动画的帧数：8 帧足以让旋转 / 振翅读起来连续，纹理量也可控 */
 const BOLT_ANIM_FRAMES = 8;
 
-// ===== A 档造型绘制（局部坐标，中心 cx/cy，朝向 +x）=====
-// 统一朝 +x 绘制，运行时只需 art.setRotation(angle2)；
-// 若改成朝上绘制，则所有调用点都要 +PI/2，容易漏，故统一约定。
-
-/**
- * 中式宝剑：银白剑身 + 白刃高光 + 金剑格 + 棕柄 + 金剑首。
- * `color` 只替换剑身主色；默认仍传银白，彩色飞剑不会连剑格、剑柄一起染成一团。
- */
-function drawSwordArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number): void {
-  const tipX = cx + 18;
-  const hiltX = cx - 12;
-  // 剑身
-  g.lineStyle(5, color, 1);
-  g.lineBetween(hiltX, cy, tipX, cy);
-  // 剑刃高光
-  g.lineStyle(2, COLORS.WHITE, 1);
-  g.lineBetween(hiltX, cy, tipX, cy);
-  // 剑尖三角
-  g.fillStyle(COLORS.WHITE, 1);
-  g.fillTriangle(tipX, cy, tipX - 6, cy - 3, tipX - 6, cy + 3);
-  // 剑格
-  const guardX = cx - 2;
-  g.lineStyle(3, COLORS.TEXT_GOLD, 1);
-  g.lineBetween(guardX, cy - 6, guardX, cy + 6);
-  // 剑柄
-  g.lineStyle(3, 0x8d6e63, 1);
-  g.lineBetween(guardX, cy, hiltX, cy);
-  // 剑首
-  g.fillStyle(COLORS.TEXT_GOLD, 1);
-  g.fillCircle(hiltX, cy, 3);
-}
-
-/** 敌方金行尖刺：白芯 + 金边 */
-function drawSpikeArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  g.fillStyle(COLORS.WHITE, 0.4);
-  g.fillCircle(cx, cy, 12);
-  g.fillStyle(COLORS.WHITE, 1);
-  const len = 14;
-  g.lineStyle(5, COLORS.WHITE, 1);
-  g.lineBetween(cx - len * 0.5, cy, cx + len, cy);
-  g.lineStyle(2, COLORS.TEXT_GOLD, 0.8);
-  g.lineBetween(cx - len * 0.5, cy, cx + len, cy);
-}
-
-/** 夏山刃：黑色刀锋 + 土色描边 + 刀尖高光 */
-function drawEarthBladeArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  const len = 18;
-  const tipX = cx + len;
-  const baseX = cx - len * 0.4;
-  g.fillStyle(0x6d4c41, 0.3);
-  g.fillCircle(cx, cy, 12);
-  g.lineStyle(6, COLORS.BLACK, 1);
-  g.lineBetween(baseX, cy, tipX, cy);
-  g.lineStyle(2, 0x8d6e63, 0.8);
-  g.lineBetween(baseX, cy, tipX, cy);
-  g.fillStyle(COLORS.WHITE, 0.6);
-  g.fillCircle(tipX, cy, 2);
-}
-
-/** 掠尘听影羽扇：蓝色圆核 + 向后拖尾（脉动由运行时 setScale 处理） */
-function drawFanArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  g.fillStyle(COLORS.INFO, 0.3);
-  g.fillCircle(cx, cy, 16);
-  g.fillStyle(COLORS.INFO, 0.7);
-  g.fillCircle(cx, cy, 10);
-  g.lineStyle(4, COLORS.INFO, 0.6);
-  g.lineBetween(cx, cy, cx - 20, cy);
-  g.lineStyle(2, COLORS.WHITE, 0.4);
-  g.lineBetween(cx, cy, cx - 20, cy);
-}
-
-/** 冷羽：细长羽矢 + 开叉尾羽 + 金色羽轴 */
-function drawFeatherArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  const tipX = cx + 20;
-  const tailX = cx - 14;
-  g.lineStyle(6, COLORS.ELEMENT_METAL, 0.16);
-  g.lineBetween(tailX - 22, cy, cx, cy);
-  g.fillStyle(COLORS.ELEMENT_METAL, 0.95);
-  g.fillTriangle(tailX, cy + 7, tailX - 9, cy, tailX, cy - 2);
-  g.fillTriangle(tailX, cy - 7, tailX - 9, cy, tailX, cy + 2);
-  g.lineStyle(2.4, 0xfff3c4, 0.95);
-  g.lineBetween(tailX, cy, tipX, cy);
-  g.fillStyle(COLORS.WHITE, 0.85);
-  g.fillCircle(tipX, cy, 2);
-}
-
-/** 定身寒针：细长针身 + 冷雾拖尾 + 冰晶碎点 */
-function drawNeedleArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  const tipX = cx + 26;
-  const tailX = cx - 16;
-  g.lineStyle(7, COLORS.INFO, 0.14);
-  g.lineBetween(tailX - 20, cy, cx, cy);
-  g.lineStyle(3, COLORS.INFO, 0.4);
-  g.lineBetween(tailX, cy, cx, cy);
-  g.lineStyle(3, COLORS.WHITE, 0.95);
-  g.lineBetween(tailX, cy, tipX, cy);
-  g.lineStyle(1, COLORS.INFO, 1);
-  g.lineBetween(tailX, cy, tipX, cy);
-  g.fillStyle(COLORS.WHITE, 1);
-  g.fillCircle(tipX, cy, 2.2);
-  g.fillStyle(COLORS.INFO, 0.7);
-  for (let i = 0; i < 3; i++) {
-    const t = 0.25 + i * 0.25;
-    g.fillCircle(cx - 16 + 26 * t, cy + (4 + (i % 2) * 2), 1.4);
-  }
-}
-
-/** 青玉飞剑：叶形淡青剑身 + 墨绿轮廓 + 玉色剑格 + 叶脉拖尾 */
-function drawJadeArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  const tipX = cx + 20;
-  const baseX = cx - 11;
-  const midX = cx + 4;
-  // 叶脉拖尾
-  g.lineStyle(6, ELEMENT_COLORS.wood, 0.14);
-  g.lineBetween(cx - 34, cy, cx - 6, cy);
-  g.lineStyle(2.4, 0xb9f0a8, 0.5);
-  g.lineBetween(cx - 22, cy, cx - 6, cy);
-  // 剑身：外层墨绿当轮廓，内层淡青
-  for (const s of [1, -1]) {
-    g.fillStyle(0x2f6b3a, 0.9);
-    g.fillTriangle(tipX, cy, midX, cy + 6 * s, baseX, cy);
-  }
-  for (const s of [1, -1]) {
-    g.fillStyle(0xdff3c6, 1);
-    g.fillTriangle(tipX, cy, midX, cy + 4.4 * s, baseX, cy);
-  }
-  // 中脊
-  g.lineStyle(1.4, 0xf3ffe4, 0.95);
-  g.lineBetween(baseX, cy, tipX, cy);
-  // 剑格
-  g.lineStyle(3, 0x8fd694, 1);
-  g.lineBetween(baseX, cy + 6, baseX, cy - 6);
-  // 剑尖灵光
-  g.fillStyle(COLORS.WHITE, 0.9);
-  g.fillCircle(tipX - 2, cy, 1.8);
-}
-
-/** 金行小长枪：细枪杆 + 长三角枪尖 + 枪尾短缨 */
-function drawSpearArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): void {
-  const tipX = cx + 26;
-  const buttX = cx - 12;
-  const shoulderX = cx + 10;
-  g.lineStyle(4, COLORS.WHITE, 0.1);
-  g.lineBetween(cx - 40, cy, cx - 4, cy);
-  g.lineStyle(5.2, 0x37474f, 0.5);
-  g.lineBetween(buttX, cy, shoulderX, cy);
-  g.lineStyle(3, COLORS.WHITE, 1);
-  g.lineBetween(buttX, cy, shoulderX, cy);
-  g.fillStyle(0x37474f, 0.55);
-  g.fillTriangle(tipX + 1.6, cy, shoulderX, cy + 4.8, shoulderX, cy - 4.8);
-  g.fillStyle(COLORS.WHITE, 1);
-  g.fillTriangle(tipX, cy, shoulderX, cy + 3.6, shoulderX, cy - 3.6);
-  g.fillStyle(COLORS.WHITE, 0.8);
-  g.fillTriangle(buttX, cy, buttX - 8, cy + 4, buttX, cy + 1.4);
-  g.fillTriangle(buttX, cy, buttX - 8, cy - 4, buttX, cy - 1.4);
-}
+// ===== 纯色几何造型（Graphics 档）=====
+// 武器类造型（宝剑 / 弩箭 / 尖刺 / 夏山刃 / 羽扇 / 冷羽 / 寒针 / 青玉剑）已整体迁到
+// 文件下方的 Canvas2D 档 —— 它们需要渐变与软边微光，`generateTexture` 做不到。
+// 这批留在 Graphics 档的是「本来就没有细节可丢」的元素弹体与特效弹体，
+// 纯色反而更干净、烘焙也更快。
 
 // ===== B 档造型绘制（多帧动画）=====
 // 约定与 A 档一致：局部坐标、朝向 +x。`t ∈ [0,1)` 是**动画周期内的相位**，
@@ -411,7 +260,15 @@ interface BoltArtSpec {
   fps: number;
   /** 按五行取色（只有石柱的光晕依赖元素色） */
   tintByElement?: boolean;
-  draw: (g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number, t: number) => void;
+  /** Graphics 绘制（纯色填充 / 描边）。与 `drawCtx` 二选一，同时存在时走 Canvas2D */
+  draw?: (g: Phaser.GameObjects.Graphics, cx: number, cy: number, color: number, t: number) => void;
+  /**
+   * Canvas2D 绘制（渐变 / 软边微光 / 圆角矩形）。
+   *
+   * 坐标原点同样是画布中心，但拿到的是 2D 上下文，绘制指令按**绝对像素**写。
+   * 武器这类需要「金属体积感」的造型都走这条；纯色几何仍可用 `draw`。
+   */
+  drawCtx?: (ctx: Ctx2D, cx: number, cy: number, color: number, t: number) => void;
 }
 
 /**
@@ -524,17 +381,396 @@ function drawScytheArt(
   g.fillCircle(cx, cy, 2);
 }
 
+// ===== Canvas2D 武器造型 =====
+//
+// 这一档为什么不再用 Graphics：`bakeArt` 走 `generateTexture`，只能纯色填充 + 描边，
+// 于是早期武器全靠「一个大 alpha 0.1~0.4 的白色实心圆」冒充光晕 —— 边缘硬切，
+// 在宣纸底上读起来就是一团糊。换成 Canvas2D 后可以用线性渐变做金属体积、
+// 用极小的径向渐变做尖端反光、用细墨线勾轮廓，同样的占屏面积下细节量高一个档。
+//
+// 三条纪律（踩过的坑）：
+//   1. **先填充后描边**。反过来墨线会被填充盖掉，造型立刻回到「一团色块」；
+//   2. 光晕只留「尖端反光」这一种，半径 ≤ 6px。大半径的柔光在宣纸底上就是污渍，
+//      远看等于把形状糊掉；
+//   3. 轮廓至少 0.9px 墨线。武器是 20~60px 的小物件，没有墨线就没有剪影。
+//
+// 与 Graphics 档的约定完全一致：局部坐标、中心 cx/cy、**朝 +x** 绘制。
+
+type Ctx2D = CanvasRenderingContext2D;
+
+/** 颜色整数 + alpha → css 字符串 */
+function css(c: number, a = 1): string {
+  return `rgba(${(c >> 16) & 0xff},${(c >> 8) & 0xff},${c & 0xff},${a})`;
+}
+
+/** 墨线：整套武器统一的轮廓色与线宽（比妖兽的 1.3 细一点，武器是小物件） */
+const INK = 'rgba(28,18,8,0.92)';
+const INK_W = 1.15;
+
+/** 按点列画多边形：**先填充再描边**，顺序错了墨线会被盖掉 */
+function poly(ctx: Ctx2D, pts: number[][], fill?: string | CanvasGradient,
+  stroke: string | null = INK, lw = INK_W): void {
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.stroke(); }
+}
+
+/** 圆头短线：武器上的杆 / 脊 / 高光都用它 */
+function line(ctx: Ctx2D, x1: number, y1: number, x2: number, y2: number,
+  color: string, w: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = w;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+/** 尖端反光：半径很小（≤6px）的径向渐变，只负责「刃口有光」，不负责「发光」 */
+function glint(ctx: Ctx2D, x: number, y: number, r: number, color: number, alpha: number): void {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, css(color, alpha));
+  g.addColorStop(0.5, css(color, alpha * 0.4));
+  g.addColorStop(1, css(color, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * 中式宝剑：叶形收腰剑身 + 中脊高光 + 金剑格 + 缠柄 + 金剑首。
+ *
+ * 与旧版的差别：剑身从「一根 5px 白线 + 白三角」变成**收腰多边形**，
+ * 纵向渐变给出厚度；墨线让它在金色神使弹与怪潮里都有边界。
+ */
+function drawSwordCanvas(ctx: Ctx2D, cx: number, cy: number, color: number): void {
+  const tipX = cx + 24;
+  const baseX = cx - 4;
+  const hiltX = cx - 15;
+  const blade: number[][] = [
+    [baseX, cy - 3.4], [cx + 5, cy - 3.4], [cx + 13, cy - 2.4],
+    [tipX, cy], [cx + 13, cy + 2.4], [cx + 5, cy + 3.4], [baseX, cy + 3.4],
+  ];
+  ctx.beginPath();
+  ctx.moveTo(blade[0][0], blade[0][1]);
+  for (let i = 1; i < blade.length; i++) ctx.lineTo(blade[i][0], blade[i][1]);
+  ctx.closePath();
+  const bg = ctx.createLinearGradient(0, cy - 3.4, 0, cy + 3.4);
+  bg.addColorStop(0, 'rgba(255,255,255,1)');
+  bg.addColorStop(0.42, css(color, 1));
+  bg.addColorStop(1, 'rgba(138,152,158,1)');
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = INK_W; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // 中脊：白线压在剑身中轴上，读「刃口朝上」
+  line(ctx, baseX + 1, cy, tipX - 2, cy, 'rgba(255,255,255,0.95)', 1.1);
+  // 剑尖一点冷光（小半径，只是反光）
+  glint(ctx, tipX - 1.5, cy, 4, 0xffffff, 0.5);
+
+  // 剑格（金色，带厚度）
+  const guardX = cx - 5;
+  poly(ctx, [
+    [guardX - 1.7, cy - 7], [guardX + 1.7, cy - 7],
+    [guardX + 1.7, cy + 7], [guardX - 1.7, cy + 7],
+  ], css(COLORS.TEXT_GOLD, 1), INK, INK_W * 0.85);
+  line(ctx, guardX, cy - 6, guardX, cy + 6, 'rgba(255,246,205,0.85)', 0.9);
+
+  // 剑柄（深棕 + 缠绳三道）
+  poly(ctx, [
+    [guardX - 8, cy - 2], [guardX - 1.8, cy - 2],
+    [guardX - 1.8, cy + 2], [guardX - 8, cy + 2],
+  ], 'rgba(78,52,46,1)', INK, INK_W * 0.8);
+  for (let i = 0; i < 3; i++) {
+    const x = guardX - 6.8 + i * 2.1;
+    line(ctx, x, cy - 1.9, x + 1.6, cy + 1.9, 'rgba(150,116,100,0.95)', 0.9);
+  }
+
+  // 剑首
+  ctx.beginPath();
+  ctx.arc(hiltX, cy, 2.9, 0, Math.PI * 2);
+  ctx.fillStyle = css(COLORS.TEXT_GOLD, 1);
+  ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = INK_W * 0.8; ctx.stroke();
+}
+
+/**
+ * 弩箭（金行神使副攻击，v1.1.16 替换原「小长枪」）。
+ *
+ * 为什么整支箭要「头重尾轻」：这一发是**并排双发、中间留一条刚好容下玩家的缝**，
+ * 玩家靠横移躲；旧枪身杆粗、缨大，两条弹道在视觉上糊成一条粗横杠，
+ * 缝就看不出来了。弩箭用细杆 + 三棱镞 + 两片窄羽，轮廓收窄，
+ * 危险区不会被表现放大，同时镞的体积感比原枪尖强得多。
+ */
+function drawCrossbowBolt(ctx: Ctx2D, cx: number, cy: number): void {
+  const tipX = cx + 33;
+  const headX = cx + 14;
+  const nockX = cx - 28;
+  const vaneBackX = cx - 26;
+  const vaneFrontX = cx - 12;
+
+  // 速度痕：一条收窄的淡金三角，不铺光晕（光晕会把两发之间的缝糊掉）
+  const tg = ctx.createLinearGradient(nockX - 12, 0, cx + 2, 0);
+  tg.addColorStop(0, css(COLORS.TEXT_GOLD, 0));
+  tg.addColorStop(1, css(COLORS.TEXT_GOLD, 0.28));
+  ctx.beginPath();
+  ctx.moveTo(nockX - 12, cy);
+  ctx.lineTo(cx + 2, cy - 0.9);
+  ctx.lineTo(cx + 2, cy + 0.9);
+  ctx.closePath();
+  ctx.fillStyle = tg;
+  ctx.fill();
+
+  // 箭杆：深木色细杆 + 上缘浅高光（细，但足够读出"一根"
+  line(ctx, nockX, cy, headX + 1, cy, 'rgba(44,31,24,1)', 2.6);
+  line(ctx, nockX + 2, cy - 0.9, headX - 1, cy - 0.9, 'rgba(128,98,76,0.9)', 0.7);
+
+  // 尾羽：上下各一片**窄弧背羽**（前缘外张、后缘内凹）。
+  // 用贝塞尔而不是四边形：直角尾羽在 2x 下会读成一个"奶油方块"；
+  // 收窄到 ±3.4 之后整支箭才能保持"头重尾轻"的细长轮廓。
+  for (const s of [1, -1]) {
+    ctx.beginPath();
+    ctx.moveTo(vaneFrontX + 3, cy + s * 0.4);
+    ctx.quadraticCurveTo(vaneFrontX - 1, cy + s * 3.4, vaneBackX + 3, cy + s * 3.2);
+    ctx.quadraticCurveTo(vaneBackX + 0.8, cy + s * 2.6, vaneBackX, cy + s * 0.8);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(246,238,220,0.96)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(52,38,26,0.78)';
+    ctx.lineWidth = 0.7;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    // 羽脉一道，顺着弧背
+    line(ctx, vaneBackX + 2, cy + s * 1.2, vaneFrontX + 1.4, cy + s * 2.9,
+      css(COLORS.TEXT_GOLD, 0.4), 0.45);
+  }
+
+  // 尾端衔口（弩机卡槽）：金箍 + 一道凹口
+  poly(ctx, [
+    [nockX - 1.2, cy - 1.9], [nockX + 1.6, cy - 1.9],
+    [nockX + 1.6, cy + 1.9], [nockX - 1.2, cy + 1.9],
+  ], css(COLORS.TEXT_GOLD, 1), INK, 0.65);
+  line(ctx, nockX - 3, cy, nockX - 0.6, cy, 'rgba(26,16,6,0.8)', 1.1);
+
+  // 镞后箍
+  poly(ctx, [
+    [headX - 3, cy - 2.1], [headX - 0.4, cy - 1.9],
+    [headX - 0.4, cy + 1.9], [headX - 3, cy + 2.1],
+  ], css(COLORS.TEXT_GOLD, 1), INK, 0.65);
+
+  // 三棱箭镞：窄菱形 + 金属渐变 + 中线刃口（尖端必须收成一个点）
+  const head: number[][] = [
+    [headX, cy - 3.6], [tipX - 9, cy - 2.6], [tipX, cy],
+    [tipX - 9, cy + 2.6], [headX, cy + 3.6], [headX - 1, cy],
+  ];
+  const hg = ctx.createLinearGradient(0, cy - 3.6, 0, cy + 3.6);
+  hg.addColorStop(0, 'rgba(126,92,22,1)');
+  hg.addColorStop(0.35, css(COLORS.TEXT_GOLD, 1));
+  hg.addColorStop(0.52, 'rgba(255,250,222,1)');
+  hg.addColorStop(1, 'rgba(136,96,22,1)');
+  poly(ctx, head, hg, INK, 0.9);
+  line(ctx, headX - 0.5, cy, tipX - 1.5, cy, 'rgba(255,255,255,0.9)', 0.8);
+  glint(ctx, tipX - 1, cy, 3.6, 0xfff3c4, 0.4);
+}
+
+/**
+ * 敌方金行尖刺：细长菱形镖。
+ * 旧版是一个 alpha 0.4 的 12px 白圆打底 —— 那才是它糊的主因，现在只留墨线 + 刃口反光。
+ */
+function drawSpikeCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  // 收腰：最宽处在 cx+4，之后快速收到尖 —— 与弩镞（宽在根部）形成两种剪影
+  const pts: number[][] = [
+    [cx + 22, cy], [cx + 8, cy - 5], [cx + 2, cy - 2.4], [cx - 13, cy - 2.2],
+    [cx - 15, cy], [cx - 13, cy + 2.2], [cx + 2, cy + 2.4], [cx + 8, cy + 5],
+  ];
+  const g = ctx.createLinearGradient(0, cy - 5, 0, cy + 5);
+  g.addColorStop(0, 'rgba(255,250,222,1)');
+  g.addColorStop(0.4, 'rgba(226,178,52,1)');
+  g.addColorStop(1, 'rgba(120,84,14,1)');
+  poly(ctx, pts, g);
+  // 上棱反光（贴着上缘，读「金属条」）
+  line(ctx, cx - 11, cy - 1.8, cx + 16, cy - 1.2, 'rgba(255,255,255,0.85)', 1);
+  glint(ctx, cx + 19, cy, 4, 0xfff3c4, 0.4);
+}
+
+/**
+ * 夏山刃：黑曜石弯刀 + 土色刃口。
+ * 弯度用二次贝塞尔做，比原来「一根黑线」明确得多；刃口亮边是它唯一的辨识点。
+ */
+function drawEarthBladeCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const tipX = cx + 22;
+  const baseX = cx - 10;
+
+  ctx.beginPath();
+  ctx.moveTo(baseX, cy - 3.2);
+  ctx.quadraticCurveTo(cx + 6, cy - 8, tipX, cy - 0.4);
+  ctx.quadraticCurveTo(cx + 6, cy + 4.6, baseX, cy + 3.2);
+  ctx.closePath();
+  const g = ctx.createLinearGradient(0, cy - 8, 0, cy + 4.6);
+  g.addColorStop(0, 'rgba(64,64,66,1)');
+  g.addColorStop(0.5, 'rgba(16,16,18,1)');
+  g.addColorStop(1, 'rgba(108,80,60,1)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = INK_W + 0.15; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // 刃口：土色亮边（沿上弧走一段，不是整圈）
+  ctx.beginPath();
+  ctx.moveTo(baseX + 1.5, cy - 2.8);
+  ctx.quadraticCurveTo(cx + 6, cy - 7.2, tipX - 1.5, cy - 0.6);
+  ctx.strokeStyle = 'rgba(176,136,96,0.95)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // 刀背冷线（黑刀要有第二道亮，否则整把是墨点）
+  ctx.beginPath();
+  ctx.moveTo(baseX + 2, cy + 2.2);
+  ctx.quadraticCurveTo(cx + 6, cy + 3.9, tipX - 4, cy + 0.6);
+  ctx.strokeStyle = 'rgba(120,120,124,0.55)';
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  glint(ctx, tipX - 1, cy - 0.4, 3.5, 0xffffff, 0.5);
+}
+
+/**
+ * 掠尘听影羽扇：折扇扇面（5 根扇骨）+ 扇柄。
+ * 旧版是两圈蓝圆 + 一条线，读不出「扇」；扇面有扇骨才认得出。
+ */
+function drawFanCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const px = cx - 10;           // 扇轴
+  const R = 21;
+  const half = 0.66;            // 半张角（弧度）
+
+  ctx.beginPath();
+  ctx.arc(px, cy, R, -half, half);
+  ctx.arc(px, cy, 6, half, -half, true);
+  ctx.closePath();
+  const g = ctx.createRadialGradient(px, cy, 5, px, cy, R);
+  g.addColorStop(0, 'rgba(232,248,255,1)');
+  g.addColorStop(0.55, css(COLORS.INFO, 0.95));
+  g.addColorStop(1, 'rgba(3,84,132,0.97)');
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = INK_W; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // 扇骨 5 根（首尾两根粗一点，当边骨）
+  for (let i = 0; i <= 4; i++) {
+    const a = -half + (2 * half * i) / 4;
+    line(ctx, px + Math.cos(a) * 6.5, cy + Math.sin(a) * 6.5,
+      px + Math.cos(a) * (R - 1), cy + Math.sin(a) * (R - 1),
+      'rgba(240,250,255,0.85)', i === 0 || i === 4 ? 1.15 : 0.7);
+  }
+  // 扇轴 + 扇柄
+  line(ctx, px - 8, cy, px - 1, cy, 'rgba(78,52,46,1)', 2.6);
+  ctx.beginPath();
+  ctx.arc(px, cy, 2.9, 0, Math.PI * 2);
+  ctx.fillStyle = css(COLORS.TEXT_GOLD, 1);
+  ctx.fill();
+  ctx.strokeStyle = INK; ctx.lineWidth = INK_W * 0.7; ctx.stroke();
+}
+
+/** 冷羽：羽轴 + 一片侧生羽面（带羽枝刻痕）+ 开叉尾，认得出「羽毛」而不是「橄榄」 */
+function drawFeatherCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const tipX = cx + 22;
+  const tailX = cx - 14;
+
+  // 羽面：上缘鼓、下缘平，末端收成尖
+  const vane: number[][] = [
+    [tailX, cy - 0.4], [cx - 6, cy - 6.6], [cx + 4, cy - 6.2],
+    [cx + 14, cy - 3.2], [tipX, cy - 0.2], [cx + 12, cy + 2.2],
+    [cx + 2, cy + 3.6], [cx - 7, cy + 4.4], [tailX, cy + 1.4],
+  ];
+  const g = ctx.createLinearGradient(0, cy - 6.6, 0, cy + 4.4);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.5, 'rgba(206,226,240,0.97)');
+  g.addColorStop(1, 'rgba(120,150,172,0.97)');
+  poly(ctx, vane, g, INK, 0.95);
+
+  // 羽枝刻痕：从上缘斜向后划三道，读「羽」不读「叶」
+  for (let i = 0; i < 3; i++) {
+    const x = cx - 2 + i * 6;
+    line(ctx, x, cy - 5.4 + i * 0.5, x - 4.5, cy - 0.2, 'rgba(90,104,112,0.45)', 0.6);
+  }
+
+  // 羽轴
+  line(ctx, tailX, cy + 0.6, tipX - 1, cy - 0.2, 'rgba(255,255,255,0.95)', 1.4);
+  // 尾端开叉：两根短羽脚
+  line(ctx, tailX, cy + 0.6, tailX - 5, cy + 3.4, 'rgba(255,255,255,0.85)', 1.1);
+  line(ctx, tailX, cy - 0.4, tailX - 4.5, cy - 3, 'rgba(255,255,255,0.85)', 1.1);
+  glint(ctx, tipX - 0.5, cy - 0.2, 3.5, 0xffffff, 0.45);
+}
+
+/** 定身寒针：细长白针 + 四棱冰镞 + 两点冰晶，冷雾走三条细痕 */
+function drawNeedleCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const tipX = cx + 26;
+  const tailX = cx - 17;
+
+  // 冷雾：三条逐渐变淡的细痕（不用一根 7px alpha 0.14 的粗线）
+  for (let i = 0; i < 3; i++) {
+    line(ctx, tailX - 6 + i * 5, cy, cx + 4, cy, css(COLORS.INFO, 0.1 + i * 0.05), 4.4 - i * 1.2);
+  }
+  // 针身
+  line(ctx, tailX, cy, tipX - 7, cy, 'rgba(226,248,252,1)', 2);
+  line(ctx, tailX + 2, cy - 0.7, tipX - 9, cy - 0.7, 'rgba(255,255,255,1)', 0.7);
+  // 四棱冰镞：扁菱形，尖端收点
+  poly(ctx, [
+    [tipX, cy], [tipX - 6, cy - 2.6], [tipX - 8.5, cy], [tipX - 6, cy + 2.6],
+  ], 'rgba(255,255,255,1)', 'rgba(6,78,116,0.85)', 0.8);
+  // 冰晶：两枚四角星
+  for (const [sx, sy] of [[tailX + 9, cy - 3.4], [tailX + 17, cy + 3]]) {
+    line(ctx, sx - 2.2, sy, sx + 2.2, sy, css(COLORS.INFO, 0.85), 0.9);
+    line(ctx, sx, sy - 2.2, sx, sy + 2.2, css(COLORS.INFO, 0.85), 0.9);
+  }
+  glint(ctx, tipX - 1, cy, 4, 0xb3e5fc, 0.45);
+}
+
+/** 青玉飞剑：叶形玉剑 + 玉格 + 玉纹 + 叶脉拖尾 */
+function drawJadeCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const tipX = cx + 22;
+  const baseX = cx - 11;
+  const midX = cx + 4;
+
+  for (const s of [1, -1]) {
+    ctx.beginPath();
+    ctx.moveTo(tipX, cy);
+    ctx.quadraticCurveTo(midX, cy + s * 6.8, baseX, cy);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, cy, 0, cy + s * 6.8);
+    g.addColorStop(0, 'rgba(232,250,214,1)');
+    g.addColorStop(1, 'rgba(150,205,138,1)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(40,92,50,0.95)';
+    ctx.lineWidth = 1.3;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  }
+  // 中脊玉线 + 玉纹两道
+  line(ctx, baseX, cy, tipX, cy, 'rgba(246,255,232,1)', 1.1);
+  line(ctx, baseX + 4, cy - 2.2, baseX + 10, cy - 1.8, 'rgba(96,150,96,0.45)', 0.7);
+  line(ctx, baseX + 4, cy + 2.2, baseX + 10, cy + 1.8, 'rgba(96,150,96,0.45)', 0.7);
+  // 玉格
+  line(ctx, baseX, cy - 6.2, baseX, cy + 6.2, 'rgba(143,214,148,1)', 2.6);
+  // 叶脉拖尾
+  line(ctx, cx - 24, cy, baseX - 1, cy, 'rgba(185,240,168,0.4)', 1.8);
+  glint(ctx, tipX - 1.5, cy, 4, 0xffffff, 0.45);
+}
+
 const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
   // ---- 单帧（只依赖飞行方向）----
-  sword: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSwordArt },
+  sword: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawSwordCanvas },
   halberd: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawHalberdArt },
-  spike: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSpikeArt },
-  earthblade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawEarthBladeArt },
-  fan: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawFanArt },
-  feather: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawFeatherArt },
-  needle: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawNeedleArt },
-  jade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawJadeArt },
-  spear: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawSpearArt },
+  spike: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawSpikeCanvas },
+  earthblade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawEarthBladeCanvas },
+  fan: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawFanCanvas },
+  feather: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawFeatherCanvas },
+  needle: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawNeedleCanvas },
+  jade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawJadeCanvas },
+  crossbow: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawCrossbowBolt },
   // 脉动型：纹理按基准尺寸烘，运行时用 setScale 做呼吸
   flame: { size: 72, frames: 1, fps: 0, draw: drawFlameArt },
   bigice: { size: 96, frames: 1, fps: 0, draw: drawBigIceArt },
@@ -572,9 +808,11 @@ function boltArtKeys(
   const keys: string[] = [];
   for (let f = 0; f < spec.frames; f++) {
     const key = spec.frames === 1 ? base : `${base}/${f}`;
-    keys.push(bakeArt(scene, key, spec.size, (g, cx, cy) => {
-      spec.draw(g, cx, cy, color, spec.frames === 1 ? 0 : f / spec.frames);
-    }));
+    const t = spec.frames === 1 ? 0 : f / spec.frames;
+    keys.push(spec.drawCtx
+      ? bakeCanvasTexture(scene, key, spec.size, spec.size,
+        (ctx, w, h) => spec.drawCtx!(ctx, w / 2, h / 2, color, t))
+      : bakeArt(scene, key, spec.size, (g, cx, cy) => spec.draw!(g, cx, cy, color, t)));
   }
   return keys;
 }
@@ -1262,7 +1500,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     if (this.isScythe) return 'scythe';
     if (this.isHalberd) return 'halberd';
     if (this.isJadeBlade) return 'jade';
-    if (this.isMetalSpear) return 'spear';
+    if (this.isMetalSpear) return 'crossbow';
     if (this.isIceNeedle) return 'needle';
     if (this.isWaterFan) return 'fan';
     if (this.isFeather) return 'feather';
