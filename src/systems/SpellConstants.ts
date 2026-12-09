@@ -345,7 +345,7 @@ export const EVOLVED = {
    * 旧设计的「罡气印记 + 按层追伤」已整体移除（2026-11-30），
    * 进化现在只做这一件事，读的是命中后的当前血而不是历史层数。
    */
-  counterEvolvedHpRatio: 0.1,
+  counterEvolvedHpRatio: 0.2,
 } as const;
 
 /**

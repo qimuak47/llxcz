@@ -2487,13 +2487,13 @@ export class GameScene extends Phaser.Scene {
           `-${Math.round(amount)}`, COLORS.DANGER,
           { size: 15, life: 0.7, vy: -58 },
         );
-        // 凡品「守拙·归墟」：每次真实受伤 1% 碎裂。
+        // 凡品「富硒琴」：每次真实受伤 0.8% 碎裂；「吃油壶」「馄饨钟」同走这条判定。
         // 只认「真掉血」，护盾全吸收不掷 —— 否则站进敌群一秒能被判定上百次。
         this.rollMortalShatter('shatterOnHitChance', '护体崩解');
       }
     });
 
-    // 凡品「渡厄·忘川」：护盾被打空 → 法宝碎裂。
+    // 凡品「好甜塔」：护盾被打空 → 法宝碎裂。
     // 判定在 Player.takeDamage 内（护盾值归零的那一帧），这里只负责清槽与重算。
     this.events.on('void-shield-broken', () => {
       this.shatterMortalTreasure('m3', '护盾破碎');
@@ -3934,7 +3934,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 生命恢复加成
     this.player.treasureHpRegenBonus = bonus.hpRegen;
-    // 基础伤害加成（凡品·诛邪·烬世 +10）：与生命上限同一套差值法 ——
+    // 基础伤害加成（凡品·猪鲜剑 +10）：与生命上限同一套差值法 ——
     // 直接加会在每帧重算时无限叠加，而 stats.damage 又是升级卡乘算的基数，
     // 记错一次会让整局伤害漂移。
     const oldDmgBonus = this.lastTreasureDamageBonus;
@@ -3975,10 +3975,19 @@ export class GameScene extends Phaser.Scene {
   private rollMortalShatter(
     field: 'shatterOnKillChance' | 'shatterOnHitChance', reason: string,
   ): void {
+    // 受击类碎裂可能带「生命门槛」（吃油壶：半血以下才掷）。
+    // 门槛在这里统一判，不散到调用点 —— 否则以后每加一件带条件的凡品，
+    // 都要在 player-hit 里再写一遍 if。
+    const hpRatio = this.player.stats.maxHp > 0
+      ? this.player.hp / this.player.stats.maxHp
+      : 1;
     for (const t of this.stats.equippedTreasures) {
       if (!t) continue;
       const chance = t.effect[field] ?? 0;
-      if (chance > 0 && Math.random() < chance) {
+      if (chance <= 0) continue;
+      const gate = t.effect.shatterOnHitBelowHpRatio;
+      if (field === 'shatterOnHitChance' && gate !== undefined && hpRatio >= gate) continue;
+      if (Math.random() < chance) {
         this.shatterMortalTreasure(t.id, reason);
         return;
       }

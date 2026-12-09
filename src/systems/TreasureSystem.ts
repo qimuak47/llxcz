@@ -78,6 +78,12 @@ export interface TreasureEffect {
    * 「实际受伤」以 `player-hit` 且伤害 ≥ 1 为准，护盾全吸收不算。
    */
   shatterOnHitChance?: number;
+  /**
+   * 凡品专属：受击碎裂的**生命门槛**（0.5 = 半血以下才掷）。
+   * 只对 `shatterOnHitChance` 生效；不填 = 满血也会掷。
+   * 吃油壶用它把「漏油」做成残血时的额外风险，而不是全程 1.2% 的慢性磨损。
+   */
+  shatterOnHitBelowHpRatio?: number;
   /** 凡品专属：装备后提供的临时护盾值（可被消耗、按 `VOID_SHIELD_REFRESH` 回满） */
   voidShield?: number;
 }
@@ -118,19 +124,31 @@ export const TREASURE_POOL: Treasure[] = [
   // 凡品不可合成、会碎裂、熔铸只值 2 业值：它们只在「还没有 build」的阶段有用，
   // 用来把开局的空白期填上，而不是又一条能滚雪球的成长线。
   {
-    id: 'm1', name: '诛邪·烬世', grade: 'mortal', element: 'none',
+    id: 'm1', name: '猪鲜剑', grade: 'mortal', element: 'none',
     desc: '基础伤害 +10；每次击杀有 0.6% 几率碎裂',
     effect: { damageAdd: 10, shatterOnKillChance: 0.006 },
   },
   {
-    id: 'm2', name: '守拙·归墟', grade: 'mortal', element: 'none',
+    id: 'm2', name: '富硒琴', grade: 'mortal', element: 'none',
     desc: '生命上限 +150；每次受伤有 0.8% 几率碎裂',
     effect: { maxHpAdd: 150, shatterOnHitChance: 0.008 },
   },
   {
-    id: 'm3', name: '渡厄·忘川', grade: 'mortal', element: 'none',
+    id: 'm3', name: '好甜塔', grade: 'mortal', element: 'none',
     desc: `获得 ${VOID_SHIELD_VALUE} 点临时护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
     effect: { voidShield: VOID_SHIELD_VALUE },
+  },
+  {
+    // 吃油壶：持续回血，但**只在半血以下**才可能漏底 —— 玩家残血苟活时要多担一层风险
+    id: 'm4', name: '吃油壶', grade: 'mortal', element: 'none',
+    desc: '每秒生命恢复 +10；生命低于 50% 时，每次受伤有 1.2% 几率碎裂',
+    effect: { hpRegenAdd: 10, shatterOnHitChance: 0.012, shatterOnHitBelowHpRatio: 0.5 },
+  },
+  {
+    // 馄饨钟：纯防御件，碎裂是它唯一的代价（0.9% 略高于富硒琴的 0.8%，因为防御比血上限更泛用）
+    id: 'm5', name: '馄饨钟', grade: 'mortal', element: 'none',
+    desc: '防御 +8；每次受伤有 0.9% 几率碎裂',
+    effect: { defenseAdd: 8, shatterOnHitChance: 0.009 },
   },
 
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
@@ -307,8 +325,10 @@ export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): 
 /**
  * 天意馈赠：开局三选一的**凡品**法宝候选。
  *
- * 凡品目前正好 3 件，所以「三选一」= 三件全都摆出来、必选其一：
+ * 凡品目前 5 件，所以「三选一」是**从 5 件里随机摆 3 张**（不重复）：
  * 这是开局唯一的初始法宝，作用是把「还没有任何 build」的前两分钟垫起来。
+ * 5 选 3 而不是全摆，是为了让开局有一点构筑差异 —— 吃油壶 / 馄饨钟
+ * 一个偏续航、一个偏防御，抽到哪个决定了前两分钟的容错来自哪里。
  *
  * 不重复、不含 `synthesizeOnly`（合成专用件本来就不该被白送）。
  * 抽不满时回退到整池随机（正常不会触发）。
