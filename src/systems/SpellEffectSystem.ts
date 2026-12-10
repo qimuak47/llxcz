@@ -721,7 +721,13 @@ export class SpellEffectSystem {
     try {
       // 神使同属性吸收 / 五行减伤要读本次攻击的五行
       if (e instanceof Envoy) e.setAttackElement('water');
-      const dead = e.takeDamage(amount * mul);
+      // 沧溟引潮无视防御值，但**五行减伤与同属性吸收照常生效**（那两个不在 ignoreDefense 里）。
+      // 神使的 takeDamage 比其它实体少一个 pierceDesolation 参数，单独走一支。
+      const opts = { ignoreDefense: true };
+      const dead = e instanceof Envoy
+        ? e.takeDamage(amount * mul, false, opts)
+        : (e as unknown as { takeDamage: (a: number, b?: boolean, c?: boolean, d?: typeof opts) => boolean })
+          .takeDamage(amount * mul, false, false, opts);
       if (dead) this.h.dispatchDeath(e);
     } finally {
       damageStats.restoreTag(prevTag);

@@ -4012,6 +4012,19 @@ export class GameScene extends Phaser.Scene {
     this.stats.equippedTreasures[slot] = null;
     this.applyTreasurePassiveStats();
 
+    // 碎裂自带的救命效果（奶酪盾：净化全部 debuff + 回血）。
+    // **净化必须在回血之前**：禁疗还在时 Player.heal() 会被直接挡掉，
+    // 「恢复 300」就成了一句空话。
+    if (t.effect.shatterCleanse) this.player.cleanseAllDebuffs();
+    if (t.effect.shatterHeal) {
+      // 只飘**实际**回的血：血线本来就满时 heal 一滴不加，
+      // 写死飘「+300」会让玩家以为救命效果生效了。
+      const before = this.player.hp;
+      this.player.heal(t.effect.shatterHeal);
+      const gained = this.player.hp - before;
+      if (gained > 0.5) this.showHealFloat(this.player.x, this.player.y, gained, true);
+    }
+
     // 碎裂反馈：碎片外飞 + 红字，位置取玩家（法宝在身上碎，不在掉落点）
     const x = this.player.x;
     const y = this.player.y;

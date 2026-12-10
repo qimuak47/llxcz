@@ -267,8 +267,8 @@ export const ENVOY_WATER_RUST_CHANCE = 0.4;
  * 直接给 BOSS 发无敌。与「五行护身（乘算叠加）」同一口径。
  */
 export const DEATH_STRIFE = {
-  /** 叠一层的间隔（秒） */
-  interval: 7,
+  /** 叠一层的间隔（秒）；v1.2.1：7 → 9，满层由 70 秒拖到 90 秒 */
+  interval: 9,
   /** 每层伤害增幅（0.1 = +10%） */
   perStack: 0.1,
   /** 每层五行减伤增幅（0.1 = 剩余伤害再打 9 折，逐层连乘） */

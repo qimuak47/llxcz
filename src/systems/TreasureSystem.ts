@@ -64,6 +64,13 @@ export interface TreasureEffect {
   /** 稀有特效冷却（秒） */
   specialCooldown?: number;
   /**
+   * 碎裂时净化**全部** debuff（奶酪盾）。
+   * 与 `shatterOnHitBelowHpRatio` 搭配使用：门槛到了、挨打、碎了、清状态。
+   */
+  shatterCleanse?: boolean;
+  /** 碎裂时恢复的生命值（绝对值，走 `Player.heal`） */
+  shatterHeal?: number;
+  /**
    * 只能合成获得，不进任何掉落池。
    * 用于「由 3 件 X 合成」的进阶件：它在图鉴里要有条目，但不该把天品掉落池稀释掉。
    */
@@ -149,6 +156,19 @@ export const TREASURE_POOL: Treasure[] = [
     id: 'm5', name: '馄饨钟', grade: 'mortal', element: 'none',
     desc: '防御 +9；每次受伤有 0.9% 几率碎裂',
     effect: { defenseAdd: 9, shatterOnHitChance: 0.009 },
+  },
+
+  {
+    // 奶酪盾：残血救命件。必碎（chance = 1）是有意的 —— 它不是「有几率掉」的磨损，
+    // 而是「用掉一次就没了」的保险，所以门槛（40%）比几率更重要。
+    id: 'm6', name: '奶酪盾', grade: 'mortal', element: 'none',
+    desc: '生命低于 40% 时受到攻击则碎裂：净化全部减益并恢复 300 生命',
+    effect: {
+      shatterOnHitChance: 1,
+      shatterOnHitBelowHpRatio: 0.4,
+      shatterCleanse: true,
+      shatterHeal: 300,
+    },
   },
 
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
@@ -325,7 +345,7 @@ export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): 
 /**
  * 天意馈赠：开局三选一的**凡品**法宝候选。
  *
- * 凡品目前 5 件，所以「三选一」是**从 5 件里随机摆 3 张**（不重复）：
+ * 凡品目前 6 件，所以「三选一」是**从 6 件里随机摆 3 张**（不重复）：
  * 这是开局唯一的初始法宝，作用是把「还没有任何 build」的前两分钟垫起来。
  * 5 选 3 而不是全摆，是为了让开局有一点构筑差异 —— 吃油壶 / 馄饨钟
  * 一个偏续航、一个偏防御，抽到哪个决定了前两分钟的容错来自哪里。
@@ -540,7 +560,13 @@ export interface TreasurePassiveBonus {
   basicAttackDamageMul: number;
   /** 暴击率（加法叠加，0.10 + 0.25 = 0.35） */
   critChance: number;
-  /** 状态抗性（加法叠加，0.15 + 0.33 = 0.48） */
+  /**
+   * 状态抗性（**乘法叠加**：`1 - (1-a)(1-b)`）。
+   *
+   * 15% + 33% 得到 43.05%，不是 48% —— 抗性是「时长打折」，两件一起穿的效果
+   * 本来就该是连乘而不是相加；加法会让三件不同的抗性件轻松堆到 60% 以上，
+   * 变成「控制几乎无效」，与单件 15%~33% 的设计意图不符。
+   */
   statusResistance: number;
   /** 五行减伤（加法汇总；落到玩家身上按乘算叠加，见 Player.elementReductionTotal） */
   elementReduction: number;
@@ -557,6 +583,8 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
     statusResistance: 0, critChance: 0, lifestealRatio: 0, elementReduction: 0,
   };
+  /** 状态抗性的剩余比例（连乘）；循环结束换算成 `1 - 剩余` */
+  let resistRemain = 1;
   for (const t of equipped) {
     if (!t) continue;
     const e = t.effect;
@@ -568,9 +596,11 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.spiritAdd) total.spirit += e.spiritAdd;
     if (e.basicAttackDamageMul) total.basicAttackDamageMul *= e.basicAttackDamageMul;
     if (e.critChance) total.critChance += e.critChance;
-    if (e.statusResistance) total.statusResistance += e.statusResistance;
+    // 乘法叠加：先累乘「未被削减的剩余时长比例」，循环外再换算回抗性
+    if (e.statusResistance) resistRemain *= 1 - e.statusResistance;
     if (e.elementReduction) total.elementReduction += e.elementReduction;
     if (e.lifestealRatio) total.lifestealRatio += e.lifestealRatio;
   }
+  total.statusResistance = 1 - resistRemain;
   return total;
 }

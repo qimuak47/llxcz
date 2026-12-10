@@ -1504,6 +1504,26 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 净化**全部** debuff（凡品「奶酪盾」碎裂时触发）。
+   *
+   * 与沧溟引潮的「按层驱散」不同：这里一次性清空。触发条件本身就是「残血挨打」，
+   * 玩家用一整件法宝换来的救命窗口，只清一层没有意义。
+   * 覆盖：撕裂 / 眩晕 / 衰弱 / 重伤（debuffContainer）、燃烧层、中毒、减速、禁疗、锈蚀。
+   *
+   * **必须先净化再回血**：禁疗还在时 `heal()` 会被直接挡掉，奶酪盾的 300 就白给了。
+   */
+  cleanseAllDebuffs(): void {
+    this.debuffContainer.debuffs.length = 0;
+    this.clearBurn();
+    this.poisonTimer = 0;
+    this.poisonDpsRatio = 0;
+    this.slowTimer = 0;
+    this.slowMul = 1;
+    this.healBlockTimer = 0;
+    if (this.rustTimer !== undefined || this.rustStacks !== undefined) this.clearRust();
+  }
+
+  /**
    * 境界升级：每涨一级的固定成长。
    *
    * **只有真正涨境界时才调**（GameScene.gainXP 里 level 自增的那一处）。
