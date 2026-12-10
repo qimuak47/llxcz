@@ -13,7 +13,7 @@ import {
 import { rollCritMultiplier } from '../systems/CritSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
-  DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, DebuffType,
+  DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, tearRegenRatio, DebuffType,
   BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
   burnDominantSource,
 } from '../systems/DebuffSystem';
@@ -382,7 +382,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 撕裂的单层伤害按「当前实际每秒生命恢复 × 6%」现算：
     // 回血是本作唯一跟着 build 一起成长的续航指标，撕裂挂在它上面，
     // 开局不会一刀砍死、后期也不会变成挠痒。
-    const tearDamagePer20px = Math.max(0, this.effectiveHpRegen) * TEAR_DEBUFF.regenRatio;
+    const tearDamagePer20px = Math.max(0, this.effectiveHpRegen) * tearRegenRatio(this.level);
     const debuffResult = DebuffSystem.updateDebuffs(
       this.debuffContainer, dt, this.x, this.y, tearDamagePer20px,
     );

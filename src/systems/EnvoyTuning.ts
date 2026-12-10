@@ -16,6 +16,7 @@
  */
 import { Element } from './ElementSystem';
 import { PLAYER_BODY_RADIUS } from './SpellConstants';
+import { levelScaledRatio } from './LevelScaling';
 
 /** 神使攻击模式 */
 export type EnvoyAttackType = 'sword' | 'talisman' | 'shotgun' | 'flame' | 'pillar';
@@ -81,19 +82,17 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
 export const ENVOY_ABSORB_HEAL_RATIO = 0.1;
 
 /**
- * 火行攻击附加「当前生命」的额外伤害：`基础 + 玩家等级 × 每级`。
+ * 火行攻击附加「当前生命」的额外伤害系数，与**撕裂**共用同一条等级曲线
+ * （见 `LevelScaling.levelScaledRatio`）：`0.025 + max(1, 等级−10) × 0.0035`。
  *
- * 原来是一个固定 0.1：前期过疼、后期又几乎不变（神使血量涨、玩家血量也涨，
- * 比例不变就等于「伤害随血量膨胀」）。改成随等级线性成长后，1 级 2.75%、
- * 20 级 7.5%、40 级 12.5% —— 惩罚跟着玩家进度走，而不是跟着血量滚雪球。
+ * 前 10 级 2.85%，20 级 6%，40 级 13%，60 级 20% —— 惩罚跟着玩家进度走，
+ * 而不是跟着「神使血量 × 固定比例」滚雪球。
  */
-export const ENVOY_FIRE_BONUS_BASE = 0.025;
-export const ENVOY_FIRE_BONUS_PER_LEVEL = 0.0025;
+export { LEVEL_RATIO_BASE as ENVOY_FIRE_BONUS_BASE, LEVEL_RATIO_PER_LEVEL as ENVOY_FIRE_BONUS_PER_LEVEL } from './LevelScaling';
 
-/** 火行攻击附加「当前生命」的比例（按玩家等级取；等级先夹到 ≥1 的整数） */
+/** 火行攻击附加「当前生命」的比例（按玩家等级取） */
 export function envoyFireBonusRatio(playerLevel: number): number {
-  const lv = Number.isFinite(playerLevel) ? Math.max(1, Math.floor(playerLevel)) : 1;
-  return ENVOY_FIRE_BONUS_BASE + lv * ENVOY_FIRE_BONUS_PER_LEVEL;
+  return levelScaledRatio(playerLevel);
 }
 
 /** 五行神使初始防御（金10 / 木15 / 水17 / 火15 / 土30） */
