@@ -25,6 +25,7 @@ import { bakeShapes } from '../utils/artCache';
 import { createStatChip, StatChipHandle } from '../ui/StatChip';
 import { PanelFrame, colorToStr } from '../ui/PanelFrame';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
 
@@ -1938,10 +1939,12 @@ export class UIScene extends Phaser.Scene {
     c.add(g);
 
     if (treasure) {
-      const iconSize = Math.max(16, size * 0.42);
-      const icon = this.add.image(0, -size * 0.13, glyphTexture(this, toGlyphKind(treasure.element)))
-        .setDisplaySize(iconSize, iconSize)
-        .setTint(gradeColor);
+      // 每件法宝一张专属器物图标（`entities/TreasureArt`）。
+      // **不要 setTint**：图标主色就是品阶色，再染一遍会把渐变与高光压平成一块色板。
+      const iconSize = Math.max(18, size * 0.5);
+      const icon = this.add.image(0, -size * 0.13,
+        treasureIconTexture(this, treasure.id as string))
+        .setDisplaySize(iconSize, iconSize);
       c.add(icon);
 
       c.add(this.add.text(0, size * 0.19, treasure.name.slice(0, 4), {

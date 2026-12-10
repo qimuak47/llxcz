@@ -46,6 +46,7 @@ import {
 import { SPIRIT_TREASURE_POOL, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
 import { UPGRADE_POOL, SHOP_SPELL_POOL } from '../systems/UpgradeSystem';
 import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
+import { treasureIconTexture } from '../entities/TreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
@@ -1204,6 +1205,13 @@ export class CodexScene extends Phaser.Scene {
       return { texture: envoyCodexTexture(this, entry.element), tint: 0xffffff, isArt: true };
     }
     if (entry.category === 'item') {
+      // 法宝（`treasure_<id>`）用专属器物图标；其余 item 仍走五行纹样
+      if (entry.id.startsWith('treasure_')) {
+        return {
+          texture: treasureIconTexture(this, entry.id.slice('treasure_'.length)),
+          tint: 0xffffff, isArt: true,
+        };
+      }
       return { texture: glyphTexture(this, toGlyphKind(entry.element)), tint: this.entryColor(entry), isArt: false };
     }
     if (entry.category === 'spirit') {

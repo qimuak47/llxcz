@@ -443,60 +443,111 @@ function glint(ctx: Ctx2D, x: number, y: number, r: number, color: number, alpha
 }
 
 /**
- * 中式宝剑：叶形收腰剑身 + 中脊高光 + 金剑格 + 缠柄 + 金剑首。
+ * 中式长剑（v1.1.18 重画）。
  *
- * 与旧版的差别：剑身从「一根 5px 白线 + 白三角」变成**收腰多边形**，
- * 纵向渐变给出厚度；墨线让它在金色神使弹与怪潮里都有边界。
+ * 上一版是「短而肥的银白剑身 + 十字护手 + 圆剑首」，读起来是西洋短剑/权杖，
+ * 不像中式剑。这次按汉剑的四个特征重画，缺一个就不「中式」：
+ *   1. **剑身细长**：全长 34px、最宽处半宽 3.3，八分之一落在剑尖，收势要缓；
+ *   2. **双刃带中脊**：上缘亮、下缘暗、中间一条脊线 —— 剑是两面开刃，不是单刃刀；
+ *   3. **剑镡（格）要小**：中式剑镡是收在剑身根部的一小片「如意」，不是横贯的十字；
+ *   4. **剑首 + 剑穗**：玉环剑首，穗子朝飞行的反方向飘 —— 这缕穗是最好认的辨识点。
+ *
+ * `color` 只染剑身主色（万剑游匣的彩剑靠它），剑镡/剑首/剑穗不动。
  */
 function drawSwordCanvas(ctx: Ctx2D, cx: number, cy: number, color: number): void {
-  const tipX = cx + 24;
-  const baseX = cx - 4;
-  const hiltX = cx - 15;
+  const tipX = cx + 34;
+  const guardX = cx + 1;
+  const gripX = guardX - 10;
+  const pommelX = guardX - 12.5;
+
+  // ---- 剑穗：先画，压在剑柄之下 ----
+  // 三条曲线朝 -x 拖出去，越远越淡；末端打一个结。飞行时它天然朝后飘。
+  const tassel = (dy: number, len: number, w: number, alpha: number): void => {
+    ctx.beginPath();
+    ctx.moveTo(pommelX, cy + dy * 0.3);
+    ctx.quadraticCurveTo(pommelX - len * 0.5, cy + dy * 1.6,
+      pommelX - len, cy + dy * 2.6);
+    ctx.strokeStyle = `rgba(178,34,34,${alpha})`;
+    ctx.lineWidth = w;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  };
+  tassel(2.6, 14, 1.15, 0.8);
+  tassel(0.8, 17, 0.95, 0.62);
+  tassel(-2.2, 12, 0.85, 0.45);
+  // 穗根的金色绳结
+  ctx.beginPath();
+  ctx.arc(pommelX - 1.6, cy, 1.7, 0, Math.PI * 2);
+  ctx.fillStyle = css(COLORS.TEXT_GOLD, 1);
+  ctx.fill();
+
+  // ---- 剑身：双刃 + 中脊 ----
   const blade: number[][] = [
-    [baseX, cy - 3.4], [cx + 5, cy - 3.4], [cx + 13, cy - 2.4],
-    [tipX, cy], [cx + 13, cy + 2.4], [cx + 5, cy + 3.4], [baseX, cy + 3.4],
+    [guardX, cy - 3.3], [cx + 16, cy - 3.0], [cx + 27, cy - 1.9],
+    [tipX, cy], [cx + 27, cy + 1.9], [cx + 16, cy + 3.0], [guardX, cy + 3.3],
   ];
   ctx.beginPath();
   ctx.moveTo(blade[0][0], blade[0][1]);
   for (let i = 1; i < blade.length; i++) ctx.lineTo(blade[i][0], blade[i][1]);
   ctx.closePath();
-  const bg = ctx.createLinearGradient(0, cy - 3.4, 0, cy + 3.4);
-  bg.addColorStop(0, 'rgba(255,255,255,1)');
-  bg.addColorStop(0.42, css(color, 1));
-  bg.addColorStop(1, 'rgba(138,152,158,1)');
+  const bg = ctx.createLinearGradient(0, cy - 3.3, 0, cy + 3.3);
+  bg.addColorStop(0, 'rgba(255,255,255,1)');      // 上刃：受光
+  bg.addColorStop(0.34, css(color, 1));            // 剑身本色
+  bg.addColorStop(0.52, 'rgba(214,222,226,1)');    // 中脊所在：最亮的一道
+  bg.addColorStop(1, 'rgba(112,126,132,1)');       // 下刃：背光
   ctx.fillStyle = bg;
   ctx.fill();
   ctx.strokeStyle = INK; ctx.lineWidth = INK_W; ctx.lineJoin = 'round'; ctx.stroke();
 
-  // 中脊：白线压在剑身中轴上，读「刃口朝上」
-  line(ctx, baseX + 1, cy, tipX - 2, cy, 'rgba(255,255,255,0.95)', 1.1);
-  // 剑尖一点冷光（小半径，只是反光）
-  glint(ctx, tipX - 1.5, cy, 4, 0xffffff, 0.5);
+  // 中脊：一条细墨线 + 一条白高光，读「两面开刃」
+  line(ctx, guardX + 0.5, cy + 0.35, tipX - 3, cy + 0.35, 'rgba(58,66,70,0.5)', 0.6);
+  line(ctx, guardX + 0.5, cy - 0.5, tipX - 3.5, cy - 0.5, 'rgba(255,255,255,0.95)', 0.9);
+  // 剑尖冷光
+  glint(ctx, tipX - 1.5, cy, 3.6, 0xffffff, 0.45);
 
-  // 剑格（金色，带厚度）
-  const guardX = cx - 5;
-  poly(ctx, [
-    [guardX - 1.7, cy - 7], [guardX + 1.7, cy - 7],
-    [guardX + 1.7, cy + 7], [guardX - 1.7, cy + 7],
-  ], css(COLORS.TEXT_GOLD, 1), INK, INK_W * 0.85);
-  line(ctx, guardX, cy - 6, guardX, cy + 6, 'rgba(255,246,205,0.85)', 0.9);
-
-  // 剑柄（深棕 + 缠绳三道）
-  poly(ctx, [
-    [guardX - 8, cy - 2], [guardX - 1.8, cy - 2],
-    [guardX - 1.8, cy + 2], [guardX - 8, cy + 2],
-  ], 'rgba(78,52,46,1)', INK, INK_W * 0.8);
-  for (let i = 0; i < 3; i++) {
-    const x = guardX - 6.8 + i * 2.1;
-    line(ctx, x, cy - 1.9, x + 1.6, cy + 1.9, 'rgba(150,116,100,0.95)', 0.9);
+  // 剑身根部两道云纹：中式剑常见的暗纹，也是「这不是白铁片」的细节
+  for (const s of [1, -1]) {
+    ctx.beginPath();
+    ctx.moveTo(guardX + 3, cy + s * 1.4);
+    ctx.quadraticCurveTo(guardX + 7, cy + s * 2.6, guardX + 9.5, cy + s * 1.2);
+    ctx.strokeStyle = 'rgba(70,82,88,0.42)';
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
   }
 
-  // 剑首
+  // ---- 剑镡（格）：一小片如意，收在剑根，不外扩成十字 ----
+  poly(ctx, [
+    [guardX - 1.4, cy - 2.4], [guardX + 1.0, cy - 3.5], [guardX + 2.6, cy - 1.6],
+    [guardX + 2.6, cy + 1.6], [guardX + 1.0, cy + 3.5], [guardX - 1.4, cy + 2.4],
+  ], css(COLORS.TEXT_GOLD, 1), INK, INK_W * 0.8);
+  // 如意两头的小翘角（朝剑尖方向翘）
+  for (const s of [1, -1]) {
+    poly(ctx, [
+      [guardX + 2.2, cy + s * 1.6], [guardX + 5.0, cy + s * 3.4],
+      [guardX + 3.4, cy + s * 1.2],
+    ], css(COLORS.TEXT_GOLD, 0.95), null);
+  }
+
+  // ---- 剑柄：缠绳（斜向密缠） ----
+  poly(ctx, [
+    [gripX, cy - 1.9], [guardX - 1.6, cy - 1.9],
+    [guardX - 1.6, cy + 1.9], [gripX, cy + 1.9],
+  ], 'rgba(62,42,36,1)', INK, INK_W * 0.75);
+  for (let i = 0; i < 5; i++) {
+    const x = gripX + 0.8 + i * 1.7;
+    line(ctx, x, cy - 1.7, x + 1.2, cy + 1.7, 'rgba(170,132,110,0.9)', 0.75);
+  }
+
+  // ---- 剑首：玉环（中空圆盘，汉剑常见形制） ----
   ctx.beginPath();
-  ctx.arc(hiltX, cy, 2.9, 0, Math.PI * 2);
+  ctx.arc(pommelX, cy, 2.7, 0, Math.PI * 2);
   ctx.fillStyle = css(COLORS.TEXT_GOLD, 1);
   ctx.fill();
-  ctx.strokeStyle = INK; ctx.lineWidth = INK_W * 0.8; ctx.stroke();
+  ctx.strokeStyle = INK; ctx.lineWidth = INK_W * 0.75; ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(pommelX, cy, 1.1, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(28,18,8,0.85)';
+  ctx.fill();
 }
 
 /**
