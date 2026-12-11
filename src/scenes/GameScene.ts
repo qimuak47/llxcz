@@ -26,7 +26,7 @@ import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { PullField } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
-import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef } from '../systems/UpgradeSystem';
+import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef, getSpellDamage } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
@@ -766,7 +766,8 @@ export class GameScene extends Phaser.Scene {
     this.pullFields.length = 0;
     this.pullDispelAcc = 0;
     this.evolvedDrainZones.length = 0;
-    this.swordSpirits = new SwordSpiritGroup(this);
+    // 剑灵伤害基数由场景实时提供（吃升级卡 / 换法宝立刻生效）
+    this.swordSpirits = new SwordSpiritGroup(this, () => this.spiritBoltBaseDamage());
 
     // 输入
     this.joystick = new VirtualJoystick(this);
@@ -4039,6 +4040,25 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(150, 0.006);
     this.emitFloatText(x, y - 58, `【${t.name}】碎裂 · ${reason}`, COLORS.DANGER,
       { size: 15, life: 1.4, vy: -30 });
+  }
+
+  /**
+   * 剑灵飞剑的**实时**单发基数（不含暴击）。
+   *
+   * 剑灵开火时通过 `SwordSpiritGroup` 的闭包每次现取，所以升级卡 / 换法宝 /
+   * 涨境界都会立刻反映到场上所有剑灵身上 —— 不再有「老剑灵还在用旧面板」
+   * 这种历史快照（那个 bug 的成因见 `SwordSpiritGroup.summon` 的注释）。
+   *
+   * `getSpellDamage` 已包含法宝加成与叠加层数，与面板显示同源；返回 null
+   * （非常规伤害类法术）时按 0 处理 —— 剑灵必然是伤害型，这条只是防御。
+   */
+  private spiritBoltBaseDamage(): number {
+    // 按**类型**找而不是写死 id：法术 id 的单一来源在 UpgradeSystem，
+    // 这里再抄一份 `'shop_metal6'` 迟早对不上（改名不改 id 的历史已经踩过）。
+    // 目前 `summon` 只有剑灵随行一个，找不到就是没学。
+    const spell = this.stats.spells.find(sp => sp.type === 'summon');
+    if (!spell) return 0;
+    return getSpellDamage(spell, this.stats) ?? 0;
   }
 
   /**

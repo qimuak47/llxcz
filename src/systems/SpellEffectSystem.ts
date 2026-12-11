@@ -620,10 +620,12 @@ export class SpellEffectSystem {
       case 'summon': {
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 110);
         h.swordSpirits.summon(
-          effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
+          effect.x, effect.y, effect.count, effect.element, effect.duration,
           effect.maxCount, effect.evolved === true,
           // 剑灵飞剑不经 planSpell，身份在这里随对象下发（供伤害明细归项）
           effect.spellId ?? '', effect.spellName ?? '',
+          // 伤害基数不再随效果下发：宿主每次开火现算，只有暴击沿用本次施法的掷果
+          effect.critMul,
         );
         break;
       }

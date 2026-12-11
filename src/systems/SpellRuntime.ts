@@ -322,7 +322,15 @@ type SpellEffectBody =
    */
   | {
       kind: 'summon'; x: number; y: number;
-      count: number; damage: number; element: Element; duration: number;
+      count: number; element: Element; duration: number;
+      /**
+       * 本次施法掷出的暴击倍率（无暴击为 1）。
+       *
+       * 伤害基数不随效果下发 —— 剑灵开火时由宿主实时取
+       * （`SwordSpiritGroup.baseDamageOf`），只有暴击是「一次施法整批共享」，
+       * 所以单独传这一格。
+       */
+      critMul: number;
       /** 数量上限（进化与未进化同一口径，`SWORD_SPIRIT.maxCount`） */
       maxCount: number;
       /** 进化（剑灵随行）：生命低于 10% 时献祭一只剑灵回血，15 秒后补回 */
@@ -769,8 +777,9 @@ export function planSpell(
       world.push({
         kind: 'summon',
         x: ctx.x, y: ctx.y,
-        count, damage, element,
+        count, element,
         duration: SWORD_SPIRIT.duration,
+        critMul,
         maxCount,
         evolved: spell.evolved === true,
       });
