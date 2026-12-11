@@ -926,7 +926,7 @@ export class UIScene extends Phaser.Scene {
     //   防御     —— DefenseSystem 统一计算（基础 + 临时 + 法宝 + 升级）
     //   移速     —— Player.baseMoveSpeed（含法宝加成）
     //   生命回复 —— Player.effectiveHpRegen（含法宝加成）
-    //   五行减伤 —— stats.elementReduction
+    //   五行减伤 —— Player.elementReductionTotal（升级卡 + 法宝 + 护盾加成，逐项乘算）
     const player = game.player;
     const level = game.level ?? 1;
     const kills = game.kills ?? 0;
@@ -945,7 +945,12 @@ export class UIScene extends Phaser.Scene {
     if (shield > 0) shieldParts.push(`土+${shield}`);
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
     if (voidShield > 0) shieldParts.push(`塔+${voidShield}`);
-    const elemReduce = Math.round((stats.elementReduction ?? 0) * 100);
+    // 必须读 elementReductionTotal，不能只读 stats.elementReduction：
+    // 后者只有升级卡那一条来源，法宝（镇岳神石 15%）与坚震甲胄进化的护盾加成
+    // 都记在 Player 上。此前面板少显示这一截，玩家会以为法宝没生效。
+    const elemReduce = Math.round(
+      (player ? player.elementReductionTotal : (stats.elementReduction ?? 0)) * 100,
+    );
     const statusResist = Math.round((stats.statusResistance ?? 0) * 100);
     /**
      * 普攻雷弹的实际伤害（一发打出去的数）。
