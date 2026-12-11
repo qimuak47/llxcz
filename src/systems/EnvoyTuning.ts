@@ -41,11 +41,13 @@ export interface EnvoyConfig {
  */
 export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
   metal: {
-    element: 'metal', name: '庚金杀神', hp: 600, damage: 25, speed: 70, radius: 30,
+    // 攻击 25 → 30（2026-12-11）
+    element: 'metal', name: '庚金杀神', hp: 600, damage: 30, speed: 70, radius: 30,
     attackType: 'sword', attackInterval: 2.0,
   },
   wood: {
-    element: 'wood', name: '青木瘟神', hp: 600, damage: 22, speed: 60, radius: 30,
+    // 攻击 22 → 27、间隔 0.45 → 0.4（2026-12-11）：连环符箓压得更紧，单发也更疼
+    element: 'wood', name: '青木瘟神', hp: 600, damage: 27, speed: 60, radius: 30,
     // 伤害演进：50 → 40（配合间隔 0.256→0.33，单发威胁降下来、压力改为「连绵不断」）
     // → 30（2026-11-30，三个早期神使统一 −10）
     // → 22（2026-12-01，再 −8）
@@ -53,7 +55,7 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     // 木行神使变成「打不动又打不退」的消耗战；放宽到 0.45 让它落下可读的输出窗口。
     // 生命 900 → 600（2026-12-01，−300）：回春按最大生命百分比走，
     // 900 血 = 27/秒、600 血 = 18/秒 —— 减血顺带把续航一起削了，不再打不动。
-    attackType: 'talisman', attackInterval: 0.45,
+    attackType: 'talisman', attackInterval: 0.4,
   },
   water: {
     // 生命 1300 → 1000、防御 25 → 17（2026-12-01）：霰弹压低单发之后它仍然是「最磨人」的一位，
@@ -99,9 +101,10 @@ export function envoyFireBonusRatio(playerLevel: number): number {
 export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
   metal: 10,
   wood: 15,
-  water: 17,
+  // 水 17 → 27、土 30 → 40（2026-12-11）：这两位原本靠「磨」吃饭，防御抬起来更耐打
+  water: 27,
   fire: 15,
-  earth: 30,
+  earth: 40,
 };
 
 /**

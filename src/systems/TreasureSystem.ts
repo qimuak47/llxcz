@@ -238,8 +238,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
-    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +18%',
-    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.18 },
+    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +25%',
+    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.25 },
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
@@ -287,8 +287,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
-    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +45%',
-    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.45 },
+    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +60%',
+    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.6 },
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',

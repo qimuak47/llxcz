@@ -14,3 +14,6 @@ dist/
 Thumbs.db
 .vscode/
 .idea/
+
+# 软著登记材料只留在本地，不进仓库
+docs/老雷幸存者-软件著作权登记申请材料.md
