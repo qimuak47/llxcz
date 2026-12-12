@@ -15,6 +15,13 @@
  *
  * 日志同时进 console 与 `window.__envoyTrace`（保留最近 300 条）。
  * 明天复现后，直接 `copy(JSON.stringify(__envoyTrace))` 发出来即可。
+ *
+ * 2026-12-12 第二批（追「满血暴毙」的调用方）：`isDead` 改成访问器，于是
+ *   · `isDead-set`   —— 判死标志**被置真那一刻**的血量 + 8 帧调用栈（决定性证据）；
+ *   · `isDead-with-hp` —— 标志已真但血条仍有血，只报一次（现场确认）；
+ *   · `envoy-lethal` —— 走的正常致命分支时补上原始值 / 净值 / 来源；
+ *   · `setActive(false)` / `destroy` 也各带上调用栈，看清是谁在销毁。
+ * 栈里的函数名在生产构建会被压短，但 `文件:行:列` 不变，位置足以对回源码。
  */
 
 const MAX_ENTRIES = 300;
@@ -50,6 +57,31 @@ export function envoyTraceOn(): boolean {
     (window as unknown as { __envoyTrace: TraceEntry[] }).__envoyTrace = entries;
   }
   return on;
+}
+
+/**
+ * 抓一小段调用栈，给「没有伤害痕迹的状态翻转」定位调用方。
+ *
+ * 为什么需要：`isDead` 这类标志被置真时，血量、飘字、命中日志一个都不会留下，
+ * 光靠数值对照永远追不到是谁动的手（2026-12-12「满血暴毙」就是这么卡住的）。
+ *
+ * 生产构建是压缩过的，函数名会被改短，但 `文件:行:列` 不会变 —— 有了位置就能对回源码。
+ * 只在 `envoyTraceOn()` 为真时调用，未开启时不会构造 Error，零开销。
+ *
+ * @param depth 保留几帧（不含 `traceStack` 自身）
+ */
+export function traceStack(depth = 6): string[] {
+  const raw = new Error().stack;
+  if (!raw) return [];
+  const lines = raw.split('\n');
+  const out: string[] = [];
+  for (let i = 1; i < lines.length && out.length < depth; i++) {
+    const s = lines[i].trim();
+    // 跳过本函数自己的那一帧
+    if (!s.startsWith('at ') || s.includes('traceStack')) continue;
+    out.push(s.slice(3));
+  }
+  return out;
 }
 
 /** 记一条。`data` 里的数值请调用方自己取整，避免日志里出现长浮点。 */

@@ -13,7 +13,7 @@ import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hi
 import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, ElementReductionSystem, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
-import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
+import { envoyTrace, envoyTraceOn, traceStack } from '../utils/envoyTrace';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
@@ -233,6 +233,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   }
 
   update(dt: number, targetX: number, targetY: number, solo = false): void {
+    // 诊断：判死标志已置真、血条却仍有血 —— 「满血暴毙」的现场就是这个形状。
+    // 只报一次；真正是谁置真的，看同一时刻那条 `isDead-set` 的调用栈。
+    if (this._isDead && this.hp > 0 && !this.deadAliveReported && envoyTraceOn()) {
+      this.deadAliveReported = true;
+      envoyTrace('isDead-with-hp', {
+        el: this.element, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp), active: this.active,
+      });
+    }
     this.updateLoneWolf(dt, solo);
     // 记录目标位置：受击反击要用它算朝向（反击可能发生在两帧之间）
     this.lastTargetX = targetX;
@@ -680,8 +688,33 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     this.lastDrawnHp = this.hp;
   }
 
-  /** 是否已死亡 */
-  public isDead = false;
+  /**
+   * 是否已死亡。
+   *
+   * 用访问器而不是裸字段（2026-12-12）：现场日志里出现过 `hp 3938 / maxHp 3942` 却
+   * `isDead: true` 的自相矛盾状态，而静态读下来全项目只有 `takeDamage` 的 `hp <= 0`
+   * 分支会置真、那条路又必然留下一条 `hit` —— 说明还有一条没读到的写入。访问器在
+   * **置真的那一刻**把血量与调用栈一起记下来，下次复现就能直接点名。
+   * trace 关闭时这里只有一个布尔比较，读路径不受影响。
+   */
+  private _isDead = false;
+  get isDead(): boolean {
+    return this._isDead;
+  }
+  set isDead(v: boolean) {
+    if (v && !this._isDead && envoyTraceOn()) {
+      envoyTrace('isDead-set', {
+        el: this.element,
+        hp: Math.round(this.hp),
+        maxHp: Math.round(this.maxHp),
+        sharedFate: this.sharedFate,
+        stack: traceStack(8),
+      });
+    }
+    this._isDead = v;
+  }
+  /** 诊断：`isDead-with-hp` 只报一次，避免每帧刷屏 */
+  private deadAliveReported = false;
   /**
    * 是否参与「同生共死」（只有最终决战的五行神使开启）。
    * 开启后血条归零不会死亡，而是转入 sharedFate 继续在场。
@@ -792,6 +825,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       this.hp = 0;
       // 最终战：血条清空不死亡，转入同生共死
       if (this.enterSharedFate()) return false;
+      // 诊断：这一发就是致命伤，把「原始值 / 净值 / 来源标签」一起留下
+      if (trace) {
+        const src = damageStats.traceSource;
+        envoyTrace('envoy-lethal', {
+          el: this.element, src: `${src.tag}:${src.key}`,
+          raw: Math.round(rawAmount), net: Math.round(amount), hpBefore: Math.round(hpBefore),
+        });
+      }
       this.isDead = true;
       return true;
     }
@@ -800,12 +841,20 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
 
   /** 诊断：被外部停用（幽灵死亡的主要嫌疑路径）时留痕；正常死亡 `active` 也会变 false，故连 hp 一起记。 */
   setActive(value: boolean): this {
-    if (!value) envoyTrace('setActive(false)', { el: this.element, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp), isDead: this.isDead });
+    if (!value) {
+      envoyTrace('setActive(false)', {
+        el: this.element, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp),
+        isDead: this.isDead, stack: traceStack(6),
+      });
+    }
     return super.setActive(value);
   }
 
   destroy(fromScene?: boolean): void {
-    envoyTrace('destroy', { el: this.element, hp: Math.round(this.hp), isDead: this.isDead });
+    envoyTrace('destroy', {
+      el: this.element, hp: Math.round(this.hp), isDead: this.isDead,
+      sharedFate: this.sharedFate, stack: traceStack(8),
+    });
     this.halo.destroy();
     this.art.destroy();
     this.hpBar.destroy();
