@@ -81,6 +81,8 @@ export class TreasureSpecials {
         const range = t.effect.specialValue ?? 600;
         // 遍历快照：秒杀会 destroy 并从组里移除（见 CombatResolver.snapshotOf 注释）
         for (const e of h.combat.snapshotOf(h.enemies.getChildren() as Enemy[])) {
+          // 类型兜底：列表万一被外部改写混进非妖兽（神使等），这里绝不当小怪秒
+          if (!(e instanceof Enemy)) continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range && e.kind !== 'boss') {
             // 秒杀没有数值伤害：按**剩余血量**折算成法宝输出（口径 5）。
@@ -98,6 +100,8 @@ export class TreasureSpecials {
         const range = t.effect.specialValue ?? 700;
         // 遍历快照：秒杀会 destroy 并从组里移除（见 CombatResolver.snapshotOf 注释）
         for (const e of h.combat.snapshotOf(h.enemies.getChildren() as Enemy[])) {
+          // 类型兜底：列表万一被外部改写混进非妖兽（神使等），这里绝不当小怪秒
+          if (!(e instanceof Enemy)) continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range && e.kind !== 'boss') {
             // 蓝色闪电特效
@@ -133,6 +137,8 @@ export class TreasureSpecials {
         const range = (t.effect.specialValue ?? 1500) * 1.5;
         // 遍历快照：秒杀会 destroy 并从组里移除（见 CombatResolver.snapshotOf 注释）
         for (const e of h.combat.snapshotOf(h.enemies.getChildren() as Enemy[])) {
+          // 类型兜底：列表万一被外部改写混进非妖兽（神使等），这里绝不当小怪秒
+          if (!(e instanceof Enemy)) continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d >= range) continue;
           h.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
