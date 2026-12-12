@@ -28,6 +28,7 @@ import { Envoy } from '../entities/Envoy';
 import { GodHand } from '../entities/GodHand';
 import { WoodDragon } from '../entities/WoodDragon';
 import { Player } from '../entities/Player';
+import { ROOT_SLOW_THRESHOLD } from '../utils/statusTuning';
 import { EarthWall } from '../entities/EarthWall';
 import { SpellProjectile } from '../entities/SpellProjectile';
 import { FireVortex } from '../entities/FireVortex';
@@ -958,9 +959,14 @@ export class SpellEffectSystem {
    * 「已处于定身状态」的唯一判定。
    * 本项目两种定身写法都落在减速倍率上：applySlow(0, …)（完全停住）与
    * applySlow(0.01, …)（定身寒针 / 99% 减速，玩法上等价），所以统一按 ≤0.02 判。
+   *
+   * 神之手是唯一的例外：它把移动倍率夹在 0.5（不能把 Boss 钉死），倍率永远达不到阈值。
+   * 因此它另外用一个 `rootedTimer` 记录「收到过定身请求」，判定时优先读它 ——
+   * 夹取只该影响移动，不该抹掉「被定住」这个事实。
    */
-  isRooted(e: { slowMul?: number }): boolean {
-    return (e.slowMul ?? 1) <= 0.02;
+  isRooted(e: { slowMul?: number; rootedTimer?: number }): boolean {
+    if ((e.rootedTimer ?? 0) > 0) return true;
+    return (e.slowMul ?? 1) <= ROOT_SLOW_THRESHOLD;
   }
   // ==================== 范围结算落点 ====================
 

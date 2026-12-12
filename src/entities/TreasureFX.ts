@@ -34,6 +34,15 @@ export type TreasureFxKind =
 /** 发动动画的总时长（毫秒）：三种「场」类特效共用这个节奏，避免快慢不一 */
 const FIELD_MS = 640;
 
+/**
+ * 绿日光阴的配色（2026-12-12 改为「明亮的青金」）。
+ *
+ * 亮青做环与芒尖、金只给指针：全金会跟斩妖符/召雷符的暖调撞在一起，
+ * 全青又会和停云风波锁的霜蓝糊成一片 —— 各占一半才在宣纸底上认得出是日晷。
+ */
+const CHRONO_JADE = 0x8cf6d6;
+const CHRONO_GOLD = 0xffd45e;
+
 /* ============================ 纹理烘焙 ============================ */
 
 /** 斩妖符的两道交叉斩痕（宣纸上的朱笔 + 白芯） */
@@ -348,17 +357,21 @@ function bakeSundial(scene: Phaser.Scene): string {
   return bakeCanvasTexture(scene, 'treasureFx/sundial', 300, 300, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
-    /** 一根线画两遍：深金打底 + 亮金压芯（宣纸底上单色细线对比不足） */
+    /**
+     * 一根线画两遍：深青打底 + 亮青金压芯（宣纸底上单色细线对比不足）。
+     * 绿日光阴的主色是**青金**：青是「光阴流转」的冷调，金留给指针与芒尖，
+     * 两者都不够深或不够亮时先加深/提亮底芯，而不是往画面里加第三种颜色。
+     */
     const twoTone = (
       x1: number, y1: number, x2: number, y2: number, dark: number, bright: number,
     ) => {
-      ctx.strokeStyle = 'rgba(146,96,0,0.92)';
+      ctx.strokeStyle = 'rgba(9,78,86,0.94)';
       ctx.lineWidth = dark;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,206,64,1)';
+      ctx.strokeStyle = 'rgba(136,246,214,1)';
       ctx.lineWidth = bright;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
@@ -366,12 +379,12 @@ function bakeSundial(scene: Phaser.Scene): string {
       ctx.stroke();
     };
     const ring = (r: number, dark: number, bright: number) => {
-      ctx.strokeStyle = 'rgba(146,96,0,0.92)';
+      ctx.strokeStyle = 'rgba(9,78,86,0.94)';
       ctx.lineWidth = dark;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,206,64,1)';
+      ctx.strokeStyle = 'rgba(136,246,214,1)';
       ctx.lineWidth = bright;
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -379,6 +392,17 @@ function bakeSundial(scene: Phaser.Scene): string {
     };
     ring(126, 9, 5);
     ring(100, 4, 2);
+    // 内圈描一道金：青是主体，但要有一笔金压住中心，否则在宣纸底上只剩一片荧光青
+    ctx.strokeStyle = 'rgba(198,142,26,0.9)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,214,94,1)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+    ctx.stroke();
     // 24 道刻度：极坐标直接算端点（不靠 ctx.rotate —— 上一版靠 rotate 画，纹理里刻度整个丢了）
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2 - Math.PI / 2;
@@ -396,9 +420,10 @@ function bakeSundial(scene: Phaser.Scene): string {
       const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
       const px = cx + Math.cos(a) * 84;
       const py = cy + Math.sin(a) * 84;
-      ctx.fillStyle = 'rgba(146,96,0,0.9)';
+      // 辰位点用金：十二个亮点是「时刻」的锚，也是青金里那一半金
+      ctx.fillStyle = 'rgba(240,186,48,0.95)';
       ctx.beginPath();
-      ctx.arc(px, py, 3.4, 0, Math.PI * 2);
+      ctx.arc(px, py, 3.8, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = 'rgba(255,241,180,1)';
       ctx.beginPath();
@@ -593,7 +618,8 @@ function playHealFx(scene: Phaser.Scene, x: number, y: number, radius: number): 
 }
 
 function playChrono(scene: Phaser.Scene, x: number, y: number, radius: number): void {
-  rangeRing(scene, x, y, radius, COLORS.TEXT_GOLD, 0.4);
+  // 主色青金：环用亮青，指针与外芒用金 —— 冷暖各占一半才读得出「青金」
+  rangeRing(scene, x, y, radius, CHRONO_JADE, 0.42);
   const dial = scene.add.image(x, y, bakeSundial(scene))
     .setDepth(WORLD_DEPTH.FX_TOP)
     .setScale(0.25)
@@ -607,7 +633,7 @@ function playChrono(scene: Phaser.Scene, x: number, y: number, radius: number): 
     onComplete: () => dial.destroy(),
   });
   // 指针：一根白金色的「辰针」扫过近一整圈 —— 时间被拨动的核心读点
-  const needle = scene.add.rectangle(x, y, 3, 108, 0xfff3c4, 1)
+  const needle = scene.add.rectangle(x, y, 3, 108, CHRONO_GOLD, 1)
     .setOrigin(0.5, 1)
     .setDepth(WORLD_DEPTH.FX_TOP)
     .setRotation(-1.2);
@@ -619,7 +645,7 @@ function playChrono(scene: Phaser.Scene, x: number, y: number, radius: number): 
   // 八向光针：向外射出的短芒
   for (let i = 0; i < 8; i++) {
     const ang = (i / 8) * Math.PI * 2;
-    const spike = scene.add.rectangle(x, y, 3, 40, 0xffd54f, 0.9)
+    const spike = scene.add.rectangle(x, y, 3, 40, CHRONO_JADE, 0.9)
       .setOrigin(0.5, 1)
       .setDepth(WORLD_DEPTH.FX)
       .setRotation(ang)

@@ -946,7 +946,7 @@ export class UIScene extends Phaser.Scene {
     if (fireShield > 0) shieldParts.push(`火+${fireShield}`);
     if (voidShield > 0) shieldParts.push(`塔+${voidShield}`);
     // 必须读 elementReductionTotal，不能只读 stats.elementReduction：
-    // 后者只有升级卡那一条来源，法宝（镇岳神石 15%）与坚震甲胄进化的护盾加成
+    // 后者只有升级卡那一条来源，法宝（镇岳神石 25%）与坚震甲胄进化的护盾加成
     // 都记在 Player 上。此前面板少显示这一截，玩家会以为法宝没生效。
     const elemReduce = Math.round(
       (player ? player.elementReductionTotal : (stats.elementReduction ?? 0)) * 100,

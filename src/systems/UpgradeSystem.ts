@@ -41,6 +41,8 @@ export interface UpgradeEffect {
   elementReductionAdd?: number;
   /** 防御加成（固定数值） */
   defenseAdd?: number;
+  /** 状态抗性加成（**乘算叠加**：`1-(1-a)(1-b)`，与法宝同一条口径） */
+  statusResistanceAdd?: number;
   /** 解锁五行法术 */
   unlockSpell?: SpellDef;
 }
@@ -192,9 +194,16 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlock: 'chain' },
   },
   {
-    id: 'def1', name: '铜筋铁骨', desc: '防御 +5',
+    id: 'def1', name: '铜筋铁骨', desc: '防御 +10',
     rarity: 'common', maxStacks: 8,
-    effect: { defenseAdd: 5 },
+    effect: { defenseAdd: 10 },
+  },
+  {
+    // 状态抗性走**乘法**（`1-(1-a)(1-b)`）：四层是 1-0.88^4 ≈ 40%，若改成加法叠加
+    // 会变成 48%，和法宝那条口径分叉 —— 抗性是「时长打折」，本就该连乘。
+    id: 'resist1', name: '霸体锻炼', desc: '状态抗性 +12%（与其他来源乘算叠加）',
+    rarity: 'rare', maxStacks: 4,
+    effect: { statusResistanceAdd: 0.12 },
   },
 
   // ===== 磁场领域 =====
@@ -322,9 +331,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'vine', element: 'wood', name: '荆棘缠藤',
       trigger: 'auto', interval: 4.5, type: 'root',
-      // 定身 1.6 秒 + 范围 260（185 → +75）：起手更远、控更短，
-      // 定位从「硬控惩罚」调成「贴脸前的一脚刹车」，damageMul 同步降到 0.9。
-      damageMul: 0.9, range: 260, value: 1.6,
+      // 定身 1.6 秒 + 范围 220（260 → -40）：起手距离收回来一档，
+      // 定位仍是「贴脸前的一脚刹车」，damageMul 保持 0.9。
+      damageMul: 0.9, range: 220, value: 1.6,
       desc: '荆棘破土，范围内敌人定身1.6秒并造成低伤害',
     } },
   },
@@ -618,6 +627,12 @@ export interface PlayerStats {
    * 只缩短时长，不降层数、不降强度 —— 与「魔免（不受新 debuff）」是两回事。
    */
   statusResistance: number;
+  /**
+   * 状态抗性里**由升级卡提供**的那一份（乘算累积，0.12 一张 / 最多四张）。
+   * 与法宝来源分开存：`statusResistance` 是给玩法读的总值，
+   * 每次重算法宝属性都会把总值重写一遍，升级那份必须留在自己的账上。
+   */
+  upgradeStatusResistance: number;
   /** 防御加成（升级提供） */
   defenseAdd: number;
   /** 已解锁的五行法术列表 */
@@ -655,6 +670,7 @@ export function createInitialStats(): PlayerStats {
     hasShield: false,
     elementReduction: 0,
     statusResistance: 0,
+    upgradeStatusResistance: 0,
     defenseAdd: 1,        // 初始防御 +1
     spells: [],
     spellStacks: {},
@@ -701,6 +717,12 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
   }
   // 防御加成
   if (e.defenseAdd) stats.defenseAdd += e.defenseAdd;
+  // 状态抗性（乘算）。这里只累积**升级来源**那一份，法宝那份由
+  // GameScene.applyTreasurePassiveStats 汇总，两边最后合成一次 ——
+  // 如果这里直接写 stats.statusResistance，会被法宝重算整个覆盖掉。
+  if (e.statusResistanceAdd) {
+    stats.upgradeStatusResistance = 1 - (1 - stats.upgradeStatusResistance) * (1 - e.statusResistanceAdd);
+  }
   // 五行法术解锁/强化
   if (e.unlockSpell) {
     const spell = e.unlockSpell;

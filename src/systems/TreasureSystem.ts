@@ -292,8 +292,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
-    desc: '土行法术伤害 +66%，范围 +40%，防御 +40，五行减伤 +15%',
-    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 40, elementReduction: 0.15 },
+    desc: '土行法术伤害 +66%，范围 +40%，防御 +40，五行减伤 +25%',
+    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 40, elementReduction: 0.25 },
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',

@@ -234,6 +234,13 @@ export class TreasureSpecials {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range) e.applySlow(0.01, 3);
         }
+        // 神之手不在 collectTargets 里，得单独补一次：它会把移动夹到 0.5，
+        // 但会记下 rootedTimer —— 于是「定身寒针追伤」在锁住的这 3 秒里对它生效。
+        const ghFreeze = h.getGodHand();
+        if (ghFreeze && !ghFreeze.isDead) {
+          const gd = Phaser.Math.Distance.Between(x, y, ghFreeze.x, ghFreeze.y);
+          if (gd < range) ghFreeze.applySlow(0.01, 3);
+        }
         playTreasureFx(h.scene, 'freeze', x, y, range);
         break;
       }
@@ -310,17 +317,17 @@ export class TreasureSpecials {
         player.applyFixedSpeed(GREEN_TIME_FIXED_SPEED, GREEN_TIME_BUFF_SECONDS);
         const allTargets = h.combat.collectTargets();
         allTargets.push(...h.getWoodDragons() as any[]);
+        // 神之手也吃这一手「眩晕」（它本来就能被强控减速，只是移动被夹到 0.5）：
+        // 走 applySlow 而不是直接写 slowMul，一是让 Boss 也能记下 rootedTimer
+        // （定身寒针追伤在眩晕窗口内对它生效），二是 applySlow 只取更强，
+        // 不会把已经定身 0 的目标反向削成 0.01。
         const gh2 = h.getGodHand();
+        if (gh2 && !gh2.isDead) allTargets.push(gh2 as any);
         for (const e of allTargets) {
-          if (!e.active || (e as any).isDead) continue;
-          if ((e as any) === gh2) continue;  // 神之手免疫
+          if ((e as any).active === false || (e as any).isDead) continue;
+          if (typeof (e as any).applySlow !== 'function') continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
-          if (d < range) {
-            if ((e as any).slowTimer !== undefined) {
-              (e as any).slowTimer = Math.max((e as any).slowTimer, stunDuration);
-              (e as any).slowMul = 0.01;  // 眩晕=极慢
-            }
-          }
+          if (d < range) (e as any).applySlow(0.01, stunDuration);  // 眩晕=极慢
         }
         h.cameras.main.shake(200, 0.01);
         break;

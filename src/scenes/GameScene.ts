@@ -3960,8 +3960,14 @@ export class GameScene extends Phaser.Scene {
     this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
     // 暴击率：基础 5% + 法宝加成（加法），幂等重算
     this.stats.critChance = BASE_CRIT_CHANCE + bonus.critChance;
-    // 状态抗性：只影响 debuff 时长，夹到 0.9 防止把控制完全免疫
-    this.stats.statusResistance = Math.min(0.9, bonus.statusResistance);
+    // 状态抗性：法宝与升级卡两条来源，各自内部乘算，最后再乘一次合成
+    // （`1-(1-法宝)(1-升级)`）。夹到 0.9 防止把控制完全免疫。
+    // 分开算的原因见 PlayerStats.upgradeStatusResistance 的注释：每次装备变化都会
+    // 重跑这里，若把升级那份也塞进法宝的汇总函数，会被整体覆盖掉。
+    this.stats.statusResistance = Math.min(
+      0.9,
+      1 - (1 - bonus.statusResistance) * (1 - this.stats.upgradeStatusResistance),
+    );
     // 五行减伤（法宝）：幂等重算，乘算细节在 Player.elementReductionTotal
     this.player.treasureElementReductionBonus = bonus.elementReduction;
     // 吸血：写进伤害统计的单一埋点，普攻 / 法术 / 法宝 / 灵宝 / DoT 自动全吃

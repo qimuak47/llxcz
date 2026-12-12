@@ -13,6 +13,7 @@ import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
+import { ROOT_SLOW_THRESHOLD } from '../utils/statusTuning';
 
 /** 神之手基础参数（图鉴与局内共用） */
 export const GOD_HAND_STATS = {
@@ -179,6 +180,14 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   // ===== 减益状态（与弟子 / 神使同一套语义，见 Envoy.cleanseTimer）=====
   /** 减速剩余时间与倍率 */
   public slowTimer = 0;
+  /**
+   * 「被定身」计时（秒）：只供 `isRooted` 判定，**不影响移动**。
+   *
+   * 和不屈一样，这是口径分离：`applySlow` 的 `slowMul` 是**移动税**，Boss 必须被夹到
+   * 0.5 才不会钉死；但「有没有吃到定身类控制」是另一个事实，夹取不该把它抹掉。
+   * 定身寒针的追伤就是靠这个判定，见 SpellEffectSystem.isRooted。
+   */
+  public rootedTimer = 0;
   public slowMul = 1;
   /** 中毒剩余时间与每秒伤害 */
   public poisonTimer = 0;
@@ -257,6 +266,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
    * 这里夹到 0.5 后，定身类法术对 Boss 等价于"强减速"，控制链仍然成立但不会锁死。
    */
   applySlow(mul: number, duration: number): void {
+    // 定身请求（mul ≤ 0.02）单独记一份：夹取只作用于移动，不抹掉「被定住」这件事
+    if (mul <= ROOT_SLOW_THRESHOLD) this.rootedTimer = Math.max(this.rootedTimer, duration);
     this.slowMul = Math.min(this.slowMul, Math.max(0.5, mul));
     this.slowTimer = Math.max(this.slowTimer, duration);
   }
@@ -282,6 +293,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     const had = this.slowTimer > 0 || this.poisonTimer > 0 || this.grievousTimer > 0;
     this.slowTimer = 0;
     this.slowMul = 1;
+    // 定身计时与减速同源，驱散时一起清 —— 否则会出现「已经驱散了却还能吃寒针追伤」
+    this.rootedTimer = 0;
     this.poisonTimer = 0;
     this.poisonDps = 0;
     this.grievousTimer = 0;
@@ -309,6 +322,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       this.slowTimer -= dt;
       if (this.slowTimer <= 0) this.slowMul = 1;
     }
+    if (this.rootedTimer > 0) this.rootedTimer -= dt;
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
