@@ -1055,6 +1055,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   private postBounceLife = -1;
   /** 被玩家拍回的内置冷却（秒）：重叠会持续几帧，不设冷却会一帧弹好几次 */
   private playerBounceCd = 0;
+  /** 出生保护（秒）：见 `BOUNCE_SWORD.playerBounceArmDelay`，出生时就压在玩家中心 */
+  private playerBounceArm = 0;
   /**
    * 按目标计时的重复命中冷却。
    * 普通弹体用 `hitSet` 做**永久**去重（同一发打不到同一只第二次），
@@ -1154,6 +1156,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.rehitCooldown = Math.max(0, rehit);
     this.life = life;
     this.isBouncingSword = true;
+    // 炎波从玩家中心掷出，出生即与玩家重叠：这一段保护期内不认「玩家拍回」
+    this.playerBounceArm = BOUNCE_SWORD.playerBounceArmDelay;
   }
 
   /**
@@ -1171,9 +1175,14 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     let ny = this.y - p.y;
     const nl = Math.hypot(nx, ny);
     if (nl < 0.001) {
-      // 正中重叠（理论上进不来，因为判定圈有半径）：直接原路返回
-      nx = -vx;
-      ny = -vy;
+      // 正中重叠：直接原路返回。
+      // **必须归一化** —— 反射公式 `v - 2(v·n)n` 只有在 |n| = 1 时才是纯反射。
+      // 这里若直接拿 `-v` 当法线（|n| = |v| = 1100），得到的是 v × (1 − 2|v|²) ≈ −2.4e6 倍，
+      // 速度会被 Arcade 夹到上限 10000 变成一道没人看得见的白光（实测 2 661 998 900 px/s）。
+      const vlen = Math.hypot(vx, vy);
+      if (vlen < 0.001) return false;
+      nx = -vx / vlen;
+      ny = -vy / vlen;
     } else {
       nx /= nl;
       ny /= nl;
@@ -1214,6 +1223,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    */
   public bounceOffPlayer(px: number, py: number): boolean {
     if (!this.bounceEvolved) return false;
+    if (this.playerBounceArm > 0) return false;
     if (this.bouncesLeft <= 0 || this.playerBounceCd > 0) return false;
     if (!this.reflectOff({ x: px, y: py })) return false;
     this.playerBounceCd = 0.25;
@@ -1301,6 +1311,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.life -= dt;
     this.flightTime += dt;
     if (this.playerBounceCd > 0) this.playerBounceCd = Math.max(0, this.playerBounceCd - dt);
+    if (this.playerBounceArm > 0) this.playerBounceArm = Math.max(0, this.playerBounceArm - dt);
 
     // 反弹后的硬寿命：撞墙反弹一开，它会在两堵墙之间一直弹，
     // 只看 `life` 会读成「无限反弹」。这条到点直接销毁（不重置、不续命）。
