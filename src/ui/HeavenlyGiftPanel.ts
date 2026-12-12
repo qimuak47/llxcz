@@ -15,6 +15,7 @@ import { UI_DEPTH } from '../utils/depth';
 import { Treasure, GRADE_COLORS, GRADE_NAMES } from '../systems/TreasureSystem';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { wrapByChars } from '../utils/format';
+import { treasureIconTexture } from '../entities/TreasureArt';
 
 export interface HeavenlyGiftConfig {
   /** 视口中心与尺寸（设计像素，取自 GameScene.getCameraCenter） */
@@ -46,13 +47,24 @@ function buildCard(
   // 顶条：品级色，与界内其它卡片同一套「先看顶条再看字」的读法
   const top = scene.add.rectangle(0, -cardH / 2 + 4, cardW - 6, 6, gradeColor, 1);
 
-  const gradeText = scene.add.text(0, -cardH / 2 + (isSmall ? 20 : 26), `[ ${GRADE_NAMES[t.grade]} ]`, {
+  const gradeText = scene.add.text(0, -cardH / 2 + (isSmall ? 16 : 22), `[ ${GRADE_NAMES[t.grade]} ]`, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '11px' : '13px',
     color: colorHex,
   }).setOrigin(0.5);
 
-  const nameText = scene.add.text(0, -cardH * 0.16, t.name, {
+  // 专属图标：卡面唯一的图形元素，玩家靠它记「这件东西长什么样」。
+  // 图标坐在一块压暗的小方牌上 —— 卡片底色是深蓝，图标自己的品阶底晕在里面看不见，
+  // 没有这块底板时灰色凡品图标会直接融进背景。
+  const iconSize = isSmall ? 42 : 56;
+  const iconY = -cardH * 0.27;
+  const plateH = iconSize + 8;
+  const plate = scene.add.rectangle(0, iconY, iconSize + 10, plateH, COLORS.BLACK, 0.28)
+    .setStrokeStyle(1, gradeColor, 0.4);
+  const icon = scene.add.image(0, iconY, treasureIconTexture(scene, t.id))
+    .setDisplaySize(iconSize, iconSize);
+
+  const nameText = scene.add.text(0, -cardH * 0.125, t.name, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '17px' : '21px',
     color: COLOR_STR.WHITE,
@@ -62,7 +74,7 @@ function buildCard(
   // 五行标签：法宝的 element 是「加成对象」，'none' 表示通用件
   const elemLabel = t.element === 'none' ? '通用' : ELEMENT_NAMES[t.element] + '行';
   const elemColor = t.element === 'none' ? COLOR_STR.DIM : undefined;
-  const elemText = scene.add.text(0, -cardH * 0.16 + (isSmall ? 21 : 25), elemLabel, {
+  const elemText = scene.add.text(0, -cardH * 0.125 + (isSmall ? 19 : 23), elemLabel, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '11px' : '13px',
     color: elemColor ?? '#' + ELEMENT_COLORS[t.element as Exclude<typeof t.element, 'none'>]
@@ -72,7 +84,7 @@ function buildCard(
   const descCharsPerLine = isSmall
     ? Math.max(6, Math.floor((cardW - 14) / 11))
     : Math.max(6, Math.floor((cardW - 26) / 15));
-  const descText = scene.add.text(0, cardH * 0.18, wrapByChars(t.desc, descCharsPerLine), {
+  const descText = scene.add.text(0, cardH * 0.20, wrapByChars(t.desc, descCharsPerLine), {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '11px' : '14px',
     color: COLOR_STR.CYAN,
@@ -86,7 +98,7 @@ function buildCard(
     color: COLOR_STR.DIM,
   }).setOrigin(0.5);
 
-  const card = scene.add.container(x, y, [bg, top, gradeText, nameText, elemText, descText, hint]);
+  const card = scene.add.container(x, y, [bg, top, gradeText, plate, icon, nameText, elemText, descText, hint]);
   card.setSize(cardW, cardH);
   card.setInteractive({ useHandCursor: true });
   card.on('pointerover', () => card.setScale(1.04));

@@ -620,10 +620,12 @@ export class SpellEffectSystem {
       case 'summon': {
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 110);
         h.swordSpirits.summon(
-          effect.x, effect.y, effect.count, effect.damage, effect.element, effect.duration,
+          effect.x, effect.y, effect.count, effect.element, effect.duration,
           effect.maxCount, effect.evolved === true,
           // 剑灵飞剑不经 planSpell，身份在这里随对象下发（供伤害明细归项）
           effect.spellId ?? '', effect.spellName ?? '',
+          // 伤害基数不再随效果下发：宿主每次开火现算，只有暴击沿用本次施法的掷果
+          effect.critMul,
         );
         break;
       }
@@ -721,7 +723,13 @@ export class SpellEffectSystem {
     try {
       // 神使同属性吸收 / 五行减伤要读本次攻击的五行
       if (e instanceof Envoy) e.setAttackElement('water');
-      const dead = e.takeDamage(amount * mul);
+      // 沧溟引潮无视防御值，但**五行减伤与同属性吸收照常生效**（那两个不在 ignoreDefense 里）。
+      // 神使的 takeDamage 比其它实体少一个 pierceDesolation 参数，单独走一支。
+      const opts = { ignoreDefense: true };
+      const dead = e instanceof Envoy
+        ? e.takeDamage(amount * mul, false, opts)
+        : (e as unknown as { takeDamage: (a: number, b?: boolean, c?: boolean, d?: typeof opts) => boolean })
+          .takeDamage(amount * mul, false, false, opts);
       if (dead) this.h.dispatchDeath(e);
     } finally {
       damageStats.restoreTag(prevTag);

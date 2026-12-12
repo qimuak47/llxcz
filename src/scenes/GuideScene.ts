@@ -20,6 +20,7 @@ import {
 } from '../ui/CinematicStyle';
 import { UI_DEPTH } from '../utils/depth';
 import { TEAR_DEBUFF, BURN_DEBUFF, RUST_DEBUFF } from '../systems/DebuffSystem';
+import { LEVEL_RATIO_BASE, LEVEL_RATIO_PER_LEVEL, LEVEL_RATIO_START } from '../systems/LevelScaling';
 import { DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { MELT_VALUES } from '../systems/SpiritTreasureSystem';
 import { ENVOYS_PER_ROUND } from '../systems/EnemyStats';
@@ -425,7 +426,7 @@ export class GuideScene extends Phaser.Scene {
 
       {
         kind: 'entry', accent: 'danger', title: '撕裂',
-        body: `每移动 20 距离，每层结算一次「每秒生命恢复 ×${pct(TEAR_DEBUFF.regenRatio)}」的纯粹伤害且忽略护盾，`
+        body: `每移动 20 距离，每层结算一次「每秒生命恢复 × ${pct(LEVEL_RATIO_BASE)} + 超过 ${LEVEL_RATIO_START} 级后每级 ${pct(LEVEL_RATIO_PER_LEVEL)}」的纯粹伤害且忽略护盾，`
           + `上限 ${TEAR_DEBUFF.maxStacks} 层，满层时刷新最早到期的一层。`
           + '静止则不受撕裂伤害，移动时伤口会有剧烈喷血特效作为提示。',
       },

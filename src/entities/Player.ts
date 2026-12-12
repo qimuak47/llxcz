@@ -13,7 +13,7 @@ import {
 import { rollCritMultiplier } from '../systems/CritSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
-  DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, DebuffType,
+  DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, tearRegenRatio, DebuffType,
   BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
   burnDominantSource,
 } from '../systems/DebuffSystem';
@@ -84,6 +84,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private stormTimer = 0;
   /** 受伤无敌时间 */
   private invuln = 0;
+  /**
+   * 濒死插队（剑灵随行进化：献祭一只剑灵回血）。
+   *
+   * 由场景注册，入参是「这一发还差多少血才打不死人」，返回实际补进来的血量。
+   * 调用点在扣血**之前** —— 这是整件事的关键：等到帧末再查「血量低于 10%」时，
+   * 玩家已经 hp<=0 被判死，献祭只能算「死后回血」，救不了人。
+   */
+  public onLethalRescue?: (need: number) => number;
   /** 磁场护盾冷却 */
   private shieldCooldown = 0;
   /** 是否处于护盾状态 */
@@ -382,7 +390,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 撕裂的单层伤害按「当前实际每秒生命恢复 × 6%」现算：
     // 回血是本作唯一跟着 build 一起成长的续航指标，撕裂挂在它上面，
     // 开局不会一刀砍死、后期也不会变成挠痒。
-    const tearDamagePer20px = Math.max(0, this.effectiveHpRegen) * TEAR_DEBUFF.regenRatio;
+    const tearDamagePer20px = Math.max(0, this.effectiveHpRegen) * tearRegenRatio(this.level);
     const debuffResult = DebuffSystem.updateDebuffs(
       this.debuffContainer, dt, this.x, this.y, tearDamagePer20px,
     );
@@ -1257,6 +1265,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
+    // 濒死插队（剑灵随行）：这一发能把人打死时，先把献祭回血打进来再结算伤害。
+    // 只补「差的那一点」：缺 100 血就只烧到够活下来为止，不会为了挡 100 点伤害
+    // 把整排剑灵烧光。禁疗 / 已无剑灵时回调返回 0，照常被打死。
+    if (this.onLethalRescue && this.hp - amount <= 0) {
+      this.onLethalRescue(Math.max(0, amount - Math.max(0, this.hp)));
+    }
+
     this.hp -= amount;
     this.invuln = 0.6;  // 0.6秒无敌帧，防止被围攻瞬秒
     // 全屏闪红：给受伤一个屏幕级反馈（原先只有自身闪烁）。
@@ -1501,6 +1516,26 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 清空全部燃烧层（净化类效果走这里，避免只清掉一半状态） */
   clearBurn(): void {
     this.burnStacks.length = 0;
+  }
+
+  /**
+   * 净化**全部** debuff（凡品「奶酪盾」碎裂时触发）。
+   *
+   * 与沧溟引潮的「按层驱散」不同：这里一次性清空。触发条件本身就是「残血挨打」，
+   * 玩家用一整件法宝换来的救命窗口，只清一层没有意义。
+   * 覆盖：撕裂 / 眩晕 / 衰弱 / 重伤（debuffContainer）、燃烧层、中毒、减速、禁疗、锈蚀。
+   *
+   * **必须先净化再回血**：禁疗还在时 `heal()` 会被直接挡掉，奶酪盾的 300 就白给了。
+   */
+  cleanseAllDebuffs(): void {
+    this.debuffContainer.debuffs.length = 0;
+    this.clearBurn();
+    this.poisonTimer = 0;
+    this.poisonDpsRatio = 0;
+    this.slowTimer = 0;
+    this.slowMul = 1;
+    this.healBlockTimer = 0;
+    if (this.rustTimer !== undefined || this.rustStacks !== undefined) this.clearRust();
   }
 
   /**

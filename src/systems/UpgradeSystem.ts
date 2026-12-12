@@ -217,9 +217,9 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   {
     // 只放大普攻打出的那颗雷弹；电弧 / 雷链是独立结算，不吃这张卡。
-    id: 'fist1', name: '拳头强化', desc: '普攻雷弹伤害 +25%',
+    id: 'fist1', name: '拳头强化', desc: '普攻雷弹伤害 +33%',
     rarity: 'rare', maxStacks: 5,
-    effect: { basicAttackDamageMul: 1.25 },
+    effect: { basicAttackDamageMul: 1.33 },
   },
   {
     id: 'move1', name: '御风而行', desc: '移动速度 +20',
@@ -322,8 +322,10 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'vine', element: 'wood', name: '荆棘缠藤',
       trigger: 'auto', interval: 4.5, type: 'root',
-      damageMul: 1.2, range: 185, value: 2.0,
-      desc: '荆棘破土，范围内敌人定身2秒并造成低伤害',
+      // 定身 1.6 秒 + 范围 260（185 → +75）：起手更远、控更短，
+      // 定位从「硬控惩罚」调成「贴脸前的一脚刹车」，damageMul 同步降到 0.9。
+      damageMul: 0.9, range: 260, value: 1.6,
+      desc: '荆棘破土，范围内敌人定身1.6秒并造成低伤害',
     } },
   },
   // 土行：阻挡墙
@@ -549,7 +551,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     } },
   },
   // 木：剑灵随行 —— 打破「层数只加数值」这个公约数：
-  // 叠层只增加剑灵数量（上限 3），单发伤害不变。成长方向从「更高的数字」
+  // 叠层只增加剑灵数量（1 级 2 柄，每 2 级 +1，上限 5），单发伤害不变。成长方向从「更高的数字」
   // 换成「更多的输出点」，与「千机飞刃」的多目标点射区分开：
   // 飞刃是每次施法摊开，剑灵是**常驻**地持续开火。
   //
@@ -564,7 +566,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 30 > 12 意味着进化后每轮都是满员，间隔只决定「献祭掉的那只多久补回来」。
       trigger: 'auto', interval: SWORD_SPIRIT.summonInterval, type: 'summon',
       damageMul: 0.85,
-      desc: '召唤剑灵随行，自动向附近敌人发射飞剑，剑灵数量上限3；进化后上限5且在低血量时自动献祭剑灵回血',
+      desc: '召唤剑灵随行，自动向附近敌人发射飞剑；1级2柄、每2级+1柄，上限5；进化后低血量时自动献祭剑灵回血',
     } },
   },
   // 水：沧溟引潮 —— 机制格子是「牵引」，DPS 只是附带代价。
@@ -784,8 +786,8 @@ export function getSpellRange(spell: SpellDef, stats: PlayerStats): number {
  * **例外：进化后的剑灵随行锁死 12 秒**（`SWORD_SPIRIT.summonInterval`）。
  * 它是「重生 CD」而不是「输出频率」—— 剑灵本身的射速由
  * `SWORD_SPIRIT.fireInterval` 决定，与这条完全无关。让施法间隔吃冷却缩减，
- * 等于每隔几秒把 5 只剑灵全部补满：进化给的「数量 +2」会被
- * 「永不掉员」盖过去，献祭的代价也一起消失。
+ * 等于每隔几秒把 5 只剑灵全部补满：数量上限和「献祭一只」的代价
+ * 都会被「永不掉员」盖过去。
  */
 export function getSpellInterval(spell: SpellDef, stats: PlayerStats): number {
   if (spell.type === 'summon' && spell.evolved) return SWORD_SPIRIT.summonInterval;

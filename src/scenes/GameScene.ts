@@ -26,7 +26,7 @@ import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { PullField } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
-import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef } from '../systems/UpgradeSystem';
+import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef, getSpellDamage } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
@@ -766,7 +766,10 @@ export class GameScene extends Phaser.Scene {
     this.pullFields.length = 0;
     this.pullDispelAcc = 0;
     this.evolvedDrainZones.length = 0;
-    this.swordSpirits = new SwordSpiritGroup(this);
+    // 剑灵伤害基数由场景实时提供（吃升级卡 / 换法宝立刻生效）
+    this.swordSpirits = new SwordSpiritGroup(this, () => this.spiritBoltBaseDamage());
+    // 濒死插队：这一发能把人打死时，先献祭剑灵把血补够再吃伤害（见 Player.onLethalRescue）
+    this.player.onLethalRescue = (need) => this.sacrificeSpirits(need);
 
     // 输入
     this.joystick = new VirtualJoystick(this);
@@ -2513,13 +2516,13 @@ export class GameScene extends Phaser.Scene {
           `-${Math.round(amount)}`, COLORS.DANGER,
           { size: 15, life: 0.7, vy: -58 },
         );
-        // 凡品「守拙·归墟」：每次真实受伤 1% 碎裂。
+        // 凡品「富硒琴」：每次真实受伤 0.8% 碎裂；「吃油壶」「馄饨钟」同走这条判定。
         // 只认「真掉血」，护盾全吸收不掷 —— 否则站进敌群一秒能被判定上百次。
         this.rollMortalShatter('shatterOnHitChance', '护体崩解');
       }
     });
 
-    // 凡品「渡厄·忘川」：护盾被打空 → 法宝碎裂。
+    // 凡品「好甜塔」：护盾被打空 → 法宝碎裂。
     // 判定在 Player.takeDamage 内（护盾值归零的那一帧），这里只负责清槽与重算。
     this.events.on('void-shield-broken', () => {
       this.shatterMortalTreasure('m3', '护盾破碎');
@@ -3960,7 +3963,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 生命恢复加成
     this.player.treasureHpRegenBonus = bonus.hpRegen;
-    // 基础伤害加成（凡品·诛邪·烬世 +10）：与生命上限同一套差值法 ——
+    // 基础伤害加成（凡品·猪鲜剑 +10）：与生命上限同一套差值法 ——
     // 直接加会在每帧重算时无限叠加，而 stats.damage 又是升级卡乘算的基数，
     // 记错一次会让整局伤害漂移。
     const oldDmgBonus = this.lastTreasureDamageBonus;
@@ -4001,10 +4004,19 @@ export class GameScene extends Phaser.Scene {
   private rollMortalShatter(
     field: 'shatterOnKillChance' | 'shatterOnHitChance', reason: string,
   ): void {
+    // 受击类碎裂可能带「生命门槛」（吃油壶：半血以下才掷）。
+    // 门槛在这里统一判，不散到调用点 —— 否则以后每加一件带条件的凡品，
+    // 都要在 player-hit 里再写一遍 if。
+    const hpRatio = this.player.stats.maxHp > 0
+      ? this.player.hp / this.player.stats.maxHp
+      : 1;
     for (const t of this.stats.equippedTreasures) {
       if (!t) continue;
       const chance = t.effect[field] ?? 0;
-      if (chance > 0 && Math.random() < chance) {
+      if (chance <= 0) continue;
+      const gate = t.effect.shatterOnHitBelowHpRatio;
+      if (field === 'shatterOnHitChance' && gate !== undefined && hpRatio >= gate) continue;
+      if (Math.random() < chance) {
         this.shatterMortalTreasure(t.id, reason);
         return;
       }
@@ -4029,6 +4041,19 @@ export class GameScene extends Phaser.Scene {
     this.stats.equippedTreasures[slot] = null;
     this.applyTreasurePassiveStats();
 
+    // 碎裂自带的救命效果（奶酪盾：净化全部 debuff + 回血）。
+    // **净化必须在回血之前**：禁疗还在时 Player.heal() 会被直接挡掉，
+    // 「恢复 300」就成了一句空话。
+    if (t.effect.shatterCleanse) this.player.cleanseAllDebuffs();
+    if (t.effect.shatterHeal) {
+      // 只飘**实际**回的血：血线本来就满时 heal 一滴不加，
+      // 写死飘「+300」会让玩家以为救命效果生效了。
+      const before = this.player.hp;
+      this.player.heal(t.effect.shatterHeal);
+      const gained = this.player.hp - before;
+      if (gained > 0.5) this.showHealFloat(this.player.x, this.player.y, gained, true);
+    }
+
     // 碎裂反馈：碎片外飞 + 红字，位置取玩家（法宝在身上碎，不在掉落点）
     const x = this.player.x;
     const y = this.player.y;
@@ -4043,6 +4068,25 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(150, 0.006);
     this.emitFloatText(x, y - 58, `【${t.name}】碎裂 · ${reason}`, COLORS.DANGER,
       { size: 15, life: 1.4, vy: -30 });
+  }
+
+  /**
+   * 剑灵飞剑的**实时**单发基数（不含暴击）。
+   *
+   * 剑灵开火时通过 `SwordSpiritGroup` 的闭包每次现取，所以升级卡 / 换法宝 /
+   * 涨境界都会立刻反映到场上所有剑灵身上 —— 不再有「老剑灵还在用旧面板」
+   * 这种历史快照（那个 bug 的成因见 `SwordSpiritGroup.summon` 的注释）。
+   *
+   * `getSpellDamage` 已包含法宝加成与叠加层数，与面板显示同源；返回 null
+   * （非常规伤害类法术）时按 0 处理 —— 剑灵必然是伤害型，这条只是防御。
+   */
+  private spiritBoltBaseDamage(): number {
+    // 按**类型**找而不是写死 id：法术 id 的单一来源在 UpgradeSystem，
+    // 这里再抄一份 `'shop_metal6'` 迟早对不上（改名不改 id 的历史已经踩过）。
+    // 目前 `summon` 只有剑灵随行一个，找不到就是没学。
+    const spell = this.stats.spells.find(sp => sp.type === 'summon');
+    if (!spell) return 0;
+    return getSpellDamage(spell, this.stats) ?? 0;
   }
 
   /**
@@ -5189,6 +5233,45 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 献祭治疗：返回**实际**补进来的血量。
+   *
+   * 用 `heal()` 的差值而不是直接加血量：禁疗在手、已经满血时返回 0，
+   * 这样上层就能据此决定「不烧剑灵」—— 烧一只却一点血没回，玩家只会读成白丢。
+   */
+  private healBySpirit(amount: number): number {
+    const before = this.player.hp;
+    this.player.heal(amount);
+    return this.player.hp - before;
+  }
+
+  /** 献祭飘字（两条触发路径共用） */
+  private floatSpiritSacrifice(healed: number): void {
+    this.emitFloatText(
+      this.player.x, this.player.y - 68, `剑灵献祭 +${Math.round(healed)}`,
+      ELEMENT_COLORS.wood, { size: 13, life: 0.8, vy: -42 },
+    );
+  }
+
+  /**
+   * 濒死插队：为了活过这一发，烧剑灵补够 `need` 点血，返回实际补到的量。
+   *
+   * 一次受击可能烧不止一只（伤害远高于 20% 最大生命时），一旦够活就停 ——
+   * 「够活就停」是这里唯一的刹车，否则一次扣血会把整排剑灵烧空。
+   */
+  private sacrificeSpirits(need: number): number {
+    let saved = 0;
+    while (saved < need) {
+      const healed = this.swordSpirits.sacrificeOne(
+        this.player.stats.maxHp, (amount) => this.healBySpirit(amount),
+      );
+      if (healed <= 0) break;
+      saved += healed;
+      this.floatSpiritSacrifice(healed);
+    }
+    return saved;
+  }
+
+  /**
    * 玩家本体、剑灵随行、火行符箓。
    * 剑灵放在玩家更新之后，是为了让它跟的是**这一帧**的位置而不是上一帧的。
    */
@@ -5203,18 +5286,9 @@ export class GameScene extends Phaser.Scene {
     const spiritHealed = this.swordSpirits.tickEvolution(
       this.player.hp / Math.max(1, this.player.stats.maxHp),
       this.player.stats.maxHp,
-      (amount) => {
-        const before = this.player.hp;
-        this.player.heal(amount);
-        return this.player.hp - before;
-      },
+      (amount) => this.healBySpirit(amount),
     );
-    if (spiritHealed > 0) {
-      this.emitFloatText(
-        this.player.x, this.player.y - 68, `剑灵献祭 +${Math.round(spiritHealed)}`,
-        ELEMENT_COLORS.wood, { size: 13, life: 0.8, vy: -42 },
-      );
-    }
+    if (spiritHealed > 0) this.floatSpiritSacrifice(spiritHealed);
 
     // 氪命爆种的战斗持续时间由 UIScene 按界面 dt 推进（暂停 / 弹窗期间也不脱钩）。
 

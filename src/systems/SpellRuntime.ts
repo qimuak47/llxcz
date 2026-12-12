@@ -322,8 +322,16 @@ type SpellEffectBody =
    */
   | {
       kind: 'summon'; x: number; y: number;
-      count: number; damage: number; element: Element; duration: number;
-      /** 数量上限：未进化 3、进化 5（`SWORD_SPIRIT.maxCount` / `EVOLVED.spiritEvolvedMaxCount`） */
+      count: number; element: Element; duration: number;
+      /**
+       * 本次施法掷出的暴击倍率（无暴击为 1）。
+       *
+       * 伤害基数不随效果下发 —— 剑灵开火时由宿主实时取
+       * （`SwordSpiritGroup.baseDamageOf`），只有暴击是「一次施法整批共享」，
+       * 所以单独传这一格。
+       */
+      critMul: number;
+      /** 数量上限（进化与未进化同一口径，`SWORD_SPIRIT.maxCount`） */
       maxCount: number;
       /** 进化（剑灵随行）：生命低于 10% 时献祭一只剑灵回血，15 秒后补回 */
       evolved?: boolean;
@@ -758,14 +766,20 @@ export function planSpell(
       break;
     }
     case 'summon': {
-      // 数量 = 叠加层数（进化后上限 5）：成长方向是「更多输出点」，不是「更高数字」。
-      const maxCount = spell.evolved ? EVOLVED.spiritEvolvedMaxCount : SWORD_SPIRIT.maxCount;
-      const count = Math.max(1, Math.min(maxCount, stats.spellStacks[spell.id] ?? 1));
+      // 数量随**法术等级**走：1 级 2 柄，之后每 2 级 +1（3 级 3 / 5 级 4 / 7 级 5）。
+      // 进化不再换数量，只保留「献祭一只换回血」那一条 —— 上限两边同一个值。
+      const level = stats.spellStacks[spell.id] ?? 1;
+      const maxCount = SWORD_SPIRIT.maxCount;
+      const count = Math.max(1, Math.min(
+        maxCount,
+        SWORD_SPIRIT.baseCount + Math.floor((level - 1) / SWORD_SPIRIT.countLevelStep),
+      ));
       world.push({
         kind: 'summon',
         x: ctx.x, y: ctx.y,
-        count, damage, element,
+        count, element,
         duration: SWORD_SPIRIT.duration,
+        critMul,
         maxCount,
         evolved: spell.evolved === true,
       });

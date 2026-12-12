@@ -12,7 +12,8 @@ export const GODHAND_SCYTHE = {
   /** 三把镰刀的夹角（弧度）：-spread / 0 / +spread */
   spread: 0.26,
   /** 命中时按玩家**当前生命**的比例结算（纯粹伤害） */
-  hpRatio: 0.30,
+  /** v1.1.16：0.30 → 0.40，金镰从「警告」变成真正躲不过就掉三成血 */
+  hpRatio: 0.40,
   /** 判定半径（px） */
   hitRadius: 26,
 } as const;

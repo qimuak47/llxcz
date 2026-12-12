@@ -108,7 +108,18 @@ export class SwordSpirit {
 
   private readonly scene: Phaser.Scene;
   private readonly img: Phaser.GameObjects.Image;
-  private readonly damage: number;
+  /**
+   * 单发伤害的**取值函数**，每次开火现取，剑灵自己不存快照。
+   *
+   * 旧实现把 `damage` 存在实例上、只在「新建剑灵」时写入。而剑灵寿命 30 秒、
+   * 召唤间隔 12 秒 —— 每次施法都给它续命，它**永不自然死亡**，于是升几级之后
+   * 场上同时存在好几批用不同历史面板算出来的剑灵：同一只神使会被三种数字的
+   * 飞剑打到（玩家看到的是「面板 1132，却有 16 / 105 / 555 三种伤害」）。
+   *
+   * 现在伤害归属 `SwordSpiritGroup`（宿主），每次 summon 更新一次，
+   * 所有剑灵永远读同一个值，不可能再分叉。
+   */
+  private readonly damageOf: () => number;
   private readonly element: Element;
   /**
    * 法术身份（剑灵随行的 id / 显示名）。
@@ -131,11 +142,11 @@ export class SwordSpirit {
 
   constructor(
     scene: Phaser.Scene, px: number, py: number,
-    damage: number, element: Element, duration: number, slot: number, total: number,
+    damageOf: () => number, element: Element, duration: number, slot: number, total: number,
     sourceId = '', sourceName = '',
   ) {
     this.scene = scene;
-    this.damage = damage;
+    this.damageOf = damageOf;
     this.element = element;
     this.sourceId = sourceId;
     this.sourceName = sourceName;
@@ -219,7 +230,7 @@ export class SwordSpirit {
       x: this.x, y: this.y,
       vx: Math.cos(a) * SWORD_SPIRIT.boltSpeed,
       vy: Math.sin(a) * SWORD_SPIRIT.boltSpeed,
-      damage: this.damage,
+      damage: this.damageOf(),
       element: this.element,
       hitRadius: SWORD_SPIRIT.boltHitRadius,
       // 剑灵不经 planSpell，身份由召唤方随对象下发后在这里补回；
@@ -267,22 +278,45 @@ export class SwordSpiritGroup {
   /** 进化状态：由 summon 的 maxCount / evolved 参数下发，竞技场不传 → 保持未进化 */
   private evolved = false;
   private maxCount: number = SWORD_SPIRIT.maxCount;
+  /**
+   * 剑灵单发伤害 = `baseDamageOf() × critMul`，每次开火**现算**。
+   *
+   * 两段分开是有意的：
+   * - `baseDamageOf` 由场景注入，内部是 `getSpellDamage(剑灵法术, stats)`，
+   *   所以吃升级卡、换法宝、涨境界都**立刻**生效，不用等下一次召唤；
+   * - `critMul` 只在施法时掷一次（每 12 秒），保住「一次施法的暴击整批共享」
+   *   这条既有口径，也避免每发飞剑独立掷暴击把输出方差拉爆。
+   *
+   * 旧实现把最终伤害存在每个剑灵实例上、只在「新建」时写入；而寿命 30 秒 >
+   * 召唤间隔 12 秒，剑灵永不自然死亡，升几级后场上就同时存在好几批不同面板的
+   * 剑灵 —— 同一只神使会被三种数字的飞剑打（16 / 105 / 555 那个 bug）。
+   */
+  private readonly baseDamageOf: () => number;
+  private critMul = 1;
   /** 本轮施法希望维持的数量（献祭只减实际数量，不改它） */
   private desired = 0;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, baseDamageOf: () => number) {
     this.scene = scene;
+    this.baseDamageOf = baseDamageOf;
+  }
+
+  /** 开火时取当前单发伤害（唯一入口，剑灵与宿主共用） */
+  private currentBoltDamage(): number {
+    return Math.max(0, this.baseDamageOf() * this.critMul);
   }
 
   /** 按召唤效果维持指定数量（幂等：重复召唤只刷新寿命与数量） */
   summon(
     px: number, py: number,
-    count: number, damage: number, element: Element, duration: number,
+    count: number, element: Element, duration: number,
     maxCount: number = SWORD_SPIRIT.maxCount, evolved = false,
     sourceId = '', sourceName = '',
+    critMul = 1,
   ): void {
     this.evolved = evolved;
     this.maxCount = Math.max(1, maxCount);
+    this.critMul = critMul > 0 ? critMul : 1;
     const want = Math.max(1, Math.min(this.maxCount, count));
     this.desired = want;
     // 被献祭的剑灵不单独补回：下一次施法（12 秒间隔）自然补满。
@@ -294,7 +328,7 @@ export class SwordSpiritGroup {
     }
     while (this.list.length < want) {
       this.list.push(new SwordSpirit(
-        this.scene, px, py, damage, element, duration, this.list.length, want,
+        this.scene, px, py, () => this.currentBoltDamage(), element, duration, this.list.length, want,
         sourceId, sourceName,
       ));
     }
@@ -321,11 +355,22 @@ export class SwordSpiritGroup {
     hpRatio: number, maxHp: number, heal: (amount: number) => number,
   ): number {
     if (!this.evolved) return 0;
-    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio || this.list.length === 0) return 0;
+    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio) return 0;
+    return this.sacrificeOne(maxHp, heal);
+  }
 
+  /**
+   * 献祭一只剑灵换一次治疗，返回**实际**回复量（0 = 没献祭）。
+   *
+   * 从 `tickEvolution` 里抽出来，是因为「濒死插队」需要绕开血量阈值直接烧：
+   * 一发高伤把老雷从 500 打到 −100 时，帧末的血量检查根本轮不到（人已经判死），
+   * 只能在伤害落地**之前**先把血补进来。阈值判定留在 `tickEvolution`，
+   * 烧一只的代价（少一个输出点、下次施法才补）两边共用同一段代码。
+   */
+  sacrificeOne(maxHp: number, heal: (amount: number) => number): number {
+    if (!this.evolved || this.list.length === 0) return 0;
     const healed = heal(maxHp * EVOLVED.spiritSacrificeHeal);
     if (healed <= 0) return 0;
-
     this.list.pop()!.destroy();
     this.list.forEach((s, i) => s.setSlot(i, this.desired));
     return healed;
@@ -345,5 +390,7 @@ export class SwordSpiritGroup {
     for (const s of this.list) s.destroy();
     this.list.length = 0;
     this.desired = 0;
+    // 场上没有剑灵时把暴击倍率复位，下次 summon 会重新掷
+    this.critMul = 1;
   }
 }

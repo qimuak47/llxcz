@@ -16,6 +16,7 @@
  */
 import { Element } from './ElementSystem';
 import { PLAYER_BODY_RADIUS } from './SpellConstants';
+import { levelScaledRatio } from './LevelScaling';
 
 /** 神使攻击模式 */
 export type EnvoyAttackType = 'sword' | 'talisman' | 'shotgun' | 'flame' | 'pillar';
@@ -40,11 +41,13 @@ export interface EnvoyConfig {
  */
 export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
   metal: {
-    element: 'metal', name: '庚金杀神', hp: 600, damage: 25, speed: 70, radius: 30,
+    // 攻击 25 → 30（2026-12-11）
+    element: 'metal', name: '庚金杀神', hp: 600, damage: 30, speed: 70, radius: 30,
     attackType: 'sword', attackInterval: 2.0,
   },
   wood: {
-    element: 'wood', name: '青木瘟神', hp: 600, damage: 22, speed: 60, radius: 30,
+    // 攻击 22 → 27、间隔 0.45 → 0.4（2026-12-11）：连环符箓压得更紧，单发也更疼
+    element: 'wood', name: '青木瘟神', hp: 600, damage: 27, speed: 60, radius: 30,
     // 伤害演进：50 → 40（配合间隔 0.256→0.33，单发威胁降下来、压力改为「连绵不断」）
     // → 30（2026-11-30，三个早期神使统一 −10）
     // → 22（2026-12-01，再 −8）
@@ -52,7 +55,7 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     // 木行神使变成「打不动又打不退」的消耗战；放宽到 0.45 让它落下可读的输出窗口。
     // 生命 900 → 600（2026-12-01，−300）：回春按最大生命百分比走，
     // 900 血 = 27/秒、600 血 = 18/秒 —— 减血顺带把续航一起削了，不再打不动。
-    attackType: 'talisman', attackInterval: 0.45,
+    attackType: 'talisman', attackInterval: 0.4,
   },
   water: {
     // 生命 1300 → 1000、防御 25 → 17（2026-12-01）：霰弹压低单发之后它仍然是「最磨人」的一位，
@@ -81,28 +84,27 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
 export const ENVOY_ABSORB_HEAL_RATIO = 0.1;
 
 /**
- * 火行攻击附加「当前生命」的额外伤害：`基础 + 玩家等级 × 每级`。
+ * 火行攻击附加「当前生命」的额外伤害系数，与**撕裂**共用同一条等级曲线
+ * （见 `LevelScaling.levelScaledRatio`）：`0.025 + max(1, 等级−10) × 0.0035`。
  *
- * 原来是一个固定 0.1：前期过疼、后期又几乎不变（神使血量涨、玩家血量也涨，
- * 比例不变就等于「伤害随血量膨胀」）。改成随等级线性成长后，1 级 2.75%、
- * 20 级 7.5%、40 级 12.5% —— 惩罚跟着玩家进度走，而不是跟着血量滚雪球。
+ * 前 10 级 2.85%，20 级 6%，40 级 13%，60 级 20% —— 惩罚跟着玩家进度走，
+ * 而不是跟着「神使血量 × 固定比例」滚雪球。
  */
-export const ENVOY_FIRE_BONUS_BASE = 0.025;
-export const ENVOY_FIRE_BONUS_PER_LEVEL = 0.0025;
+export { LEVEL_RATIO_BASE as ENVOY_FIRE_BONUS_BASE, LEVEL_RATIO_PER_LEVEL as ENVOY_FIRE_BONUS_PER_LEVEL } from './LevelScaling';
 
-/** 火行攻击附加「当前生命」的比例（按玩家等级取；等级先夹到 ≥1 的整数） */
+/** 火行攻击附加「当前生命」的比例（按玩家等级取） */
 export function envoyFireBonusRatio(playerLevel: number): number {
-  const lv = Number.isFinite(playerLevel) ? Math.max(1, Math.floor(playerLevel)) : 1;
-  return ENVOY_FIRE_BONUS_BASE + lv * ENVOY_FIRE_BONUS_PER_LEVEL;
+  return levelScaledRatio(playerLevel);
 }
 
 /** 五行神使初始防御（金10 / 木15 / 水17 / 火15 / 土30） */
 export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
   metal: 10,
   wood: 15,
-  water: 17,
+  // 水 17 → 27、土 30 → 40（2026-12-11）：这两位原本靠「磨」吃饭，防御抬起来更耐打
+  water: 27,
   fire: 15,
-  earth: 30,
+  earth: 40,
 };
 
 /**
@@ -223,8 +225,10 @@ export const ENVOY_METAL_SPEAR = {
    * 主飞剑 840，双枪原本更慢；实战里「并排 + 半程补枪」的压力被速度拖平，
    * 玩家横移一步就能整对躲掉。加快后它才真的逼出「站定不动」这个反直觉答案。
    * 第二次提速是实测「还是太慢」后的追加调整，几何与伤害系数均不变。
+   * 第三次 1152 → **1302**（2026-12-12，+150 / 约 +13%）：用户实测仍能整对横移躲掉，
+   * 射速再压一档，几何（内缘缝）与伤害系数不动。
    */
-  speed: 1152,
+  speed: 1302,
   /** 判定半径：细枪身，判定跟着细（内缘间隙按它反算） */
   hitRadius: 6,
   /** 内缘余量（px）：两枪内缘间距 = 玩家直径 + 2×该值 */
@@ -267,8 +271,8 @@ export const ENVOY_WATER_RUST_CHANCE = 0.4;
  * 直接给 BOSS 发无敌。与「五行护身（乘算叠加）」同一口径。
  */
 export const DEATH_STRIFE = {
-  /** 叠一层的间隔（秒） */
-  interval: 7,
+  /** 叠一层的间隔（秒）；v1.2.1：7 → 9，满层由 70 秒拖到 90 秒 */
+  interval: 9,
   /** 每层伤害增幅（0.1 = +10%） */
   perStack: 0.1,
   /** 每层五行减伤增幅（0.1 = 剩余伤害再打 9 折，逐层连乘） */

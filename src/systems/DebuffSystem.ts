@@ -3,25 +3,31 @@
  * 遵循开闭原则：通过组合方式扩展实体 debuff
  *
  * 支持的 debuff：
- * - 撕裂：每移动20距离受到「玩家每秒生命恢复 × 6%」无视防御的伤害，
+ * - 撕裂：每移动20距离受到「玩家每秒生命恢复 × 等级系数」无视防御的伤害，
  *   最多叠 10 层（每层独立计时与位移累计）
  * - 眩晕：无法进行任何行动（攻击/法术/移动）
  */
 
 import type { DamageOrigin } from './DeathRecord';
+import { levelScaledRatio } from './LevelScaling';
 
 /** Debuff 类型 */
 export type DebuffType = 'tear' | 'stun' | 'weaken' | 'grievous';
 
 /**
- * 撕裂伤害系数：每移动 20 距离，按玩家**当前每秒生命恢复**的 6% 结算（单层）。
+ * 撕裂每层的伤害系数：每移动 20 距离，按玩家**当前每秒生命恢复 × 该系数**结算。
  *
- * 为什么改成跟随回复而不是固定值：
- * 固定 15 点在开局是致命的（玩家每秒回复只有个位数），到后期又毫无存在感
- * （回血几千、血量上万）。挂到「每秒回复」上，它自动跟着玩家的续航成长，
+ * 挂在「每秒回复」上而不是固定值：固定 15 点在开局是致命的（玩家每秒回复只有个位数），
+ * 到后期又毫无存在感（回血几千、血量上万）。挂到回复上，它自动跟着续航成长，
  * 始终是「逼你停步」而不是「一刀砍死」或「挠痒」。
+ *
+ * 系数本身再随玩家等级成长，与火行神使的「附加当前生命」共用同一条曲线
+ * （`LevelScaling.levelScaledRatio`）：前 10 级 2.85%，20 级 6%，40 级 13%。
+ * 两处同源是刻意的 —— 它们都是「惩罚随玩家变强而加重」。
  */
-const TEAR_REGEN_RATIO = 0.045;
+export function tearRegenRatio(playerLevel: number): number {
+  return levelScaledRatio(playerLevel);
+}
 
 /**
  * 撕裂（作用于玩家）：可叠加的距离触发伤害。
@@ -34,8 +40,6 @@ const TEAR_REGEN_RATIO = 0.045;
  */
 export const TEAR_DEBUFF = {
   maxStacks: 10,
-  /** 每 20 距离的伤害 = 玩家每秒生命恢复 × 该系数（单层） */
-  regenRatio: TEAR_REGEN_RATIO,
 } as const;
 
 /**

@@ -64,6 +64,13 @@ export interface TreasureEffect {
   /** 稀有特效冷却（秒） */
   specialCooldown?: number;
   /**
+   * 碎裂时净化**全部** debuff（奶酪盾）。
+   * 与 `shatterOnHitBelowHpRatio` 搭配使用：门槛到了、挨打、碎了、清状态。
+   */
+  shatterCleanse?: boolean;
+  /** 碎裂时恢复的生命值（绝对值，走 `Player.heal`） */
+  shatterHeal?: number;
+  /**
    * 只能合成获得，不进任何掉落池。
    * 用于「由 3 件 X 合成」的进阶件：它在图鉴里要有条目，但不该把天品掉落池稀释掉。
    */
@@ -78,6 +85,12 @@ export interface TreasureEffect {
    * 「实际受伤」以 `player-hit` 且伤害 ≥ 1 为准，护盾全吸收不算。
    */
   shatterOnHitChance?: number;
+  /**
+   * 凡品专属：受击碎裂的**生命门槛**（0.5 = 半血以下才掷）。
+   * 只对 `shatterOnHitChance` 生效；不填 = 满血也会掷。
+   * 吃油壶用它把「漏油」做成残血时的额外风险，而不是全程 1.2% 的慢性磨损。
+   */
+  shatterOnHitBelowHpRatio?: number;
   /** 凡品专属：装备后提供的临时护盾值（可被消耗、按 `VOID_SHIELD_REFRESH` 回满） */
   voidShield?: number;
 }
@@ -118,19 +131,44 @@ export const TREASURE_POOL: Treasure[] = [
   // 凡品不可合成、会碎裂、熔铸只值 2 业值：它们只在「还没有 build」的阶段有用，
   // 用来把开局的空白期填上，而不是又一条能滚雪球的成长线。
   {
-    id: 'm1', name: '诛邪·烬世', grade: 'mortal', element: 'none',
+    id: 'm1', name: '猪鲜剑', grade: 'mortal', element: 'none',
     desc: '基础伤害 +10；每次击杀有 0.6% 几率碎裂',
     effect: { damageAdd: 10, shatterOnKillChance: 0.006 },
   },
   {
-    id: 'm2', name: '守拙·归墟', grade: 'mortal', element: 'none',
+    id: 'm2', name: '富硒琴', grade: 'mortal', element: 'none',
     desc: '生命上限 +150；每次受伤有 0.8% 几率碎裂',
     effect: { maxHpAdd: 150, shatterOnHitChance: 0.008 },
   },
   {
-    id: 'm3', name: '渡厄·忘川', grade: 'mortal', element: 'none',
+    id: 'm3', name: '好甜塔', grade: 'mortal', element: 'none',
     desc: `获得 ${VOID_SHIELD_VALUE} 点临时护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
     effect: { voidShield: VOID_SHIELD_VALUE },
+  },
+  {
+    // 吃油壶：持续回血，但**只在半血以下**才可能漏底 —— 玩家残血苟活时要多担一层风险
+    id: 'm4', name: '吃油壶', grade: 'mortal', element: 'none',
+    desc: '每秒生命恢复 +7；生命低于 50% 时，每次受伤有 1.2% 几率碎裂',
+    effect: { hpRegenAdd: 7, shatterOnHitChance: 0.012, shatterOnHitBelowHpRatio: 0.5 },
+  },
+  {
+    // 馄饨钟：纯防御件，碎裂是它唯一的代价（0.9% 略高于富硒琴的 0.8%，因为防御比血上限更泛用）
+    id: 'm5', name: '馄饨钟', grade: 'mortal', element: 'none',
+    desc: '防御 +9；每次受伤有 0.9% 几率碎裂',
+    effect: { defenseAdd: 9, shatterOnHitChance: 0.009 },
+  },
+
+  {
+    // 奶酪盾：残血救命件。必碎（chance = 1）是有意的 —— 它不是「有几率掉」的磨损，
+    // 而是「用掉一次就没了」的保险，所以门槛（40%）比几率更重要。
+    id: 'm6', name: '奶酪盾', grade: 'mortal', element: 'none',
+    desc: '生命低于 40% 时受到攻击则碎裂：净化全部减益并恢复 300 生命',
+    effect: {
+      shatterOnHitChance: 1,
+      shatterOnHitBelowHpRatio: 0.4,
+      shatterCleanse: true,
+      shatterHeal: 300,
+    },
   },
 
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
@@ -141,8 +179,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'h2', name: '寒冰玉', grade: 'human', element: 'water',
-    desc: '水行法术范围 +25%，生命上限 +75',
-    effect: { elementBonus: { water: { rangeMul: 1.25 } }, maxHpAdd: 75 },
+    desc: '水行法术范围 +25%',
+    effect: { elementBonus: { water: { rangeMul: 1.25 } } },
   },
   {
     id: 'h3', name: '烈火珠', grade: 'human', element: 'fire',
@@ -200,8 +238,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e4', name: '天罡金剑', grade: 'earth', element: 'metal',
-    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +18%',
-    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.18 },
+    desc: '金行法术伤害 +30%，频率 +12%，普攻雷弹伤害 +25%',
+    effect: { elementBonus: { metal: { damageMul: 1.3, speedMul: 1.12 } }, basicAttackDamageMul: 1.25 },
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
@@ -249,8 +287,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't4', name: '诛仙金锋', grade: 'heaven', element: 'metal',
-    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +45%',
-    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.45 },
+    desc: '金行法术伤害 +70%，频率 +30%，普攻雷弹伤害 +60%',
+    effect: { elementBonus: { metal: { damageMul: 1.7, speedMul: 1.3 } }, basicAttackDamageMul: 1.6 },
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
@@ -270,8 +308,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成25倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+40，状态抗性+18%，暴击率+20%',
-    effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40, statusResistance: 0.18, critChance: 0.20 },
+    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成25倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+30，状态抗性+18%，暴击率+20%，普攻雷弹伤害+35%',
+    effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 30, statusResistance: 0.18, critChance: 0.20, basicAttackDamageMul: 1.35 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
@@ -307,8 +345,10 @@ export function rollTreasure(grade: TreasureGrade, element?: Element | 'none'): 
 /**
  * 天意馈赠：开局三选一的**凡品**法宝候选。
  *
- * 凡品目前正好 3 件，所以「三选一」= 三件全都摆出来、必选其一：
+ * 凡品目前 6 件，所以「三选一」是**从 6 件里随机摆 3 张**（不重复）：
  * 这是开局唯一的初始法宝，作用是把「还没有任何 build」的前两分钟垫起来。
+ * 5 选 3 而不是全摆，是为了让开局有一点构筑差异 —— 吃油壶 / 馄饨钟
+ * 一个偏续航、一个偏防御，抽到哪个决定了前两分钟的容错来自哪里。
  *
  * 不重复、不含 `synthesizeOnly`（合成专用件本来就不该被白送）。
  * 抽不满时回退到整池随机（正常不会触发）。
@@ -520,7 +560,13 @@ export interface TreasurePassiveBonus {
   basicAttackDamageMul: number;
   /** 暴击率（加法叠加，0.10 + 0.25 = 0.35） */
   critChance: number;
-  /** 状态抗性（加法叠加，0.15 + 0.33 = 0.48） */
+  /**
+   * 状态抗性（**乘法叠加**：`1 - (1-a)(1-b)`）。
+   *
+   * 15% + 33% 得到 43.05%，不是 48% —— 抗性是「时长打折」，两件一起穿的效果
+   * 本来就该是连乘而不是相加；加法会让三件不同的抗性件轻松堆到 60% 以上，
+   * 变成「控制几乎无效」，与单件 15%~33% 的设计意图不符。
+   */
   statusResistance: number;
   /** 五行减伤（加法汇总；落到玩家身上按乘算叠加，见 Player.elementReductionTotal） */
   elementReduction: number;
@@ -537,6 +583,8 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
     statusResistance: 0, critChance: 0, lifestealRatio: 0, elementReduction: 0,
   };
+  /** 状态抗性的剩余比例（连乘）；循环结束换算成 `1 - 剩余` */
+  let resistRemain = 1;
   for (const t of equipped) {
     if (!t) continue;
     const e = t.effect;
@@ -548,9 +596,11 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.spiritAdd) total.spirit += e.spiritAdd;
     if (e.basicAttackDamageMul) total.basicAttackDamageMul *= e.basicAttackDamageMul;
     if (e.critChance) total.critChance += e.critChance;
-    if (e.statusResistance) total.statusResistance += e.statusResistance;
+    // 乘法叠加：先累乘「未被削减的剩余时长比例」，循环外再换算回抗性
+    if (e.statusResistance) resistRemain *= 1 - e.statusResistance;
     if (e.elementReduction) total.elementReduction += e.elementReduction;
     if (e.lifestealRatio) total.lifestealRatio += e.lifestealRatio;
   }
+  total.statusResistance = 1 - resistRemain;
   return total;
 }
