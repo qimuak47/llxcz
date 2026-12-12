@@ -84,6 +84,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private stormTimer = 0;
   /** 受伤无敌时间 */
   private invuln = 0;
+  /**
+   * 濒死插队（剑灵随行进化：献祭一只剑灵回血）。
+   *
+   * 由场景注册，入参是「这一发还差多少血才打不死人」，返回实际补进来的血量。
+   * 调用点在扣血**之前** —— 这是整件事的关键：等到帧末再查「血量低于 10%」时，
+   * 玩家已经 hp<=0 被判死，献祭只能算「死后回血」，救不了人。
+   */
+  public onLethalRescue?: (need: number) => number;
   /** 磁场护盾冷却 */
   private shieldCooldown = 0;
   /** 是否处于护盾状态 */
@@ -1255,6 +1263,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         this.respondToHit(0, origin);
         return true;
       }
+    }
+
+    // 濒死插队（剑灵随行）：这一发能把人打死时，先把献祭回血打进来再结算伤害。
+    // 只补「差的那一点」：缺 100 血就只烧到够活下来为止，不会为了挡 100 点伤害
+    // 把整排剑灵烧光。禁疗 / 已无剑灵时回调返回 0，照常被打死。
+    if (this.onLethalRescue && this.hp - amount <= 0) {
+      this.onLethalRescue(Math.max(0, amount - Math.max(0, this.hp)));
     }
 
     this.hp -= amount;

@@ -179,8 +179,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'h2', name: '寒冰玉', grade: 'human', element: 'water',
-    desc: '水行法术范围 +25%，生命上限 +75',
-    effect: { elementBonus: { water: { rangeMul: 1.25 } }, maxHpAdd: 75 },
+    desc: '水行法术范围 +25%',
+    effect: { elementBonus: { water: { rangeMul: 1.25 } } },
   },
   {
     id: 'h3', name: '烈火珠', grade: 'human', element: 'fire',
@@ -308,8 +308,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成25倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+40，状态抗性+18%，暴击率+20%',
-    effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 40, statusResistance: 0.18, critChance: 0.20 },
+    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成25倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+30，状态抗性+18%，暴击率+20%，普攻雷弹伤害+35%',
+    effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 30, statusResistance: 0.18, critChance: 0.20, basicAttackDamageMul: 1.35 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',

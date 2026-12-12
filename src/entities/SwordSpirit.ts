@@ -355,11 +355,22 @@ export class SwordSpiritGroup {
     hpRatio: number, maxHp: number, heal: (amount: number) => number,
   ): number {
     if (!this.evolved) return 0;
-    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio || this.list.length === 0) return 0;
+    if (hpRatio >= EVOLVED.spiritSacrificeHpRatio) return 0;
+    return this.sacrificeOne(maxHp, heal);
+  }
 
+  /**
+   * 献祭一只剑灵换一次治疗，返回**实际**回复量（0 = 没献祭）。
+   *
+   * 从 `tickEvolution` 里抽出来，是因为「濒死插队」需要绕开血量阈值直接烧：
+   * 一发高伤把老雷从 500 打到 −100 时，帧末的血量检查根本轮不到（人已经判死），
+   * 只能在伤害落地**之前**先把血补进来。阈值判定留在 `tickEvolution`，
+   * 烧一只的代价（少一个输出点、下次施法才补）两边共用同一段代码。
+   */
+  sacrificeOne(maxHp: number, heal: (amount: number) => number): number {
+    if (!this.evolved || this.list.length === 0) return 0;
     const healed = heal(maxHp * EVOLVED.spiritSacrificeHeal);
     if (healed <= 0) return 0;
-
     this.list.pop()!.destroy();
     this.list.forEach((s, i) => s.setSlot(i, this.desired));
     return healed;

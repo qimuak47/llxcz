@@ -322,8 +322,10 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'vine', element: 'wood', name: '荆棘缠藤',
       trigger: 'auto', interval: 4.5, type: 'root',
-      damageMul: 1.2, range: 185, value: 2.0,
-      desc: '荆棘破土，范围内敌人定身2秒并造成低伤害',
+      // 定身 1.6 秒 + 范围 260（185 → +75）：起手更远、控更短，
+      // 定位从「硬控惩罚」调成「贴脸前的一脚刹车」，damageMul 同步降到 0.9。
+      damageMul: 0.9, range: 260, value: 1.6,
+      desc: '荆棘破土，范围内敌人定身1.6秒并造成低伤害',
     } },
   },
   // 土行：阻挡墙

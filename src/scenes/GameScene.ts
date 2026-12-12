@@ -768,6 +768,8 @@ export class GameScene extends Phaser.Scene {
     this.evolvedDrainZones.length = 0;
     // 剑灵伤害基数由场景实时提供（吃升级卡 / 换法宝立刻生效）
     this.swordSpirits = new SwordSpiritGroup(this, () => this.spiritBoltBaseDamage());
+    // 濒死插队：这一发能把人打死时，先献祭剑灵把血补够再吃伤害（见 Player.onLethalRescue）
+    this.player.onLethalRescue = (need) => this.sacrificeSpirits(need);
 
     // 输入
     this.joystick = new VirtualJoystick(this);
@@ -5205,6 +5207,45 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
+   * 献祭治疗：返回**实际**补进来的血量。
+   *
+   * 用 `heal()` 的差值而不是直接加血量：禁疗在手、已经满血时返回 0，
+   * 这样上层就能据此决定「不烧剑灵」—— 烧一只却一点血没回，玩家只会读成白丢。
+   */
+  private healBySpirit(amount: number): number {
+    const before = this.player.hp;
+    this.player.heal(amount);
+    return this.player.hp - before;
+  }
+
+  /** 献祭飘字（两条触发路径共用） */
+  private floatSpiritSacrifice(healed: number): void {
+    this.emitFloatText(
+      this.player.x, this.player.y - 68, `剑灵献祭 +${Math.round(healed)}`,
+      ELEMENT_COLORS.wood, { size: 13, life: 0.8, vy: -42 },
+    );
+  }
+
+  /**
+   * 濒死插队：为了活过这一发，烧剑灵补够 `need` 点血，返回实际补到的量。
+   *
+   * 一次受击可能烧不止一只（伤害远高于 20% 最大生命时），一旦够活就停 ——
+   * 「够活就停」是这里唯一的刹车，否则一次扣血会把整排剑灵烧空。
+   */
+  private sacrificeSpirits(need: number): number {
+    let saved = 0;
+    while (saved < need) {
+      const healed = this.swordSpirits.sacrificeOne(
+        this.player.stats.maxHp, (amount) => this.healBySpirit(amount),
+      );
+      if (healed <= 0) break;
+      saved += healed;
+      this.floatSpiritSacrifice(healed);
+    }
+    return saved;
+  }
+
+  /**
    * 玩家本体、剑灵随行、火行符箓。
    * 剑灵放在玩家更新之后，是为了让它跟的是**这一帧**的位置而不是上一帧的。
    */
@@ -5219,18 +5260,9 @@ export class GameScene extends Phaser.Scene {
     const spiritHealed = this.swordSpirits.tickEvolution(
       this.player.hp / Math.max(1, this.player.stats.maxHp),
       this.player.stats.maxHp,
-      (amount) => {
-        const before = this.player.hp;
-        this.player.heal(amount);
-        return this.player.hp - before;
-      },
+      (amount) => this.healBySpirit(amount),
     );
-    if (spiritHealed > 0) {
-      this.emitFloatText(
-        this.player.x, this.player.y - 68, `剑灵献祭 +${Math.round(spiritHealed)}`,
-        ELEMENT_COLORS.wood, { size: 13, life: 0.8, vy: -42 },
-      );
-    }
+    if (spiritHealed > 0) this.floatSpiritSacrifice(spiritHealed);
 
     // 氪命爆种的战斗持续时间由 UIScene 按界面 dt 推进（暂停 / 弹窗期间也不脱钩）。
 
