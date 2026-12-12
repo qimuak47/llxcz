@@ -82,16 +82,20 @@ if (js.includes('new XMLHttpRequest')) {
 //    TypeError: can't define property "getUserMedia": Navigator is not extensible，
 //    整个 bundle 在模块初始化阶段就中断 —— 表现就是首屏一直停在「正在准备战场…」。
 //    改成只读探测（本项目不用摄像头 / 麦克风 / 振动），产物里不再对这些属性赋值。
+// 用正则而不是整段字面量匹配：压缩产物的局部变量名（`s` / `i` / `d`）每轮构建都可能变，
+// 写死字符串的版本已经因为改了一处源码就让打包脚本自己报错退出了。
+const camRe = /navigator\.getUserMedia=[^,]+,window\.URL=[^,]+,([A-Za-z_$][\w$]*)\.getUserMedia=\1\.getUserMedia&&!!navigator\.getUserMedia&&!!window\.URL,/;
 const camPatch = js.replace(
-  'navigator.getUserMedia=navigator.getUserMedia||navigator.webkitGetUserMedia||navigator.mozGetUserMedia||navigator.msGetUserMedia||navigator.oGetUserMedia,window.URL=window.URL||window.webkitURL||window.mozURL||window.msURL,s.getUserMedia=s.getUserMedia&&!!navigator.getUserMedia&&!!window.URL,',
-  's.getUserMedia=s.getUserMedia&&!!(navigator.getUserMedia||navigator.webkitGetUserMedia)&&!!(window.URL||window.webkitURL),',
+  camRe,
+  '$1.getUserMedia=$1.getUserMedia&&!!(navigator.getUserMedia||navigator.webkitGetUserMedia)&&!!(window.URL||window.webkitURL),',
 );
 if (camPatch === js) throw new Error('未能定位 Phaser 的 navigator.getUserMedia 赋值（上游变了？）');
 js = camPatch;
 
+const vibRe = /navigator\.vibrate=[^,]+,navigator\.vibrate&&\(([A-Za-z_$][\w$]*)\.vibration=!0\),/;
 const vibPatch = js.replace(
-  'navigator.vibrate=navigator.vibrate||navigator.webkitVibrate||navigator.mozVibrate||navigator.msVibrate,navigator.vibrate&&(s.vibration=!0),',
-  's.vibration=!!(navigator.vibrate||navigator.webkitVibrate),',
+  vibRe,
+  '$1.vibration=!!(navigator.vibrate||navigator.webkitVibrate),',
 );
 if (vibPatch === js) throw new Error('未能定位 Phaser 的 navigator.vibrate 赋值（上游变了？）');
 js = vibPatch;
