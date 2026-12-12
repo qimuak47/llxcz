@@ -277,8 +277,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't2', name: '混沌玄冰', grade: 'heaven', element: 'water',
-    desc: '水行法术伤害 +65%，范围 +15%，频率 +22%，状态抗性 +33%',
-    effect: { elementBonus: { water: { damageMul: 1.65, rangeMul: 1.15, speedMul: 1.22 } }, statusResistance: 0.33 },
+    desc: '水行法术伤害 +65%，范围 +15%，频率 +22%，状态抗性 +40%',
+    effect: { elementBonus: { water: { damageMul: 1.65, rangeMul: 1.15, speedMul: 1.22 } }, statusResistance: 0.40 },
   },
   {
     id: 't3', name: '焚天火莲', grade: 'heaven', element: 'fire',
@@ -297,8 +297,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
-    desc: '所有法术伤害 +35%，范围 +15%，频率 +22%',
-    effect: { spellDamageMul: 1.35, spellRangeMul: 1.15, spellSpeedMul: 1.22 },
+    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%',
+    effect: { spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22 },
   },
   // 天品稀有特效
   {

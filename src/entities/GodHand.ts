@@ -12,6 +12,7 @@ import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
+import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
 
 /** 神之手基础参数（图鉴与局内共用） */
 export const GOD_HAND_STATS = {
@@ -225,6 +226,22 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.rocksGfx.setDepth(WORLD_DEPTH.PLAYER);
     this.hpBar = scene.add.graphics();
     this.hpBar.setDepth(WORLD_DEPTH.WORLD_TOP_2);
+
+    envoyTrace('godhand-spawn', {
+      hp: Math.round(this.hp), maxHp: Math.round(this.maxHp),
+      x: Math.round(x), y: Math.round(y),
+    });
+  }
+
+  /** 诊断：被外部停用（会不会像神使那样「幽灵消失」）—— 连 hp 一起记才分得清死活 */
+  setActive(value: boolean): this {
+    if (!value) {
+      envoyTrace('godhand-setActive(false)', {
+        hp: Math.round(this.hp), maxHp: Math.round(this.maxHp),
+        isDead: this.isDead, active: this.active,
+      });
+    }
+    return super.setActive(value);
   }
 
   /** 存在时间（用于狂暴） */
@@ -325,6 +342,9 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     // 存活到达阈值后狂暴：伤害+50%，攻击间隔-50%
     if (!this.enraged && this.aliveTime >= GOD_HAND_STATS.enrageSeconds) {
       this.enraged = true;
+      envoyTrace('godhand-enrage', {
+        t: Math.round(this.aliveTime * 10) / 10, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp),
+      });
       this.damage = Math.round(this.damage * GOD_HAND_STATS.enrageDamageMul);
     }
 
@@ -566,6 +586,12 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
 
   takeDamage(amount: number, skipFlash = false, opts?: DamageOptions): boolean {
     if (this.isDead) return true;
+    // 诊断日志（默认关闭）：原始伤害必须在减伤链之前取，否则看不出「是不是一发就秒」
+    const trace = envoyTraceOn();
+    const rawAmount = amount;
+    const hpBefore = this.hp;
+    // 本击的五行（`lastAttackElement` 会在结算末尾清成 none，日志要取清之前的值）
+    const hitEl = this.lastAttackElement;
     // 末法魔化减伤；护盾反弹连这一层一起无视。
     // **只有** ignoreAllReduction 能跳过它 —— 千机飞刃进化的 ignoreDefense /
     // ignoreElementReduction 刻意不含这一层：末法魔化是阶段规则，不是防御数值。
@@ -578,6 +604,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     // 不屈·单次上限：不管这一击原始伤害多高，本次结算最多按 300 点计算
     // —— 这条**不**受 ignoreAllReduction 影响：它是防一击秒杀的设计底线，
     // 不是「减伤百分比」，护盾反弹若绕过它就变成了处决。
+    const beforeSingleCap = amount;
     amount = Math.min(amount, GOD_HAND_STATS.maxHpLossPerHit);
     // 不屈·每秒上限：每秒最多失去固定比例的最大生命
     const maxDamagePerSecond = this.maxHp * GOD_HAND_STATS.maxHpLossPerSecond;
@@ -586,6 +613,15 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     }
     if (amount <= 0) {
       this.lastHitDamage = 0;   // 不屈上限吃满，本秒不再掉血
+      // 不屈吃满会**每帧**命中（中毒 DoT 就是这么打的），日志按 500ms 节流，
+      // 否则 300 条的环形缓冲会被同一秒的 DoT 刷满，真正的致死一击反而被挤掉。
+      if (trace && this.traceSlotFree()) {
+        envoyTrace('godhand-hit-blocked', {
+          raw: Math.round(rawAmount), afterCap: Math.round(beforeSingleCap),
+          hp: Math.round(this.hp), usedThisSecond: Math.round(this.damageThisSecond),
+          capPerSecond: Math.round(maxDamagePerSecond),
+        });
+      }
       return false;
     }
     this.damageThisSecond += amount;
@@ -595,6 +631,18 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     }
     // 伤害统计：不屈 / 五行减伤 / 防御都已结算完，记录实际扣血
     damageStats.recordRaw(amount, this.hp, this.damageTargetClass);
+    if (trace && (!skipFlash || this.traceSlotFree())) {
+      const src = damageStats.traceSource;
+      envoyTrace('godhand-hit', {
+        src: `${src.tag}:${src.key}`,
+        raw: Math.round(rawAmount),
+        net: Math.round(amount),
+        cappedBySingle: Math.round(beforeSingleCap) !== Math.round(rawAmount),
+        hpBefore: Math.round(hpBefore),
+        hpAfter: Math.round(this.hp - amount),
+        dot: skipFlash,
+      });
+    }
     this.hp -= amount;
     this.lastHitDamage = amount;
     this.lastAttackElement = 'none';
@@ -602,12 +650,27 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     if (this.hp <= 0) {
       this.hp = 0;
       this.isDead = true;
+      envoyTrace('godhand-kill', {
+        net: Math.round(amount), hpBefore: Math.round(hpBefore), el: hitEl,
+      });
       return true;
     }
     return false;
   }
 
+  /** 诊断节流：同一秒内只在第一次 / 每 500ms 记一条 DoT 类日志 */
+  private lastTraceMs = 0;
+  private traceSlotFree(): boolean {
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (now - this.lastTraceMs < 500) return false;
+    this.lastTraceMs = now;
+    return true;
+  }
+
   destroy(fromScene?: boolean): void {
+    envoyTrace('godhand-destroy', {
+      hp: Math.round(this.hp), maxHp: Math.round(this.maxHp), isDead: this.isDead,
+    });
     this.palm.destroy();
     this.sigil.destroy();
     this.ring.destroy();
