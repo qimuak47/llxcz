@@ -25,6 +25,8 @@ import { CombatResolver, SpiritTarget } from './CombatResolver';
 import { Element } from './ElementSystem';
 import { Treasure, GREEN_TIME_FIXED_SPEED } from './TreasureSystem';
 import { damageStats } from './DamageStats';
+import { playTreasureFx } from '../entities/TreasureFX';
+import { envoyTrace } from '../utils/envoyTrace';
 
 /**
  * 灭世雷劫对 BOSS 的最大生命百分比。
@@ -88,9 +90,7 @@ export class TreasureSpecials {
             h.onEnemyDeath(e);
           }
         }
-        const ring = h.add.circle(x, y, 10, COLORS.DANGER, 0.6).setStrokeStyle(4, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        h.tweens.add({ targets: ring, scale: range / 10, alpha: 0, duration: 500, onComplete: () => ring.destroy() });
+        playTreasureFx(h.scene, 'slay', x, y, range);
         break;
       }
       case 'thunder_tribulation': {
@@ -125,9 +125,7 @@ export class TreasureSpecials {
             if (dead) h.dispatchDeath(e);
           }
         }
-        const ring = h.add.circle(x, y, 10, COLORS.INFO, 0.5).setStrokeStyle(5, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        h.tweens.add({ targets: ring, scale: range / 10, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
+        playTreasureFx(h.scene, 'thunder', x, y, range);
         h.cameras.main.shake(200, 0.01);
         break;
       }      case 'armageddon': {
@@ -212,6 +210,11 @@ export class TreasureSpecials {
             if (gh.hp <= 0) gh.hp = 0;
             // 同神使：直伤按实际血量变化折算（口径 5）
             damageStats.recordDealt(hpBefore - gh.hp, gh.damageTargetClass, 'treasure', t.id, t.name);
+            // 诊断：这条直伤绕过 takeDamage，不补一行日志的话神之手的血条会出现「凭空少一截」
+            envoyTrace('godhand-direct', {
+              src: `treasure:${t.id}`, net: Math.round(hpBefore - gh.hp),
+              hpBefore: Math.round(hpBefore), hpAfter: Math.round(gh.hp),
+            });
             if (gh.hp <= 0) { gh.isDead = true; h.onGodHandDeath(); }
           }
         }
@@ -225,17 +228,13 @@ export class TreasureSpecials {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range) e.applySlow(0.01, 3);
         }
-        const ring = h.add.circle(x, y, 10, COLORS.INFO, 0.5).setStrokeStyle(4, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        h.tweens.add({ targets: ring, scale: 100, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
+        playTreasureFx(h.scene, 'freeze', x, y, range);
         break;
       }
       case 'heal_burst': {
         const player = h.getPlayer();
         player.heal(h.getStats().maxHp * 0.3);
-        const ring = h.add.circle(x, y, 10, COLORS.GREEN, 0.5).setStrokeStyle(4, COLORS.WHITE, 1);
-        ring.setDepth(WORLD_DEPTH.FX);
-        h.tweens.add({ targets: ring, scale: 15, alpha: 0, duration: 500, onComplete: () => ring.destroy() });
+        playTreasureFx(h.scene, 'heal', x, y, 160);
         break;
       }
       case 'lightning_storm': {
@@ -293,9 +292,7 @@ export class TreasureSpecials {
         // + 恢复「100 + 5% 生命上限」+ 3 秒固定移速（值见 GREEN_TIME_FIXED_SPEED）
         const range = 3000;
         const stunDuration = t.effect.specialValue ?? 2;
-        const ring = h.add.circle(x, y, 10, COLORS.GREEN, 0.3).setStrokeStyle(5, COLORS.GREEN, 0.8);
-        ring.setDepth(WORLD_DEPTH.FX);
-        h.tweens.add({ targets: ring, scale: 300, alpha: 0, duration: 600, onComplete: () => ring.destroy() });
+        playTreasureFx(h.scene, 'chrono', x, y, range);
         // 恢复量随生命上限成长：固定值在后期会变得可有可无，5% 才能跟上血量曲线
         // 先记血量再结算，飘字只报**实际**回复量（满血 / 禁疗时不会虚报）
         const player = h.getPlayer();

@@ -1,5 +1,9 @@
 /**
- * 神使诊断日志（临时排查用，默认关闭）。
+ * 战斗诊断日志：神使 + 神之手（临时排查用，默认关闭）。
+ *
+ * 神之手（`godhand-*`）是 2026-12-12 追加的：神使那套「幽灵消失」的排查留下的基建，
+ * 顺手把这条路也照亮 —— 它的血条被 `不屈` 单次 300 / 每秒 10% 上限夹着，
+ * 「掉的比预期快」与「掉的比预期慢」都只能从原始伤害 / 夹取后的值 / 扣血后 hp 三者对照看出来。
  *
  * 背景：试玩页出现「火行 / 土行神使满血瞬间消失」，静态排查排掉了所有能打出这个量级
  * 伤害的路径（召雷符不打神使、斩阎罗当时还没拿到），剩下的嫌疑是「对象被判 inactive」
@@ -55,5 +59,5 @@ export function envoyTrace(tag: string, data: Record<string, unknown>): void {
   entries.push(entry);
   if (entries.length > MAX_ENTRIES) entries.shift();
   // eslint-disable-next-line no-console
-  console.log(`[神使] ${tag}`, data);
+  console.log(`[诊断] ${tag}`, data);
 }
