@@ -9,7 +9,7 @@ import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
 import { COUNTER_PALM } from '../systems/SpellConstants';
-import { SPIRIT_TREASURE_POOL, MELT_VALUES } from '../systems/SpiritTreasureSystem';
+import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf } from '../systems/SpiritTreasureSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
@@ -1741,7 +1741,7 @@ export class UIScene extends Phaser.Scene {
     const stats = (this.scene.get('Game') as any)?.stats;
     if (!stats || !this.isMeltTarget(treasure)) return;
 
-    const gain = MELT_VALUES[treasure.grade] ?? 10;
+    const gain = meltValueOf(treasure);
     const bw = 72;
     const bh = 34;
     // 右边缘收在详情块边框内 10px：出了框就成了"贴在面板上的补丁"
@@ -1801,7 +1801,7 @@ export class UIScene extends Phaser.Scene {
     const arr = sel.type === 'equip' ? stats.equippedTreasures : stats.treasures;
     const t = arr[sel.index];
     if (!t) return 0;
-    const v = MELT_VALUES[t.grade] ?? 10;
+    const v = meltValueOf(t);
     if (sel.type === 'equip') arr[sel.index] = null;
     else arr.splice(sel.index, 1);
     stats.karma = (stats.karma ?? 0) + v;

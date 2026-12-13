@@ -39,8 +39,13 @@ export const GOD_HAND_STATS = {
   regenRatio: 0.02,
 } as const;
 
-/** 最终决战（第三只）神之手的五行减伤（普通 40% → 决战 80%） */
-export const FINAL_GOD_HAND_ELEMENT_REDUCTION = 0.8;
+/**
+ * 最终决战（第三只）神之手的五行减伤（普通 40% → 决战 60%）。
+ *
+ * 2026-12-13：80% → 60%。80% 与「死战每层再打 9 折」叠在一起时，
+ * 前 3 层就把有效承伤压到 ~7%，火/金这类高爆发流派在决战里读不出正反馈。
+ */
+export const FINAL_GOD_HAND_ELEMENT_REDUCTION = 0.6;
 
 /** 手掌绘制半径：手掌本体、五指、光晕全部按它换算 */
 const PALM_RADIUS = 50;
@@ -137,7 +142,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
-  /** 死战 BUFF 倍率（最终决战专用，每 7 秒 +0.1，默认 1） */
+  /** 死战 BUFF 倍率（最终决战专用，每 DEATH_STRIFE.interval=11 秒 +0.1，默认 1） */
   public finalBattleDamageMul = 1;
   /** 计入死战 BUFF 后的实际攻击力 */
   public get attackDamage(): number {

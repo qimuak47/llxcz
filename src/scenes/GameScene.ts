@@ -536,7 +536,7 @@ export class GameScene extends Phaser.Scene {
   private godHandKills = 0;
   /** 最终阶段状态 */
   private finalPhase: 'none' | 'finalBattle' | 'victory' = 'none';
-  /** 死战 BUFF：最终战累计秒数与已叠层数（每 7 秒 +0.1 伤害） */
+  /** 死战 BUFF：最终战累计秒数与已叠层数（每 DEATH_STRIFE.interval=11 秒 +0.1 伤害） */
   private deathStrifeTime = 0;
   private deathStrifeStacks = 0;
 
@@ -3557,7 +3557,7 @@ export class GameScene extends Phaser.Scene {
       envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
       envoy.defense.defense += defenseBonusAt(this.elapsed);
       envoy.magicDesolation = this.magicDesolation;
-      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 7 秒节拍再补，
+      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 11 秒节拍再补，
       // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
       // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
       envoy.finalBattleDamageMul = this.deathStrifeMul();
@@ -3584,7 +3584,7 @@ export class GameScene extends Phaser.Scene {
     this.godHand.magicDesolation = this.magicDesolation;
     this.godHand.damage = Math.round(this.godHand.damage * timeScale);
     this.godHand.finalBattleDamageMul = this.deathStrifeMul();
-    // 决战神之手基础减伤 80%，再叠当前死战层数（生成时可能已经有 1 层）
+    // 决战神之手基础减伤 60%，再叠当前死战层数（生成时可能已经有 1 层）
     this.godHand.elementReduction = this.deathStrifeElementReduction(FINAL_GOD_HAND_ELEMENT_REDUCTION);
   }
 
@@ -4456,7 +4456,7 @@ export class GameScene extends Phaser.Scene {
    *   `taken = (1 - base) × 0.9^层数`
    * 减伤率因此只会无限逼近 100%，永远不会等于 100% —— 这正是要连乘而不是
    * `1 - 层数 × 0.1` 的原因：后者第 10 层直接封满，等于给 BOSS 发无敌。
-   *   神之手（基础 0.8）：3 层 85.4% → 6 层 89.4% → 10 层 93.0%（仍吃 7% 伤害）
+   *   决战神之手（基础 0.6）：3 层 70.8% → 6 层 78.7% → 10 层 86.1%
    *   神使（基础 0.25）：10 层 73.9%
    *
    * 只有这一处算法：节拍刷新与生成时继承都读它，避免两处各推一遍。
@@ -4468,7 +4468,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 死战减伤「叠上去的那一层」的累计值：`1 - 0.9^层数`。
-   * 只用于提示文案 —— 两种 BOSS 的基础减伤不同（25% / 80%），
+   * 只用于提示文案 —— 两种 BOSS 的基础减伤不同（25% / 60%），
    * 报合成后的减伤率必然有一边是错的，所以报共同的那部分增量。
    */
   private deathStrifeElementLayer(): number {
@@ -5119,7 +5119,7 @@ export class GameScene extends Phaser.Scene {
         }
         const pct = Math.round(this.deathStrifeStacks * DEATH_STRIFE.perStack * 100);
         // 减伤报的是「叠上去的那一层」的累计值，不报合成后的减伤率：
-        // 神使与神之手基础减伤不同（25% / 80%），报同一个合成值必然有一边是错的。
+        // 神使与神之手基础减伤不同（25% / 60%），报同一个合成值必然有一边是错的。
         const cutPct = Math.round(this.deathStrifeElementLayer() * 100);
         this.emitFloatText(this.player.x, this.player.y - 92,
           `死战 · 敌方伤害 +${pct}% · 五行减伤 +${cutPct}%`, COLORS.DANGER,

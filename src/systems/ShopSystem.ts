@@ -9,7 +9,7 @@ import Phaser from 'phaser';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { PlayerStats, Upgrade, applyUpgrade, findSpellUpgrade, spellStackCap, SHOP_SPELL_POOL, UPGRADE_POOL, SpellDef } from './UpgradeSystem';
-import { SPIRIT_TREASURE_POOL, MELT_VALUES, SpiritTreasureId } from './SpiritTreasureSystem';
+import { SPIRIT_TREASURE_POOL, meltValueOf, SpiritTreasureId } from './SpiritTreasureSystem';
 import { GRADE_COLORS } from './TreasureSystem';
 import { spellUpgradeCost } from './UpgradeSystem';
 import { ELEMENT_COLORS } from './ElementSystem';
@@ -111,7 +111,7 @@ export class ShopSystem {
     let t: any;
     if (source === 'equip') { t = this.host.getStats().equippedTreasures[index]; if (!t) return 0; this.host.getStats().equippedTreasures[index] = null; }
     else { t = this.host.getStats().treasures[index]; if (!t) return 0; this.host.getStats().treasures.splice(index, 1); }
-    const v = MELT_VALUES[t.grade] ?? 10;
+    const v = meltValueOf(t);
     this.host.getStats().karma += v;
     return v;
   }
@@ -526,7 +526,7 @@ export class ShopSystem {
       const pageItems = allT.slice(pageStart, pageStart + perPage);
       for (let i = 0; i < pageItems.length; i++) {
         const t = pageItems[i];
-        const mv = MELT_VALUES[t.treasure.grade] ?? 10;
+        const mv = meltValueOf(t.treasure);
         const gc = GRADE_COLORS[t.treasure.grade as keyof typeof GRADE_COLORS];
         const mx = left + cellW / 2 + (i % mCols) * (cellW + mGap);
         const my = areaTop + cellH / 2 + Math.floor(i / mCols) * (cellH + mGap);

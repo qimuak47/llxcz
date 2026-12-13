@@ -215,9 +215,9 @@ export const UPGRADE_POOL: Upgrade[] = [
 
   // ===== 肉身强化 =====
   {
-    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +90',
+    id: 'hp1', name: '铜皮铁骨', desc: '最大生命 +100',
     rarity: 'common', maxStacks: 8,
-    effect: { maxHpAdd: 90 },
+    effect: { maxHpAdd: 100 },
   },
   {
     id: 'regen1', name: '生生不息', desc: '每秒恢复 8 点生命',

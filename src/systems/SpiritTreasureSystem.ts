@@ -48,7 +48,7 @@ export const SPIRIT_TREASURE_POOL: SpiritTreasure[] = [
   },
 ];
 
-/** 法宝熔铸为业的数值 */
+/** 法宝熔铸为业的数值（按品级的基准价） */
 export const MELT_VALUES: Record<string, number> = {
   // 凡品是「会碎的消耗品」，熔铸只值 4 业值 —— 它不该成为业值来源，
   // 否则玩家会专门刷凡品来换钱，把「会碎」的风险变成收益。
@@ -57,6 +57,31 @@ export const MELT_VALUES: Record<string, number> = {
   earth: 30,
   heaven: 100,
 };
+
+/**
+ * 单件法宝的熔铸价覆盖（按 id，优先于品级基准价）。
+ *
+ * 加这条的理由：万剑游匣是一次全屏齐射、造化玉碟是无属性全能件、万灵宝匣是合成链
+ * 上游的枢纽 —— 三件都比同品级的"普通件"明显更值钱。按品级一刀切（地 30 / 天 100），
+ * 玩家会顺手把枢纽件当零钱熔掉，之后再想合成就得重新刷。
+ */
+export const MELT_OVERRIDES: Record<string, number> = {
+  e6: 40,   // 万灵宝匣（地品）
+  t8: 150,  // 万剑游匣（天品）
+  t6: 120,  // 造化玉碟（天品）
+};
+
+/**
+ * 一件法宝能熔出多少业值：先查单件覆盖，再退回品级基准价。
+ * 所有熔铸入口（坊市格子 / 坊市结算 / 法宝栏按钮 / 法宝栏结算）都必须走这里，
+ * 否则「格子上写 40、真熔完到账 30」这种漂移一定会出现。
+ */
+export function meltValueOf(t?: { id?: string; grade?: string } | null): number {
+  if (!t) return 0;
+  const over = t.id ? MELT_OVERRIDES[t.id] : undefined;
+  if (typeof over === 'number') return over;
+  return MELT_VALUES[t.grade ?? ''] ?? 10;
+}
 
 /** 获取灵宝名称 */
 export function getSpiritTreasureName(id: SpiritTreasureId): string {
