@@ -513,7 +513,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const next = Math.min(RUST_DEBUFF.maxStacks, this.rustStacks + Math.max(1, Math.floor(stacks)));
     this.rustStacks = next;
     const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
-    this.defense.defense = Math.max(0, this.rustBaseDefense - defReduction);
+    // 只扣**基础**那一半。rustBaseDefense 记的是「基础 + extraDefense」的总量，
+    // 直接写进 defense.defense 会让法宝/升级的固定加成被 DefenseSystem 再加一遍 ——
+    // 实测两件镇岳神石（extra 201）中一层锈蚀后，面板防御从 226 虚高到 **404**。
+    this.defense.defense = Math.max(0, this.rustBaseOnly() - defReduction);
     this.rustTimer = this.debuffDuration(RUST_DEBUFF.duration);
     this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
   }
@@ -528,6 +531,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    *
    * 幂等：无论当前是否处于锈蚀态都可安全调用。
    */
+  /** 锈蚀基准里的「基础」部分：总量减去法宝 / 升级的固定加成 */
+  private rustBaseOnly(): number {
+    return Math.max(0, this.rustBaseDefense - (this.defense.extraDefense ?? 0));
+  }
+
   public clearRust(): void {
     const wasRusted = this.rustTimer !== undefined || this.rustStacks !== undefined;
     // 置回 undefined，使下一次中锈蚀时重新记录基准防御
@@ -559,7 +567,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     this.rustStacks = next;
     const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
-    this.defense.defense = Math.max(0, this.rustBaseDefense - defReduction);
+    this.defense.defense = Math.max(0, this.rustBaseOnly() - defReduction);
     this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
     // 计时不刷新：净化是「少一层」，不是「重新中一次」
   }
@@ -1359,8 +1367,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const base = DefenseSystem.getEffectiveDefense(this.defense) + bonus;
     // 锈蚀是直接改 defense.defense 落地的，没法「暂停」而不动原值。
     // 魔免期间在这里把它扣掉的那部分补回来 —— 效果暂停，状态与计时都不清零。
+    // 补偿量不得超过真被扣掉的基础防御（层数叠满时 base 已夹到 0，
+    // 按公式全额补回会把「法宝加成算两遍」从锈蚀态搬到魔免态）
     const rustDef = (this.magicImmune && this.rustStacks !== undefined)
-      ? this.rustBaseDefense * RUST_DEBUFF.defensePerStack * this.rustStacks
+      ? Math.min(this.rustBaseDefense * RUST_DEBUFF.defensePerStack * this.rustStacks, this.rustBaseOnly())
       : 0;
     return base + rustDef;
   }

@@ -234,9 +234,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { basicAttackDamageMul: 1.33 },
   },
   {
-    id: 'move1', name: '御风而行', desc: '移动速度 +20',
+    id: 'move1', name: '御风而行', desc: '移动速度 +30',
     rarity: 'common', maxStacks: 5,
-    effect: { moveSpeedAdd: 20 },
+    effect: { moveSpeedAdd: 30 },
   },
 
   // ===== 灵石收集 =====
@@ -324,7 +324,8 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'thunder', element: 'metal', name: '九霄雷引',
       trigger: 'auto', interval: 2.8, type: 'strike',
-      damageMul: 1.7, range: 135, value: 1.0,
+      // value = 麻痹时长。控制时长不参与数值叠加（否则满级变成六秒的群体麻痹）
+      damageMul: 1.7, range: 135, value: 1.0, valueScale: 'fixed',
       desc: '引落天雷，直击最近敌人并波及周围，麻痹1秒',
     } },
   },
@@ -337,7 +338,9 @@ export const UPGRADE_POOL: Upgrade[] = [
       trigger: 'auto', interval: 4.5, type: 'root',
       // 定身 1.6 秒 + 范围 220（260 → -40）：起手距离收回来一档，
       // 定位仍是「贴脸前的一脚刹车」，damageMul 保持 0.9。
-      damageMul: 0.9, range: 220, value: 1.6,
+      // value = 定身时长。控制时长**不参与**升级/进化的 ×1.3 / ×1.5 / ×1.2：
+      // 那是给伤害、范围、间隔的缩放，套到控制上会让满级定身十几秒。
+      damageMul: 0.9, range: 220, value: 1.6, valueScale: 'fixed',
       desc: '荆棘破土，范围内敌人定身1.6秒并造成低伤害',
     } },
   },
@@ -395,8 +398,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_water', element: 'water', name: '定身寒针',
       trigger: 'auto', interval: 1.5, type: 'freeze',
-      damageMul: 2.0, value: 2.5,
-      desc: '4方向发射冰针，造成中等伤害和定身；进化后8方向发射并且对已定身目标有追伤',
+      // value = 定身时长：配置 2.5 就固定 2.5，不随等级膨胀
+      damageMul: 2.0, value: 2.5, valueScale: 'fixed',
+      desc: '4方向发射冰针，造成中等伤害和定身2.5秒；进化后8方向发射并且对已定身目标有追伤',
     } },
   },
   // 火：火焰漩涡 - 火球爆炸生成持续漩涡

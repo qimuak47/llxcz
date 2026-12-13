@@ -433,7 +433,7 @@ export class CodexScene extends Phaser.Scene {
         if (spell.value !== undefined) {
           const scale = spell.valueScale === 'down'
             ? '（递减增强）'
-            : spell.valueScale === 'fixed' ? '（数量固定）' : '';
+            : spell.valueScale === 'fixed' ? '（不随等级变化）' : '';
           details.push(`value：${fmtNum(spell.value)}${scale}`);
         }
         details.push(`叠加：${u.maxStacks} 层`);
