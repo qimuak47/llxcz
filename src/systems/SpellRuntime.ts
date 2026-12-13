@@ -61,6 +61,11 @@ export interface SpellCastContext {
    * 因为静止形态是特例，而铺冰面是它的常态。
    */
   moving?: boolean;
+  /**
+   * 本次施法的**额外暴击率**（加法），由施法方按「目标是否站在进化火焰漩涡内」给出。
+   * 缺省 0 —— 掷骰仍是 `rollCritMultiplier(stats.critChance + critBonus)`。
+   */
+  critBonus?: number;
 }
 
 /**
@@ -76,7 +81,11 @@ export interface SpellTuning {
   volleySpeed: number;
   /** 火焰漩涡火球飞行速度 */
   vortexSpeed: number;
-  /** 火焰漩涡每秒伤害 / 火球面板伤害（v1.1.2：1.2 → 1.6，漩涡持续伤害抬一档） */
+  /**
+   * 火焰漩涡每秒伤害 / 火球面板伤害。
+   * v1.1.2：1.2 → 1.6；2026-12-13：1.6 → 1.2 —— 同一天把「爆炸直伤 2.8 倍」补了回来，
+   * 单次施法总量 = 爆炸 2.8 + 持续 3 秒 × 1.2 = 6.4 倍面板（此前是 4.8 倍）。
+   */
   vortexDpsRatio: number;
   /** 杀伐之斧扇形半角（弧度） */
   coneHalfAngle: number;
@@ -89,7 +98,7 @@ export const MAIN_SPELL_TUNING: SpellTuning = {
   iceSpeed: 1500,
   volleySpeed: 1100,
   vortexSpeed: 630,
-  vortexDpsRatio: 1.6,
+  vortexDpsRatio: 1.2,
   coneHalfAngle: 0.35,
   shieldScalesWithBonus: true,
 };
@@ -239,7 +248,7 @@ type SpellEffectBody =
       kind: 'vortex'; x: number; y: number; vx: number; vy: number;
       damage: number; element: Element;
       radius: number; duration: number; hitRadius: number; dpsRatio: number;
-      /** 进化（火焰漩涡）：普攻命中漩涡内的敌人时额外结算一次火行伤害 */
+      /** 进化（火焰漩涡）：标记这个场是否由进化后的施法生成（供暴击加成判定） */
       evolved?: boolean;
     }
   | {
@@ -511,7 +520,7 @@ export function planSpell(
   const range = getSpellRange(spell, stats);
   const bonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
   // 暴击：每次施法掷一次，该次施法的所有弹体共用结果（见 systems/CritSystem.ts）
-  const critMul = rollCritMultiplier(stats.critChance);
+  const critMul = rollCritMultiplier(stats.critChance + (ctx.critBonus ?? 0));
   const crit = critMul > 1;
   const damage = (getSpellDamage(spell, stats) ?? 0) * critMul;
   const element = spell.element;
@@ -530,7 +539,8 @@ export function planSpell(
         vy: Math.sin(angle) * tuning.projectileSpeed,
         damage, element,
         poisonRatio: spell.poisonRatio,
-        poisonDuration: spell.duration ?? 3,
+        // 中毒时长 = 基础 + 每层增量（庚金剑气：2 秒起，每级 +1 秒）
+        poisonDuration: (spell.duration ?? 3) + (Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1)) - 1) * (spell.durationPerStack ?? 0),
       });
       break;
     }

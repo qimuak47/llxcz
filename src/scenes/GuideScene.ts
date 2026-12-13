@@ -404,6 +404,7 @@ export class GuideScene extends Phaser.Scene {
         kind: 'entry', title: '法宝与业值',
         body: `法宝分凡、人、地、天四品，品级越高越强。用不上的法宝可以在法宝栏熔铸成业值：`
           + `凡品 ${MELT_VALUES.mortal}、人品 ${MELT_VALUES.human}、地品 ${MELT_VALUES.earth}、天品 ${MELT_VALUES.heaven}，`
+          + '（万灵宝匣 40、万剑游匣 150、造化玉碟 120，另有定价）；'
           + '业值能在蓝色和红色坊市换奖励。法宝栏里还有「一键熔铸凡品」，一次清掉背包里的凡品。',
       },
       {

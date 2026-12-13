@@ -13,6 +13,7 @@ import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
+import { ROOT_SLOW_THRESHOLD } from '../utils/statusTuning';
 
 /** 神之手基础参数（图鉴与局内共用） */
 export const GOD_HAND_STATS = {
@@ -27,7 +28,7 @@ export const GOD_HAND_STATS = {
   /** 五行减伤率 */
   elementReduction: 0.4,
   /** 不屈：单次受击最多扣除的生命值（不管原始伤害多高） */
-  maxHpLossPerHit: 300,
+  maxHpLossPerHit: 500,
   /** 不屈：每秒最多失去的最大生命比例（v1.1.3：15% → 10%，拖长消耗战） */
   maxHpLossPerSecond: 0.1,
   /** 存在多少秒后狂暴（v1.1.3：60 → 30，提前 30 秒进狂暴） */
@@ -38,8 +39,13 @@ export const GOD_HAND_STATS = {
   regenRatio: 0.02,
 } as const;
 
-/** 最终决战（第三只）神之手的五行减伤（普通 40% → 决战 80%） */
-export const FINAL_GOD_HAND_ELEMENT_REDUCTION = 0.8;
+/**
+ * 最终决战（第三只）神之手的五行减伤（普通 40% → 决战 60%）。
+ *
+ * 2026-12-13：80% → 60%。80% 与「死战每层再打 9 折」叠在一起时，
+ * 前 3 层就把有效承伤压到 ~7%，火/金这类高爆发流派在决战里读不出正反馈。
+ */
+export const FINAL_GOD_HAND_ELEMENT_REDUCTION = 0.6;
 
 /** 手掌绘制半径：手掌本体、五指、光晕全部按它换算 */
 const PALM_RADIUS = 50;
@@ -136,7 +142,16 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
-  /** 死战 BUFF 倍率（最终决战专用，每 7 秒 +0.1，默认 1） */
+  /**
+   * 场域牵引（火焰漩涡）的残留速度：逐帧按 `vx × dt` 挪一点位置并衰减。
+   *
+   * 为什么不直接用 `setVelocity`：神之手每帧都会按「追玩家 / 停手」重写一次速度，
+   * 写进去的牵引下一帧就被覆盖。所以牵引走独立的位移积分，只影响坐标，不参与追击逻辑。
+   */
+  private pullVx = 0;
+  private pullVy = 0;
+
+  /** 死战 BUFF 倍率（最终决战专用，每 DEATH_STRIFE.interval=11 秒 +0.1，默认 1） */
   public finalBattleDamageMul = 1;
   /** 计入死战 BUFF 后的实际攻击力 */
   public get attackDamage(): number {
@@ -179,6 +194,14 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   // ===== 减益状态（与弟子 / 神使同一套语义，见 Envoy.cleanseTimer）=====
   /** 减速剩余时间与倍率 */
   public slowTimer = 0;
+  /**
+   * 「被定身」计时（秒）：只供 `isRooted` 判定，**不影响移动**。
+   *
+   * 和不屈一样，这是口径分离：`applySlow` 的 `slowMul` 是**移动税**，Boss 必须被夹到
+   * 0.5 才不会钉死；但「有没有吃到定身类控制」是另一个事实，夹取不该把它抹掉。
+   * 定身寒针的追伤就是靠这个判定，见 SpellEffectSystem.isRooted。
+   */
+  public rootedTimer = 0;
   public slowMul = 1;
   /** 中毒剩余时间与每秒伤害 */
   public poisonTimer = 0;
@@ -257,8 +280,19 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
    * 这里夹到 0.5 后，定身类法术对 Boss 等价于"强减速"，控制链仍然成立但不会锁死。
    */
   applySlow(mul: number, duration: number): void {
+    // 定身请求（mul ≤ 0.02）单独记一份：夹取只作用于移动，不抹掉「被定住」这件事
+    if (mul <= ROOT_SLOW_THRESHOLD) this.rootedTimer = Math.max(this.rootedTimer, duration);
     this.slowMul = Math.min(this.slowMul, Math.max(0.5, mul));
     this.slowTimer = Math.max(this.slowTimer, duration);
+  }
+
+  /**
+   * 场域牵引（火焰漩涡）：只记速度，位移在 `update` 里逐帧积分并衰减。
+   * 与 `applySlow` 是两件事 —— 牵引改坐标，减速改追击速度。
+   */
+  applyKnockback(vx: number, vy: number): void {
+    this.pullVx = vx;
+    this.pullVy = vy;
   }
 
   /** 施加中毒（dps 为每秒伤害） */
@@ -282,6 +316,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     const had = this.slowTimer > 0 || this.poisonTimer > 0 || this.grievousTimer > 0;
     this.slowTimer = 0;
     this.slowMul = 1;
+    // 定身计时与减速同源，驱散时一起清 —— 否则会出现「已经驱散了却还能吃寒针追伤」
+    this.rootedTimer = 0;
     this.poisonTimer = 0;
     this.poisonDps = 0;
     this.grievousTimer = 0;
@@ -309,11 +345,13 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       this.slowTimer -= dt;
       if (this.slowTimer <= 0) this.slowMul = 1;
     }
+    if (this.rootedTimer > 0) this.rootedTimer -= dt;
     if (this.poisonTimer > 0) {
       this.poisonTimer -= dt;
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
       try {
-        this.takeDamage(this.poisonDps * dt, true);
+        // 中毒无视防御（DoT 逐帧结算，按次扣防御会被放大几十倍）；「不屈」上限照旧
+        this.takeDamage(this.poisonDps * dt, true, { ignoreDefense: true, ignoreDesolation: true });
       } finally {
         damageStats.restoreTag(prevDot);
       }
@@ -346,6 +384,17 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
         t: Math.round(this.aliveTime * 10) / 10, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp),
       });
       this.damage = Math.round(this.damage * GOD_HAND_STATS.enrageDamageMul);
+    }
+
+    // 场域牵引：与自身追击速度互不干扰，逐帧衰减（约 0.3 秒拖完一次推力）
+    if (Math.abs(this.pullVx) > 1 || Math.abs(this.pullVy) > 1) {
+      this.x += this.pullVx * dt;
+      this.y += this.pullVy * dt;
+      this.pullVx *= 0.85;
+      this.pullVy *= 0.85;
+    } else {
+      this.pullVx = 0;
+      this.pullVy = 0;
     }
 
     // 缓慢移动追踪玩家
@@ -595,7 +644,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     // 末法魔化减伤；护盾反弹连这一层一起无视。
     // **只有** ignoreAllReduction 能跳过它 —— 千机飞刃进化的 ignoreDefense /
     // ignoreElementReduction 刻意不含这一层：末法魔化是阶段规则，不是防御数值。
-    if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    if (this.magicDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 五行减伤（进化飞刃直接跳过；护盾反弹连这一层一起无视）
     if (this.lastAttackElement !== 'none'
       && !opts?.ignoreAllReduction && !opts?.ignoreElementReduction) {

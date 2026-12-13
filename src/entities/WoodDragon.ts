@@ -353,7 +353,7 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
       return false;
     }
     // 末法魔化减伤；护盾反弹连这一层一起无视
-    if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    if (this.magicDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     if (!opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：本行/土行免疫已在上面返回，这里记录的是实际扣血
     damageStats.recordRaw(amount, this.hp, this.damageTargetClass);

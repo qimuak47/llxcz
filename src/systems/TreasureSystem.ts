@@ -137,8 +137,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'm2', name: '富硒琴', grade: 'mortal', element: 'none',
-    desc: '生命上限 +150；每次受伤有 0.8% 几率碎裂',
-    effect: { maxHpAdd: 150, shatterOnHitChance: 0.008 },
+    desc: '生命上限 +125；每次受伤有 0.8% 几率碎裂',
+    effect: { maxHpAdd: 125, shatterOnHitChance: 0.008 },
   },
   {
     id: 'm3', name: '好甜塔', grade: 'mortal', element: 'none',
@@ -152,10 +152,10 @@ export const TREASURE_POOL: Treasure[] = [
     effect: { hpRegenAdd: 7, shatterOnHitChance: 0.012, shatterOnHitBelowHpRatio: 0.5 },
   },
   {
-    // 馄饨钟：纯防御件，碎裂是它唯一的代价（0.9% 略高于富硒琴的 0.8%，因为防御比血上限更泛用）
+    // 馄饨钟：纯防御件，碎裂是它唯一的代价（1.1% 高于富硒琴的 0.8%，因为防御比血上限更泛用）
     id: 'm5', name: '馄饨钟', grade: 'mortal', element: 'none',
-    desc: '防御 +9；每次受伤有 0.9% 几率碎裂',
-    effect: { defenseAdd: 9, shatterOnHitChance: 0.009 },
+    desc: '防御 +11；每次受伤有 1.1% 几率碎裂',
+    effect: { defenseAdd: 11, shatterOnHitChance: 0.011 },
   },
 
   {
@@ -174,8 +174,8 @@ export const TREASURE_POOL: Treasure[] = [
   // ===== 人品法宝（弟子掉落，法术伤害/频率加成减半）=====
   {
     id: 'h1', name: '青木符', grade: 'human', element: 'wood',
-    desc: '木行法术伤害 +10%，移速 +10，每秒生命恢复 +2',
-    effect: { elementBonus: { wood: { damageMul: 1.1 } }, moveSpeedAdd: 10, hpRegenAdd: 2 },
+    desc: '木行法术伤害 +10%，移速 +10，每秒生命恢复 +3.5',
+    effect: { elementBonus: { wood: { damageMul: 1.1 } }, moveSpeedAdd: 10, hpRegenAdd: 3.5 },
   },
   {
     id: 'h2', name: '寒冰玉', grade: 'human', element: 'water',
@@ -194,8 +194,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'h5', name: '厚土印', grade: 'human', element: 'earth',
-    desc: '土行法术范围 +25%，防御 +4',
-    effect: { elementBonus: { earth: { rangeMul: 1.25 } }, defenseAdd: 4 },
+    desc: '土行法术范围 +25%，防御 +8',
+    effect: { elementBonus: { earth: { rangeMul: 1.25 } }, defenseAdd: 8 },
   },
   {
     id: 'h6', name: '聚灵佩', grade: 'human', element: 'none',
@@ -243,13 +243,13 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e5', name: '地脉灵珠', grade: 'earth', element: 'earth',
-    desc: '土行法术伤害 +20%，范围 +10%，防御 +12',
-    effect: { elementBonus: { earth: { damageMul: 1.2, rangeMul: 1.1 } }, defenseAdd: 12 },
+    desc: '土行法术伤害 +20%，范围 +10%，防御 +30',
+    effect: { elementBonus: { earth: { damageMul: 1.2, rangeMul: 1.1 } }, defenseAdd: 30 },
   },
   {
     id: 'e6', name: '万灵宝匣', grade: 'earth', element: 'none',
-    desc: '所有法术伤害 +16%，频率 +10%',
-    effect: { spellDamageMul: 1.16, spellSpeedMul: 1.1 },
+    desc: '所有法术伤害 +16%，频率 +10%，普攻伤害 +20%',
+    effect: { spellDamageMul: 1.16, spellSpeedMul: 1.1, basicAttackDamageMul: 1.2 },
   },
   // 地品稀有特效
   {
@@ -292,13 +292,13 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
-    desc: '土行法术伤害 +66%，范围 +40%，防御 +40，五行减伤 +15%',
-    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 40, elementReduction: 0.15 },
+    desc: '土行法术伤害 +66%，范围 +40%，防御 +100，五行减伤 +25%',
+    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 100, elementReduction: 0.25 },
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
-    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%',
-    effect: { spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22 },
+    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%',
+    effect: { spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22, basicAttackDamageMul: 1.5 },
   },
   // 天品稀有特效
   {

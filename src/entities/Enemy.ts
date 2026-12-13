@@ -250,7 +250,9 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       this.poisonTimer -= dt;
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
       try {
-        this.takeDamage(this.poisonDps * dt, true);  // 中毒伤害不触发五行
+        // 中毒无视防御：DoT 逐帧结算，按次减防御等于每秒扣几十次护甲
+        // （庚金剑气对高防目标会掉到 1 点/帧），且打多少随帧率浮动
+        this.takeDamage(this.poisonDps * dt, true, false, { ignoreDefense: true, ignoreDesolation: true });  // 中毒伤害不触发五行
       } finally {
         damageStats.restoreTag(prevDot);
       }
@@ -432,7 +434,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   ): boolean {
     if (this.isDead) return true;
     // 末法魔化减伤92%（按百分比结算的特效除外）；护盾反弹连这一层一起无视
-    if (this.magicDesolation && !pierceDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    if (this.magicDesolation && !pierceDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 防御减免（进化飞刃直接跳过这一步）
     if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 伤害统计：在 hp -= 前记录实际落地值（已过魔化 / 防御 / 护盾）

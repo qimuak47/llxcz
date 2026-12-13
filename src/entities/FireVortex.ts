@@ -27,6 +27,28 @@ import { EmitParticleFn } from '../utils/fx';
 import { WORLD_DEPTH } from '../utils/depth';
 import type { Player } from './Player';
 import type { DamageOrigin } from '../systems/DeathRecord';
+import { Element, elementMultiplier } from '../systems/ElementSystem';
+
+/**
+ * 火焰漩涡每帧结算的目标（结构型，不绑定实体类）。
+ *
+ * 为什么不用 `SpiritTarget`：法阵还要打**神之手**和**木行游龙**，它们不在那个联合里；
+ * 而这里需要的只有「坐标 + 掉血 + 击退 + 记五行」四件事。
+ */
+export interface VortexTarget {
+  x: number;
+  y: number;
+  /** 目标的五行（相克用）。缺省 none = 不乘相克 */
+  element?: Element;
+  active?: boolean;
+  isDead?: boolean;
+  takeDamage: (d: number) => void;
+  applyKnockback?: (vx: number, vy: number) => void;
+  /** 结算前把本次攻击的五行记到目标上（神使 / 神之手需要，否则按无属性白吃全额） */
+  setAttackElement?: (el: Element) => void;
+  /** 牵引比例：神之手与老祖压到 0.3（质量大，只被轻微拖拽） */
+  pullScale?: number;
+}
 
 /** 漩涡作用半径（同时用于绘制与伤害判定，保持视觉与数值一致） */
 const VORTEX_RADIUS = 100;
@@ -38,6 +60,15 @@ const VORTEX_RADIUS = 100;
 const VORTEX_PULL_FORCE = 90;
 /** 切向（旋转）相对径向的倍率，决定敌人是"被吸进去"还是"绕圈" */
 const VORTEX_TANGENT_MUL = 1.5;
+/**
+ * 火行漩涡对敌人的伤害结算间隔（秒）。
+ *
+ * 0.5 秒一跳（每秒两跳）。为什么不像牵引那样逐帧：
+ * `takeDamage` 每次都要减一遍**防御**，逐帧 = 每秒扣几十次护甲，
+ * 高防目标会把整段 DoT 压到「每帧 1 点」的下限；同时帧率越高伤害越高。
+ */
+const VORTEX_DAMAGE_TICK = 0.5;
+
 /**
  * 水行漩涡对玩家的伤害结算间隔（秒）。
  * 玩家受伤后自带 0.6s 无敌帧，逐帧结算几乎全被吃掉，所以按整跳结算。
@@ -288,7 +319,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
   public readonly kind: VortexKind;
   /**
    * 是否由**进化后**的火焰漩涡生成。
-   * 进化机制「普攻命中漩涡内敌人追加火行伤害」只认这个标记：
+   * 进化机制「漩涡内敌人被攻击时暴击率 +30%」只认这个标记：
    * 场景不去查玩家的 `spell.id`（那会让「同一个漩涡」的有效性随法术列表漂移），
    * 漩涡自己记住它出生的那一次施法是不是进化的。
    */
@@ -299,12 +330,16 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
    */
   public sourceKey: string | null = null;
   public sourceLabel: string | null = null;
+  /** 法阵的作用属性：火。每帧结算时用它做相克，并记到神使 / 神之手身上 */
+  public element: Element = 'fire';
   private pal: Palette;
   private fx?: EmitParticleFn;
   /** 余烬 / 水沫的发射计时 */
   private emberAcc = 0;
   /** 水行漩涡对玩家的伤害累计（玩家有 0.6s 无敌帧，逐帧结算会被吃掉） */
   private playerHitAcc = 0;
+  /** 火行漩涡自身 DoT 的跳点累加器（见 VORTEX_DAMAGE_TICK） */
+  private dotAcc = 0;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, duration: number, dps: number,
@@ -365,22 +400,48 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     this.emitAmbient(dt);
   }
 
-  /** 对范围内敌人造成伤害+牵引（由 GameScene 调用） */
-  applyEffect(enemies: { x: number; y: number; takeDamage: (d: number) => void; applyKnockback?: (vx: number, vy: number) => void }[], dt: number): void {
+  /**
+   * 对范围内目标造成伤害 + 牵引（由 GameScene 每帧调用）。
+   *
+   * 伤害口径与其他法术一致：**火行**、走五行相克、结算前把属性记到目标上。
+   *
+   * **伤害按 `VORTEX_DAMAGE_TICK`（0.5 秒）一跳，牵引仍逐帧**：
+   * 逐帧结算时每一次 `takeDamage` 都要减一遍防御，40~60 fps 等于把护甲扣了
+   * 几十次 —— 高防 / 末法魔化的目标上一帧 74 点税前会被 26 点防御压到 1 点，
+   * 整段 DoT 直接消失，而且打多少还取决于帧率。改成一秒两跳后，
+   * 每秒伤害 = `dps × 相克 − 防御 × 2`，与帧率无关；牵引必须留在逐帧，
+   * 否则敌人会 0.5 秒被拽一下，手感变成瞬移。
+   */
+  applyEffect(targets: VortexTarget[], dt: number): void {
     const range = this.radius;
-    for (const e of enemies) {
-      const dist = Phaser.Math.Distance.Between(this.x, this.y, e.x, e.y);
-      if (dist < range) {
-        e.takeDamage(this.damage * dt);
-        // 旋转牵引：朝漩涡中心 + 切线方向
-        const angle = Phaser.Math.Angle.Between(e.x, e.y, this.x, this.y);
-        const pullForce = VORTEX_PULL_FORCE * (1 - dist / range);
-        const tangentAngle = angle + Math.PI / 2;
-        e.applyKnockback?.(
-          Math.cos(angle) * pullForce + Math.cos(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
-          Math.sin(angle) * pullForce + Math.sin(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
-        );
+    // 本帧是否到了结算点（一跳的伤害 = dps × 0.5）
+    this.dotAcc += dt;
+    // 容差 1e-4：60 帧 × 1/60 累加会停在 0.49999999，差一点点就不跳，等于 1 秒少一跳
+    const tick = this.dotAcc >= VORTEX_DAMAGE_TICK - 1e-4;
+    if (tick) this.dotAcc -= VORTEX_DAMAGE_TICK;
+    for (const t of targets) {
+      if (t.active === false || t.isDead) continue;
+      const dist = Phaser.Math.Distance.Between(this.x, this.y, t.x, t.y);
+      if (dist >= range) continue;
+      if (tick) {
+        // 相克：火打金 ×2、打水 ×0.5；目标没有五行时按 1 倍
+        const mul = elementMultiplier(this.element, t.element ?? 'none');
+        // 神使 / 神之手的「同属性吸收」「五行减伤」都读 lastAttackElement，
+        // 不记的话整段 DoT 会被当成无属性（前者不吸收、后者不减伤）
+        t.setAttackElement?.(this.element);
+        t.takeDamage(this.damage * VORTEX_DAMAGE_TICK * mul);
       }
+
+      const pullScale = t.pullScale ?? 1;
+      if (pullScale <= 0 || !t.applyKnockback) continue;
+      // 旋转牵引：朝漩涡中心 + 切线方向
+      const angle = Phaser.Math.Angle.Between(t.x, t.y, this.x, this.y);
+      const pullForce = VORTEX_PULL_FORCE * (1 - dist / range) * pullScale;
+      const tangentAngle = angle + Math.PI / 2;
+      t.applyKnockback(
+        Math.cos(angle) * pullForce + Math.cos(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
+        Math.sin(angle) * pullForce + Math.sin(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
+      );
     }
   }
 

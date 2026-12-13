@@ -88,6 +88,13 @@ const ARC_HIT_RADIUS = 44;
 const EARTH_WALL_DAMAGE_RADIUS = 44;
 /** 土墙接触伤害的结算间隔（秒） */
 const EARTH_WALL_DAMAGE_INTERVAL = 1;
+/**
+ * 火焰漩涡对**神之手 / 老祖**的牵引比例。
+ *
+ * 它们是撞击式的重单位：0.3 意味着「看得出被火场拖着走，但不会被吸成桩」。
+ * 伤害不打折（伤害走法术口径），只压牵引 —— 否则 150 半径的火场等于一键控 BOSS。
+ */
+const VORTEX_BOSS_PULL = 0.3;
 /** 最终决战的五行神使生命：固定值，不随时间/天劫成长 */
 const FINAL_ENVOY_HP = 15000;
 /** 妖兽统领死亡爆发的五行伤害基础值 */
@@ -453,6 +460,13 @@ export class GameScene extends Phaser.Scene {
   private spiritTargetBuf: SpiritTarget[] = [];
   /** 火焰漩涡目标缓冲（每帧复用，避免分配） */
   private vortexTargetBuf: any[] = [];
+  /**
+   * 火焰漩涡专用目标缓冲（每帧复用）。
+   *
+   * 与 `vortexTargetBuf`（冰面 / 沧溟引潮共用）分开：火焰漩涡要额外打**老祖**与**神之手**，
+   * 那两组不能进通用缓冲 —— 否则冰面和引潮也会开始拖 BOSS，等于顺手改了别的法术。
+   */
+  private fireVortexBuf: any[] = [];
   /** 投射物缓冲（每帧复用，供多处碰撞检测共享） */
   private projBuf: (Projectile | SpellProjectile)[] = [];
   private gameOver = false;
@@ -536,7 +550,7 @@ export class GameScene extends Phaser.Scene {
   private godHandKills = 0;
   /** 最终阶段状态 */
   private finalPhase: 'none' | 'finalBattle' | 'victory' = 'none';
-  /** 死战 BUFF：最终战累计秒数与已叠层数（每 7 秒 +0.1 伤害） */
+  /** 死战 BUFF：最终战累计秒数与已叠层数（每 DEATH_STRIFE.interval=11 秒 +0.1 伤害） */
   private deathStrifeTime = 0;
   private deathStrifeStacks = 0;
 
@@ -1336,13 +1350,7 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(e, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         // 进化（引雷印）：普通攻击也叠一层引雷
         this.applyBasicAttackThunderMark(e);
-        if (dead) {
-          this.onEnemyDeath(e);
-        } else {
-          // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-          // （它内部会自行改回 `spell`，所以必须留在本段标签作用域内）
-          this.applyVortexBasicBonus(e);
-        }
+        if (dead) this.onEnemyDeath(e);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1360,8 +1368,6 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(d as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(d);
         if (dead) this.onDiscipleDeath(d);
-        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-        else this.applyVortexBasicBonus(d);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1380,8 +1386,6 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(e as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(e);
         if (dead) this.onEnvoyDeath();
-        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-        else this.applyVortexBasicBonus(e);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1590,8 +1594,6 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(a as any, COLORS.LIGHTNING);
         this.applyBasicAttackThunderMark(a);
         if (dead) this.onAncestorDeath(a);
-        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-        else this.applyVortexBasicBonus(a);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -2325,8 +2327,23 @@ export class GameScene extends Phaser.Scene {
     // 生成火焰漩涡
     this.events.on('spawn-fire-vortex', (
       x: number, y: number, range: number, duration: number, dps: number, evolved?: boolean,
-      sourceKey?: string | null, sourceLabel?: string | null,
+      sourceKey?: string | null, sourceLabel?: string | null, blastDamage?: number,
     ) => {
+      // ===== 爆炸直伤（面板 2.8 倍火行）=====
+      // 火球自己在 onHit 里直接 return true（不结算），所以这一发必须由落地方补：
+      // 走与其他范围法术完全相同的路径 —— damageInRadius 带五行相克与神使属性记账，
+      // 神之手 / 木行游龙各自单独一次，老祖本来就在 collectTargets 里。
+      const blast = blastDamage ?? 0;
+      if (blast > 0) {
+        const prevTag = damageStats.setTag('spell', sourceKey ?? undefined, sourceLabel ?? undefined);
+        try {
+          this.spellEffects.damageInRadius(x, y, range, blast, 'fire');
+          this.spellEffects.damageGodHandIfInRange(x, y, range, blast, 'fire');
+          this.spellEffects.damageWoodDragons(x, y, range, blast, 'fire');
+        } finally {
+          damageStats.restoreTag(prevTag);
+        }
+      }
       // range 已包含法宝范围加成，漩涡的作用半径与视觉都按它生成
       const vortex = new FireVortex(this, x, y, duration, dps, 'fire', this.emitParticle, range);
       // 进化标记跟着「这一次施法」走：普攻追加火伤只对进化后生成的漩涡生效
@@ -2838,9 +2855,14 @@ export class GameScene extends Phaser.Scene {
     this.spellEffects.applyRust(e);
   }
 
-  /** 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害 */
-  private applyVortexBasicBonus(e: SpiritTarget): void {
-    this.spellEffects.applyVortexBasicBonus(e);
+  /**
+   * 进化（火焰漩涡）：站在已进化漩涡内的目标被攻击时，额外 +30% 暴击率。
+   *
+   * 普攻（`Player.fireLightning`）与法术（`planSpell` 的 `critBonus`）都读这一处：
+   * 两套暴击掷骰各写一份判定，迟早会出现「普攻吃、法术不吃」的漂移。
+   */
+  critChanceBonusAt(x: number, y: number): number {
+    return this.spellEffects.evolvedVortexCritBonusAt(x, y);
   }
 
   /** 「已处于定身状态」的唯一判定（减速倍率 ≤0.02） */
@@ -3583,7 +3605,7 @@ export class GameScene extends Phaser.Scene {
       envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
       envoy.defense.defense += defenseBonusAt(this.elapsed);
       envoy.magicDesolation = this.magicDesolation;
-      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 7 秒节拍再补，
+      // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 11 秒节拍再补，
       // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
       // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
       envoy.finalBattleDamageMul = this.deathStrifeMul();
@@ -3610,7 +3632,7 @@ export class GameScene extends Phaser.Scene {
     this.godHand.magicDesolation = this.magicDesolation;
     this.godHand.damage = Math.round(this.godHand.damage * timeScale);
     this.godHand.finalBattleDamageMul = this.deathStrifeMul();
-    // 决战神之手基础减伤 80%，再叠当前死战层数（生成时可能已经有 1 层）
+    // 决战神之手基础减伤 60%，再叠当前死战层数（生成时可能已经有 1 层）
     this.godHand.elementReduction = this.deathStrifeElementReduction(FINAL_GOD_HAND_ELEMENT_REDUCTION);
   }
 
@@ -3979,15 +4001,30 @@ export class GameScene extends Phaser.Scene {
     }
     const prevVoidCap = this.player.voidShieldCap;
     this.player.setVoidShieldMax(voidCap);
-    // 刚装备上时立刻给满：否则开局选到忘川要空等最多 15 秒才有第一层护盾，
-    // 「装备了却没反应」比数值弱更劝退。
-    if (prevVoidCap === 0 && voidCap > 0) this.player.refreshVoidShield();
-    // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
-    this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
+    // 换装不再「装上即满盾」：否则把好甜塔在背包与装备栏之间来回换一次就能重置护盾，
+    // 碎盾变成零代价的开关（护盾上限 150，换两次等于白拿 300 吸收）。
+    // 现在装备瞬间只把计时器压回满值 —— 与「碎盾后恢复」同一条 15 秒节奏。
+    if (prevVoidCap === 0 && voidCap > 0) {
+      this.voidShieldRefreshTimer = VOID_SHIELD_REFRESH;
+    }
+    // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）。
+    // 灵宝（斩阎罗 +30%）在法宝倍率之上再乘一份，面板读的也是这个字段
+    const spiritPassive = getSpiritTreasurePassive(this.stats.spiritTreasures);
+    this.player.treasureBasicAttackDamageMul =
+      bonus.basicAttackDamageMul * spiritPassive.basicAttackDamageMul;
     // 暴击率：基础 5% + 法宝加成（加法），幂等重算
     this.stats.critChance = BASE_CRIT_CHANCE + bonus.critChance;
-    // 状态抗性：只影响 debuff 时长，夹到 0.9 防止把控制完全免疫
-    this.stats.statusResistance = Math.min(0.9, bonus.statusResistance);
+    // 状态抗性：法宝与升级卡两条来源，各自内部乘算，最后再乘一次合成
+    // （`1-(1-法宝)(1-升级)`）。夹到 0.9 防止把控制完全免疫。
+    // 分开算的原因见 PlayerStats.upgradeStatusResistance 的注释：每次装备变化都会
+    // 重跑这里，若把升级那份也塞进法宝的汇总函数，会被整体覆盖掉。
+    // 灵宝（缚苍龙 +20%）同样按乘算并入第三条来源
+    this.stats.statusResistance = Math.min(
+      0.9,
+      1 - (1 - bonus.statusResistance)
+        * (1 - this.stats.upgradeStatusResistance)
+        * (1 - spiritPassive.statusResistance),
+    );
     // 五行减伤（法宝）：幂等重算，乘算细节在 Player.elementReductionTotal
     this.player.treasureElementReductionBonus = bonus.elementReduction;
     // 吸血：写进伤害统计的单一埋点，普攻 / 法术 / 法宝 / 灵宝 / DoT 自动全吃
@@ -4476,7 +4513,7 @@ export class GameScene extends Phaser.Scene {
    *   `taken = (1 - base) × 0.9^层数`
    * 减伤率因此只会无限逼近 100%，永远不会等于 100% —— 这正是要连乘而不是
    * `1 - 层数 × 0.1` 的原因：后者第 10 层直接封满，等于给 BOSS 发无敌。
-   *   神之手（基础 0.8）：3 层 85.4% → 6 层 89.4% → 10 层 93.0%（仍吃 7% 伤害）
+   *   决战神之手（基础 0.6）：3 层 70.8% → 6 层 78.7% → 10 层 86.1%
    *   神使（基础 0.25）：10 层 73.9%
    *
    * 只有这一处算法：节拍刷新与生成时继承都读它，避免两处各推一遍。
@@ -4488,7 +4525,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 死战减伤「叠上去的那一层」的累计值：`1 - 0.9^层数`。
-   * 只用于提示文案 —— 两种 BOSS 的基础减伤不同（25% / 80%），
+   * 只用于提示文案 —— 两种 BOSS 的基础减伤不同（25% / 60%），
    * 报合成后的减伤率必然有一边是错的，所以报共同的那部分增量。
    */
   private deathStrifeElementLayer(): number {
@@ -5139,7 +5176,7 @@ export class GameScene extends Phaser.Scene {
         }
         const pct = Math.round(this.deathStrifeStacks * DEATH_STRIFE.perStack * 100);
         // 减伤报的是「叠上去的那一层」的累计值，不报合成后的减伤率：
-        // 神使与神之手基础减伤不同（25% / 80%），报同一个合成值必然有一边是错的。
+        // 神使与神之手基础减伤不同（25% / 60%），报同一个合成值必然有一边是错的。
         const cutPct = Math.round(this.deathStrifeElementLayer() * 100);
         this.emitFloatText(this.player.x, this.player.y - 92,
           `死战 · 敌方伤害 +${pct}% · 五行减伤 +${cutPct}%`, COLORS.DANGER,
@@ -5684,9 +5721,22 @@ export class GameScene extends Phaser.Scene {
       } else {
         // 火焰漩涡是法术落地后的持续场域，逐帧在 update 里结算，不在 spell-effects
         // 的同步栈内 —— 每个漩涡每帧设一次标签，退出即恢复。
+        // 目标集合比别的场域多两组：老祖与神之手（牵引比例压到 0.3，见 VORTEX_BOSS_PULL）。
+        const fireTargets = this.fireVortexBuf;
+        fireTargets.length = 0;
+        for (let i = 0; i < allEnemiesForVortex.length; i++) fireTargets.push(allEnemiesForVortex[i]);
+        for (const a of this.ancestors.getChildren() as Ancestor[]) {
+          (a as any).pullScale = VORTEX_BOSS_PULL;
+          fireTargets.push(a);
+        }
+        const gh = this.godHand;
+        if (gh && gh.active && !gh.isDead) {
+          (gh as any).pullScale = VORTEX_BOSS_PULL;
+          fireTargets.push(gh);
+        }
         const prevTag = damageStats.setTag('spell', v.sourceKey ?? undefined, v.sourceLabel ?? undefined);
         try {
-          v.applyEffect(allEnemiesForVortex, dt);
+          v.applyEffect(fireTargets, dt);
         } finally {
           damageStats.restoreTag(prevTag);
         }
@@ -5913,3 +5963,4 @@ export class GameScene extends Phaser.Scene {
 import { COLOR_STR } from '../utils/colors';
 
 import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
+import { getSpiritTreasurePassive } from '../systems/SpiritTreasureSystem';

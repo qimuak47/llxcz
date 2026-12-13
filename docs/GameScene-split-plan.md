@@ -90,7 +90,7 @@
 ##### A. CombatResolver（第 0 步，地基）
 - 新增 `damageTarget(t, dmg, color, element)`：内部依次走 onEnemyHit 和按类型的死亡分派。
 - 新增 `forEachTargetInRadius(x, y, r, fn)`：统一遍历 enemies / disciples / ancestors / envoys / godHand / woodDragons。
-- 迁入：onEnemyHit、applyHitMarks、resolveReaction、applyRust、applyArcDamage、countEnemiesInRadius、nearestTargets、dealEarthWallDamage、distributeSharedFateDamage、bounceEarthBurst、applyVortexBasicBonus
+- 迁入：onEnemyHit、applyHitMarks、resolveReaction、applyRust、applyArcDamage、countEnemiesInRadius、nearestTargets、dealEarthWallDamage、distributeSharedFateDamage、bounceEarthBurst、critChanceBonusAt
 - 字段：enemies、disciples、ancestors、envoys、godHand、woodDragons、snapshotOf、splashOverflow
 
 ##### B. ThunderMarkSystem
@@ -230,7 +230,7 @@ GameScene 由 7076 行降到 5918 行，新增 `SpellEffectSystem.ts`。
 applySpellEffects / applySpellEffect / pushFrostPatch / meltFrostPatch
 pullFieldDamage / pullFieldBurst / updatePullFieldDispel
 playerInEvolvedDrain / tickEvolvedDrainRegen / resolveCounterMark / frostBurstBonus
-applyVortexBasicBonus / applyPlayerDebuff / isRooted
+critChanceBonusAt / applyPlayerDebuff / isRooted
 damageInRadius / damageGodHandIfInRange / damageWoodDragons / damageCone / damageInRect
 applyRust / emitStorm / bounceEarthBurst / splashOverflow
 ```

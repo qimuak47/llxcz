@@ -670,6 +670,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       nearest, source, origin, moving: opts?.moving,
       // 罡气反震用：把「血条空了多少」当作伤害资源
       lostHp: Math.max(0, this.stats.maxHp - this.hp),
+      // 进化（火焰漩涡）：这一发打的目标在漩涡里 → 本次施法掷骰 +30% 暴击率
+      critBonus: nearest
+        ? ((this.scene as unknown as {
+          critChanceBonusAt?: (x: number, y: number) => number;
+        }).critChanceBonusAt?.(nearest.x, nearest.y) ?? 0)
+        : 0,
     }, MAIN_SPELL_TUNING);
 
     // 自身效果先结算：自损类（焚血符）必须在世界效果之前扣血，
@@ -886,12 +892,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const arcDmg = arcDamageOf(dmg, this.level);
     // 雷链：主弹的 60% + 每级固定值（雷链没有任何升级卡能强化，只能靠等级补）
     const chainDmg = chainDamageOf(dmg, this.level);
+    // 进化（火焰漩涡）：目标站在漩涡里时，普攻的暴击率 +30%（多个漩涡只算一次）。
+    // 判定按**目标**位置取，不按老雷自己的位置 —— 加成属于「被打的人关在火场里」。
+    const critBonus = (this.scene as unknown as {
+      critChanceBonusAt?: (x: number, y: number) => number;
+    }).critChanceBonusAt?.(target.x, target.y) ?? 0;
     for (let i = 0; i < count; i++) {
       const a = angle + (i - (count - 1) / 2) * spread;
       const vx = Math.cos(a) * 420;
       const vy = Math.sin(a) * 420;
       // 暴击：每颗雷弹各掷一次（见 systems/CritSystem.ts）
-      const critMul = rollCritMultiplier(this.stats.critChance);
+      const critMul = rollCritMultiplier(this.stats.critChance + critBonus);
       this.scene.events.emit(
         'player-fire', this.x, this.y, vx, vy, boltDmg * critMul, this.stats.pierce,
         this.stats.hasChain, chainDmg, critMul > 1,

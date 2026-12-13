@@ -50,6 +50,17 @@ export interface DamageOptions {
    *   · 目标的护盾吸收 —— 已由上层的护盾结算独立处理，与减伤不同源。
    */
   ignoreAllReduction?: boolean;
+  /**
+   * 无视**末法魔化**（92% 减伤）这一层，其余减伤（五行 / 防御）照旧。
+   *
+   * 与 `pierceDesolation` 的区别只是入口：那个是各实体 `takeDamage` 的位置参数，
+   * 只有 `Enemy/Disciple/Ancestor` 有；中毒是「按每秒结算的 DoT」，
+   * 六个实体都要能穿透，统一走 opts 才不会出现「妖兽穿、神使不穿」。
+   *
+   * 为什么中毒该穿透：它是按最大生命百分比结算的消耗，
+   * 魔化期被压到 0.24%/秒等于这个 debuff 整段失效。
+   */
+  ignoreDesolation?: boolean;
 }
 
 /** 防御属性持有者接口 */

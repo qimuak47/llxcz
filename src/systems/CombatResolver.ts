@@ -25,42 +25,30 @@ export interface CombatHost {
 }
 
 export class CombatResolver {
-  /** 遍历快照缓冲（depth 0） */
-  private iterBuf: unknown[] = [];
-  /** 嵌套快照用的次级缓冲（按深度惰性创建） */
-  private iterBufs: unknown[][] = [];
-  /** 当前快照嵌套深度 */
-  private iterDepth = 0;
-
   constructor(private readonly host: CombatHost) {}
 
   /**
-   * 把实体组内容拷进复用快照缓冲，供「遍历中可能销毁实体」的循环使用。
+   * 把实体组内容拷一份出来，供「遍历中可能销毁实体」的循环使用。
    *
-   * 为什么必须这样做：Phaser 的 Group.getChildren() 返回内部数组 entries 的引用，
+   * 为什么必须拷贝：Phaser 的 Group.getChildren() 返回内部数组 entries 的引用，
    * destroy() 经 Group.remove → Set.delete → entries.splice 会把后续元素整体前移。
    * 若直接 for...of 遍历该引用，循环索引继续自增，**紧跟被销毁元素之后的那一个
    * 实体会被跳过**。实测：12 只同帧被光环打死只结算 7 只；中毒同帧死亡只清理一半。
    *
-   * 缓冲按调用深度分配（depth 0 用 iterBuf，更深用 iterBufs），
-   * 因此**允许嵌套调用**：外层遍历中若经死亡回调再次触发另一个快照循环，
-   * 内层会拿到另一块缓冲，不会清掉外层的遍历内容。
+   * 为什么**必须每次新建**，不能复用一个缓冲（2026-12-12「满血神使暴毙」的根因）：
+   * 复用只在「调用期间」计深度，可调用方真正遍历的是**函数返回之后** —— 那时深度
+   * 早已归零。于是循环体里任何一个死亡回调（引雷印殉爆 → damageInRadius、溅射、
+   * 连锁）再要一份快照，就会把外层正在遍历的这块缓冲清空重填：外层从当前下标起
+   * 读到的全是另一批目标。灭世雷劫 / 召雷符的秒杀循环因此在遍历途中读到了被塞进来
+   * 的**神使**，照着「小怪」处理，一句 `isDead = true` 把它满血判死 —— 血条 99%
+   * 却出现 destroy/death 的幽灵死亡就是这么来的。租约式复用（用完归还）得让每个
+   * 调用点都配 try/finally，漏一处就回到同一个坑，不如直接拷。
    *
-   * @param list 实体组返回的内部数组（不复制）
-   * @returns 复用缓冲；同层连续调用会互相覆盖，遍历完再调用下一次
+   * @param list 实体组返回的内部数组（不复制入参，返回的是它的浅拷贝）
+   * @returns 本次调用独占的新数组，调用方怎么遍历都不会被别人改写
    */
   snapshotOf<T>(list: T[]): T[] {
-    const depth = this.iterDepth++;
-    try {
-      const buf = (depth === 0
-        ? this.iterBuf
-        : (this.iterBufs[depth - 1] ??= [])) as T[];
-      buf.length = 0;
-      for (let i = 0; i < list.length; i++) buf.push(list[i]);
-      return buf;
-    } finally {
-      this.iterDepth--;
-    }
+    return list.slice();
   }
 
   /**
