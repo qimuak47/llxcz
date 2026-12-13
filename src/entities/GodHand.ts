@@ -142,6 +142,15 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public hp: number;
   public maxHp: number;
   public damage: number;
+  /**
+   * 场域牵引（火焰漩涡）的残留速度：逐帧按 `vx × dt` 挪一点位置并衰减。
+   *
+   * 为什么不直接用 `setVelocity`：神之手每帧都会按「追玩家 / 停手」重写一次速度，
+   * 写进去的牵引下一帧就被覆盖。所以牵引走独立的位移积分，只影响坐标，不参与追击逻辑。
+   */
+  private pullVx = 0;
+  private pullVy = 0;
+
   /** 死战 BUFF 倍率（最终决战专用，每 DEATH_STRIFE.interval=11 秒 +0.1，默认 1） */
   public finalBattleDamageMul = 1;
   /** 计入死战 BUFF 后的实际攻击力 */
@@ -277,6 +286,15 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.slowTimer = Math.max(this.slowTimer, duration);
   }
 
+  /**
+   * 场域牵引（火焰漩涡）：只记速度，位移在 `update` 里逐帧积分并衰减。
+   * 与 `applySlow` 是两件事 —— 牵引改坐标，减速改追击速度。
+   */
+  applyKnockback(vx: number, vy: number): void {
+    this.pullVx = vx;
+    this.pullVy = vy;
+  }
+
   /** 施加中毒（dps 为每秒伤害） */
   applyPoison(dps: number, duration: number): void {
     this.poisonDps = Math.max(this.poisonDps, dps);
@@ -365,6 +383,17 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
         t: Math.round(this.aliveTime * 10) / 10, hp: Math.round(this.hp), maxHp: Math.round(this.maxHp),
       });
       this.damage = Math.round(this.damage * GOD_HAND_STATS.enrageDamageMul);
+    }
+
+    // 场域牵引：与自身追击速度互不干扰，逐帧衰减（约 0.3 秒拖完一次推力）
+    if (Math.abs(this.pullVx) > 1 || Math.abs(this.pullVy) > 1) {
+      this.x += this.pullVx * dt;
+      this.y += this.pullVy * dt;
+      this.pullVx *= 0.85;
+      this.pullVy *= 0.85;
+    } else {
+      this.pullVx = 0;
+      this.pullVy = 0;
     }
 
     // 缓慢移动追踪玩家

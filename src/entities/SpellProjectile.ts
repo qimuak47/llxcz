@@ -1509,9 +1509,12 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     // 火球：命中生成漩涡
     if (this.isFireball) {
       // 身份随弹体传给漩涡：火球与漩涡是两个对象，但伤害都算「火焰漩涡」的。
+      // 最后一个参数是**爆炸直伤**（面板 = damageMul × 玩家伤害 × 法宝倍率）：
+      // 火球自己不做结算（`return true` 会让调用方跳过 takeDamage），
+      // 落地方必须拿这个数走一遍正常的法术伤害路径，否则面板那 2.8 倍等于没写。
       this.scene.events.emit('spawn-fire-vortex', this.x, this.y,
         this.vortexRange ?? 100, this.vortexDuration ?? 4, this.vortexDps ?? 10,
-        this.vortexEvolved, this.sourceKey, this.sourceLabel);
+        this.vortexEvolved, this.sourceKey, this.sourceLabel, this.damage);
       this.destroy();
       return true;
     }

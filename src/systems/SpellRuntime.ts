@@ -76,7 +76,11 @@ export interface SpellTuning {
   volleySpeed: number;
   /** 火焰漩涡火球飞行速度 */
   vortexSpeed: number;
-  /** 火焰漩涡每秒伤害 / 火球面板伤害（v1.1.2：1.2 → 1.6，漩涡持续伤害抬一档） */
+  /**
+   * 火焰漩涡每秒伤害 / 火球面板伤害。
+   * v1.1.2：1.2 → 1.6；2026-12-13：1.6 → 1.2 —— 同一天把「爆炸直伤 2.8 倍」补了回来，
+   * 单次施法总量 = 爆炸 2.8 + 持续 3 秒 × 1.2 = 6.4 倍面板（此前是 4.8 倍）。
+   */
   vortexDpsRatio: number;
   /** 杀伐之斧扇形半角（弧度） */
   coneHalfAngle: number;
@@ -89,7 +93,7 @@ export const MAIN_SPELL_TUNING: SpellTuning = {
   iceSpeed: 1500,
   volleySpeed: 1100,
   vortexSpeed: 630,
-  vortexDpsRatio: 1.6,
+  vortexDpsRatio: 1.2,
   coneHalfAngle: 0.35,
   shieldScalesWithBonus: true,
 };

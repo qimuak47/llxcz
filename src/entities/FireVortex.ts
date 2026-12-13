@@ -27,6 +27,28 @@ import { EmitParticleFn } from '../utils/fx';
 import { WORLD_DEPTH } from '../utils/depth';
 import type { Player } from './Player';
 import type { DamageOrigin } from '../systems/DeathRecord';
+import { Element, elementMultiplier } from '../systems/ElementSystem';
+
+/**
+ * 火焰漩涡每帧结算的目标（结构型，不绑定实体类）。
+ *
+ * 为什么不用 `SpiritTarget`：法阵还要打**神之手**和**木行游龙**，它们不在那个联合里；
+ * 而这里需要的只有「坐标 + 掉血 + 击退 + 记五行」四件事。
+ */
+export interface VortexTarget {
+  x: number;
+  y: number;
+  /** 目标的五行（相克用）。缺省 none = 不乘相克 */
+  element?: Element;
+  active?: boolean;
+  isDead?: boolean;
+  takeDamage: (d: number) => void;
+  applyKnockback?: (vx: number, vy: number) => void;
+  /** 结算前把本次攻击的五行记到目标上（神使 / 神之手需要，否则按无属性白吃全额） */
+  setAttackElement?: (el: Element) => void;
+  /** 牵引比例：神之手与老祖压到 0.3（质量大，只被轻微拖拽） */
+  pullScale?: number;
+}
 
 /** 漩涡作用半径（同时用于绘制与伤害判定，保持视觉与数值一致） */
 const VORTEX_RADIUS = 100;
@@ -299,6 +321,8 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
    */
   public sourceKey: string | null = null;
   public sourceLabel: string | null = null;
+  /** 法阵的作用属性：火。每帧结算时用它做相克，并记到神使 / 神之手身上 */
+  public element: Element = 'fire';
   private pal: Palette;
   private fx?: EmitParticleFn;
   /** 余烬 / 水沫的发射计时 */
@@ -365,22 +389,36 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     this.emitAmbient(dt);
   }
 
-  /** 对范围内敌人造成伤害+牵引（由 GameScene 调用） */
-  applyEffect(enemies: { x: number; y: number; takeDamage: (d: number) => void; applyKnockback?: (vx: number, vy: number) => void }[], dt: number): void {
+  /**
+   * 对范围内目标造成伤害 + 牵引（由 GameScene 每帧调用）。
+   *
+   * 伤害口径与其他法术一致：**火行**、走五行相克、结算前把属性记到目标上。
+   * 逐帧伤害用 `dps × dt × 相克`，所以整段持续时间的总量与「站满 3 秒」严格相等，
+   * 不会因为帧率不同而变多或变少。
+   */
+  applyEffect(targets: VortexTarget[], dt: number): void {
     const range = this.radius;
-    for (const e of enemies) {
-      const dist = Phaser.Math.Distance.Between(this.x, this.y, e.x, e.y);
-      if (dist < range) {
-        e.takeDamage(this.damage * dt);
-        // 旋转牵引：朝漩涡中心 + 切线方向
-        const angle = Phaser.Math.Angle.Between(e.x, e.y, this.x, this.y);
-        const pullForce = VORTEX_PULL_FORCE * (1 - dist / range);
-        const tangentAngle = angle + Math.PI / 2;
-        e.applyKnockback?.(
-          Math.cos(angle) * pullForce + Math.cos(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
-          Math.sin(angle) * pullForce + Math.sin(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
-        );
-      }
+    for (const t of targets) {
+      if (t.active === false || t.isDead) continue;
+      const dist = Phaser.Math.Distance.Between(this.x, this.y, t.x, t.y);
+      if (dist >= range) continue;
+      // 相克：火打木 ×1.5、打水 ×0.5；目标没有五行时按 1 倍
+      const mul = elementMultiplier(this.element, t.element ?? 'none');
+      // 神使 / 神之手的「同属性吸收」「五行减伤」都读 lastAttackElement，
+      // 不记的话整段 DoT 会被当成无属性（前者不吸收、后者不减伤）
+      t.setAttackElement?.(this.element);
+      t.takeDamage(this.damage * dt * mul);
+
+      const pullScale = t.pullScale ?? 1;
+      if (pullScale <= 0 || !t.applyKnockback) continue;
+      // 旋转牵引：朝漩涡中心 + 切线方向
+      const angle = Phaser.Math.Angle.Between(t.x, t.y, this.x, this.y);
+      const pullForce = VORTEX_PULL_FORCE * (1 - dist / range) * pullScale;
+      const tangentAngle = angle + Math.PI / 2;
+      t.applyKnockback(
+        Math.cos(angle) * pullForce + Math.cos(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
+        Math.sin(angle) * pullForce + Math.sin(tangentAngle) * pullForce * VORTEX_TANGENT_MUL,
+      );
     }
   }
 

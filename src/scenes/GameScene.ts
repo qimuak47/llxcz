@@ -88,6 +88,13 @@ const ARC_HIT_RADIUS = 44;
 const EARTH_WALL_DAMAGE_RADIUS = 44;
 /** 土墙接触伤害的结算间隔（秒） */
 const EARTH_WALL_DAMAGE_INTERVAL = 1;
+/**
+ * 火焰漩涡对**神之手 / 老祖**的牵引比例。
+ *
+ * 它们是撞击式的重单位：0.3 意味着「看得出被火场拖着走，但不会被吸成桩」。
+ * 伤害不打折（伤害走法术口径），只压牵引 —— 否则 150 半径的火场等于一键控 BOSS。
+ */
+const VORTEX_BOSS_PULL = 0.3;
 /** 最终决战的五行神使生命：固定值，不随时间/天劫成长 */
 const FINAL_ENVOY_HP = 15000;
 /** 妖兽统领死亡爆发的五行伤害基础值 */
@@ -453,6 +460,13 @@ export class GameScene extends Phaser.Scene {
   private spiritTargetBuf: SpiritTarget[] = [];
   /** 火焰漩涡目标缓冲（每帧复用，避免分配） */
   private vortexTargetBuf: any[] = [];
+  /**
+   * 火焰漩涡专用目标缓冲（每帧复用）。
+   *
+   * 与 `vortexTargetBuf`（冰面 / 沧溟引潮共用）分开：火焰漩涡要额外打**老祖**与**神之手**，
+   * 那两组不能进通用缓冲 —— 否则冰面和引潮也会开始拖 BOSS，等于顺手改了别的法术。
+   */
+  private fireVortexBuf: any[] = [];
   /** 投射物缓冲（每帧复用，供多处碰撞检测共享） */
   private projBuf: (Projectile | SpellProjectile)[] = [];
   private gameOver = false;
@@ -2299,8 +2313,23 @@ export class GameScene extends Phaser.Scene {
     // 生成火焰漩涡
     this.events.on('spawn-fire-vortex', (
       x: number, y: number, range: number, duration: number, dps: number, evolved?: boolean,
-      sourceKey?: string | null, sourceLabel?: string | null,
+      sourceKey?: string | null, sourceLabel?: string | null, blastDamage?: number,
     ) => {
+      // ===== 爆炸直伤（面板 2.8 倍火行）=====
+      // 火球自己在 onHit 里直接 return true（不结算），所以这一发必须由落地方补：
+      // 走与其他范围法术完全相同的路径 —— damageInRadius 带五行相克与神使属性记账，
+      // 神之手 / 木行游龙各自单独一次，老祖本来就在 collectTargets 里。
+      const blast = blastDamage ?? 0;
+      if (blast > 0) {
+        const prevTag = damageStats.setTag('spell', sourceKey ?? undefined, sourceLabel ?? undefined);
+        try {
+          this.spellEffects.damageInRadius(x, y, range, blast, 'fire');
+          this.spellEffects.damageGodHandIfInRange(x, y, range, blast, 'fire');
+          this.spellEffects.damageWoodDragons(x, y, range, blast, 'fire');
+        } finally {
+          damageStats.restoreTag(prevTag);
+        }
+      }
       // range 已包含法宝范围加成，漩涡的作用半径与视觉都按它生成
       const vortex = new FireVortex(this, x, y, duration, dps, 'fire', this.emitParticle, range);
       // 进化标记跟着「这一次施法」走：普攻追加火伤只对进化后生成的漩涡生效
@@ -5664,9 +5693,22 @@ export class GameScene extends Phaser.Scene {
       } else {
         // 火焰漩涡是法术落地后的持续场域，逐帧在 update 里结算，不在 spell-effects
         // 的同步栈内 —— 每个漩涡每帧设一次标签，退出即恢复。
+        // 目标集合比别的场域多两组：老祖与神之手（牵引比例压到 0.3，见 VORTEX_BOSS_PULL）。
+        const fireTargets = this.fireVortexBuf;
+        fireTargets.length = 0;
+        for (let i = 0; i < allEnemiesForVortex.length; i++) fireTargets.push(allEnemiesForVortex[i]);
+        for (const a of this.ancestors.getChildren() as Ancestor[]) {
+          (a as any).pullScale = VORTEX_BOSS_PULL;
+          fireTargets.push(a);
+        }
+        const gh = this.godHand;
+        if (gh && gh.active && !gh.isDead) {
+          (gh as any).pullScale = VORTEX_BOSS_PULL;
+          fireTargets.push(gh);
+        }
         const prevTag = damageStats.setTag('spell', v.sourceKey ?? undefined, v.sourceLabel ?? undefined);
         try {
-          v.applyEffect(allEnemiesForVortex, dt);
+          v.applyEffect(fireTargets, dt);
         } finally {
           damageStats.restoreTag(prevTag);
         }
