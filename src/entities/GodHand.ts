@@ -350,7 +350,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       this.poisonTimer -= dt;
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
       try {
-        this.takeDamage(this.poisonDps * dt, true);
+        // 中毒无视防御（DoT 逐帧结算，按次扣防御会被放大几十倍）；「不屈」上限照旧
+        this.takeDamage(this.poisonDps * dt, true, { ignoreDefense: true });
       } finally {
         damageStats.restoreTag(prevDot);
       }

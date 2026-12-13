@@ -128,7 +128,9 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
       this.poisonTimer -= dt;
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
       try {
-        this.takeDamage(this.poisonDps * dt, true);
+        // 中毒无视防御：DoT 逐帧结算，按次减防御等于每秒扣几十次护甲
+        // （庚金剑气对高防目标会掉到 1 点/帧），且打多少随帧率浮动
+        this.takeDamage(this.poisonDps * dt, true, false, { ignoreDefense: true });
       } finally {
         damageStats.restoreTag(prevDot);
       }

@@ -61,6 +61,15 @@ const VORTEX_PULL_FORCE = 90;
 /** 切向（旋转）相对径向的倍率，决定敌人是"被吸进去"还是"绕圈" */
 const VORTEX_TANGENT_MUL = 1.5;
 /**
+ * 火行漩涡对敌人的伤害结算间隔（秒）。
+ *
+ * 0.5 秒一跳（每秒两跳）。为什么不像牵引那样逐帧：
+ * `takeDamage` 每次都要减一遍**防御**，逐帧 = 每秒扣几十次护甲，
+ * 高防目标会把整段 DoT 压到「每帧 1 点」的下限；同时帧率越高伤害越高。
+ */
+const VORTEX_DAMAGE_TICK = 0.5;
+
+/**
  * 水行漩涡对玩家的伤害结算间隔（秒）。
  * 玩家受伤后自带 0.6s 无敌帧，逐帧结算几乎全被吃掉，所以按整跳结算。
  */
@@ -329,6 +338,8 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
   private emberAcc = 0;
   /** 水行漩涡对玩家的伤害累计（玩家有 0.6s 无敌帧，逐帧结算会被吃掉） */
   private playerHitAcc = 0;
+  /** 火行漩涡自身 DoT 的跳点累加器（见 VORTEX_DAMAGE_TICK） */
+  private dotAcc = 0;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, duration: number, dps: number,
@@ -393,21 +404,33 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
    * 对范围内目标造成伤害 + 牵引（由 GameScene 每帧调用）。
    *
    * 伤害口径与其他法术一致：**火行**、走五行相克、结算前把属性记到目标上。
-   * 逐帧伤害用 `dps × dt × 相克`，所以整段持续时间的总量与「站满 3 秒」严格相等，
-   * 不会因为帧率不同而变多或变少。
+   *
+   * **伤害按 `VORTEX_DAMAGE_TICK`（0.5 秒）一跳，牵引仍逐帧**：
+   * 逐帧结算时每一次 `takeDamage` 都要减一遍防御，40~60 fps 等于把护甲扣了
+   * 几十次 —— 高防 / 末法魔化的目标上一帧 74 点税前会被 26 点防御压到 1 点，
+   * 整段 DoT 直接消失，而且打多少还取决于帧率。改成一秒两跳后，
+   * 每秒伤害 = `dps × 相克 − 防御 × 2`，与帧率无关；牵引必须留在逐帧，
+   * 否则敌人会 0.5 秒被拽一下，手感变成瞬移。
    */
   applyEffect(targets: VortexTarget[], dt: number): void {
     const range = this.radius;
+    // 本帧是否到了结算点（一跳的伤害 = dps × 0.5）
+    this.dotAcc += dt;
+    // 容差 1e-4：60 帧 × 1/60 累加会停在 0.49999999，差一点点就不跳，等于 1 秒少一跳
+    const tick = this.dotAcc >= VORTEX_DAMAGE_TICK - 1e-4;
+    if (tick) this.dotAcc -= VORTEX_DAMAGE_TICK;
     for (const t of targets) {
       if (t.active === false || t.isDead) continue;
       const dist = Phaser.Math.Distance.Between(this.x, this.y, t.x, t.y);
       if (dist >= range) continue;
-      // 相克：火打木 ×1.5、打水 ×0.5；目标没有五行时按 1 倍
-      const mul = elementMultiplier(this.element, t.element ?? 'none');
-      // 神使 / 神之手的「同属性吸收」「五行减伤」都读 lastAttackElement，
-      // 不记的话整段 DoT 会被当成无属性（前者不吸收、后者不减伤）
-      t.setAttackElement?.(this.element);
-      t.takeDamage(this.damage * dt * mul);
+      if (tick) {
+        // 相克：火打金 ×2、打水 ×0.5；目标没有五行时按 1 倍
+        const mul = elementMultiplier(this.element, t.element ?? 'none');
+        // 神使 / 神之手的「同属性吸收」「五行减伤」都读 lastAttackElement，
+        // 不记的话整段 DoT 会被当成无属性（前者不吸收、后者不减伤）
+        t.setAttackElement?.(this.element);
+        t.takeDamage(this.damage * VORTEX_DAMAGE_TICK * mul);
+      }
 
       const pullScale = t.pullScale ?? 1;
       if (pullScale <= 0 || !t.applyKnockback) continue;
