@@ -310,7 +310,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
   public readonly kind: VortexKind;
   /**
    * 是否由**进化后**的火焰漩涡生成。
-   * 进化机制「普攻命中漩涡内敌人追加火行伤害」只认这个标记：
+   * 进化机制「漩涡内敌人被攻击时暴击率 +30%」只认这个标记：
    * 场景不去查玩家的 `spell.id`（那会让「同一个漩涡」的有效性随法术列表漂移），
    * 漩涡自己记住它出生的那一次施法是不是进化的。
    */

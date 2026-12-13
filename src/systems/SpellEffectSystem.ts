@@ -8,7 +8,7 @@
  *   - 状态与进化附加 applyRust / applyPlayerDebuff / evolvedCounterBonus / frostBurstBonus；
  *   - 场域与冰面 pushFrostPatch / meltFrostPatch / pullFieldDamage / pullFieldBurst /
  *     playerInEvolvedDrain / tickEvolvedDrainRegen / updatePullFieldDispel；
- *   - 普攻与漩涡联动 applyVortexBasicBonus / isRooted。
+ *   - 普攻与漩涡联动 evolvedVortexCritBonusAt / isRooted。
  *
  * 边界：本系统只负责「算多少、打谁、按什么顺序结算」。受击反馈、死亡分派、
  * 掉落与统计仍由 GameScene 提供，经 host 回调注入 —— 与 ThunderMarkSystem 同一口径，
@@ -911,43 +911,17 @@ export class SpellEffectSystem {
   }
 
   /**
-   * 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害。
+   * 进化（火焰漩涡）：目标是否站在**已进化**的火焰漩涡内。
    *
-   * 「多个漩涡不叠加」= 这里只判「是否在**任意一个**进化漩涡内」，命中一次加一次；
-   * 不是按漩涡数量乘倍率。普攻的火弧那一段（applyArcDamage）不重复加 ——
-   * 那是对同一次攻击的另一种结算，两边都加等于一次普攻吃两倍。
+   * 命中多个漩涡也只返回一次加成 —— 这是「增伤场域」，不是可以叠三层的增益；
+   * 叠起来会让三连漩涡变成 +90% 暴击率，等于把暴击率这条属性整个抹掉。
    */
-  applyVortexBasicBonus(e: SpiritTarget): void {
-    const h = this.h;
-    // 命中多个漩涡时只归一个明细项 —— 它们都属于「火焰漩涡」这个法术，
-    // key 相同，取任意一个都不影响统计；这里取第一个命中的，避免多一次遍历。
-    let inside: FireVortex | null = null;
-    for (const v of h.fireVortices.getChildren() as FireVortex[]) {
+  evolvedVortexCritBonusAt(x: number, y: number): number {
+    for (const v of this.h.fireVortices.getChildren() as FireVortex[]) {
       if (!v.active || v.kind !== 'fire' || !v.evolved) continue;
-      if (Phaser.Math.Distance.Between(v.x, v.y, e.x, e.y) <= v.radius) {
-        inside = v;
-        break;
-      }
+      if (Phaser.Math.Distance.Between(v.x, v.y, x, y) <= v.radius) return EVOLVED.vortexCritBonus;
     }
-    if (!inside) return;
-
-    const player = h.getPlayer();
-    if (!player) return;
-    const base = player.stats.damage * EVOLVED.vortexBasicAttackMul;
-    const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
-    const mul = elementMultiplier('fire', targetEl);
-    // 这一发是「漩涡进化追加的火行伤害」，不是弹体本体：调用点在普攻的 basic
-    // 标签内，必须显式改成 spell，否则会被算成普通攻击。明细归「火焰漩涡」。
-    const prevTag = damageStats.setTag('spell', inside.sourceKey ?? undefined, inside.sourceLabel ?? undefined);
-    try {
-      // 这一发是火行伤害（虽然由普攻触发），神使的五行判定要读它
-      if (e instanceof Envoy) e.setAttackElement('fire');
-      const dead = e.takeDamage(base * mul);
-      h.onEnemyHit(e, ELEMENT_COLORS.fire, mul, 'fire');
-      if (dead) h.dispatchDeath(e);
-    } finally {
-      damageStats.restoreTag(prevTag);
-    }
+    return 0;
   }
 
   /** 老雷的 debuff 入口：状态抗性的时长缩短在 Player 侧，这里只转发。 */

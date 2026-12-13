@@ -1324,13 +1324,7 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(e, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         // 进化（引雷印）：普通攻击也叠一层引雷
         this.applyBasicAttackThunderMark(e);
-        if (dead) {
-          this.onEnemyDeath(e);
-        } else {
-          // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-          // （它内部会自行改回 `spell`，所以必须留在本段标签作用域内）
-          this.applyVortexBasicBonus(e);
-        }
+        if (dead) this.onEnemyDeath(e);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1348,8 +1342,6 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(d as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(d);
         if (dead) this.onDiscipleDeath(d);
-        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-        else this.applyVortexBasicBonus(d);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1368,8 +1360,6 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(e as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(e);
         if (dead) this.onEnvoyDeath();
-        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-        else this.applyVortexBasicBonus(e);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1578,8 +1568,6 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(a as any, COLORS.LIGHTNING);
         this.applyBasicAttackThunderMark(a);
         if (dead) this.onAncestorDeath(a);
-        // 进化（火焰漩涡）：普攻命中漩涡内的敌人，追加一次火行伤害
-        else this.applyVortexBasicBonus(a);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -2841,9 +2829,14 @@ export class GameScene extends Phaser.Scene {
     this.spellEffects.applyRust(e);
   }
 
-  /** 火焰漩涡 · 进化：普攻命中漩涡内敌人时追加一次火行伤害 */
-  private applyVortexBasicBonus(e: SpiritTarget): void {
-    this.spellEffects.applyVortexBasicBonus(e);
+  /**
+   * 进化（火焰漩涡）：站在已进化漩涡内的目标被攻击时，额外 +30% 暴击率。
+   *
+   * 普攻（`Player.fireLightning`）与法术（`planSpell` 的 `critBonus`）都读这一处：
+   * 两套暴击掷骰各写一份判定，迟早会出现「普攻吃、法术不吃」的漂移。
+   */
+  critChanceBonusAt(x: number, y: number): number {
+    return this.spellEffects.evolvedVortexCritBonusAt(x, y);
   }
 
   /** 「已处于定身状态」的唯一判定（减速倍率 ≤0.02） */
@@ -3982,9 +3975,12 @@ export class GameScene extends Phaser.Scene {
     }
     const prevVoidCap = this.player.voidShieldCap;
     this.player.setVoidShieldMax(voidCap);
-    // 刚装备上时立刻给满：否则开局选到忘川要空等最多 15 秒才有第一层护盾，
-    // 「装备了却没反应」比数值弱更劝退。
-    if (prevVoidCap === 0 && voidCap > 0) this.player.refreshVoidShield();
+    // 换装不再「装上即满盾」：否则把好甜塔在背包与装备栏之间来回换一次就能重置护盾，
+    // 碎盾变成零代价的开关（护盾上限 150，换两次等于白拿 300 吸收）。
+    // 现在装备瞬间只把计时器压回满值 —— 与「碎盾后恢复」同一条 15 秒节奏。
+    if (prevVoidCap === 0 && voidCap > 0) {
+      this.voidShieldRefreshTimer = VOID_SHIELD_REFRESH;
+    }
     // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
     this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
     // 暴击率：基础 5% + 法宝加成（加法），幂等重算

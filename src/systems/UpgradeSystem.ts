@@ -144,6 +144,8 @@ export interface SpellDef {
 valueScale?: 'up' | 'down' | 'fixed';
   /** 命中中毒：每秒按目标最大生命的比例扣血（0.03 = 3%/秒），时长复用 duration */
   poisonRatio?: number;
+  /** 中毒持续时间每叠加一层增加多少秒（庚金剑气：+1 秒/级） */
+  durationPerStack?: number;
   /**
    * 施法消耗自身**当前**生命的比例（0.15 = 15%）。
    * 该扣血绕过无敌帧与土行护盾 —— 护盾不为法术付代价，且不会把玩家扣死（保底 1 点）。
@@ -274,8 +276,9 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'metal', element: 'metal', name: '庚金剑气',
       trigger: 'auto', interval: 3, type: 'projectile',
-      damageMul: 2.2, poisonRatio: 0.03, duration: 3,
-      desc: '发射金剑，造成伤害并中毒3秒（每秒3%最大生命）',
+      // 中毒初始 2 秒，每叠加一层 +1 秒（`durationPerStack`，见 SpellRuntime.planSpell）
+      damageMul: 2.2, poisonRatio: 0.03, duration: 2, durationPerStack: 1,
+      desc: '发射金剑，造成伤害并中毒 2 秒（每升一级 +1 秒，每秒 3% 最大生命）',
     } },
   },
   // 木行：加速 + 回血
@@ -403,7 +406,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_fire', element: 'fire', name: '火焰漩涡',
       trigger: 'auto', interval: 6, type: 'vortex',
       range: 135, damageMul: 2.8, duration: 3,  // 初始range 135（175 → 135，配合牵引增强）
-      desc: '发射火球，击中敌人爆炸生成火焰漩涡；进化后普通攻击漩涡内敌人附加额外伤害',
+      desc: '发射火球，爆炸生成火焰漩涡；进化后漩涡内敌人被攻击时暴击率 +30%（多个漩涡不叠加）',
     } },
   },
   // 金：千机飞刃 - 多点齐射。
