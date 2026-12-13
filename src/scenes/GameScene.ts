@@ -3981,17 +3981,23 @@ export class GameScene extends Phaser.Scene {
     if (prevVoidCap === 0 && voidCap > 0) {
       this.voidShieldRefreshTimer = VOID_SHIELD_REFRESH;
     }
-    // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）
-    this.player.treasureBasicAttackDamageMul = bonus.basicAttackDamageMul;
+    // 普攻雷弹倍率：随装备变化重算写入，幂等（汇总函数返回的是全量倍率）。
+    // 灵宝（斩阎罗 +30%）在法宝倍率之上再乘一份，面板读的也是这个字段
+    const spiritPassive = getSpiritTreasurePassive(this.stats.spiritTreasures);
+    this.player.treasureBasicAttackDamageMul =
+      bonus.basicAttackDamageMul * spiritPassive.basicAttackDamageMul;
     // 暴击率：基础 5% + 法宝加成（加法），幂等重算
     this.stats.critChance = BASE_CRIT_CHANCE + bonus.critChance;
     // 状态抗性：法宝与升级卡两条来源，各自内部乘算，最后再乘一次合成
     // （`1-(1-法宝)(1-升级)`）。夹到 0.9 防止把控制完全免疫。
     // 分开算的原因见 PlayerStats.upgradeStatusResistance 的注释：每次装备变化都会
     // 重跑这里，若把升级那份也塞进法宝的汇总函数，会被整体覆盖掉。
+    // 灵宝（缚苍龙 +20%）同样按乘算并入第三条来源
     this.stats.statusResistance = Math.min(
       0.9,
-      1 - (1 - bonus.statusResistance) * (1 - this.stats.upgradeStatusResistance),
+      1 - (1 - bonus.statusResistance)
+        * (1 - this.stats.upgradeStatusResistance)
+        * (1 - spiritPassive.statusResistance),
     );
     // 五行减伤（法宝）：幂等重算，乘算细节在 Player.elementReductionTotal
     this.player.treasureElementReductionBonus = bonus.elementReduction;
@@ -5931,3 +5937,4 @@ export class GameScene extends Phaser.Scene {
 import { COLOR_STR } from '../utils/colors';
 
 import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
+import { getSpiritTreasurePassive } from '../systems/SpiritTreasureSystem';

@@ -267,7 +267,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
       try {
         // 中毒无视防御（理由同 Enemy：DoT 逐帧结算，按次扣防御会被放大几十倍）
-        this.takeDamage(this.poisonDps * dt, true, { ignoreDefense: true });
+        this.takeDamage(this.poisonDps * dt, true, { ignoreDefense: true, ignoreDesolation: true });
       } finally {
         damageStats.restoreTag(prevDot);
       }
@@ -768,7 +768,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     const rawAmount = amount;
     const hpBefore = this.hp;
     // 末法魔化减伤；护盾反弹连这一层一起无视
-    if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    if (this.magicDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 同属性吸收：不掉血且按比例回血
     // （进化飞刃连这条一起无视，护盾反弹同样无视，见 DamageOptions）
     if (!opts?.ignoreElementReduction && !opts?.ignoreAllReduction

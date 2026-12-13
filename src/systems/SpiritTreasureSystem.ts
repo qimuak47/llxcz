@@ -10,8 +10,21 @@ export interface SpiritTreasure {
   name: string;
   desc: string;
   price: number;  // 业值
-  /** 到手即生效的常驻属性（不需要操作） */
-  passive?: { maxHp?: number };
+  /**
+   * 到手即生效的常驻属性（不需要操作）。
+   *
+   * 这里只放**纯属性**：买下即进汇总，不需要场景每帧维护。
+   * 有行为的灵宝（斩阎罗的劈砍、缚苍龙的抵消投射物）走实体逻辑，不在这里加字段。
+   */
+  passive?: {
+    maxHp?: number;
+    /** 法术伤害乘算倍率（1.2 = +20%），与法宝的法术加成乘算叠加 */
+    spellDamageMul?: number;
+    /** 普攻伤害乘算倍率（1.3 = +30%），与法宝的普攻倍率乘算叠加 */
+    basicAttackDamageMul?: number;
+    /** 状态抗性（0.2 = +20%），与其他来源**乘算**叠加（`1-(1-a)(1-b)`） */
+    statusResistance?: number;
+  };
 }
 
 /** 不顾破法之责的自动驱散间隔（秒） */
@@ -22,16 +35,17 @@ export const BU_GU_PO_FA_CLEANSE_INTERVAL = 3;
  * 的功能型灵宝，不该同时兼任最高单次伤害来源。
  */
 export const FU_CANG_LONG_DAMAGE_MUL = 20;
-/** 不顾破法之责的被动生命上限加成 */
-export const BU_GU_PO_FA_BONUS_HP = 200;
+/** 不顾破法之责的被动生命上限加成（2026-12-13：200 → 400） */
+export const BU_GU_PO_FA_BONUS_HP = 400;
 
 /** 先天灵宝池 */
 export const SPIRIT_TREASURE_POOL: SpiritTreasure[] = [
   {
     id: 'zhan_yan_luo',
     name: '斩阎罗',
-    desc: '老雷头最爱の宝刀，劈砍减少敌人10%hp上限，并造成高额伤害',
+    desc: '老雷头最爱の宝刀，劈砍减少敌人10%hp上限，并造成高额伤害；所有法术伤害 +20%，普攻伤害 +30%',
     price: 200,
+    passive: { spellDamageMul: 1.2, basicAttackDamageMul: 1.3 },
   },
   {
     id: 'bu_gu_po_fa',
@@ -43,10 +57,49 @@ export const SPIRIT_TREASURE_POOL: SpiritTreasure[] = [
   {
     id: 'fu_cang_long',
     name: '缚苍龙',
-    desc: '神必赤色金索，可以抵消敌人投射物和施加减疗',
+    desc: '神必赤色金索，可以抵消敌人投射物和施加减疗；状态抗性 +20%',
     price: 150,
+    passive: { statusResistance: 0.2 },
   },
 ];
+
+/** 已拥有灵宝提供的常驻属性汇总（纯函数，面板与实战共用这一处） */
+export interface SpiritTreasurePassive {
+  /** 生命上限（加法，购买时就已写进 `stats.maxHp`，这里只做回显/校验） */
+  maxHp: number;
+  /** 法术伤害乘算倍率（初始 1） */
+  spellDamageMul: number;
+  /** 普攻伤害乘算倍率（初始 1） */
+  basicAttackDamageMul: number;
+  /** 状态抗性（0~1，同源之间也乘算） */
+  statusResistance: number;
+}
+
+/**
+ * 汇总已拥有灵宝的常驻属性。
+ *
+ * 为什么不把这些值在购买时直接写进 `stats`：
+ * 写进去之后就没有「重算」的入口 —— 换装、读档、面板刷新各要记一份，
+ * 迟早出现「买了但面板没变」。这里按 id 现算，任何调用方读到的都是同一份。
+ */
+export function getSpiritTreasurePassive(owned: readonly string[]): SpiritTreasurePassive {
+  let maxHp = 0;
+  let spellMul = 1;
+  let basicMul = 1;
+  let resistRemain = 1;
+  for (const id of owned) {
+    const p = SPIRIT_TREASURE_POOL.find(t => t.id === id)?.passive;
+    if (!p) continue;
+    if (p.maxHp) maxHp += p.maxHp;
+    if (p.spellDamageMul) spellMul *= p.spellDamageMul;
+    if (p.basicAttackDamageMul) basicMul *= p.basicAttackDamageMul;
+    if (p.statusResistance) resistRemain *= 1 - p.statusResistance;
+  }
+  return {
+    maxHp, spellDamageMul: spellMul, basicAttackDamageMul: basicMul,
+    statusResistance: 1 - resistRemain,
+  };
+}
 
 /** 法宝熔铸为业的数值（按品级的基准价） */
 export const MELT_VALUES: Record<string, number> = {

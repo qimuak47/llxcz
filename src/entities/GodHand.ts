@@ -28,7 +28,7 @@ export const GOD_HAND_STATS = {
   /** 五行减伤率 */
   elementReduction: 0.4,
   /** 不屈：单次受击最多扣除的生命值（不管原始伤害多高） */
-  maxHpLossPerHit: 300,
+  maxHpLossPerHit: 500,
   /** 不屈：每秒最多失去的最大生命比例（v1.1.3：15% → 10%，拖长消耗战） */
   maxHpLossPerSecond: 0.1,
   /** 存在多少秒后狂暴（v1.1.3：60 → 30，提前 30 秒进狂暴） */
@@ -351,7 +351,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       const prevDot = damageStats.setTagSlot('other', DOT_DETAIL_SLOT);
       try {
         // 中毒无视防御（DoT 逐帧结算，按次扣防御会被放大几十倍）；「不屈」上限照旧
-        this.takeDamage(this.poisonDps * dt, true, { ignoreDefense: true });
+        this.takeDamage(this.poisonDps * dt, true, { ignoreDefense: true, ignoreDesolation: true });
       } finally {
         damageStats.restoreTag(prevDot);
       }
@@ -644,7 +644,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     // 末法魔化减伤；护盾反弹连这一层一起无视。
     // **只有** ignoreAllReduction 能跳过它 —— 千机飞刃进化的 ignoreDefense /
     // ignoreElementReduction 刻意不含这一层：末法魔化是阶段规则，不是防御数值。
-    if (this.magicDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    if (this.magicDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 五行减伤（进化飞刃直接跳过；护盾反弹连这一层一起无视）
     if (this.lastAttackElement !== 'none'
       && !opts?.ignoreAllReduction && !opts?.ignoreElementReduction) {

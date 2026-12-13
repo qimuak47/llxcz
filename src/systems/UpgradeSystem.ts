@@ -7,6 +7,7 @@ import { Element } from './ElementSystem';
 import { BASE_CRIT_CHANCE } from './CritSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE, SWORD_SPIRIT } from './SpellConstants';
+import { getSpiritTreasurePassive } from './SpiritTreasureSystem';
 
 export type UpgradeRarity = 'common' | 'rare' | 'epic';
 
@@ -786,10 +787,13 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
 export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | null {
   if ((spell.damageKind ?? 'damage') !== 'damage') return null;
   const treasureBonus = getTreasureSpellBonus(stats.equippedTreasures, spell.element);
+  // 灵宝（斩阎罗）+20% 与法宝加成**乘算**：与「所有法术伤害」的描述同口径，
+  // 面板（UIScene 读 getSpellDamage）与实战因此不可能各算一套
+  const spiritBonus = getSpiritTreasurePassive(stats.spiritTreasures).spellDamageMul;
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
   const mul = (spell.damageMul ?? 1) + (stacks - 1) * (spell.damageMulPerStack ?? 0);
   const flat = (spell.flatDamagePerStack ?? 0) * stacks;
-  return (stats.damage * mul + flat) * treasureBonus.damageMul;
+  return (stats.damage * mul + flat) * treasureBonus.damageMul * spiritBonus;
 }
 
 /**
