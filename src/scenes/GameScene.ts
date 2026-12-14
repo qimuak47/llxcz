@@ -1618,7 +1618,7 @@ export class GameScene extends Phaser.Scene {
         // 会直接返回 false，其它法术从玩家身上穿过时行为完全不变。
         if (p.isBouncingSword && p.bounceEvolved) {
           if (p.bounceOffPlayer(pl.x, pl.y)) {
-            this.emitFloatText(pl.x, pl.y - 46, '反弹', ELEMENT_COLORS.fire, {
+            this.emitFloatText(pl.x, pl.y - 46, '好球！', ELEMENT_COLORS.fire, {
               size: 13, life: 0.5, vy: -46,
             });
           }
@@ -2657,7 +2657,10 @@ export class GameScene extends Phaser.Scene {
 
   private emitFloatText(
     x: number, y: number, content: string, color: number,
-    opts: { size?: number; life?: number; vy?: number; drift?: number; shake?: number } = {},
+    opts: {
+      size?: number; life?: number; vy?: number; drift?: number; shake?: number;
+      boltColor?: number;
+    } = {},
   ): void {
     this.fx.emitFloatText(x, y, content, color, opts);
   }
@@ -2941,17 +2944,20 @@ export class GameScene extends Phaser.Scene {
     if (dealt >= 1 && now - lastAt >= FLOAT_TEXT_GAP * 1000) {
       carrier._floatAt = now;
       // 三种飘字：暴击（⚡ 30px + 抖动）> 五行克制（24px 金字）> 普通（13px）
+      // 暴击的闪电符号单独一层染红（Text 只能整段一个颜色，数字保持金色最醒目），
+      // 符号在 FxSystem 里刚性贴在数字左边缘，跟着一起抖动/缩放。
       const advantage = mul >= 2.0;
       const big = critHit || advantage;
       this.emitFloatText(
         e.x + (Math.random() - 0.5) * 14, e.y - 18,
-        critHit ? `⚡${Math.round(dealt)}` : `${Math.round(dealt)}`,
+        `${Math.round(dealt)}`,
         big ? COLORS.TEXT_GOLD : COLORS.WHITE,
         {
           size: critHit ? 30 : (advantage ? 24 : 13),
           life: big ? 0.82 : 0.6,
           vy: big ? -66 : -50,
           shake: critHit ? 0.3 : 0,
+          boltColor: critHit ? COLORS.CRIT_SYMBOL : undefined,
         },
       );
       if (advantage) {

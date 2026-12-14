@@ -75,6 +75,8 @@ export const COLORS = {
   TEXT: 0xffffff,
   TEXT_DIM: 0xb0bec5,
   TEXT_GOLD: 0xffd54f,
+  /** 暴击飘字的前缀闪电：正红（数字仍是金色，符号要跳出来才读得出「这一发暴了」） */
+  CRIT_SYMBOL: 0xff3d3d,
   TEXT_CYAN: 0x4dd0e1,
   /**
    * 「仙品 · 四阶」的品阶色（紫）。

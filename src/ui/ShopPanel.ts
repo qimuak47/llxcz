@@ -259,14 +259,31 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const contentTop = subY + 24;
   const contentBottom = top + height - footerH - 8;
 
-  const tipText = scene.add.text(cx, contentBottom - 4, '', {
+  /**
+   * 页面内的浮动提示（「灵钱不足：需要 X，当前 Y」）。
+   *
+   * 两个坑：
+   *   1) **被卡片压住**：Container 的子对象只按插入顺序渲染，`setDepth` 对它们无效。
+   *      提示若一开始就 add 进 root，后加的卡片永远盖在它上面，手机上只剩一条红边。
+   *      做法：提示的图元常驻 root，每次显示时先 remove 再 add —— 重新入列即排到最后，
+   *      自然画在所有卡片与页脚按钮之上（不依赖 depth）。
+   *   2) **贴到页脚分割线上**：原来锚在 `contentBottom - 4`，字的下半截压着页脚线；
+   *      改成上移 18px，并配一块深色胶囊底，长文案也读得清。
+   */
+  const tipY = contentBottom - 26;
+  const tipText = scene.add.text(cx, tipY, '', {
     fontFamily: 'Microsoft YaHei, sans-serif',
+    fontStyle: 'bold',
     fontSize: '13px',
     color: '#ff8a80',
-    fontStyle: 'bold',
-  }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.CONTENT);
+    align: 'center',
+    wordWrap: { width: Math.max(120, width - 56), useAdvancedWrap: true },
+  }).setOrigin(0.5).setVisible(false);
+  const tipBg = scene.add.graphics().setVisible(false);
+  /** 提示的淡出计时器：连点时先撤旧的，避免两段动画叠在一起抢 alpha */
+  let tipTimer: Phaser.Time.TimerEvent | undefined;
+  root.add(tipBg);
   root.add(tipText);
-
   return {
     root,
     width,
@@ -280,9 +297,38 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
     setSubtitle: (s: string) => subtitle.setText(s),
     setCurrency: (s: string) => currencyText.setText(s),
     tip: (sc: Phaser.Scene, msg: string) => {
-      sc.tweens.killTweensOf(tipText);
-      tipText.setText(msg).setAlpha(1);
-      sc.tweens.add({ targets: tipText, alpha: 0, delay: 900, duration: 500 });
+      tipText.setText(msg);
+      const bw = tipText.width + 26;
+      const bh = tipText.height + 12;
+      tipBg.clear();
+      tipBg.fillStyle(0x0a1220, 0.96);
+      tipBg.fillRoundedRect(cx - bw / 2, tipY - bh / 2, bw, bh, bh / 2);
+      tipBg.lineStyle(1.2, 0xff8a80, 0.6);
+      tipBg.strokeRoundedRect(cx - bw / 2, tipY - bh / 2, bw, bh, bh / 2);
+      // 重新入列 = 排到 root 子列表最后 = 画在卡片与按钮之上
+      root.remove(tipBg);
+      root.remove(tipText);
+      root.add(tipBg);
+      root.add(tipText);
+      // 不用 tween：`tweens.add({targets:[a,b], alpha:0, delay})` 在这套面板里会出现
+      // 「对象明明 alpha=1、visible=true，却整段不画」的怪象（实测杀掉补间立刻可见）。
+      // 改成定时器两段式——先亮 1.15 秒，再淡出 0.42 秒，行为可预期。
+      tipTimer?.remove();
+      tipBg.setVisible(true).setAlpha(1);
+      tipText.setVisible(true).setAlpha(1);
+      tipTimer = sc.time.delayedCall(1150, () => {
+        if (!tipBg.active || !tipText.active) return;
+        sc.tweens.add({
+          targets: [tipBg, tipText],
+          alpha: 0,
+          duration: 420,
+          onComplete: () => {
+            if (!tipBg.active || !tipText.active) return;
+            tipBg.setVisible(false);
+            tipText.setVisible(false);
+          },
+        });
+      });
     },
   };
 }
