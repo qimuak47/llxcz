@@ -31,6 +31,12 @@ export interface TreasureEffect {
   damageAdd?: number;
   /** 普攻雷弹伤害加成（乘数）。只作用于普攻雷弹，不影响法术与电弧 / 雷链 */
   basicAttackDamageMul?: number;
+  /**
+   * 普攻**攻速**加成（乘数，1.3 = +30%）。
+   * 与 `basicAttackDamageMul` 同构：只放大普攻的射速（`1 / stats.attackSpeed`），
+   * 不影响法术频率，也不写进 `stats.attackSpeed`（那是升级卡的累积值，写进去会重复累乘）。
+   */
+  basicAttackSpeedMul?: number;
   /** 暴击率加成（加法叠加，0.10 = +10%） */
   critChance?: number;
   /** 灵力加成（固定数值） */
@@ -272,8 +278,11 @@ export const TREASURE_POOL: Treasure[] = [
   // ===== 天品法宝（神之手掉落）=====
   {
     id: 't1', name: '月彩花芍氅', grade: 'heaven', element: 'wood',
-    desc: '木行法术伤害 +60%，范围 +22%，频率 +15%，移速 +60，每秒生命恢复 +35',
-    effect: { elementBonus: { wood: { damageMul: 1.6, rangeMul: 1.22, speedMul: 1.15 } }, moveSpeedAdd: 60, hpRegenAdd: 35 },
+    desc: '木行法术伤害 +60%，范围 +22%，频率 +15%，移速 +60，每秒生命恢复 +35，生命上限 +300',
+    effect: {
+      elementBonus: { wood: { damageMul: 1.6, rangeMul: 1.22, speedMul: 1.15 } },
+      moveSpeedAdd: 60, hpRegenAdd: 35, maxHpAdd: 300,
+    },
   },
   {
     id: 't2', name: '混沌玄冰', grade: 'heaven', element: 'water',
@@ -297,8 +306,11 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
-    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%',
-    effect: { spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22, basicAttackDamageMul: 1.5 },
+    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%，普攻攻速 +30%',
+    effect: {
+      spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22,
+      basicAttackDamageMul: 1.5, basicAttackSpeedMul: 1.3,
+    },
   },
   // 天品稀有特效
   {
@@ -558,6 +570,8 @@ export interface TreasurePassiveBonus {
   spirit: number;
   /** 普攻雷弹倍率（乘算叠加，初始 1） */
   basicAttackDamageMul: number;
+  /** 普攻攻速倍率（乘算叠加，初始 1） */
+  basicAttackSpeedMul: number;
   /** 暴击率（加法叠加，0.10 + 0.25 = 0.35） */
   critChance: number;
   /**
@@ -581,6 +595,7 @@ export interface TreasurePassiveBonus {
 export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): TreasurePassiveBonus {
   const total: TreasurePassiveBonus = {
     moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
+    basicAttackSpeedMul: 1,
     statusResistance: 0, critChance: 0, lifestealRatio: 0, elementReduction: 0,
   };
   /** 状态抗性的剩余比例（连乘）；循环结束换算成 `1 - 剩余` */
@@ -595,6 +610,7 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.damageAdd) total.damage += e.damageAdd;
     if (e.spiritAdd) total.spirit += e.spiritAdd;
     if (e.basicAttackDamageMul) total.basicAttackDamageMul *= e.basicAttackDamageMul;
+    if (e.basicAttackSpeedMul) total.basicAttackSpeedMul *= e.basicAttackSpeedMul;
     if (e.critChance) total.critChance += e.critChance;
     // 乘法叠加：先累乘「未被削减的剩余时长比例」，循环外再换算回抗性
     if (e.statusResistance) resistRemain *= 1 - e.statusResistance;

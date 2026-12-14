@@ -68,7 +68,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   /** 锈蚀层数（≤10）；undefined 表示当前未中锈蚀 */
   public rustStacks?: number;
-  /** 中锈蚀前的固定防御总量（基础 + 法宝/升级加成）；恢复时需扣除 extraDefense */
+  /**
+   * 锈蚀基准防御：**只记「基础 + 境界成长」**那一份（不含法宝 / 升级卡 / 护盾）。
+   *
+   * 旧实现记的是「基础 + extraDefense」总量，恢复时再用「总量 − 当前 extra」反算基础 ——
+   * 中途选了铜筋铁骨（`stats.defenseAdd` 变大）就会反算出负数，防御被写成 0。
+   * 现在扣减改为派生值（见 rustDefenseCut），基准不再参与任何写回。
+   */
   public rustBaseDefense = 0;
   /** 锈蚀剩余时间（秒）；undefined 表示未中锈蚀 */
   public rustTimer?: number;
@@ -446,7 +452,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (!isStunned) {
       this.attackTimer -= dt;
       if (this.attackTimer <= 0 && nearestEnemy) {
-        this.attackTimer = 1 / this.stats.attackSpeed;
+        // 法宝普攻攻速（造化玉碟）在这里并入：`stats.attackSpeed` 只含升级卡
+        this.attackTimer = 1 / (this.stats.attackSpeed * this.treasureBasicAttackSpeedMul);
         this.fireLightning(nearestEnemy);
       }
     }
@@ -507,16 +514,14 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.magicImmune) return;
     if (this.rustStacks === undefined) {
       this.rustStacks = 0;
-      // 记录锈蚀前的固定防御总量（基础 + 法宝/升级），临时防御不参与
-      this.rustBaseDefense = this.defense.defense + (this.defense.extraDefense ?? 0);
+      // 基准取**此刻的基础防御**（含境界成长），不含法宝 / 升级卡 / 临时 / 护盾。
+      // 之后哪怕再选铜筋铁骨，基准也不会漂移。
+      this.rustBaseDefense = this.defense.defense;
     }
     const next = Math.min(RUST_DEBUFF.maxStacks, this.rustStacks + Math.max(1, Math.floor(stacks)));
     this.rustStacks = next;
-    const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
-    // 只扣**基础**那一半。rustBaseDefense 记的是「基础 + extraDefense」的总量，
-    // 直接写进 defense.defense 会让法宝/升级的固定加成被 DefenseSystem 再加一遍 ——
-    // 实测两件镇岳神石（extra 201）中一层锈蚀后，面板防御从 226 虚高到 **404**。
-    this.defense.defense = Math.max(0, this.rustBaseOnly() - defReduction);
+    // 扣减是**派生值**，不再改写 defense.defense：
+    // 旧写法把扣减写回基础防御，再靠「基准 − 当前 extra」反算，选卡后 extra 变大就崩。
     this.rustTimer = this.debuffDuration(RUST_DEBUFF.duration);
     this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
   }
@@ -531,24 +536,26 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    *
    * 幂等：无论当前是否处于锈蚀态都可安全调用。
    */
-  /** 锈蚀基准里的「基础」部分：总量减去法宝 / 升级的固定加成 */
-  private rustBaseOnly(): number {
-    return Math.max(0, this.rustBaseDefense - (this.defense.extraDefense ?? 0));
+  /**
+   * 锈蚀当前削减的防御量（派生值，不改写任何字段）。
+   *
+   * 基准 × 每层比例 × 层数，且不超过当前基础防御本身；魔免期间整段不生效
+   * （旧实现是「先把基础防御扣掉、魔免时再加回来」，现在只是不扣）。
+   */
+  private rustDefenseCut(): number {
+    if (this.rustStacks === undefined || this.magicImmune) return 0;
+    const cut = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * this.rustStacks;
+    return Math.min(this.defense.defense, cut);
   }
 
   public clearRust(): void {
-    const wasRusted = this.rustTimer !== undefined || this.rustStacks !== undefined;
-    // 置回 undefined，使下一次中锈蚀时重新记录基准防御
+    // 置回 undefined，使下一次中锈蚀时重新记录基准防御。
+    // 防御不需要「恢复」：扣减一直是派生的（见 rustDefenseCut），清除状态即自动复原，
+    // 所以锈蚀期间境界升级 +1 的防御也不会被旧基准抹掉。
     this.rustStacks = undefined;
     this.rustTimer = undefined;
     this.rustSlowMul = 1.0;
-    // 只有确实中过锈蚀才恢复防御：未中过时 rustBaseDefense 为 0，
-    // 无条件写回会把正常防御清成 0。
-    if (wasRusted && this.rustBaseDefense > 0) {
-      // rustBaseDefense 记的是「基础 + extraDefense」的总量，而 extraDefense 会被
-      // DefenseSystem 再加一次，必须扣掉，否则每中一次锈蚀防御就永久虚高一份法宝加成。
-      this.defense.defense = Math.max(0, this.rustBaseDefense - (this.defense.extraDefense ?? 0));
-    }
+    this.rustBaseDefense = 0;
   }
 
   /**
@@ -566,8 +573,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       return;
     }
     this.rustStacks = next;
-    const defReduction = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * next;
-    this.defense.defense = Math.max(0, this.rustBaseOnly() - defReduction);
+    // 同上：扣减是派生值，这里只改层数与移速乘子
     this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
     // 计时不刷新：净化是「少一层」，不是「重新中一次」
   }
@@ -1363,16 +1369,13 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 但数值本身留在 `shieldDefenseBonus` 上，护盾自动恢复时不需要重新施法。
    */
   getDefenseTotal(): number {
-    const bonus = this.earthShield > 0 ? this.shieldDefenseBonus : 0;
-    const base = DefenseSystem.getEffectiveDefense(this.defense) + bonus;
-    // 锈蚀是直接改 defense.defense 落地的，没法「暂停」而不动原值。
-    // 魔免期间在这里把它扣掉的那部分补回来 —— 效果暂停，状态与计时都不清零。
-    // 补偿量不得超过真被扣掉的基础防御（层数叠满时 base 已夹到 0，
-    // 按公式全额补回会把「法宝加成算两遍」从锈蚀态搬到魔免态）
-    const rustDef = (this.magicImmune && this.rustStacks !== undefined)
-      ? Math.min(this.rustBaseDefense * RUST_DEBUFF.defensePerStack * this.rustStacks, this.rustBaseOnly())
-      : 0;
-    return base + rustDef;
+    const shieldBonus = this.earthShield > 0 ? this.shieldDefenseBonus : 0;
+    // 实时合成，**不读** `defense.extraDefense` 缓存：
+    // 选铜筋铁骨只改 `stats.defenseAdd`，旧实现要等下一次 applyTreasurePassiveStats
+    // 才把这个变化写进 extraDefense —— 表现就是「选了两层，只有一层生效」。
+    const extra = this._treasureDefense + this.stats.defenseAdd;
+    const base = this.defense.defense + this.defense.tempDefense + extra + shieldBonus;
+    return Math.max(0, base - this.rustDefenseCut());
   }
 
   /**
@@ -1496,6 +1499,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public slowTimer = 0;
   /** 磁场转动（氪命爆种）是否生效：普通攻击获得 300% 伤害加成 */
   public magneticBoost = false;
+  /**
+   * 法宝提供的**普攻攻速**倍率（造化玉碟 +30%）。
+   * 与 `treasureBasicAttackDamageMul` 同构：单存一份、由 GameScene 写入，
+   * 不并进 `stats.attackSpeed`（那是升级卡累积乘算出来的值，并进去会重复累乘）。
+   */
+  public treasureBasicAttackSpeedMul = 1;
   /** 磁场转动剩余时间 */
   public magneticBoostTimer = 0;
   /** 防御属性（每升一级+1；extraDefense 汇总法宝带来的常驻加成） */
@@ -1506,11 +1515,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 避免额外维护一份与 defense 脱节的数值。
    */
   public get treasureDefenseBonus(): number {
-    return this.defense.extraDefense ?? 0;
+    return this._treasureDefense;
   }
   public set treasureDefenseBonus(v: number) {
+    this._treasureDefense = v;
+    // extraDefense 只作镜像值，供不掌握 `stats.defenseAdd` 的通用读取者使用；
+    // 玩家自己的结算一律走 getDefenseTotal 的实时合成，不依赖这里的缓存是否新鲜。
     this.defense.extraDefense = v + this.stats.defenseAdd;
   }
+  /** 法宝常驻防御（不含升级卡的 `stats.defenseAdd`） */
+  private _treasureDefense = 0;
   /** Debuff 容器 */
   public debuffContainer: IDebuffable = DebuffSystem.createDebuffs();
   applySlow(mul: number, duration: number): void {

@@ -3950,6 +3950,8 @@ export class GameScene extends Phaser.Scene {
     const bonus = sumTreasurePassiveBonus(this.stats.equippedTreasures);
     this.player.treasureDefenseBonus = bonus.defense;
     this.player.treasureMoveSpeedBonus = bonus.moveSpeed;
+    // 普攻攻速倍率（造化玉碟）：单存一份，普攻结算时并入，不改 stats.attackSpeed
+    this.player.treasureBasicAttackSpeedMul = bonus.basicAttackSpeedMul;
     // 生命上限加成：用差值法，只应用变化量，避免重复叠加
     const oldBonus = this.lastTreasureMaxHpBonus;
     const diff = bonus.maxHp - oldBonus;
