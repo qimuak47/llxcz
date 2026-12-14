@@ -9,6 +9,37 @@ import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 
+/**
+ * 纯色雷纹（暴击飘字的红色闪电）。
+ *
+ * 不直接打「⚡」字符：它在 Chromium 里按 emoji 渲染，字色（style.color）会被忽略，
+ * 填红照样显示成 emoji 的黄色。烘一张 32px 的小图，颜色写进纹理，想多红就多红。
+ * 颜色进 key，不同颜色各烘一次。
+ */
+function boltTexture(scene: Phaser.Scene, color: number): string {
+  return bakeArt(scene, `ui/crit-bolt/${color.toString(16)}`, 32, (g, cx, cy) => {
+    // 先画一圈黑描边（和飘字数字的描边同色），压在浅色地表上也读得清
+    g.fillStyle(0x000000, 0.85);
+    g.fillPoints([
+      new Phaser.Geom.Point(cx + 7, cy - 15),
+      new Phaser.Geom.Point(cx - 9, cy + 2),
+      new Phaser.Geom.Point(cx - 2, cy + 2),
+      new Phaser.Geom.Point(cx - 5, cy + 15),
+      new Phaser.Geom.Point(cx + 10, cy - 3),
+      new Phaser.Geom.Point(cx + 2, cy - 3),
+    ], true);
+    g.fillStyle(color, 1);
+    g.fillPoints([
+      new Phaser.Geom.Point(cx + 5, cy - 12),
+      new Phaser.Geom.Point(cx - 6, cy + 1),
+      new Phaser.Geom.Point(cx - 1, cy + 1),
+      new Phaser.Geom.Point(cx - 3, cy + 12),
+      new Phaser.Geom.Point(cx + 8, cy - 2),
+      new Phaser.Geom.Point(cx + 1, cy - 2),
+    ], true);
+  });
+}
+
 /** 法术震屏振幅倍率（只改振幅不改时长） */
 export const SPELL_SHAKE_MUL = 0.5;
 /** 命中火花参数 */
@@ -35,6 +66,15 @@ interface HitParticle {
 
 interface FloatText {
   txt: Phaser.GameObjects.Text;
+  /**
+   * 与数字刚性绑定的前缀符号（暴击的红色闪电）。
+   *
+   * Phaser 的 Text 只能整段一个颜色，想把闪电染红、数字留金，就必须拆成两个对象。
+   * 拆开后不能让符号自己走位（独立抖动会在数字旁边乱飘），所以它不参与
+   * `updateFloatTexts` 的位移/缩放计算，只在每帧末尾**贴到数字左边缘**，
+   * 变成一个"挂在数字上的贴纸"。
+   */
+  sym?: Phaser.GameObjects.Image;
   vy: number; drift: number; life: number; maxLife: number;
   /** 剩余抖动时间（秒）。暴击数字会在 0.3 秒内持续震动 */
   shake: number;
@@ -55,7 +95,10 @@ export class FxSystem {
    * 不清理会在已销毁的 Text 上 setColor 触发 `drawImage` of null。
    */
   reset(): void {
-    for (const f of this.floatTexts) f.txt?.destroy();
+    for (const f of this.floatTexts) {
+      f.sym?.destroy();
+      f.txt?.destroy();
+    }
     this.floatTexts.length = 0;
     for (const t of this.floatTextPool) t?.destroy();
     this.floatTextPool.length = 0;
@@ -195,7 +238,17 @@ export class FxSystem {
 
   emitFloatText(
     x: number, y: number, content: string, color: number,
-    opts: { size?: number; life?: number; vy?: number; drift?: number; shake?: number } = {},
+    opts: {
+      size?: number; life?: number; vy?: number; drift?: number; shake?: number;
+      /**
+       * 挂在数字左侧的闪电（暴击标记），值为颜色。
+       *
+       * 不能用「⚡」字符：它在 Chromium 里按 emoji 渲染，`setColor` 完全无效
+       * （实测填 #ff3d3d，采样出来仍是 emoji 自带的黄色）。所以这里烘一张
+       * 纯色雷纹贴图，颜色由纹理本身决定。
+       */
+      boltColor?: number;
+    } = {},
   ): void {
     if (this.floatTexts.length >= FLOAT_TEXT_MAX) return;
     const size = opts.size ?? 13;
@@ -214,9 +267,24 @@ export class FxSystem {
       .setVisible(true)
       .setActive(true);
 
+    // 闪电单独一层：纯色贴图 + 右对齐锚点，贴在数字左边缘
+    let sym: Phaser.GameObjects.Image | undefined;
+    if (opts.boltColor !== undefined) {
+      const h = Math.max(12, Math.round(size * 0.78));
+      sym = this.scene.add.image(0, 0, boltTexture(this.scene, opts.boltColor))
+        .setOrigin(1, 0.5)
+        .setDisplaySize(h * 0.62, h)
+        .setDepth(WORLD_DEPTH.FX_OVERLAY)
+        .setScale(0.7)
+        .setAlpha(1);
+      // 出生就贴到位：不能等第一次 update 才对齐（暂停/低帧时会露出一帧「闪电压在数字上」）
+      sym.setPosition(x - txt.displayWidth * 0.5, y - 1);
+    }
+
     const life = opts.life ?? 0.6;
     this.floatTexts.push({
       txt,
+      sym,
       vy: opts.vy ?? -52,
       drift: opts.drift ?? 0,
       life,
@@ -236,6 +304,7 @@ export class FxSystem {
       if (f.life <= 0) {
         f.txt.setVisible(false).setActive(false);
         this.floatTextPool.push(f.txt);
+        f.sym?.destroy();
         continue;
       }
       const age = f.maxLife - f.life;
@@ -263,6 +332,13 @@ export class FxSystem {
         ? 0.7 + (age / 0.12) * 0.45               // 弹出
         : Math.max(1, 1.15 - (age - 0.12) * 0.6); // 回落
       f.txt.setScale(s);
+      // 符号是"挂在数字左边缘的贴纸"：位置与缩放都跟数字走，不独立抖动，
+      // 否则两个对象各抖各的，看起来像闪电在数字旁边乱飞。
+      if (f.sym) {
+        f.sym.setPosition(f.txt.x - f.txt.displayWidth * 0.5, f.txt.y - 1)
+          .setScale(f.txt.scaleX)
+          .setAlpha(f.txt.alpha);
+      }
       list[w++] = f;
     }
     list.length = w;

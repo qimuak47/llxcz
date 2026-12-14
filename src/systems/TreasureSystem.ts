@@ -272,8 +272,8 @@ export const TREASURE_POOL: Treasure[] = [
   // ===== 天品法宝（神之手掉落）=====
   {
     id: 't1', name: '月彩花芍氅', grade: 'heaven', element: 'wood',
-    desc: '木行法术伤害 +60%，范围 +22%，频率 +15%，移速 +60，每秒生命恢复 +25',
-    effect: { elementBonus: { wood: { damageMul: 1.6, rangeMul: 1.22, speedMul: 1.15 } }, moveSpeedAdd: 60, hpRegenAdd: 25 },
+    desc: '木行法术伤害 +60%，范围 +22%，频率 +15%，移速 +60，每秒生命恢复 +35',
+    effect: { elementBonus: { wood: { damageMul: 1.6, rangeMul: 1.22, speedMul: 1.15 } }, moveSpeedAdd: 60, hpRegenAdd: 35 },
   },
   {
     id: 't2', name: '混沌玄冰', grade: 'heaven', element: 'water',
@@ -292,8 +292,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
-    desc: '土行法术伤害 +66%，范围 +40%，防御 +100，五行减伤 +25%',
-    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 100, elementReduction: 0.25 },
+    desc: '土行法术伤害 +66%，范围 +40%，防御 +100，五行减伤 +40%',
+    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 100, elementReduction: 0.40 },
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
