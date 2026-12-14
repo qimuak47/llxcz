@@ -15,6 +15,7 @@
 | 引擎无关层 | `SpellRuntime / SpellConstants / EnvoyTuning / MarkSystem / UpgradeSystem` 不许 import Phaser |
 | 唯一分派点 | `planSpell` 是唯一 `switch (spell.type)`；`applySpellEffect` 只按 `kind` 落地；`onEnemyHit` 是唯一印记施加点；`dispatchDeath` 是唯一死亡分派点 |
 | 远端 | `main` = 源码；`gh-pages` = 线上试玩页（GitHub Pages 源）。**更新玩页用 `npm run release:web`，不是 push main** |
+| 显示异常 | 先 `page.evaluate` 里 killTweens / 提 depth / 换坐标验证，**别改源码重建**（§6-C） |
 
 ---
 
@@ -160,3 +161,75 @@ document.addEventListener('DOMContentLoaded', () => {
 4. 版本号唯一来源 `src/version.ts`，一次批次只递增一次。
 5. 数值改动同步 `docs/老雷幸存者-法术数据汇总.md`（头部修订号 + 对应 §7.x）。
 6. 日志追加 `.workbuddy/memory/YYYY-MM-DD.md`；`MEMORY.md` 保持精简（约 6KB），超了归并重写。
+
+---
+
+## 6. 复盘：v1.2.15「四件小改动花了一个多小时」
+
+改动量本身很小（一个飘字、一个颜色、一处提示、两个数），时间几乎全烧在**验证回路**上。
+
+| 环节 | 实际 | 其中可省 |
+| --- | --- | --- |
+| 同步远端 + 复验上一批（重建 `/tmp/pwb` 软链、跑 `ctrl.cjs`） | ~5 min | 0，必要 |
+| ①「反弹」→「好球！」、④ 镇岳 40% / 月彩 35 回血 | ~5 min | 0，这就是全部真实工作量 |
+| ② 暴击闪电改红 | ~25 min | ~10 min：不知道 `⚡` 的颜色由 emoji 决定 |
+| ③ 坊市「灵钱不足」提示显示不全 | ~50 min | ~35 min：复现脚本 4 轮 + 渲染排查 8 个探针 |
+
+### 具体浪费在哪五处
+
+1. **拿「改源码 + 重新打包」当假设验证手段。** 一次 `npm run pack`（~13 s）+ 页面加载 ≈ 20 s；而 `page.evaluate` 在运行时插一个探针只要 1~2 s。八轮排查里至少五轮本可以原地验证。
+2. **「对象在、就是不画」靠猜引擎。** 读了 `ContainerWebGLRenderer` / `GameObject.willRender`，一条都没用上；真正定位只花一次实验：`tweens.killAll()` 之后立刻可见 ⇒ 罪魁是**带 delay 的 alpha 补间**（`tweens.add({targets:[a,b], alpha:0, delay:1150})` 会让对象 alpha=1、visible=true 却整段不画）。
+3. **每个探针都复制一份启动脚本。** `.shot/` 下堆了 10 个 `shop*.cjs`，每个都在重新处理 paused / 天意馈赠 / openShop 入口。
+4. **复现条件没一次固化。** `openShop` 有三道闸（`paused`、`shopTipCooldown`、`upgradeOverlay`），GameScene 上还是 `private`，必须走 `s.shopSystem.openShop()`；开局还有「天意馈赠」盖着。这就是前四次跑空的全部原因。
+5. **emoji 字符的颜色是浏览器说了算。** `⚡` 在 Chromium 里按彩色 emoji 渲染，`setColor('#ff3d3d')` 静默失效（采样仍是 emoji 黄 `254,191,19`）。
+
+### 固化下来的规则（下次照做）
+
+**A. 先复现，再改码 —— 探针脚本一次写对**
+
+```js
+// 坊市/面板类复现的最小开局：后面的探针都复用这段，别重写
+await page.goto('file:///home/user/llxcz/dist/index.html');
+await page.evaluate(() => window.PhaserGame.scene.start('Game'));
+await page.waitForFunction(() => { const s = window.PhaserGame.scene.getScene('Game'); return s?.player && s?.stats; });
+await page.evaluate(() => {
+  const s = window.PhaserGame.scene.getScene('Game');
+  if (s.giftOverlay) { s.giftOverlay.destroy(true); s.giftOverlay = undefined; }  // 开局三选一
+  s.paused = false;                     // create 后是暂停态
+  s.coin = 20; s.shopCost = 12;         // 先给够钱开门，再把 coin 调低测"不足"
+  s.shopSystem.openShop({ x: s.player.x, y: s.player.y, used: false, destroy(){} });
+});
+```
+
+**B. 三分钟不重建原则**
+
+任何「是不是 X 导致的」假设，先在 `page.evaluate` 里改运行时状态验证（`setDepth` / `setAlpha` / `killAll` / 加一个纯色方块 / 换坐标），成立再动源码。一次重建只用来验证**已经想到的修法**，不用来试错。
+
+**C. 显示异常 15 分钟排查卡（按顺序，别跳）**
+
+1. 对象还在吗：display list 里有没有、`alpha` / `visible` / `depth`
+2. 是位置问题吗：挪到屏幕正中再看
+3. 是遮挡问题吗：`setDepth(2000)` + `children.bringToTop()`
+4. **是补间/定时器在改它吗**：`s.tweens.killAll()` 后再截一张 ← v1.2.15 的真凶
+5. 是子对象的问题吗：往同一容器里塞一个纯色 `Rectangle`
+6. 以上都排除，才去读引擎源码
+
+每步一张截图；15 分钟没结论 ⇒ 先换成已知能显示的写法（root 内平铺 `Text`）交付，别继续挖。
+
+**D. 字符符号一律先验色**
+
+彩色符号（⚡ ★ 之类）用 `bakeArt` 烘纯色多边形贴图，不要依赖 emoji 字形的 `setColor`；确实要用字符，写完立刻采样像素确认颜色。
+
+**E. 提示类 UI 的三条固定写法**
+
+- 图元常驻 `root`，每次显示先 `root.remove` 再 `root.add`（容器子对象**只按插入顺序渲染，`setDepth` 无效**）；
+- 生命周期用 `time.delayedCall` + 独立淡出，**不要**用带 `delay` 的 alpha 补间；
+- 底板尺寸按 `text.width/height` 现算，文案 `wordWrap` 限宽，别写死。
+
+**F. 小批次拆两段计时**
+
+数据/文案改动（几分钟）先做完并单独打包验证，再进 UI/渲染类问题。混在一起时，最后收尾会误以为「整批都很慢」，也不利于定位到底是哪类改动拖的。
+
+**G. 环境差异别踩**
+
+§0 的「用 PowerShell 打包」是针对用户本机 `D:\` 的 Windows 环境；在云主机（Linux，`/home/user/llxcz`）里 bash 直接 `npm run pack` 就正常，不需要 PowerShell，也不会触发路径大小写问题。接手前先确认自己在哪台机器上。
