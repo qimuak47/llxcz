@@ -4,7 +4,7 @@
  * 此前 `GameScene.drawUpgradeIcon` 用一套 fillRect/fillTriangle 现画，
  * 问题有三个：
  *   1. 每个图标都是一次性 Graphics，卡片与商店各画一遍，图形语言不统一；
- *   2. 「磁吸之力」是三个红矩形、「铜筋铁骨」是紫色几何块，缩到 40px 以下读不出含义；
+ *   2. 「磁吸之力」是三个红矩形、「超厚脸皮」是紫色几何块，缩到 40px 以下读不出含义；
  *   3. 商店行根本没有图标位。
  *
  * 这里改为「烘焙纹理 + 全局缓存」：每类图标只画一次，卡片与商店行共用同一张图，
@@ -208,7 +208,7 @@ function drawIcon(g: Phaser.GameObjects.Graphics, variant: Variant, cx: number, 
       break;
     }
     case 'def': {
-      // 铜筋铁骨：钢盾 + 铆钉 + 中脊
+      // 超厚脸皮：钢盾 + 铆钉 + 中脊
       const shield: Phaser.Geom.Point[] = [
         P(0, -18), P(16, -11), P(16, 3), P(0, 19), P(-16, 3), P(-16, -11),
       ];

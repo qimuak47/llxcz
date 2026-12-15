@@ -72,7 +72,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 锈蚀基准防御：**只记「基础 + 境界成长」**那一份（不含法宝 / 升级卡 / 护盾）。
    *
    * 旧实现记的是「基础 + extraDefense」总量，恢复时再用「总量 − 当前 extra」反算基础 ——
-   * 中途选了铜筋铁骨（`stats.defenseAdd` 变大）就会反算出负数，防御被写成 0。
+   * 中途选了超厚脸皮（`stats.defenseAdd` 变大）就会反算出负数，防御被写成 0。
    * 现在扣减改为派生值（见 rustDefenseCut），基准不再参与任何写回。
    */
   public rustBaseDefense = 0;
@@ -515,7 +515,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.rustStacks === undefined) {
       this.rustStacks = 0;
       // 基准取**此刻的基础防御**（含境界成长），不含法宝 / 升级卡 / 临时 / 护盾。
-      // 之后哪怕再选铜筋铁骨，基准也不会漂移。
+      // 之后哪怕再选超厚脸皮，基准也不会漂移。
       this.rustBaseDefense = this.defense.defense;
     }
     const next = Math.min(RUST_DEBUFF.maxStacks, this.rustStacks + Math.max(1, Math.floor(stacks)));
@@ -1371,7 +1371,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   getDefenseTotal(): number {
     const shieldBonus = this.earthShield > 0 ? this.shieldDefenseBonus : 0;
     // 实时合成，**不读** `defense.extraDefense` 缓存：
-    // 选铜筋铁骨只改 `stats.defenseAdd`，旧实现要等下一次 applyTreasurePassiveStats
+    // 选超厚脸皮只改 `stats.defenseAdd`，旧实现要等下一次 applyTreasurePassiveStats
     // 才把这个变化写进 extraDefense —— 表现就是「选了两层，只有一层生效」。
     const extra = this._treasureDefense + this.stats.defenseAdd;
     const base = this.defense.defense + this.defense.tempDefense + extra + shieldBonus;

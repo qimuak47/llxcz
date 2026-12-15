@@ -1042,7 +1042,7 @@ export class ShopSystem {
       } else {
         const totalW = cardW * 3 + gap * 2;
         const sx = cx - totalW / 2 + cardW / 2 + i * (cardW + gap);
-        card = this.host.levelUp.createUpgradeCard(sx, panel.contentTop + contentH / 2, cardW, cardH, upg, i);
+        card = this.host.levelUp.createUpgradeCard(sx, panel.contentTop + contentH / 2, cardW, cardH, upg, i, 'shop');
       }
       panel.add(card);
       const choice: UpgradeChoice = { upgrade: upg, card };

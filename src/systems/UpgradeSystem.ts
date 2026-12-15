@@ -214,7 +214,7 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlock: 'chain' },
   },
   {
-    id: 'def1', name: '铜筋铁骨', desc: '防御 +10',
+    id: 'def1', name: '超厚脸皮', desc: '防御 +10',
     rarity: 'common', maxStacks: 4,
     effect: { defenseAdd: 10 },
   },

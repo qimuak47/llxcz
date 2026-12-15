@@ -63,6 +63,7 @@ import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL } from '../systems/SpiritTreasureSystem';
 import { envoyTrace } from '../utils/envoyTrace';
 import { showEventBanner } from '../ui/EventBanner';
+import { CINE, cineRule } from '../ui/CinematicCard';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
 
@@ -3780,21 +3781,37 @@ export class GameScene extends Phaser.Scene {
 
     const { cx, cy, w, h } = this.getCameraCenter();
 
-    // 半透明遮罩
-    const mask = this.add.rectangle(cx, cy, w, h, COLORS.BLACK, 0.8);
+    // 半透明遮罩（与三选一同一底色：两个三选一弹层必须像同一套界面）
+    const mask = this.add.rectangle(cx, cy, w, h, 0x020405, 0.82);
 
-    // 标题
-    showEventBanner(this, {
-      title: '天劫馈赠 · 仙法抉择', subtitle: '神使陨落，天道降下仙法秘卷', color: COLORS.TEXT_GOLD, yOffset: 180,
-    });
-
+    // 标题组：米白大字 + Georgia 注脚 + 金细线 + 暖灰副题（主菜单语言）。
+    // 原来这里用 showEventBanner 的蓝底金框横幅，和下面的暗金卡片是两套观感，
+    // 同屏并列时横幅像「贴在游戏外面的一张海报」。
+    const titleY = cy - 200;
+    const title = this.add.text(cx, titleY, '天劫馈赠 · 仙法抉择', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '34px',
+      color: CINE.ivory,
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+    const caption = this.add.text(cx, titleY + 34, 'TRIBULATION · CHOOSE ONE', {
+      fontFamily: 'Georgia, serif',
+      fontSize: '10px',
+      color: CINE.faint,
+    }).setOrigin(0.5);
+    const rule = cineRule(this, cx - 120, titleY + 50, 240, 0.22);
+    const subtitle = this.add.text(cx, titleY + 66, '神使陨落，天道降下仙法秘卷', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '14px',
+      color: CINE.muted,
+    }).setOrigin(0.5);
 
     // 生成三个特殊法术
     const tribulationUpgrades = this.rollTribulationUpgrades();
     const { cardW, cardH, gap } = this.levelUp.calcCardSize();
     const totalW = cardW * 3 + gap * 2;
     const startX = cx - totalW / 2 + cardW / 2;
-    const cardY = cy + 40;
+    const cardY = cy + 60;
 
     const cards: UpgradeChoice[] = tribulationUpgrades.map((upg, i) => {
       const x = startX + i * (cardW + gap);
@@ -3803,7 +3820,9 @@ export class GameScene extends Phaser.Scene {
       return { upgrade: upg, card };
     });
 
-    this.upgradeOverlay = this.add.container(0, 0, [mask, ...cards.map(c => c.card)]);
+    this.upgradeOverlay = this.add.container(
+      0, 0, [mask, title, caption, rule, subtitle, ...cards.map(c => c.card)],
+    );
     this.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
 
     for (const choice of cards) {

@@ -7,12 +7,14 @@
  */
 import Phaser from 'phaser';
 import { viewW } from '../utils/render';
-import { COLORS, COLOR_STR } from '../utils/colors';
+
 import { UI_DEPTH } from '../utils/depth';
-import { createShopButton } from '../ui/ShopPanel';
 import {
   createUpgradeCard as buildUpgradeCard, confirmUpgradeCard as playCardConfirm,
 } from '../ui/UpgradeCard';
+import {
+  CINE, createCineCard, createCineButton, confirmCineCard, cineRule,
+} from '../ui/CinematicCard';
 import { PlayerStats, Upgrade, rollUpgrades, applyUpgrade } from './UpgradeSystem';
 import { Player } from '../entities/Player';
 
@@ -50,10 +52,25 @@ export class LevelUpSystem {
     return { cardW: 220, cardH: 300, gap: 30 };
   }
 
+  /**
+   * 建一张升级卡。
+   *
+   * `style` 默认 `'cinematic'`：三选一（境界突破 / 天劫馈赠）都走主菜单那套暗金切角板。
+   * 坊市是「货架」，商品卡仍是原来的亮色卡（`'shop'`）—— 两处场景不同，不该强行统一；
+   * 但同一处弹层里不允许出现两种语言，所以调用方必须显式选边。
+   */
   createUpgradeCard(
     x: number, y: number, w: number, h: number, upg: Upgrade, index = 0,
+    style: 'cinematic' | 'shop' = 'cinematic',
   ): Phaser.GameObjects.Container {
-    return buildUpgradeCard(this.h.scene, {
+    if (style === 'shop') {
+      return buildUpgradeCard(this.h.scene, {
+        x, y, w, h, upg, index,
+        taken: this.h.takenUpgrades[upg.id] ?? 0,
+        depth: UI_DEPTH.OVERLAY_2,
+      });
+    }
+    return createCineCard(this.h.scene, {
       x, y, w, h, upg, index,
       taken: this.h.takenUpgrades[upg.id] ?? 0,
       depth: UI_DEPTH.OVERLAY_2,
@@ -61,6 +78,11 @@ export class LevelUpSystem {
   }
 
   confirmUpgradeCard(card: Phaser.GameObjects.Container, onConfirm: () => void): void {
+    // 两种卡各用自己那套确认反馈：暗金板配金线扫过，亮色卡配白光闪
+    if (card.getData('style') === 'cinematic') {
+      confirmCineCard(this.h.scene, card, onConfirm);
+      return;
+    }
     playCardConfirm(this.h.scene, card, onConfirm);
   }
 
@@ -84,29 +106,38 @@ export class LevelUpSystem {
     const { cx, cy, w, h: viewHgt } = h.getCameraCenter();
 
     const { cardW, cardH, gap } = this.calcCardSize();
-    const blockH = 36 + 44 + 52 + cardH + 52;
+    const blockH = 96 + 52 + cardH + 56;
     const blockTop = cy - blockH / 2;
 
-    const mask = h.add.rectangle(cx, cy, w, viewHgt, COLORS.BLACK, 0.7);
+    // 遮罩：比旧版更深更冷，贴近主菜单的底色（0x020405），不抢卡片
+    const mask = h.add.rectangle(cx, cy, w, viewHgt, 0x020405, 0.82);
 
-    const title = h.add.text(cx, blockTop + 18, `境界突破 · 筑基 ${h.level} 层`, {
+    // 标题：米白大字 + Georgia 小注脚，下面一道金细线（主菜单的标题组同款）
+    const title = h.add.text(cx, blockTop + 10, `境界突破 · 筑基 ${h.level} 层`, {
       fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '36px',
-      color: COLOR_STR.GOLD,
+      fontSize: '34px',
+      color: CINE.ivory,
       fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
-    const subtitle = h.add.text(cx, blockTop + 62, '三选其一，凝练磁场之道', {
+    const caption = h.add.text(cx, blockTop + 44, `BREAKTHROUGH · LEVEL ${h.level}`, {
+      fontFamily: 'Georgia, serif',
+      fontSize: '10px',
+      color: CINE.faint,
+    }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
+
+    const rule = cineRule(h.scene, cx - 120, blockTop + 60, 240, 0.22);
+    rule.setDepth(UI_DEPTH.OVERLAY_2);
+
+    const subtitle = h.add.text(cx, blockTop + 76, '三选其一，凝练磁场之道', {
       fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '16px',
-      color: COLOR_STR.DIM,
+      fontSize: '14px',
+      color: CINE.muted,
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
     const totalW = cardW * 3 + gap * 2;
     const startX = cx - totalW / 2 + cardW / 2;
-    const cardY = blockTop + 132 + cardH / 2;
+    const cardY = blockTop + 148 + cardH / 2;
     const cards: UpgradeChoice[] = [];
     let freeRefreshAvailable = true;
 
@@ -129,28 +160,27 @@ export class LevelUpSystem {
       });
     };
 
-    const refreshBtn = createShopButton(h.scene, cx, blockTop + 132 + cardH + 26, {
-      label: '↻ 免费刷新 (1)',
-      width: Math.min(220, w - 40),
-      color: COLORS.INFO,
-      primary: true,
-      fontSize: w < 500 ? 14 : 16,
-      onClick: () => {
+    const refreshBtn = createCineButton(
+      h.scene,
+      cx, blockTop + 148 + cardH + 30,
+      Math.min(240, w - 40), w < 500 ? 38 : 42,
+      '↻ 免费刷新 (1)',
+      () => {
         if (!freeRefreshAvailable || !h.upgradeOverlay) return;
         const next = rollUpgrades(h.takenUpgrades, initialChoices.length);
         if (next.length === 0) return;
         freeRefreshAvailable = false;
         rebuildCards(next);
         h.tweens.add({
-          targets: refreshBtn.container,
+          targets: refreshBtn,
           alpha: 0,
           duration: 180,
-          onComplete: () => refreshBtn.container.destroy(true),
+          onComplete: () => refreshBtn.destroy(true),
         });
       },
-    });
+    ).setDepth(UI_DEPTH.OVERLAY_2);
 
-    h.upgradeOverlay = h.add.container(0, 0, [mask, title, subtitle, refreshBtn.container]);
+    h.upgradeOverlay = h.add.container(0, 0, [mask, title, caption, rule, subtitle, refreshBtn]);
     h.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
     rebuildCards(initialChoices);
   }
