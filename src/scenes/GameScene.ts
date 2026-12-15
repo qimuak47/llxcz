@@ -3290,10 +3290,14 @@ export class GameScene extends Phaser.Scene {
           const e = item as any;
           if (!e.active) continue;
           if (Phaser.Math.Distance.Between(w.x, w.y, e.x, e.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
-          // 土墙接触伤害是土行：不记五行，土行神使会白吃全额（同属性吸收失效）
+          // 土墙接触伤害是土行，两道都要：不记五行，土行神使会白吃全额（同属性吸收失效）；
+          // 不乘相克，打水行该 ×2 只按 1.0、打木行该 ×0.5 也是 1.0 —— 与落地瞬伤
+          // 同一发法术用两套尺子（落地那一路本来就带相克）。
+          const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
+          const mul = elementMultiplier('earth', targetEl);
           if (e instanceof Envoy) e.setAttackElement('earth');
-          const dead = e.takeDamage(w.damage);
-          this.onEnemyHit(e, COLORS.ELEMENT_EARTH);
+          const dead = e.takeDamage(w.damage * mul);
+          this.onEnemyHit(e, COLORS.ELEMENT_EARTH, mul, 'earth');
           if (dead) onDeath(e);
         }
       };

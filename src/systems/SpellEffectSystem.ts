@@ -358,16 +358,12 @@ export class SpellEffectSystem {
           wall.sourceKey = effect.spellId ?? null;
           wall.sourceLabel = effect.spellName ?? null;
           h.earthWalls.add(wall);
-          for (const e of h.combat.snapshotOf(h.enemies.getChildren() as Enemy[])) {
-            const dist = Phaser.Math.Distance.Between(wx, wy, e.x, e.y);
-            if (dist < 40) {
-              const mul = elementMultiplier(effect.element, e.element);
-              const dead = e.takeDamage(effect.damage * mul);
-              h.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
-              if (dead) h.dispatchDeath(e);
-            }
-          }
-          // 游龙不在 enemies 组里，土墙落地这一下要单独补
+          // 落地瞬伤走与其它范围法术完全相同的路径：collectTargets（妖兽 + 弟子 +
+          // 神使 + 老祖）→ 相克 → 神使记五行 → 印记。原先这里手写循环只扫 `enemies`，
+          // 神使 / 神之手 / 老祖站在刚落地的墙上根本不掉血，飘字也没有。
+          this.damageInRadius(wx, wy, 40, effect.damage, effect.element);
+          // 神之手 / 游龙不在 SpiritTarget 联合里，各自单独结算一次
+          this.damageGodHandIfInRange(wx, wy, 40, effect.damage, effect.element);
           this.damageWoodDragons(wx, wy, 40, effect.damage, effect.element);
         }
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
@@ -1415,8 +1411,10 @@ export class SpellEffectSystem {
    * 三条边界：
    * - 只在**命中目标**时结算（撞墙 / 被玩家拍回不结算）：墙角两帧一弹，
    *   墙也炸的话一圈墙就是常驻 AoE，反弹次数会从「活得更久」变成「刷伤害」。
-   * - **不二次乘相克**：本次撞击的伤害已经过火行相克，再按土行算一遍，
-   *   打水行敌人就是隐含 100%（与 splashOverflow 同一口径）。
+   * - **按土行相克结算**：余波是土行（土克水 ×2 / 木克土 ×0.5），与主撞击的
+   *   火行相克是两个独立乘区 —— 主伤算「火打这个目标」，余波算「土打这个目标」，
+   *   各用各的尺子。所以余波不是「同一份伤害结算两次」，而是另一发土行伤害。
+   *   （早期版本这里固定 1.0，结果自称土行却只有土行神使会吸收，对水行不吃 ×2。）
    * - 吃防御 / 末法魔化 / 同属性吸收（走 takeDamage），与其它派生伤害一致。
    */
   bounceEarthBurst(p: SpellProjectile, collisionDamage: number): void {
@@ -1446,9 +1444,14 @@ export class SpellEffectSystem {
       for (const e of h.combat.snapshotOf(all)) {
         if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
         if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
+        // 余波是**土行**伤害：相克按土行与目标五行判（土克水 ×2 / 木克土 ×0.5）。
+        // 它与主撞击的火行相克是两个独立乘区 —— 主伤算的是「火打这个目标」，
+        // 余波算的是「土打这个目标」，各用各的尺子，不是对同一份伤害结算两次。
+        const el = (e as unknown as { element?: Element }).element ?? 'none';
+        const mul = elementMultiplier('earth', el);
         if (e instanceof Envoy) e.setAttackElement('earth');
-        const dead = e.takeDamage(dmg);
-        h.onEnemyHit(e, color, 1, 'earth');
+        const dead = e.takeDamage(dmg * mul);
+        h.onEnemyHit(e, color, mul, 'earth');
         if (dead) h.dispatchDeath(e);
       }
       this.damageGodHandIfInRange(x, y, r, dmg, 'earth');

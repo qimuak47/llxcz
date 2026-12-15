@@ -1442,6 +1442,14 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     // 偏转是「化镜为刃」这个法术在打出去：伤害来源改成玩家法术，
     // 不保留敌方弹体原本的归属（否则这一发的战果既不算玩家的，也没人认领）。
     this.sourceTag = 'spell';
+    // 五行也跟着改成本法术的土行：弹回去的是「化镜为刃打出的土行飞剑」，
+    // 不是「敌人的金行方天画戟」。不改的话，金行弹体弹回去打金行神使会被
+    // 同属性吸收（等于帮它回血），水行冰晶打水行神使同理，而伤害却是按土行
+    // 算的法宝加成 —— 标签与数值两套口径。
+    this.element = 'earth';
+    // 光晕纹理是按五行烘焙的（金色 / 靛蓝），换元素后必须换贴图，
+    // 只 setTint 改不了色相，会留下「土黄剑身 + 金属光晕」。
+    this.aura.setTexture(boltAuraTexture(this.scene, 'earth'));
 
     // 敌方弹体自带的减益不再有意义（这些字段是「命中玩家时挂什么」，飞回去打敌人时会打到同类身上）
     this.applyPoisonOnHit = false;
