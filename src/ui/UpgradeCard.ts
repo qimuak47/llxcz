@@ -18,6 +18,7 @@ import { Upgrade } from '../systems/UpgradeSystem';
 import { upgradeIcon } from './UpgradeIcon';
 import { rarityColor, rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
+import { CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from './CinematicStyle';
 
 /**
  * 稀有度主题色 / 标签 / 已修习文案统一在 `UpgradeTier`（无 Phaser 依赖）里，
@@ -224,38 +225,34 @@ export function createUpgradeRow(
   const color = rarityColor(upg);
   const r = 10;
 
+  // 材质与三选一 / 面板统一：切角墨板 + 金细线，品阶色只留左竖条与图标圈
   const plate = scene.add.graphics();
   let hovered = false;
   const paint = (): void => {
     plate.clear();
-    // 投影
-    plate.fillStyle(COLORS.BLACK, 0.35);
-    plate.fillRoundedRect(-w / 2, -h / 2 + 3, w, h, r);
-    // 主体
-    plate.fillStyle(hovered ? COLORS.CARD_HOVER : COLORS.CARD_BG, hovered ? 0.9 : 0.94);
-    plate.fillRoundedRect(-w / 2, -h / 2, w, h, r);
-    // 顶部薄高光
-    plate.fillStyle(COLORS.WHITE, 0.05);
-    plate.fillRoundedRect(-w / 2, -h / 2, w, h * 0.46, r);
+    paintChamfer(plate, -w / 2, -h / 2, w, h, {
+      cut: 8,
+      fill: hovered ? 0x131b1e : CINE_INK,
+      fillAlpha: hovered ? 0.98 : 0.94,
+      stroke: hovered ? CINE_GOLD_HEX : 0x8f8979,
+      strokeAlpha: hovered ? 0.8 : 0.28,
+      lineWidth: hovered ? 1.5 : 1,
+      shadow: false,
+    });
     // 左端品阶色条
-    plate.fillStyle(color, 0.95);
-    plate.fillRoundedRect(-w / 2 + 1, -h / 2 + 6, 4, h - 12, 2);
-    // 描边
-    plate.lineStyle(hovered ? 2 : 1.4, color, hovered ? 1 : 0.6);
-    plate.strokeRoundedRect(-w / 2, -h / 2, w, h, r);
+    plate.fillStyle(color, hovered ? 0.95 : 0.7);
+    plate.fillRect(-w / 2 + 1.4, -h / 2 + 8, 1.8, h - 16);
   };
   paint();
 
-  // 图标底座（圆形，像柜台上的托盘）
+  // 图标托盘：一圈极淡的品阶光，不再压一块实心圆
   const iconX = -w / 2 + 42;
   const iconR = Math.min(24, h * 0.3);
   const plateIco = scene.add.graphics();
-  plateIco.fillStyle(COLORS.BLACK, 0.4);
-  plateIco.fillCircle(iconX, 0, iconR + 3);
-  plateIco.fillStyle(color, 0.14);
-  plateIco.fillCircle(iconX, 0, iconR + 1);
-  plateIco.lineStyle(1.6, color, 0.6);
-  plateIco.strokeCircle(iconX, 0, iconR + 1);
+  plateIco.fillStyle(color, 0.06);
+  plateIco.fillCircle(iconX, 0, iconR + 2);
+  plateIco.lineStyle(1, color, 0.4);
+  plateIco.strokeCircle(iconX, 0, iconR + 2);
 
   const iconRef = upgradeIcon(scene, upg);
   const iconImg = scene.add.image(iconX, 0, iconRef.tex).setDisplaySize(iconR * 1.55, iconR * 1.55);
@@ -276,7 +273,7 @@ export function createUpgradeRow(
   const nameText = scene.add.text(textLeft, blockTop + 9, upg.name, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '16px',
-    color: COLOR_STR.WHITE,
+    color: CINE_IVORY,
     fontStyle: 'bold',
   }).setOrigin(0, 0.5);
 
@@ -289,7 +286,7 @@ export function createUpgradeRow(
   const descText = scene.add.text(textLeft, blockTop + 22, descBody, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '12px',
-    color: '#90a4ae',
+    color: CINE_MUTED,
     lineSpacing: 3,
   }).setOrigin(0, 0);
 

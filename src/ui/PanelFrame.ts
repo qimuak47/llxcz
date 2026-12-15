@@ -21,6 +21,9 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
+import {
+  CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, paintChamfer,
+} from './CinematicStyle';
 
 export interface PanelFrameOptions {
   title: string;
@@ -53,8 +56,8 @@ export interface PanelFrameOptions {
 
 /** 标题带高度：标题文字骑在这条带的上下缝之间 */
 const TITLE_BAND = 46;
-/** 圆角半径 */
-const RADIUS = 14;
+/** 切角尺寸（左上 / 右下各切一刀，代替圆角） */
+const CUT = 12;
 
 export class PanelFrame {
   readonly scene: Phaser.Scene;
@@ -99,7 +102,7 @@ export class PanelFrame {
 
     // ---- 遮罩 ----
     if (opts.mask !== false) {
-      this.mask = scene.add.rectangle(0, 0, W, H, COLORS.BLACK, opts.maskAlpha ?? 0.78).setInteractive();
+      this.mask = scene.add.rectangle(0, 0, W, H, 0x020405, opts.maskAlpha ?? 0.84).setInteractive();
       this.root.add(this.mask);
     }
 
@@ -116,39 +119,40 @@ export class PanelFrame {
     this.root.add(bodyHit);
 
     // ---- 标题骑缝 ----
-    const titleText = scene.add.text(0, -this.halfH + 24, opts.title, {
+    // 标题沿用该面板的主题色（统计紫 / 灵宝红 / 法宝金 / 属性青），
+    // 但取消圆角底板 —— 电影风里标题是「压在一条金细线上的字」，不是一块招牌。
+    const titleY = -this.halfH + 26;
+    const titleText = scene.add.text(0, titleY, opts.title, {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '21px',
       color: colorToStr(this.color),
       fontStyle: 'bold',
     }).setOrigin(0.5);
 
-    // 标题底板：压住横线，形成「骑缝」效果
-    const plaqueW = Math.min(this.width - 60, titleText.width + 44);
-    const plaque = scene.add.graphics();
-    plaque.fillStyle(COLORS.BG_DARK, 0.98);
-    plaque.fillRoundedRect(-plaqueW / 2, -this.halfH + 10, plaqueW, 28, 8);
-    plaque.lineStyle(1, this.color, 0.5);
-    plaque.strokeRoundedRect(-plaqueW / 2, -this.halfH + 10, plaqueW, 28, 8);
-    // 两端小菱形
-    plaque.fillStyle(this.color, 0.9);
+    const ornaments = scene.add.graphics();
+    const gap = titleText.width / 2 + 16;
     for (const sx of [-1, 1]) {
-      const dx = sx * (plaqueW / 2);
-      plaque.fillPoints([
-        new Phaser.Geom.Point(dx - 4, -this.halfH + 24),
-        new Phaser.Geom.Point(dx, -this.halfH + 20),
-        new Phaser.Geom.Point(dx + 4, -this.halfH + 24),
-        new Phaser.Geom.Point(dx, -this.halfH + 28),
+      const from = sx * gap;
+      const to = sx * (this.halfW - 30);
+      ornaments.lineStyle(1, CINE_GOLD_HEX, 0.26);
+      ornaments.lineBetween(from, titleY, to, titleY);
+      // 线头一颗小菱形，收口不秃
+      ornaments.fillStyle(CINE_GOLD_HEX, 0.5);
+      ornaments.fillPoints([
+        new Phaser.Geom.Point(to - sx * 3, titleY - 2.6),
+        new Phaser.Geom.Point(to, titleY),
+        new Phaser.Geom.Point(to - sx * 3, titleY + 2.6),
+        new Phaser.Geom.Point(to - sx * 6, titleY),
       ], true);
     }
-    this.root.add(plaque);
+    this.root.add(ornaments);
     this.root.add(titleText);
 
     if (opts.subtitle) {
       this.root.add(scene.add.text(0, -this.halfH + TITLE_BAND + 8, opts.subtitle, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '12px',
-        color: '#90a4ae',
+        color: '#9b9b94',
       }).setOrigin(0.5));
     }
 
@@ -159,14 +163,14 @@ export class PanelFrame {
       const closeG = scene.add.graphics();
       const paintClose = (hover: boolean): void => {
         closeG.clear();
-        closeG.fillStyle(COLORS.BLACK, 0.5);
+        closeG.fillStyle(0x000000, 0.35);
         closeG.fillCircle(cx, cy, 13);
-        closeG.fillStyle(hover ? COLORS.DANGER : COLORS.BG_DARK, hover ? 0.9 : 0.85);
+        closeG.fillStyle(hover ? 0x1c1613 : CINE_INK, hover ? 0.95 : 0.9);
         closeG.fillCircle(cx, cy, 12);
-        closeG.lineStyle(1.6, hover ? COLORS.WHITE : COLORS.DANGER, hover ? 1 : 0.8);
+        closeG.lineStyle(1, hover ? CINE_GOLD_HEX : 0x8f8979, hover ? 0.9 : 0.45);
         closeG.strokeCircle(cx, cy, 12);
         // X
-        closeG.lineStyle(2.2, hover ? COLORS.WHITE : 0xff8a80, 1);
+        closeG.lineStyle(1.8, hover ? 0xf0d49a : this.color, hover ? 1 : 0.85);
         closeG.beginPath();
         closeG.moveTo(cx - 4, cy - 4);
         closeG.lineTo(cx + 4, cy + 4);
@@ -190,7 +194,7 @@ export class PanelFrame {
       this.root.add(scene.add.text(0, this.halfH - 16, hint, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '11px',
-        color: '#546e7a',
+        color: CINE_DIM,
       }).setOrigin(0.5));
     }
 
@@ -211,52 +215,45 @@ export class PanelFrame {
     if (this.pauseScene) scene.scene.pause(this.pauseScene);
   }
 
-  /** 框体轮廓 + 装饰（局部坐标，原点为面板中心） */
+  /**
+   * 框体轮廓 + 装饰（局部坐标，原点为面板中心）。
+   *
+   * 材质换成主菜单 / 图鉴那一套：近黑墨底 + 切角 + 1px 暖金细线；
+   * 主题色只留三处 —— 顶部一道发丝、左侧一条竖条、标题。这样四个面板
+   * 一眼是同一块界面，靠颜色区分是哪一个，而不是靠四种不同的框。
+   */
   private drawFrame(g: Phaser.GameObjects.Graphics): void {
     const hw = this.halfW;
     const hh = this.halfH;
     const w = this.width;
     const h = this.height;
 
-    // 外层辉光（比主体大 4px，低透明度）
-    g.fillStyle(this.color, 0.07);
-    g.fillRoundedRect(-hw - 4, -hh - 4, w + 8, h + 8, RADIUS + 4);
-    // 投影
-    g.fillStyle(COLORS.BLACK, 0.5);
-    g.fillRoundedRect(-hw + 2, -hh + 6, w, h, RADIUS);
-    // 主体：上亮下暗的竖向渐变（深色玻璃）
-    g.fillGradientStyle(0x18243a, 0x18243a, 0x0a1018, 0x0a1018, 0.97, 0.97, 0.97, 0.97);
-    g.fillRoundedRect(-hw, -hh, w, h, RADIUS);
-    // 顶部薄高光
-    g.fillStyle(COLORS.WHITE, 0.045);
-    g.fillRoundedRect(-hw, -hh, w, 56, RADIUS);
-    // 内描边（提亮边缘，制造厚度）
-    g.lineStyle(1, COLORS.WHITE, 0.07);
-    g.strokeRoundedRect(-hw + 2, -hh + 2, w - 4, h - 4, RADIUS - 2);
-    // 主描边
-    g.lineStyle(2, this.color, 0.8);
-    g.strokeRoundedRect(-hw, -hh, w, h, RADIUS);
-
-    // 标题分隔横线（左右各留一小段，被标题底板压住中段）
-    g.lineStyle(1, this.color, 0.32);
+    // 投影 + 主体 + 金细描边（paintChamfer 自带投影，坐标用绝对量）
+    paintChamfer(g, -hw, -hh, w, h, {
+      cut: CUT,
+      fill: CINE_INK,
+      fillAlpha: 0.96,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: 0.32,
+      lineWidth: 1,
+    });
+    // 顶部主题色发丝（1.5px，只到切角为止）
+    g.fillStyle(this.color, 0.55);
+    g.fillRect(-hw + CUT, -hh + 1.5, w - CUT * 2, 1.5);
+    // 左侧主题色竖条（与升级卡同一处强调）
+    g.fillStyle(this.color, 0.4);
+    g.fillRect(-hw + 1.5, -hh + CUT + 8, 1.6, h - CUT * 2 - 16);
+    // 内衬一圈更淡的金线，做出「双层板」的厚度
+    g.lineStyle(1, CINE_GOLD_HEX, 0.1);
     g.beginPath();
-    g.moveTo(-hw + 14, -hh + 24);
-    g.lineTo(hw - 44, -hh + 24);
+    g.moveTo(-hw + CUT + 6, -hh + 6);
+    g.lineTo(hw - 6, -hh + 6);
+    g.lineTo(hw - 6, hh - CUT - 6);
+    g.lineTo(hw - CUT - 6, hh - 6);
+    g.lineTo(-hw + 6, hh - 6);
+    g.lineTo(-hw + 6, -hh + CUT + 6);
+    g.closePath();
     g.strokePath();
-
-    // 四角饰线（与 IconButton 同一手法）
-    const cl = 16;
-    const corners: number[][] = [
-      [-hw, -hh, 1, 1], [hw, -hh, -1, 1], [-hw, hh, 1, -1], [hw, hh, -1, -1],
-    ];
-    g.lineStyle(2, this.color, 0.75);
-    for (const [px, py, sx, sy] of corners) {
-      g.beginPath();
-      g.moveTo(px, py + cl * sy);
-      g.lineTo(px, py);
-      g.lineTo(px + cl * sx, py);
-      g.strokePath();
-    }
   }
 
   /** 添加内容（放进 content 容器；按调用顺序叠放） */

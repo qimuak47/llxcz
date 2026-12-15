@@ -3,6 +3,36 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
  * UIScene - HUD 覆盖层
  * 显示：血条、经验条、等级、计时、击杀数、boss 血条、五行法术、天劫倒计时、神使血条
  */
+import { paintChamfer } from '../ui/CinematicStyle';
+
+/**
+ * 电影风小底板：数值格 / 法术卡 / 法宝格 / 详情块共用同一配方。
+ *
+ * 旧配方是「深蓝玻璃 + 圆角 8 + 亮色描边」，一块块叠在暗金框里像贴了一屏便利贴。
+ * 现在统一成切角墨底 + 1px 金细线，颜色只留左侧竖条（元素 / 品级 / 类别），
+ * 这样「哪一格是什么」靠一条色带就能读出来，而不是靠整块底发蓝还是发黄。
+ */
+function paintCinePlate(
+  g: Phaser.GameObjects.Graphics,
+  x: number, y: number, w: number, h: number,
+  opts: { color?: number; cut?: number; selected?: boolean; bar?: boolean } = {},
+): void {
+  const cut = Math.min(opts.cut ?? 6, Math.min(w, h) / 3);
+  paintChamfer(g, x, y, w, h, {
+    cut,
+    fill: 0x0b0f10,
+    fillAlpha: 0.72,
+    stroke: opts.selected ? 0xffffff : 0xc9a86a,
+    strokeAlpha: opts.selected ? 0.85 : 0.16,
+    lineWidth: opts.selected ? 1.4 : 1,
+    shadow: false,
+  });
+  if (opts.color && opts.bar !== false) {
+    g.fillStyle(opts.color, opts.selected ? 0.95 : 0.8);
+    g.fillRect(x + 1.2, y + Math.min(8, h * 0.18), 1.8, h - Math.min(8, h * 0.18) * 2);
+  }
+}
+
 import Phaser from 'phaser';
 import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf } from '../systems/PlayerGrowth';
 import { COLORS, COLOR_STR } from '../utils/colors';
@@ -1068,14 +1098,7 @@ export class UIScene extends Phaser.Scene {
     const chipsG = this.add.graphics();
     /** 一格底板：投影 + 玻璃底 + 细边 + 左侧类别色条 */
     const paintCell = (cx: number, cy: number, h: number, color: number): void => {
-      chipsG.fillStyle(COLORS.BLACK, 0.5);
-      chipsG.fillRoundedRect(cx, cy + 2, cellW, h, 8);
-      chipsG.fillStyle(COLORS.BG_DARK, 0.8);
-      chipsG.fillRoundedRect(cx, cy, cellW, h, 8);
-      chipsG.lineStyle(1, color, 0.34);
-      chipsG.strokeRoundedRect(cx, cy, cellW, h, 8);
-      chipsG.fillStyle(color, 0.85);
-      chipsG.fillRoundedRect(cx + 1, cy + 9, 2.6, h - 18, 1.3);
+      paintCinePlate(chipsG, cx, cy, cellW, h, { color, cut: 6 });
     };
 
     chips.forEach((c, i) => {
@@ -1221,14 +1244,7 @@ export class UIScene extends Phaser.Scene {
         // 与上方数值格同一套配方：投影 + 玻璃底 + 细边 + 左侧元素色条。
         // 两段用同一配方，面板上下才不会一半亮一半糊；元素色只做「锚点」（色条 + 图标），
         // 不给整块卡底染色 —— 染色会压低文字与底的对比，正是之前看着暗的原因。
-        cardsG.fillStyle(COLORS.BLACK, 0.5);
-        cardsG.fillRoundedRect(x, y + 2, cardW, CARD_H, 8);
-        cardsG.fillStyle(COLORS.BG_DARK, 0.8);
-        cardsG.fillRoundedRect(x, y, cardW, CARD_H, 8);
-        cardsG.lineStyle(1, ec, 0.34);
-        cardsG.strokeRoundedRect(x, y, cardW, CARD_H, 8);
-        cardsG.fillStyle(ec, 0.85);
-        cardsG.fillRoundedRect(x + 1, y + 7, 2.6, CARD_H - 14, 1.3);
+        paintCinePlate(cardsG, x, y, cardW, CARD_H, { color: ec, cut: 5 });
 
         const fullName = sp.name + (sp.evolved ? ' ★' : '');
         if (short) {
@@ -1761,12 +1777,16 @@ export class UIScene extends Phaser.Scene {
     const g = this.add.graphics();
     const paint = (hover: boolean): void => {
       g.clear();
-      g.fillStyle(COLORS.BLACK, 0.45);
-      g.fillRoundedRect(bx - bw / 2 + 1, by - bh / 2 + 2, bw, bh, 8);
-      g.fillStyle(COLORS.DANGER, hover ? 0.95 : 0.8);
-      g.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 8);
-      g.lineStyle(1.3, COLORS.WHITE, hover ? 0.8 : 0.45);
-      g.strokeRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 8);
+      // 切角小钮：默认只留红色细边（不在暗金板上糊一块红），hover 才压红底
+      paintChamfer(g, bx - bw / 2, by - bh / 2, bw, bh, {
+        cut: 6,
+        fill: 0x2a1113,
+        fillAlpha: hover ? 0.98 : 0.55,
+        stroke: COLORS.DANGER,
+        strokeAlpha: hover ? 0.95 : 0.6,
+        lineWidth: 1,
+        shadow: false,
+      });
     };
     paint(false);
     this.treasureSlots.push(g);
@@ -1846,18 +1866,10 @@ export class UIScene extends Phaser.Scene {
     this.treasureDetailShown = t;
 
     const g = this.add.graphics();
-    g.fillStyle(COLORS.BLACK, 0.28);
-    g.fillRoundedRect(-blockW / 2, cy - blockH / 2 + 2, blockW, blockH, 8);
-    g.fillStyle(COLORS.BG_DARK, 0.9);
-    g.fillRoundedRect(-blockW / 2, cy - blockH / 2, blockW, blockH, 8);
     const accent = t ? GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS] : COLORS.HP_BG;
-    g.lineStyle(1.2, accent, t ? 0.55 : 0.3);
-    g.strokeRoundedRect(-blockW / 2, cy - blockH / 2, blockW, blockH, 8);
-    if (t) {
-      // 左侧品级色条：一眼看出人 / 地 / 天
-      g.fillStyle(accent, 0.85);
-      g.fillRoundedRect(-blockW / 2 + 1, cy - blockH / 2 + 8, 3, blockH - 16, 1.5);
-    }
+    paintCinePlate(g, -blockW / 2, cy - blockH / 2, blockW, blockH, {
+      color: accent, cut: 8, bar: !!t,
+    });
     this.treasureSlots.push(g);
 
     if (!t) {
@@ -1923,34 +1935,24 @@ export class UIScene extends Phaser.Scene {
     const c = this.add.container(x, y);
     const g = this.add.graphics();
     const hs = size / 2;
-    // 投影 + 底
-    g.fillStyle(COLORS.BLACK, 0.45);
-    g.fillRoundedRect(-hs + 1, -hs + 3, size, size, 8);
-    g.fillStyle(COLORS.BG_DARK, 0.92);
-    g.fillRoundedRect(-hs, -hs, size, size, 8);
+    // 底板：与数值格 / 法术卡同一块「切角墨板 + 金细线」，
+    // 品级色收进顶部一道发丝与左下角一个小方点，底色不再整块染色。
+    paintCinePlate(g, -hs, -hs, size, size, {
+      color: treasure ? undefined : COLORS.HP_BG,
+      cut: 7,
+      selected: isSelected,
+      bar: false,
+    });
     if (treasure) {
-      // 品级色只做「底晕 + 顶条」，主图形交给五行纹样
-      g.fillStyle(gradeColor, isSelected ? 0.24 : 0.12);
-      g.fillRoundedRect(-hs, -hs, size, size, 8);
+      g.fillStyle(gradeColor, isSelected ? 0.95 : 0.7);
+      g.fillRect(-hs + 7, -hs + 2, size - 14, 1.6);
       g.fillStyle(gradeColor, 0.9);
-      g.fillRoundedRect(-hs + 8, -hs + 6, size - 16, 2.6, 1.3);
-    }
-    g.lineStyle(isSelected ? 2.6 : 1.4, isSelected ? COLORS.WHITE : gradeColor, isSelected ? 1 : 0.72);
-    g.strokeRoundedRect(-hs, -hs, size, size, 8);
-    // 四角饰线（只在大格子上画，小格子会糊）
-    if (size >= 56) {
-      const cl = 7;
-      g.lineStyle(1.4, isSelected ? COLORS.WHITE : gradeColor, 0.55);
-      for (const [px, py, sx, sy] of [
-        [-hs + 2, -hs + 2, 1, 1], [hs - 2, -hs + 2, -1, 1],
-        [-hs + 2, hs - 2, 1, -1], [hs - 2, hs - 2, -1, -1],
-      ]) {
-        g.beginPath();
-        g.moveTo(px, py + cl * sy);
-        g.lineTo(px, py);
-        g.lineTo(px + cl * sx, py);
-        g.strokePath();
-      }
+      g.fillPoints([
+        new Phaser.Geom.Point(-hs + 5, -3 + size / 2 - 4),
+        new Phaser.Geom.Point(-hs + 9, -3 + size / 2 - 4),
+        new Phaser.Geom.Point(-hs + 9, 1 + size / 2 - 4),
+        new Phaser.Geom.Point(-hs + 5, 1 + size / 2 - 4),
+      ], true);
     }
     c.add(g);
 
@@ -2105,54 +2107,113 @@ export class UIScene extends Phaser.Scene {
       return;
     }
 
-    // 每件一张卡：左侧纹样圆牌 + 名称 / 描述，卡片之间用细分隔线
-    const cardH = 84;
-    const top = -hh + 78;
-    let y = top;
+    // 每件一行：左侧纹样圆牌 + 名称 / 描述。
+    //
+    // 排版是**先量后排**：描述用 wordWrap 折行，行数不定（斩阎罗 3 行、缚苍龙 1 行），
+    // 旧实现把行高写死 84，长描述的第二行会压到下一张卡的上边框上 —— 这就是
+    // 「字体有重叠」的来源。现在逐个量出实际高度，按行排，并在可用高度里垂直居中。
+    const cardLeft = -hw + 22;
+    const cardRight = hw - 22;
+    const cardW = cardRight - cardLeft;
+    const badgeX = cardLeft + 34;
+    const textX = cardLeft + 66;
+    const wrapW = cardW - 82;
+    const topMost = -hh + 74;
+    const bottomMost = hh - 26;
+
+    // 行数多时先降一档字号（156px 高的手机上三件就可能装不下），
+    // 再不够才截断 —— 宁可少一行，也不要压到下一张卡上。
+    const descFont = ids.length > 4 ? 11 : 12;
+    const nameFont = ids.length > 4 ? 15 : 16;
+
+    interface SpiriRow {
+      t: any;
+      name: Phaser.GameObjects.Text;
+      desc: Phaser.GameObjects.Text;
+      rowH: number;
+    }
+    const rows: SpiriRow[] = [];
     for (const id of ids) {
-      const t = SPIRIT_TREASURE_POOL.find((s: any) => s.id === id);
+      const t = SPIRIT_TREASURE_POOL.find((s2: any) => s2.id === id);
       if (!t) continue;
-
-      const g = this.add.graphics();
-      g.fillStyle(COLORS.BLACK, 0.4);
-      g.fillRoundedRect(-hw + 22, y + 2, frame.width - 44, cardH, 8);
-      g.fillStyle(COLORS.BG_DARK, 0.72);
-      g.fillRoundedRect(-hw + 22, y, frame.width - 44, cardH, 8);
-      g.lineStyle(1, COLORS.DANGER, 0.34);
-      g.strokeRoundedRect(-hw + 22, y, frame.width - 44, cardH, 8);
-      // 左侧竖直强调条
-      g.fillStyle(COLORS.DANGER, 0.8);
-      g.fillRoundedRect(-hw + 23, y + 10, 2.6, cardH - 20, 1.3);
-      frame.add(g);
-
-      // 纹样圆牌
-      const badge = this.add.graphics();
-      badge.fillStyle(COLORS.DANGER, 0.14);
-      badge.fillCircle(-hw + 56, y + 32, 20);
-      badge.lineStyle(1.4, COLORS.DANGER, 0.6);
-      badge.strokeCircle(-hw + 56, y + 32, 20);
-      frame.add(badge);
-      frame.add(this.add.image(-hw + 56, y + 32, glyphTexture(this, 'none'))
-        .setDisplaySize(24, 24).setTint(0xff8a80));
-
-      frame.add(this.add.text(-hw + 84, y + 10, t.name, {
+      const name = this.add.text(textX, 0, t.name, {
         fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '16px',
+        fontSize: `${nameFont}px`,
         color: colorToStr(COLORS.TEXT_GOLD),
         fontStyle: 'bold',
-      }));
-      frame.add(this.add.text(-hw + 84, y + 34, t.desc, {
+      });
+      const desc = this.add.text(textX, 0, t.desc, {
         fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '12px',
-        color: '#b0bec5',
-        lineSpacing: 4,
-        wordWrap: { width: frame.width - 130 },
-      }));
+        fontSize: `${descFont}px`,
+        color: '#a8a396',
+        lineSpacing: 5,
+        wordWrap: { width: wrapW },
+      });
+      // 名称 18 + 间距 6 + 描述实高 + 上下内边距
+      const rowH = Math.max(74, 18 + 6 + desc.height + 20);
+      rows.push({ t, name, desc, rowH });
+    }
+    if (rows.length === 0) return;
 
-      y += cardH + 10;
+    const gapY = 10;
+    let totalH = rows.reduce((acc, r) => acc + r.rowH, 0) + gapY * (rows.length - 1);
+    const availH = bottomMost - topMost;
+
+    // 还装不下：把描述按剩余高度截断（极端情况才走到这里）
+    if (totalH > availH) {
+      const overflow = totalH - availH;
+      const per = overflow / rows.length;
+      for (const r of rows) {
+        const target = Math.max(16, r.desc.height - per);
+        const lines = Math.max(1, Math.floor(target / (descFont + 5)));
+        const maxChars = Math.floor((target / (descFont + 5)) * (wrapW / descFont));
+        if (r.desc.text.length > maxChars) {
+          r.desc.setText(r.desc.text.slice(0, Math.max(6, maxChars - 1)).replace(/[，。、；：,.]$/, '') + '…');
+        }
+        r.rowH = Math.max(58, 18 + 6 + Math.min(r.desc.height, target) + 20 + lines * 0);
+      }
+      totalH = rows.reduce((acc, r) => acc + r.rowH, 0) + gapY * (rows.length - 1);
+    }
+
+    let y = topMost + Math.max(0, (availH - totalH) / 2);
+    for (const r of rows) {
+      // 行底板：切角 + 墨底 + 金细线，主题色只留左竖条与圆牌
+      const g = this.add.graphics();
+      paintChamfer(g, cardLeft, y, cardW, r.rowH, {
+        cut: 8,
+        fill: 0x0b0f10,
+        fillAlpha: 0.72,
+        stroke: 0xc9a86a,
+        strokeAlpha: 0.18,
+        lineWidth: 1,
+        shadow: false,
+      });
+      g.fillStyle(COLORS.DANGER, 0.75);
+      g.fillRect(cardLeft + 1.5, y + 10, 1.8, r.rowH - 20);
+      frame.add(g);
+
+      // 纹样圆牌（垂直居中）
+      const badgeG = this.add.graphics();
+      const badgeCy = y + r.rowH / 2;
+      badgeG.fillStyle(COLORS.DANGER, 0.10);
+      badgeG.fillCircle(badgeX, badgeCy, 19);
+      badgeG.lineStyle(1, COLORS.DANGER, 0.5);
+      badgeG.strokeCircle(badgeX, badgeCy, 19);
+      frame.add(badgeG);
+      frame.add(this.add.image(badgeX, badgeCy, glyphTexture(this, 'none'))
+        .setDisplaySize(22, 22).setTint(0xff8a80));
+
+      // 文字块整体垂直居中：名称在上、描述在下，居中后再落位
+      const textH = r.name.height + 6 + r.desc.height;
+      const textTop = y + (r.rowH - textH) / 2;
+      r.name.setPosition(textX, textTop);
+      r.desc.setPosition(textX, textTop + r.name.height + 6);
+      frame.add(r.name);
+      frame.add(r.desc);
+
+      y += r.rowH + gapY;
     }
   }
-
 
   /**
    * 监听横竖屏切换与可视视口变化。

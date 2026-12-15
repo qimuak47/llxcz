@@ -20,8 +20,12 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
+import {
+  CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
+} from './CinematicStyle';
 
-const RADIUS = 16;
+/** 切角尺寸：与 PanelFrame / 主菜单一致 */
+const CUT = 14;
 
 export interface ShopPanelConfig {
   cx: number;
@@ -79,15 +83,20 @@ export function coinTexture(scene: Phaser.Scene): string {
 export function createSectionTitle(
   scene: Phaser.Scene, x: number, y: number, text: string, accent: number,
 ): Phaser.GameObjects.Container {
+  // 段标题：一根主题色短竖条 + 象牙白标题 + 右侧一道收尾细线，
+  // 与面板标题「accent 大字 + 两侧金线」同谱系，但小一号、不抢主标题。
   const g = scene.add.graphics();
-  g.fillStyle(accent, 0.95);
-  g.fillRoundedRect(0, -8, 3, 16, 1.5);
-  const t = scene.add.text(9, 0, text, {
+  g.fillStyle(accent, 0.85);
+  g.fillRect(0, -7, 2, 14);
+  const label = scene.add.text(9, 0, text, {
     fontFamily: 'Microsoft YaHei, sans-serif',
-    fontSize: '13px',
-    color: '#' + accent.toString(16).padStart(6, '0'),
+    fontSize: '12px',
+    color: CINE_IVORY,
     fontStyle: 'bold',
   }).setOrigin(0, 0.5);
+  g.lineStyle(1, CINE_GOLD_HEX, 0.14);
+  g.lineBetween(12 + label.width + 8, 0, 12 + label.width + 88, 0);
+  const t = label;
   return scene.add.container(x, y, [g, t]);
 }
 
@@ -143,107 +152,111 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   // 面板不错位靠的是「打开弹窗时冻结相机」，见 GameScene.pauseForOverlay。
   const root = scene.add.container(0, 0).setDepth(UI_DEPTH.OVERLAY);
 
-  // ===== 遮罩：压暗 + 轻微冷色，避免纯黑显得突兀 =====
-  const mask = scene.add.rectangle(cx, cy, w, h, 0x03060d, portrait ? 0.88 : 0.84)
+  // ===== 遮罩：与三选一 / 面板同一个近黑底，不用冷蓝 =====
+  const mask = scene.add.rectangle(cx, cy, w, h, 0x020405, portrait ? 0.88 : 0.86)
     .setInteractive();
   root.add(mask);
-  // 面板四周的辉光（让框体"浮"在遮罩上）
-  const halo = scene.add.graphics();
-  halo.fillStyle(accent, 0.05);
-  halo.fillRoundedRect(left - 6, top - 6, width + 12, height + 12, RADIUS + 6);
-  root.add(halo);
 
-  // ===== 框体 =====
+  // ===== 框体：近黑墨底 + 切角 + 金细线 =====
+  // 三种坊市（普通黄 / 特殊红 / 自选蓝）仍靠 accent 区分：
+  // 它只出现在「顶部发丝 + 左侧竖条 + 标题 + 币种」四处，够认，不破坏材质统一。
   const frame = scene.add.graphics();
-  // 投影
-  frame.fillStyle(COLORS.BLACK, 0.55);
-  frame.fillRoundedRect(left + 3, top + 7, width, height, RADIUS);
-  // 主体：上亮下暗
-  frame.fillGradientStyle(0x16213a, 0x16213a, 0x080d16, 0x080d16, 0.97, 0.97, 0.98, 0.98);
-  frame.fillRoundedRect(left, top, width, height, RADIUS);
-  // 顶部薄高光
-  frame.fillStyle(COLORS.WHITE, 0.04);
-  frame.fillRoundedRect(left, top, width, 58, RADIUS);
-  // 标题带底色（比主体略亮一档，形成"招牌"）
-  frame.fillStyle(accent, 0.06);
-  frame.fillRoundedRect(left + 1, top + 1, width - 2, 46, RADIUS);
-  // 内描边（提亮边缘，制造厚度）
-  frame.lineStyle(1, COLORS.WHITE, 0.07);
-  frame.strokeRoundedRect(left + 2, top + 2, width - 4, height - 4, RADIUS - 2);
-  // 主描边
-  frame.lineStyle(2, accent, 0.8);
-  frame.strokeRoundedRect(left, top, width, height, RADIUS);
-  // 标题带下沿分割线
-  frame.lineStyle(1, accent, 0.3);
-  frame.lineBetween(left + 14, top + 46, left + width - 14, top + 46);
-  // 四角饰线
-  const cl = 20;
-  frame.lineStyle(2, accent, 0.8);
-  for (const [px, py, sx, sy] of [
-    [left, top, 1, 1], [left + width, top, -1, 1],
-    [left, top + height, 1, -1], [left + width, top + height, -1, -1],
-  ] as number[][]) {
-    frame.beginPath();
-    frame.moveTo(px, py + cl * sy);
-    frame.lineTo(px, py);
-    frame.lineTo(px + cl * sx, py);
-    frame.strokePath();
-  }
+  paintChamfer(frame, left, top, width, height, {
+    cut: CUT,
+    fill: CINE_INK,
+    fillAlpha: 0.97,
+    stroke: CINE_GOLD_HEX,
+    strokeAlpha: 0.34,
+    lineWidth: 1,
+  });
+  // 顶部品阶色发丝（只在切角之间）
+  frame.fillStyle(accent, 0.72);
+  frame.fillRect(left + CUT, top + 1.5, width - CUT * 2, 1.6);
+  // 左侧竖条
+  frame.fillStyle(accent, 0.42);
+  frame.fillRect(left + 1.5, top + CUT + 10, 1.6, height - CUT * 2 - 20);
+  // 内衬细线：做出「双层板」的厚度
+  frame.lineStyle(1, CINE_GOLD_HEX, 0.1);
+  frame.beginPath();
+  frame.moveTo(left + CUT + 6, top + 6);
+  frame.lineTo(left + width - 6, top + 6);
+  frame.lineTo(left + width - 6, top + height - CUT - 6);
+  frame.lineTo(left + width - CUT - 6, top + height - 6);
+  frame.lineTo(left + 6, top + height - 6);
+  frame.lineTo(left + 6, top + CUT + 6);
+  frame.closePath();
+  frame.strokePath();
+  // 标题带下沿的细分隔（金线，不用主题色，避免三色框各画一条）
+  frame.lineStyle(1, CINE_GOLD_HEX, 0.16);
+  frame.lineBetween(left + 16, top + 52, left + width - 16, top + 52);
   root.add(frame);
 
-  // ===== 标题骑缝（压在标题带上沿） =====
-  const titleFontSize = portrait ? 20 : 24;
-  const title = scene.add.text(cx, top + 24, cfg.title, {
+  // ===== 标题：主题色大字 + 两侧金细线（不再是圆角招牌） =====
+  const titleFontSize = portrait ? 20 : 23;
+  const title = scene.add.text(cx, top + 26, cfg.title, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: `${titleFontSize}px`,
     color: '#' + accent.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
   }).setOrigin(0.5);
-  const plaqueW = Math.min(width - 80, title.width + 56);
-  const plaque = scene.add.graphics();
-  plaque.fillStyle(0x0a1220, 0.98);
-  plaque.fillRoundedRect(cx - plaqueW / 2, top + 8, plaqueW, 32, 9);
-  plaque.lineStyle(1.2, accent, 0.55);
-  plaque.strokeRoundedRect(cx - plaqueW / 2, top + 8, plaqueW, 32, 9);
-  plaque.fillStyle(accent, 0.9);
+  const ornaments = scene.add.graphics();
+  const gapp = title.width / 2 + 16;
   for (const sx of [-1, 1]) {
-    const dx = cx + sx * (plaqueW / 2);
-    plaque.fillPoints([
-      new Phaser.Geom.Point(dx - 4, top + 24),
-      new Phaser.Geom.Point(dx, top + 20),
-      new Phaser.Geom.Point(dx + 4, top + 24),
-      new Phaser.Geom.Point(dx, top + 28),
+    const from = cx + sx * gapp;
+    const to = cx + sx * (halfW - 34);
+    ornaments.lineStyle(1, CINE_GOLD_HEX, 0.26);
+    ornaments.lineBetween(from, top + 26, to, top + 26);
+    ornaments.fillStyle(accent, 0.75);
+    ornaments.fillPoints([
+      new Phaser.Geom.Point(to - sx * 3, top + 23.4),
+      new Phaser.Geom.Point(to, top + 26),
+      new Phaser.Geom.Point(to - sx * 3, top + 28.6),
+      new Phaser.Geom.Point(to - sx * 6, top + 26),
     ], true);
   }
-  root.add(plaque);
+  root.add(ornaments);
   root.add(title);
 
   // ===== 副标题（左）与币种（右）=====
+  // 64：保持与旧版一致 —— 下游各坊市的「内容区从 subY+24 起」是硬编码的，动它会顶到页脚
   const subY = top + 64;
-  const subtitle = scene.add.text(left + 16, subY, cfg.subtitle ?? '', {
+  const subtitle = scene.add.text(left + 18, subY, cfg.subtitle ?? '', {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '12px',
-    color: '#90a4ae',
+    color: CINE_MUTED,
   }).setOrigin(0, 0.5);
   root.add(subtitle);
 
-  const coin = scene.add.image(0, subY, coinTexture(scene)).setDisplaySize(18, 18).setTint(accent);
+  const coin = scene.add.image(0, subY, coinTexture(scene)).setDisplaySize(16, 16).setTint(accent);
   const currencyText = scene.add.text(0, subY, cfg.currency ?? '', {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '14px',
     color: '#' + accent.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
   }).setOrigin(0, 0.5);
-  const chipW = cfg.currency ? currencyText.width + 40 : 0;
+  const chipW = cfg.currency ? currencyText.width + 38 : 0;
   const chip = scene.add.graphics();
   if (cfg.currency) {
-    const cxp = left + width - 14 - chipW / 2;
-    chip.fillStyle(accent, 0.14);
-    chip.fillRoundedRect(cxp - chipW / 2, subY - 13, chipW, 26, 13);
-    chip.lineStyle(1.2, accent, 0.55);
-    chip.strokeRoundedRect(cxp - chipW / 2, subY - 13, chipW, 26, 13);
-    coin.setPosition(cxp - chipW / 2 + 15, subY);
-    currencyText.setPosition(cxp - chipW / 2 + 27, subY);
+    // 币种小签：窄切角，不用药丸圆角
+    const cxp = left + width - 16 - chipW / 2;
+    const chipX = cxp - chipW / 2;
+    const chipY = subY - 12;
+    const chipH = 24;
+    const cutC = 5;
+    chip.fillStyle(accent, 0.1);
+    chip.beginPath();
+    chip.moveTo(chipX + cutC, chipY);
+    chip.lineTo(chipX + chipW, chipY);
+    chip.lineTo(chipX + chipW, chipY + chipH - cutC);
+    chip.lineTo(chipX + chipW - cutC, chipY + chipH);
+    chip.lineTo(chipX, chipY + chipH);
+    chip.lineTo(chipX, chipY + cutC);
+    chip.closePath();
+    chip.fillPath();
+    chip.lineStyle(1, accent, 0.45);
+    chip.strokePath();
+    coin.setPosition(chipX + 14, subY);
+    currencyText.setPosition(chipX + 25, subY);
   } else {
     coin.setVisible(false);
     currencyText.setVisible(false);
@@ -256,12 +269,21 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const footerH = portrait ? 62 : 70;
   const footerY = top + height - footerH / 2 - 6;
   const footLine = scene.add.graphics();
-  footLine.lineStyle(1, accent, 0.22);
-  footLine.lineBetween(left + 14, top + height - footerH, left + width - 14, top + height - footerH);
+  footLine.lineStyle(1, CINE_GOLD_HEX, 0.16);
+  footLine.lineBetween(left + 16, top + height - footerH, left + width - 16, top + height - footerH);
   root.add(footLine);
 
   const contentTop = subY + 24;
   const contentBottom = top + height - footerH - 8;
+
+  // 货架凹槽：内容区压一层更深的墨，卡片（0x0c1215）才浮得起来。
+  // 不这么做时，卡面与面板底色几乎同值，远看是一整块黑板。
+  const well = scene.add.graphics();
+  paintChamfer(well, left + 14, contentTop - 10, width - 28, contentBottom - contentTop + 14, {
+    cut: 10, fill: 0x04070a, fillAlpha: 0.72, stroke: CINE_GOLD_HEX, strokeAlpha: 0.1,
+    lineWidth: 1, shadow: false,
+  });
+  root.add(well);
 
   /**
    * 页面内的浮动提示（「灵钱不足：需要 X，当前 Y」）。
@@ -305,10 +327,10 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
       const bw = tipText.width + 26;
       const bh = tipText.height + 12;
       tipBg.clear();
-      tipBg.fillStyle(0x0a1220, 0.96);
-      tipBg.fillRoundedRect(cx - bw / 2, tipY - bh / 2, bw, bh, bh / 2);
-      tipBg.lineStyle(1.2, 0xff8a80, 0.6);
-      tipBg.strokeRoundedRect(cx - bw / 2, tipY - bh / 2, bw, bh, bh / 2);
+      paintChamfer(tipBg, cx - bw / 2, tipY - bh / 2, bw, bh, {
+        cut: 6, fill: 0x1a0f10, fillAlpha: 0.97, stroke: 0xff8a80, strokeAlpha: 0.65,
+        lineWidth: 1, shadow: false,
+      });
       // 重新入列 = 排到 root 子列表最后 = 画在卡片与按钮之上
       root.remove(tipBg);
       root.remove(tipText);
@@ -356,7 +378,6 @@ export function createShopButton(
 ): ShopButtonHandle {
   const BW = cfg.width;
   const BH = cfg.height ?? 42;
-  const r = 9;
   const hw = BW / 2;
   const hh = BH / 2;
   const color = cfg.color;
@@ -365,43 +386,37 @@ export function createShopButton(
   const g = scene.add.graphics();
   let hovered = false;
 
+  // 电影风小钮：切角墨板 + 主题色细描边；primary 也只是把底压得更实一档，
+  // 不再用「发光圆角蓝块」—— 那套亮色按钮在暗金框里像贴纸。
   const paint = (): void => {
     g.clear();
-    if (cfg.primary) {
-      g.fillStyle(color, hovered ? 0.26 : 0.14);
-      g.fillRoundedRect(-hw - 3, -hh - 3, BW + 6, BH + 6, r + 3);
-    }
-    g.fillStyle(COLORS.BLACK, 0.35);
-    g.fillRoundedRect(-hw, -hh + 3, BW, BH, r);
-    g.fillStyle(color, hovered ? 0.34 : 0.2);
-    g.fillRoundedRect(-hw, -hh, BW, BH, r);
-    g.fillStyle(COLORS.WHITE, hovered ? 0.1 : 0.06);
-    g.fillRoundedRect(-hw, -hh, BW, BH * 0.45, r);
-    g.lineStyle(hovered ? 2 : 1.4, color, hovered ? 1 : 0.75);
-    g.strokeRoundedRect(-hw, -hh, BW, BH, r);
-    // 两端短饰线
-    g.lineStyle(2, color, hovered ? 0.9 : 0.45);
-    for (const sx of [-1, 1]) {
-      g.beginPath();
-      g.moveTo(sx * hw, -6);
-      g.lineTo(sx * hw, 6);
-      g.strokePath();
-    }
+    paintChamfer(g, -hw, -hh, BW, BH, {
+      cut: 7,
+      fill: hovered ? 0x1d1813 : (cfg.primary ? 0x171310 : 0x0f1416),
+      fillAlpha: hovered ? 0.98 : 0.9,
+      stroke: color,
+      strokeAlpha: hovered ? 0.95 : 0.5,
+      lineWidth: hovered ? 1.5 : 1,
+      shadow: false,
+    });
+    // 左端一条主题色短竖条：与卡片 / 面板同一处强调
+    g.fillStyle(color, hovered ? 1 : 0.7);
+    g.fillRect(-hw + 1.4, -BH / 2 + 8, 1.8, BH - 16);
   };
   paint();
 
-  const label = scene.add.text(0, 0, cfg.label, {
+  const label = scene.add.text(2, 0, cfg.label, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: `${cfg.fontSize ?? 16}px`,
-    color: '#ffffff',
-    fontStyle: 'bold',
+    color: CINE_IVORY,
+    fontStyle: 'normal',
   }).setOrigin(0.5);
 
   const hit = scene.add.rectangle(0, 0, BW, BH, COLORS.BLACK, 0).setInteractive({ useHandCursor: true });
   container.add([g, label, hit]);
 
-  hit.on('pointerover', () => { hovered = true; paint(); });
-  hit.on('pointerout', () => { hovered = false; paint(); });
+  hit.on('pointerover', () => { hovered = true; paint(); label.setColor('#fff0c8'); });
+  hit.on('pointerout', () => { hovered = false; paint(); label.setColor(CINE_IVORY); });
   hit.on('pointerdown', () => {
     container.setScale(0.95);
     scene.tweens.add({ targets: container, scale: 1, duration: 130, ease: 'Back.easeOut' });

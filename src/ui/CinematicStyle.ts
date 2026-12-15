@@ -21,6 +21,9 @@ export const CINE_EN_FONT = 'Georgia, serif';
 
 export const CINE_IVORY = '#e8e0cf';
 export const CINE_MUTED = '#9b9b94';
+export const CINE_MUTED_HEX = 0x9b9b94;
+/** 英文注脚用的最暗一档灰 */
+export const CINE_FAINT = '#686d68';
 export const CINE_DIM = '#7d7a72';
 export const CINE_GOLD = '#c9a86a';
 export const CINE_BRIGHT_GOLD = '#f0d49a';

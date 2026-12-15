@@ -22,6 +22,7 @@ import {
   createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle,
 } from '../ui/ShopPanel';
 import { createUpgradeRow } from '../ui/UpgradeCard';
+import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
 import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
 import { showEventBanner } from '../ui/EventBanner';
 import { wrapByChars, COIN_NAME } from '../utils/format';
@@ -357,27 +358,35 @@ export class ShopSystem {
         const g = this.host.add.graphics();
         const paint = (hovered: boolean): void => {
           g.clear();
-          g.fillStyle(COLORS.BLACK, 0.32);
-          g.fillRoundedRect(left, y - rowH / 2 + 2, contentW, rowH - 4, 8);
-          g.fillStyle(hovered ? COLORS.CARD_HOVER : COLORS.BG_DARK, hovered ? 0.96 : 0.92);
-          g.fillRoundedRect(left, y - rowH / 2, contentW, rowH - 4, 8);
+          paintChamfer(g, left, y - rowH / 2, contentW, rowH - 4, {
+            cut: 8,
+            fill: hovered ? 0x131b1e : CINE_INK,
+            fillAlpha: hovered ? 0.98 : 0.92,
+            stroke: hovered ? CINE_BRIGHT_GOLD_HEX : 0x8f8979,
+            strokeAlpha: hovered ? 0.8 : 0.24,
+            lineWidth: hovered ? 1.5 : 1,
+            shadow: false,
+          });
           // 五行色左条：一眼分清这条是哪个属性的法术
-          g.fillStyle(elemColor, hovered ? 1 : 0.85);
-          g.fillRoundedRect(left + 1, y - rowH / 2 + 5, 3, rowH - 14, 1.5);
-          // 业值徽标：买不起时整块转红，别让玩家点下去才看到提示
-          g.fillStyle(affordable ? COLORS.TEXT_GOLD : COLORS.DANGER, affordable ? 0.16 : 0.12);
-          g.fillRoundedRect(chipX, y - 11, chipW, 22, 11);
-          g.lineStyle(1, affordable ? COLORS.TEXT_GOLD : COLORS.DANGER, affordable ? 0.6 : 0.5);
-          g.strokeRoundedRect(chipX, y - 11, chipW, 22, 11);
-          g.lineStyle(hovered ? 1.8 : 1.2, elemColor, hovered ? 0.9 : 0.42);
-          g.strokeRoundedRect(left, y - rowH / 2, contentW, rowH - 4, 8);
+          g.fillStyle(elemColor, hovered ? 1 : 0.8);
+          g.fillRect(left + 1.4, y - rowH / 2 + 7, 1.8, rowH - 18);
+          // 业值徽标：窄切角签，买不起时转红
+          paintChamfer(g, chipX, y - 10, chipW, 20, {
+            cut: 5,
+            fill: affordable ? CINE_GOLD_HEX : COLORS.DANGER,
+            fillAlpha: affordable ? 0.12 : 0.1,
+            stroke: affordable ? CINE_GOLD_HEX : COLORS.DANGER,
+            strokeAlpha: affordable ? 0.55 : 0.5,
+            lineWidth: 1,
+            shadow: false,
+          });
         };
         paint(false);
 
         const name = this.host.add.text(left + 16, y, it.spell.name, {
           fontFamily: 'Microsoft YaHei, sans-serif',
           fontSize: portrait ? '13px' : '14px',
-          color: '#ffffff',
+          color: CINE_IVORY,
           fontStyle: 'bold',
         }).setOrigin(0, 0.5);
         const parts: Phaser.GameObjects.GameObject[] = [g, name];
@@ -534,25 +543,28 @@ export class ShopSystem {
         const g = this.host.add.graphics();
         const paint = (on: boolean): void => {
           g.clear();
-          g.fillStyle(COLORS.BLACK, 0.35);
-          g.fillRoundedRect(mx - cellW / 2, my - cellH / 2 + 2, cellW, cellH, 7);
-          g.fillStyle(on ? COLORS.CARD_HOVER : COLORS.BG_DARK, on ? 0.95 : 0.92);
-          g.fillRoundedRect(mx - cellW / 2, my - cellH / 2, cellW, cellH, 7);
-          g.fillStyle(gc, on ? 1 : 0.7);
-          g.fillRoundedRect(mx - cellW / 2 + 1, my - cellH / 2 + 5, 3, cellH - 10, 1.5);
-          g.lineStyle(on ? 2.2 : 1.3, on ? COLORS.WHITE : gc, on ? 1 : 0.55);
-          g.strokeRoundedRect(mx - cellW / 2, my - cellH / 2, cellW, cellH, 7);
+          paintChamfer(g, mx - cellW / 2, my - cellH / 2, cellW, cellH, {
+            cut: 6,
+            fill: on ? 0x1d1813 : CINE_INK,
+            fillAlpha: on ? 0.98 : 0.9,
+            stroke: on ? CINE_BRIGHT_GOLD_HEX : 0x8f8979,
+            strokeAlpha: on ? 0.95 : 0.26,
+            lineWidth: on ? 1.5 : 1,
+            shadow: false,
+          });
+          g.fillStyle(gc, on ? 1 : 0.6);
+          g.fillRect(mx - cellW / 2 + 1.2, my - cellH / 2 + 6, 1.6, cellH - 12);
         };
         paint(false);
         const name = this.host.add.text(mx, my - cellH * 0.14, t.treasure.name.slice(0, 4), {
           fontFamily: 'Microsoft YaHei, sans-serif',
           fontSize: '10px',
-          color: '#ffffff',
+          color: CINE_IVORY,
         }).setOrigin(0.5);
         const val = this.host.add.text(mx, my + cellH * 0.26, `${mv}业`, {
           fontFamily: 'Microsoft YaHei, sans-serif',
           fontSize: '9px',
-          color: '#ffd54f',
+          color: CINE_BRIGHT_GOLD,
         }).setOrigin(0.5);
         const hit = this.host.add.rectangle(mx, my, cellW, cellH, COLORS.BLACK, 0)
           .setInteractive({ useHandCursor: true });
@@ -605,21 +617,18 @@ export class ShopSystem {
     let hovered = false;
     const paint = (): void => {
       g.clear();
-      g.fillStyle(COLORS.BLACK, 0.35);
-      g.fillRoundedRect(-w / 2, -h / 2 + 3, w, h, 9);
-      g.fillStyle(hovered ? COLORS.CARD_HOVER : COLORS.CARD_BG, hovered ? 0.95 : 0.92);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h, 9);
-      g.fillStyle(COLORS.WHITE, 0.05);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h * 0.42, 9);
-      g.fillStyle(COLORS.TEXT_GOLD, 0.9);
-      if (row) {
-        // 行卡：金色品阶条竖着贴左端，和普通坊市的行卡同一套语言
-        g.fillRoundedRect(-w / 2 + 1, -h / 2 + 6, 4, h - 12, 2);
-      } else {
-        g.fillRoundedRect(-w / 2 + 8, -h / 2 + 3, w - 16, 3, 1.5);
-      }
-      g.lineStyle(hovered ? 2 : 1.4, accent, hovered ? 1 : 0.6);
-      g.strokeRoundedRect(-w / 2, -h / 2, w, h, 9);
+      paintChamfer(g, -w / 2, -h / 2, w, h, {
+        cut: 9,
+        fill: hovered ? 0x131b1e : CINE_INK,
+        fillAlpha: hovered ? 0.98 : 0.94,
+        stroke: hovered ? CINE_BRIGHT_GOLD_HEX : 0x8f8979,
+        strokeAlpha: hovered ? 0.85 : 0.3,
+        lineWidth: hovered ? 1.5 : 1,
+        shadow: false,
+      });
+      // 红坊的识别色：左端一条朱红细竖条（与面板同位置），品阶金色只留在价格上
+      g.fillStyle(accent, hovered ? 0.95 : 0.65);
+      g.fillRect(-w / 2 + 1.4, -h / 2 + 8, 1.8, h - 16);
     };
     paint();
 
@@ -628,24 +637,22 @@ export class ShopSystem {
       const iconX = -w / 2 + 32;
       const iconR = 17;
       const tray = this.host.add.graphics();
-      tray.fillStyle(COLORS.BLACK, 0.4);
-      tray.fillCircle(iconX, 0, iconR + 3);
-      tray.fillStyle(COLORS.TEXT_GOLD, 0.12);
+      tray.fillStyle(COLORS.TEXT_GOLD, 0.05);
       tray.fillCircle(iconX, 0, iconR + 1);
-      tray.lineStyle(1.6, COLORS.TEXT_GOLD, 0.55);
+      tray.lineStyle(1, COLORS.TEXT_GOLD, 0.4);
       tray.strokeCircle(iconX, 0, iconR + 1);
 
       const textLeft = iconX + iconR + 12;
       const name = this.host.add.text(textLeft, -h / 2 + 21, t.name, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '14px',
-        color: '#ffffff',
+        color: CINE_IVORY,
         fontStyle: 'bold',
       }).setOrigin(0, 0.5);
       const price = this.host.add.text(w / 2 - 14, -h / 2 + 21, `${t.price} 业`, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '12px',
-        color: '#ffd54f',
+        color: CINE_BRIGHT_GOLD,
         fontStyle: 'bold',
       }).setOrigin(1, 0.5);
       const descCols = Math.max(8, Math.floor((w / 2 - 14 - textLeft) / 11));
@@ -653,7 +660,7 @@ export class ShopSystem {
       const desc = this.host.add.text(textLeft, -h / 2 + 36, lines.slice(0, 2).join('\n') + (lines.length > 2 ? '…' : ''), {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '11px',
-        color: '#90a4ae',
+        color: CINE_MUTED,
         lineSpacing: 2,
       }).setOrigin(0, 0);
 
@@ -683,13 +690,13 @@ export class ShopSystem {
     const name = this.host.add.text(0, -h / 2 + 33, t.name, {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '12px',
-      color: '#ffffff',
+      color: CINE_IVORY,
       fontStyle: 'bold',
     }).setOrigin(0.5);
     const price = this.host.add.text(0, -h / 2 + 50, `${t.price} 业`, {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '11px',
-      color: '#ffd54f',
+      color: CINE_BRIGHT_GOLD,
       fontStyle: 'bold',
     }).setOrigin(0.5);
     const descCols = Math.max(5, Math.floor((w - 14) / 9.5));
@@ -697,7 +704,7 @@ export class ShopSystem {
     const desc = this.host.add.text(0, h / 2 - 22, descLines.slice(0, 2).join('\n') + (descLines.length > 2 ? '…' : ''), {
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: '9px',
-      color: '#90a4ae',
+      color: CINE_MUTED,
       align: 'center',
       lineSpacing: 2,
     }).setOrigin(0.5);
@@ -1042,7 +1049,7 @@ export class ShopSystem {
       } else {
         const totalW = cardW * 3 + gap * 2;
         const sx = cx - totalW / 2 + cardW / 2 + i * (cardW + gap);
-        card = this.host.levelUp.createUpgradeCard(sx, panel.contentTop + contentH / 2, cardW, cardH, upg, i, 'shop');
+        card = this.host.levelUp.createUpgradeCard(sx, panel.contentTop + contentH / 2, cardW, cardH, upg, i, 'cinematic');
       }
       panel.add(card);
       const choice: UpgradeChoice = { upgrade: upg, card };
