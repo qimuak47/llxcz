@@ -5,7 +5,6 @@
  */
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
-import { MenuScene } from './scenes/MenuScene';
 import { CinematicMenuScene } from './scenes/CinematicMenuScene';
 import { GameScene } from './scenes/GameScene';
 import { UIScene } from './scenes/UIScene';
@@ -72,7 +71,7 @@ const config: Phaser.Types.Core.GameConfig = {
     pixelArt: false,
   },
   scene: [
-    BootScene, MenuScene, CinematicMenuScene, CodexScene, GuideScene,
+    BootScene, CinematicMenuScene, CodexScene, GuideScene,
     GameScene, UIScene, GameOverScene,
   ],
 };

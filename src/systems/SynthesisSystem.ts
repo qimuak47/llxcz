@@ -8,7 +8,7 @@
  * 3烈火珠 → 1九转火丹
  * 3庚金钉 → 1天罡金剑
  * 3厚土印 → 1地脉灵珠
- * (2聚灵佩+2疾风环) → 1万灵宝匣
+ * (2聚灵佩+1疾风环) → 1万灵宝匣
  * 3斩妖符 → 1召雷符
  * 3噬魂幡 → 1移花接木龛
  * 3灵山竹杖 → 1太乙青木灵
@@ -39,7 +39,7 @@ export const RECIPES: Recipe[] = [
   { materials: [{ id: 'h3', count: 3 }], resultId: 'e3', resultName: '九转火丹' },
   { materials: [{ id: 'h4', count: 3 }], resultId: 'e4', resultName: '天罡金剑' },
   { materials: [{ id: 'h5', count: 3 }], resultId: 'e5', resultName: '地脉灵珠' },
-  { materials: [{ id: 'h6', count: 2 }, { id: 'h7', count: 2 }], resultId: 'e6', resultName: '万灵宝匣' },
+  { materials: [{ id: 'h6', count: 2 }, { id: 'h7', count: 1 }], resultId: 'e6', resultName: '万灵宝匣' },
   { materials: [{ id: 'h8', count: 3 }], resultId: 'e8', resultName: '召雷符' },
   { materials: [{ id: 'e1', count: 3 }], resultId: 't1', resultName: '太乙青木灵' },
   { materials: [{ id: 'e2', count: 3 }], resultId: 't2', resultName: '混沌玄冰' },

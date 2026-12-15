@@ -1,7 +1,8 @@
 /**
  * 电影式主菜单：东方暗黑奇幻 / 雷暴山脉 / 金属与灰烬。
  *
- * 与经典菜单完全独立：视觉资源在此单独烘焙，场景只复用战斗、图鉴和存档契约。
+ * 2026-12-15 起是**唯一**的主菜单（旧版经典菜单与其切换入口已删除）：
+ * 视觉资源在此单独烘焙，场景只复用战斗、图鉴和存档契约。
  * 整幅渐变美术一律走 Canvas2D 烘焙；每帧只更新雾、余烬和闪电透明度。
  */
 import Phaser from 'phaser';
@@ -11,10 +12,6 @@ import { paintBirds, paintCliff, paintHero, paintPagoda } from '../ui/CinematicK
 import { SaveSystem } from '../systems/SaveSystem';
 import { formatDeathLine } from '../systems/DeathRecord';
 import { formatTime } from '../utils/format';
-import {
-  CLASSIC_MENU_SCENE,
-  setPreferredMenuScene,
-} from '../systems/MenuPreference';
 import { GAME_VERSION_LABEL } from '../version';
 
 const FONT = 'Microsoft YaHei, PingFang SC, sans-serif';
@@ -502,7 +499,7 @@ export class CinematicMenuScene extends Phaser.Scene {
 
     const buttonW = landscape ? clamp(W * 0.30, 310, 420) : Math.min(W - 40, 430);
     // 四个按钮（启程 / 图鉴 / 说明 / 战绩）：行高与间距按屏高收紧，
-    // 保证最下面那个按钮不会压到版本号与「经典界面」切换。
+    // 保证最下面那个按钮不会压到左下角的版本号。
     const buttonH = compact ? 44 : landscape ? 56 : 60;
     const gap = compact ? 44 : landscape ? Math.min(64, H * 0.115) : 72;
     const startY = landscape ? H * (compact ? 0.46 : 0.50) : H * 0.44;
@@ -560,13 +557,6 @@ export class CinematicMenuScene extends Phaser.Scene {
     }).setOrigin(0, 0.5);
     this.uiRoot.add(version);
 
-    this.createTextSwitch(
-      W - 20,
-      H - 24,
-      '经典界面  ↗',
-      'classic',
-      () => this.switchToClassic(),
-    );
   }
 
   private buildFrame(W: number, H: number): void {
@@ -672,21 +662,6 @@ export class CinematicMenuScene extends Phaser.Scene {
     });
     root.add(container);
     return container;
-  }
-
-  private createTextSwitch(x: number, y: number, label: string, action: string, onClick: () => void): void {
-    const text = this.add.text(x, y, label, {
-      fontFamily: FONT,
-      fontSize: '12px',
-      color: '#b8b3a7',
-      backgroundColor: '#090d0e',
-      padding: { left: 12, right: 12, top: 8, bottom: 8 },
-    }).setOrigin(1, 0.5).setData('action', action);
-    text.setInteractive({ useHandCursor: true });
-    text.on('pointerover', () => text.setColor(BRIGHT_GOLD));
-    text.on('pointerout', () => text.setColor('#b8b3a7'));
-    text.on('pointerdown', onClick);
-    this.uiRoot.add(text);
   }
 
   // ---------------------------------------------------------------------------
@@ -964,11 +939,4 @@ export class CinematicMenuScene extends Phaser.Scene {
     this.time.delayedCall(220, () => this.scene.start(sceneKey));
   }
 
-  private switchToClassic(): void {
-    if (this.navigating) return;
-    this.navigating = true;
-    setPreferredMenuScene(CLASSIC_MENU_SCENE);
-    this.cameras.main.fadeOut(180, 0, 0, 0);
-    this.time.delayedCall(180, () => this.scene.start(CLASSIC_MENU_SCENE));
-  }
 }

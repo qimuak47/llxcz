@@ -1,48 +1,24 @@
 /**
- * 主菜单套系偏好。
+ * 主菜单套系。
  *
- * 与战斗存档分离：清空修行存档不会顺带重置界面选择；小游戏适配时也只替换这一处存储介质。
+ * 2026-12-15：**旧版经典主菜单已删除**，只保留电影风一套（`MenuCinematic`）。
+ * 原先这里还带一个「上次用的是不是经典」的 localStorage 偏好，玩家能从电影风
+ * 右下角切回经典 —— 两套菜单各维护一份按钮 / 背景 / 动效，改动要写两遍，
+ * 而经典那套已经没人用了。现在入口固定；`getPreferredMenuScene` 保留下来
+ * 只是为了让「图鉴 / 结算 / 说明」这些返回点不必各自硬编码场景 key。
  */
 import type Phaser from 'phaser';
 
-export const CLASSIC_MENU_SCENE = 'Menu';
 export const CINEMATIC_MENU_SCENE = 'MenuCinematic';
 
-export type MenuSceneKey = typeof CLASSIC_MENU_SCENE | typeof CINEMATIC_MENU_SCENE;
+export type MenuSceneKey = typeof CINEMATIC_MENU_SCENE;
 
-/**
- * v2：默认改为电影式后**换 key**，让老存档里「上次用经典」的选择一并失效 ——
- * 否则改默配对所有老玩家都不生效，他们看到的仍是旧菜单。
- * 玩家在新版本里主动切回经典仍会持久化。
- */
-const STORAGE_KEY = 'lao_lei_menu_scene_v2';
-
-/**
- * 默认（没有存档偏好时）走电影式主菜单 —— v0.9.8 起它是主推样式。
- *
- * 只有玩家**主动**切回经典（`setPreferredMenuScene(CLASSIC_MENU_SCENE)`）才记成经典：
- * 判断的是「存的是不是经典」，而不是「存的是不是电影式」—— 后者会把
- * 旧版本留下的空 / 脏值继续当经典，等于这次改默配对老存档不生效。
- */
+/** 主菜单场景 key（唯一一套） */
 export function getPreferredMenuScene(): MenuSceneKey {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === CLASSIC_MENU_SCENE
-      ? CLASSIC_MENU_SCENE
-      : CINEMATIC_MENU_SCENE;
-  } catch {
-    return CINEMATIC_MENU_SCENE;
-  }
+  return CINEMATIC_MENU_SCENE;
 }
 
-export function setPreferredMenuScene(sceneKey: MenuSceneKey): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, sceneKey);
-  } catch {
-    // 隐私模式或存储不可用时，本次场景切换仍然有效，只是不持久化。
-  }
-}
-
-/** 图鉴、结算等公共返回点统一走这里，避免硬编码把玩家送回另一套菜单。 */
+/** 图鉴、结算等公共返回点统一走这里，避免各处硬编码场景 key。 */
 export function returnToPreferredMenu(scene: Phaser.Scene): void {
-  scene.scene.start(getPreferredMenuScene());
+  scene.scene.start(CINEMATIC_MENU_SCENE);
 }

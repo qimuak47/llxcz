@@ -137,6 +137,10 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const left = cx - halfW;
   const top = cy - halfH;
 
+  // 面板按**世界坐标**铺（以打开瞬间的相机中心为锚点）。
+  // 不能改成 scrollFactor(0) + 屏幕坐标：本作相机是「画布超采样 + zoom=RENDER_SCALE」，
+  // 屏幕空间对象会跟着 zoom 一起放大，DPR=2 的机器上面板会变成两倍大并溢出屏幕。
+  // 面板不错位靠的是「打开弹窗时冻结相机」，见 GameScene.pauseForOverlay。
   const root = scene.add.container(0, 0).setDepth(UI_DEPTH.OVERLAY);
 
   // ===== 遮罩：压暗 + 轻微冷色，避免纯黑显得突兀 =====

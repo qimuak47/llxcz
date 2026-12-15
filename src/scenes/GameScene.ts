@@ -221,6 +221,8 @@ const GEM_SOFT_CAP = 80;
  * 「多段法术 / 高频命中」时的数字刷屏（视觉噪音比缺失更糟）。
  */
 const FLOAT_TEXT_GAP = 0.09;   // 同一目标两次飘字的最小间隔（秒）
+/** 相机跟随插值：常态 0.1（略带跟拍滞感），弹窗暂停期间临时清零（见 pauseForOverlay） */
+const CAMERA_FOLLOW_LERP = 0.1;
 /** 回血飘字色：比 COLORS.GREEN 亮一档，暗底上更容易被扫到（与治疗光效同色系） */
 const HEAL_TEXT_COLOR = 0x81c784;
 
@@ -756,7 +758,9 @@ export class GameScene extends Phaser.Scene {
     this.player = new Player(this, W / 2, H / 2, this.stats);
     // 放电伤害按境界等级成长（见 systems/PlayerGrowth.ts）；升级时在 gainXP 里同步
     this.player.level = this.level;
-    this.cameras.main.startFollow(this.player, true, 0.1, 0.1);
+    // 跟随插值：0.1 让镜头有一点"跟拍滞感"。这个数也在暂停时被清零
+    // （见 pauseForOverlay）—— 暂停期间相机若继续追，世界坐标系的弹窗会漂移。
+    this.cameras.main.startFollow(this.player, true, CAMERA_FOLLOW_LERP, CAMERA_FOLLOW_LERP);
     // 超采样：相机 zoom = RENDER_SCALE，跟随偏移把目标推回屏幕中心
     applyRenderScale(this, 'follow');
     snapFollowCamera(this, this.player.x, this.player.y);
@@ -4562,6 +4566,12 @@ export class GameScene extends Phaser.Scene {
 
   /** 弹窗接管暂停：先收掉 ESC 暂停遮罩，避免两层遮罩叠在一起 */
   private pauseForOverlay(): void {
+    // 弹窗一律按**世界坐标**铺在相机中心（见 ShopPanel / LevelUpSystem）：
+    // 这道暂停只停 physics，相机的 preUpdate 仍在跑，lerp 会继续把镜头拉向玩家。
+    // 玩家高速冲进坊市时残差最大，弹窗就会相对屏幕持续滑动 ——
+    // 读起来是「界面和相机错位」。把跟随插值清零即可冻住镜头，
+    // 恢复时再装回同一个数，画面无跳变（相机只是"陪着一起暂停"）。
+    this.cameras.main.setLerp(0, 0);
     this.pauseCtl.pauseForOverlay();
   }
 
@@ -4578,6 +4588,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 恢复游戏：所有弹窗关闭统一走这里，保证不留下孤儿暂停遮罩 */
   private resumeGame(): void {
+    this.cameras.main.setLerp(CAMERA_FOLLOW_LERP, CAMERA_FOLLOW_LERP);
     this.pauseCtl.resumeGame();
   }
 
