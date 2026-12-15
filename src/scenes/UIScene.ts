@@ -968,7 +968,13 @@ export class UIScene extends Phaser.Scene {
       { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
       { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
       { label: '防御', value: String(defense), color: 0x90a4ae },
-      { label: '伤害', value: String(Math.round(stats.damage)), color: COLORS.LIGHTNING },
+      // 背水一战（残血固定基础伤害）算进这一格：它每次都加在最终伤害上，
+      // 只显示裸 stats.damage 会让玩家以为残血时那张卡没生效。
+      {
+        label: '伤害',
+        value: String(Math.round(stats.damage + (stats.desperateDamage ?? 0))),
+        color: COLORS.LIGHTNING,
+      },
       { label: '普攻伤害', value: String(basicAtk), color: COLORS.LIGHTNING },
       {
         label: '攻速',

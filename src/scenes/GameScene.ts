@@ -5126,6 +5126,7 @@ export class GameScene extends Phaser.Scene {
     const ancestors = this.ancestors.getChildren() as Ancestor[];
 
     this.scanFrameTargets(enemies, disciples, envoys, ancestors);
+    this.updateDesperateBonus();
     this.updatePlayerAndSummons(dt);
     this.updateCombatants(dt, enemies, disciples, envoys);
     this.updateGodHand(dt);
@@ -5138,6 +5139,19 @@ export class GameScene extends Phaser.Scene {
     this.updateSpawning(dt);
     this.updateTribulation(dt);
     this.pushHudUpdate(dt);
+  }
+
+  /**
+   * 背水一战：血量低于一半时，把「层数 × 20」写进 `stats.desperateDamage`。
+   *
+   * 血量在 Player 实体上、公式只拿得到 stats，所以这条同步必须由场景每帧推一次；
+   * 写的是**生效值**而不是 `desperateDamageAdd`，公式里只看这一处，
+   * 面板（读同一条公式）与实战因此不会分叉。等血回到一半以上立刻清零。
+   */
+  private updateDesperateBonus(): void {
+    const maxHp = Math.max(1, this.stats.maxHp);
+    const belowHalf = this.player.hp > 0 && this.player.hp * 2 < maxHp;
+    this.stats.desperateDamage = belowHalf ? this.stats.desperateDamageAdd : 0;
   }
 
   /**

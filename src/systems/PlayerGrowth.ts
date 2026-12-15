@@ -105,13 +105,16 @@ export function levelAuraScale(level: number): number {
  * @param tempMul 临时增益（磁场转动 = 4）；属性栏显示时传 1
  */
 export function basicAttackDamageOf(
-  stats: { damage: number; basicAttackDamageMul: number },
+  stats: { damage: number; basicAttackDamageMul: number; desperateDamage?: number },
   level: number,
   treasureMul = 1,
   tempMul = 1,
 ): number {
+  // `desperateDamage`（背水一战）在乘法**之外**相加：它是独立计算的基础伤害，
+  // 不吃等级 / 法宝 / 临时倍率，与 getSpellDamage 同一条口径。
   return stats.damage * tempMul * levelDamageScale(level)
-    * stats.basicAttackDamageMul * treasureMul;
+    * stats.basicAttackDamageMul * treasureMul
+    + (stats.desperateDamage ?? 0);
 }
 
 /** 等级 → 雷链的固定伤害加成（1 级 = 0） */

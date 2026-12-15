@@ -9,6 +9,7 @@
  * 3庚金钉 → 1天罡金剑
  * 3厚土印 → 1地脉灵珠
  * (2聚灵佩+1疾风环) → 1万灵宝匣
+ * (1疾风环+2雷鸣指环) → 1风雷拳套
  * 3斩妖符 → 1召雷符
  * 3噬魂幡 → 1移花接木龛
  * 3灵山竹杖 → 1太乙青木灵
@@ -17,7 +18,7 @@
  * 3天罡金剑 → 1诛仙金锋
  * 3地脉灵珠 → 1镇岳神石
  * 3召雷符 → 1灭世雷劫
- * 3万灵宝匣 → 1造化玉碟
+ * (2万灵宝匣+1风雷拳套) → 1造化玉碟
  * (1灵山竹杖+1玄冰寒玉+1九转火丹+1天罡金剑+1地脉灵珠) → 1万剑归宗
  */
 import { Treasure } from './TreasureSystem';
@@ -41,13 +42,16 @@ export const RECIPES: Recipe[] = [
   { materials: [{ id: 'h5', count: 3 }], resultId: 'e5', resultName: '地脉灵珠' },
   { materials: [{ id: 'h6', count: 2 }, { id: 'h7', count: 1 }], resultId: 'e6', resultName: '万灵宝匣' },
   { materials: [{ id: 'h8', count: 3 }], resultId: 'e8', resultName: '召雷符' },
+  // 普攻攻速线：1 疾风环 + 2 雷鸣指环 → 1 风雷拳套（同时也是造化玉碟的材料）
+  { materials: [{ id: 'h7', count: 1 }, { id: 'h10', count: 2 }], resultId: 'e10', resultName: '风雷拳套' },
   { materials: [{ id: 'e1', count: 3 }], resultId: 't1', resultName: '太乙青木灵' },
   { materials: [{ id: 'e2', count: 3 }], resultId: 't2', resultName: '混沌玄冰' },
   { materials: [{ id: 'e3', count: 3 }], resultId: 't3', resultName: '焚天火莲' },
   { materials: [{ id: 'e4', count: 3 }], resultId: 't4', resultName: '诛仙金锋' },
   { materials: [{ id: 'e5', count: 3 }], resultId: 't5', resultName: '镇岳神石' },
   { materials: [{ id: 'e8', count: 3 }], resultId: 't7', resultName: '灭世雷劫' },
-  { materials: [{ id: 'e6', count: 3 }], resultId: 't6', resultName: '造化玉碟' },
+  // 万灵宝匣线与普攻攻速线合流：把「匣」的普攻伤害与「拳套」的攻速并到天品件上
+  { materials: [{ id: 'e6', count: 2 }, { id: 'e10', count: 1 }], resultId: 't6', resultName: '造化玉碟' },
   { materials: [{ id: 'e7', count: 2 }, { id: 'e1', count: 1 }], resultId: 't9', resultName: '绿日光阴' },
   // 击杀回复线：3 面噬魂幡 → 1 座移花接木龛（固定回复 → 百分比回复）
   { materials: [{ id: 'h9', count: 3 }], resultId: 'e9', resultName: '移花接木龛' },

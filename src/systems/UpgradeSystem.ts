@@ -44,6 +44,12 @@ export interface UpgradeEffect {
   defenseAdd?: number;
   /** 状态抗性加成（**乘算叠加**：`1-(1-a)(1-b)`，与法宝同一条口径） */
   statusResistanceAdd?: number;
+  /**
+   * 背水一战：每层的**固定**基础伤害（20）。
+   * 只在血量低于一半时计入，且加在 `damageMul` 之后的乘法之外 ——
+   * 它是「独立计算的基础伤害值」，不随任何伤害倍率成长。
+   */
+  desperateFlatPerStack?: number;
   /** 解锁五行法术 */
   unlockSpell?: SpellDef;
 }
@@ -197,7 +203,7 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   {
     id: 'proj1', name: '磁暴分流', desc: '同时多发射 1 道雷电',
-    rarity: 'rare', maxStacks: 3,
+    rarity: 'rare', maxStacks: 2,
     effect: { projectileAdd: 1 },
   },
   {
@@ -209,7 +215,7 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   {
     id: 'def1', name: '铜筋铁骨', desc: '防御 +10',
-    rarity: 'common', maxStacks: 8,
+    rarity: 'common', maxStacks: 4,
     effect: { defenseAdd: 10 },
   },
   {
@@ -223,7 +229,7 @@ export const UPGRADE_POOL: Upgrade[] = [
   // ===== 磁场领域 =====
   {
     id: 'aura1', name: '磁场扩张', desc: '磁场领域范围 +60%',
-    rarity: 'common', maxStacks: 5,
+    rarity: 'common', maxStacks: 2,
     effect: { auraRangeMul: 1.6 },
   },
 
@@ -246,8 +252,16 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   {
     id: 'move1', name: '御风而行', desc: '移动速度 +30',
-    rarity: 'common', maxStacks: 5,
+    rarity: 'common', maxStacks: 4,
     effect: { moveSpeedAdd: 30 },
+  },
+  {
+    // 残血补偿：血量 < 50% 时按层数给**固定**基础伤害（20/层），
+    // 不吃 damageMul、也不吃法宝增伤 —— 它是「独立计算」的一笔，
+    // 加在 getSpellDamage / basicAttackDamageOf 的乘法之后。
+    id: 'last1', name: '背水一战', desc: '生命低于一半时，基础伤害 +20（可叠加，不受伤害加成影响）',
+    rarity: 'rare', maxStacks: 4,
+    effect: { desperateFlatPerStack: 20 },
   },
 
   // ===== 灵石收集 =====
@@ -661,6 +675,17 @@ export interface PlayerStats {
   upgradeStatusResistance: number;
   /** 防御加成（升级提供） */
   defenseAdd: number;
+  /**
+   * 背水一战累计的固定基础伤害（层数 × 20）。
+   * 只是「账」，是否生效看 `desperateDamage`。
+   */
+  desperateDamageAdd: number;
+  /**
+   * 背水一战当前生效值：血量 < 50% 时 = `desperateDamageAdd`，否则 0。
+   * 由 `GameScene` 每帧同步（血量在 Player 实体上，公式拿不到），
+   * 伤害公式只读这一个字段，避免面板与实际结算各算一套。
+   */
+  desperateDamage: number;
   /** 已解锁的五行法术列表 */
   spells: SpellDef[];
   /** 各法术叠加次数（用于增强） */
@@ -698,6 +723,8 @@ export function createInitialStats(): PlayerStats {
     statusResistance: 0,
     upgradeStatusResistance: 0,
     defenseAdd: 1,        // 初始防御 +1
+    desperateDamageAdd: 0,
+    desperateDamage: 0,
     spells: [],
     spellStacks: {},
     treasures: [],
@@ -743,6 +770,8 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
   }
   // 防御加成
   if (e.defenseAdd) stats.defenseAdd += e.defenseAdd;
+  // 背水一战：只累积「账」，生效值由 GameScene 按血量每帧写 desperateDamage
+  if (e.desperateFlatPerStack) stats.desperateDamageAdd += e.desperateFlatPerStack;
   // 状态抗性（乘算）。这里只累积**升级来源**那一份，法宝那份由
   // GameScene.applyTreasurePassiveStats 汇总，两边最后合成一次 ——
   // 如果这里直接写 stats.statusResistance，会被法宝重算整个覆盖掉。
@@ -815,7 +844,8 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
   const mul = (spell.damageMul ?? 1) + (stacks - 1) * (spell.damageMulPerStack ?? 0);
   const flat = (spell.flatDamagePerStack ?? 0) * stacks;
-  return (stats.damage * mul + flat) * treasureBonus.damageMul * spiritBonus;
+  return (stats.damage * mul + flat) * treasureBonus.damageMul * spiritBonus
+    + stats.desperateDamage;
 }
 
 /**

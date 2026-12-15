@@ -1253,6 +1253,82 @@ function iconTaotie(ctx: Ctx2D, c: number): void {
   }
 }
 
+/** h10 雷鸣指环：银环 + 环顶雷纹小龛 */
+function iconThunderRing(ctx: Ctx2D, c: number): void {
+  // 环（外描深色、内描主色：两道同径圆自然做出金工感）
+  ctx.beginPath();
+  ctx.arc(0, 3, 16, 0, Math.PI * 2);
+  ctx.strokeStyle = css(darken(c, 0.42), 1);
+  ctx.lineWidth = 6.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 3, 16, 0, Math.PI * 2);
+  ctx.strokeStyle = css(c, 0.95);
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+  // 环肩高光
+  ctx.beginPath();
+  ctx.arc(0, 3, 16, -2.6, -1.1);
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // 环顶的雷符：一道折线闪电
+  ctx.beginPath();
+  ctx.moveTo(-4.6, -22);
+  ctx.lineTo(2.6, -22);
+  ctx.lineTo(-1.4, -13);
+  ctx.lineTo(4.2, -13);
+  ctx.lineTo(-3.4, -1);
+  ctx.strokeStyle = css(lighten(c, 0.55), 1);
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  glint(ctx, -7, -3, 6, 0.35);
+}
+
+/** e10 风雷拳套：拳背朝上的护手 —— 四指节 + 拇指 + 腕口束带，拳面一道雷痕 */
+function iconThunderGauntlet(ctx: Ctx2D, c: number): void {
+  // 拳体（略偏右上，给左下腕口留位）
+  roundRect(ctx, -11, -13, 25, 24, 8);
+  ctx.fillStyle = bodyGrad(ctx, -20, 18, c);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // 四指节（顶缘四个圆，让轮廓一眼是拳套而不是砖块）
+  for (let i = 0; i < 4; i++) {
+    disc(ctx, -7.5 + i * 6.2, -13, 3.6, css(lighten(c, 0.3 - i * 0.04), 1), INK, 0.9);
+  }
+  // 拇指（左下斜出）
+  roundRect(ctx, -19, 2, 11, 9, 4.5);
+  ctx.fillStyle = css(lighten(c, 0.16), 1);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  // 腕口束带
+  roundRect(ctx, -13, 11, 29, 8, 3);
+  ctx.fillStyle = css(darken(c, 0.45), 1);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  bar(ctx, -11, 15, 14, 15, 'rgba(255,255,255,0.32)', 1.2);
+  // 拳面雷痕（白色折线，小而亮）
+  ctx.beginPath();
+  ctx.moveTo(-2, -9);
+  ctx.lineTo(4.4, -3.4);
+  ctx.lineTo(-0.6, -3.4);
+  ctx.lineTo(5, 3);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 1.9;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  glint(ctx, -7, -5, 6, 0.35);
+}
+
 /** 兜底：万一新增法宝忘了配图，给一个带问号的玉牌，不要崩也不要空白 */
 function iconFallback(ctx: Ctx2D, c: number): void {
   roundRect(ctx, -14, -18, 28, 36, 5);
@@ -1272,8 +1348,10 @@ const ICONS: Record<string, (ctx: Ctx2D, c: number) => void> = {
   m1: iconJian, m2: iconQin, m3: iconPagoda, m4: iconOilPot, m5: iconBell,
   h1: iconWoodTalisman, h2: iconIceJade, h3: iconFireBead, h4: iconNail, h5: iconSeal,
   h6: iconPendant, h7: iconWindRing, h8: iconSlayTalisman, h9: iconBanner,
+  h10: iconThunderRing,
   e1: iconBamboo, e2: iconDarkIceJade, e3: iconFirePill, e4: iconStarSword, e5: iconEarthOrb,
   e6: iconChest, e7: iconLock, e8: iconThunderTalisman, e9: iconShrine,
+  e10: iconThunderGauntlet,
   t1: iconCloak, t2: iconChaosIce, t3: iconFireLotus, t4: iconBladeEdge, t5: iconStone,
   t6: iconJadeDisc, t7: iconThunderCloud, t8: iconSwordBox, t9: iconSunDial, t10: iconTaotie,
 };

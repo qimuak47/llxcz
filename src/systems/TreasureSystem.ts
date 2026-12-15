@@ -225,6 +225,12 @@ export const TREASURE_POOL: Treasure[] = [
     desc: '每击杀 1 个敌人恢复 1 点生命；3 面可合成「移花接木龛」',
     effect: { healPerKill: 1 },
   },
+  // 人品·普攻攻速：雷弹流的补强件，也是「风雷拳套」的两份材料
+  {
+    id: 'h10', name: '雷鸣指环', grade: 'human', element: 'none',
+    desc: '普攻攻速 +12%；2 枚可与 1 个疾风环合成「风雷拳套」',
+    effect: { basicAttackSpeedMul: 1.12 },
+  },
 
   // ===== 地品法宝（老祖掉落，法术伤害/频率加成减30%）=====
   {
@@ -274,6 +280,12 @@ export const TREASURE_POOL: Treasure[] = [
     desc: '每击杀 1 个敌人恢复 1 点生命 + 0.5% 生命上限；由 3 面噬魂幡合成',
     effect: { healPerKill: 1, healPerKillPct: 0.005 },
   },
+  // 地品·普攻攻速：1 疾风环 + 2 雷鸣指环 合成，攻速与法术频率双修
+  {
+    id: 'e10', name: '风雷拳套', grade: 'earth', element: 'none',
+    desc: '普攻攻速 +25%，所有法术频率 +9%；由 1 个疾风环 + 2 枚雷鸣指环合成',
+    effect: { basicAttackSpeedMul: 1.25, spellSpeedMul: 1.09 },
+  },
 
   // ===== 天品法宝（神之手掉落）=====
   {
@@ -306,10 +318,10 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
-    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%，普攻攻速 +30%',
+    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%，普攻攻速 +35%；由 2 个万灵宝匣 + 1 个风雷拳套合成',
     effect: {
       spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22,
-      basicAttackDamageMul: 1.5, basicAttackSpeedMul: 1.3,
+      basicAttackDamageMul: 1.5, basicAttackSpeedMul: 1.35,
     },
   },
   // 天品稀有特效
