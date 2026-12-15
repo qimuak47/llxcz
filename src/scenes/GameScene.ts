@@ -2944,14 +2944,14 @@ export class GameScene extends Phaser.Scene {
     if (dealt >= 1 && now - lastAt >= FLOAT_TEXT_GAP * 1000) {
       carrier._floatAt = now;
       // 三种飘字：暴击（⚡ 30px + 抖动）> 五行克制（24px 金字）> 普通（13px）
-      // 暴击的闪电符号单独一层染红（Text 只能整段一个颜色，数字保持金色最醒目），
-      // 符号在 FxSystem 里刚性贴在数字左边缘，跟着一起抖动/缩放。
+      // 暴击整段（符号 + 数字）都用红色：数字与符号同色才读成「一次暴击」，
+      // 早先数字留金色是为了「醒目」，但金 = 克制奖励，两套语义在同一屏里会互相干扰。
       const advantage = mul >= 2.0;
       const big = critHit || advantage;
       this.emitFloatText(
         e.x + (Math.random() - 0.5) * 14, e.y - 18,
         `${Math.round(dealt)}`,
-        big ? COLORS.TEXT_GOLD : COLORS.WHITE,
+        critHit ? COLORS.CRIT_SYMBOL : (advantage ? COLORS.TEXT_GOLD : COLORS.WHITE),
         {
           size: critHit ? 30 : (advantage ? 24 : 13),
           life: big ? 0.82 : 0.6,

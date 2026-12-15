@@ -171,7 +171,7 @@ export class CodexScene extends Phaser.Scene {
         category: 'enemy',
         element: def.element,
         spawn: ENEMY_SPAWN[kind],
-        drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（固定经验，见 XpDropTable）`,
+        drop: `经验灵石 ×${isBoss ? BOSS_DROP_GEMS : BEAST_DROP_GEMS}（固定经验，不随等级变化）`,
         growth: isBoss
           ? `生命每 ${BOSS_HP_DOUBLE_SECONDS} 秒翻倍；移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}（攻击 / 防御不成长）`
           : `生命每 ${ENEMY_HP_GROWTH_SECONDS} 秒 ×${pct(ENEMY_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
@@ -235,7 +235,7 @@ export class CodexScene extends Phaser.Scene {
       growth: `生命每 ${ELITE_HP_GROWTH_SECONDS} 秒 ×${pct(ELITE_HP_GROWTH_PER_CYCLE)}；攻击每 ${ENEMY_ATK_STEP_SECONDS} 秒 +${pct(ENEMY_ATK_STEP_MULT - 1)}；`
         + `移速每 ${SPEED_STEP_SECONDS} 秒 +${SPEED_STEP_ADD}；防御每 ${DEFENSE_STEP_SECONDS} 秒 +${DEFENSE_STEP_ADD}`,
       details: [
-        `种类：${ANCESTOR_NAME}（复仇 BOSS）`,
+        `种类：${ANCESTOR_NAME}（复仇首领）`,
         '五行：随机',
         `生命：${ANCESTOR_STATS.hp}`,
         `伤害：${ANCESTOR_STATS.damage}`,
@@ -318,7 +318,7 @@ export class CodexScene extends Phaser.Scene {
       growth: `每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒生命与伤害 +${pct(TRIBULATION_SCALE_STEP)}；`
         + `每经历一次天劫生命倍率 +${pct(TRIBULATION_EXTRA_HP_STEP)}；上限 ${GOD_HAND_STATS.hpCap} 生命`,
       details: [
-        `种类：${GOD_HAND_NAME}（最终 BOSS）`,
+        `种类：${GOD_HAND_NAME}（最终首领）`,
         '五行：全',
         `生命：${GOD_HAND_STATS.baseHp}`,
         `伤害：${GOD_HAND_STATS.damage}`,
@@ -414,6 +414,22 @@ export class CodexScene extends Phaser.Scene {
     const SPELL_TRIGGER_LABEL: Record<string, string> = {
       auto: '周期', onHit: '命中', onDamaged: '受击', onKill: '击杀', passive: '常驻',
     };
+    /**
+     * 法术 `type` 的中文名。
+     *
+     * 这一列原本直接印 `spell.type`，图鉴里因此出现「类型：projectile」「类型：aoe」。
+     * 交付给玩家看的界面不该露出内部枚举 —— 表里没收录的新类型一律落到「特殊」，
+     * 不把原始字符串漏出去。
+     */
+    const SPELL_TYPE_LABEL: Record<string, string> = {
+      projectile: '飞射弹体', volley: '齐射', bounce: '弹射', freeze: '寒针',
+      aoe: '范围爆发', strike: '定点雷击', cone: '近战扇形', melee: '近战',
+      vortex: '漩涡场域', wall: '土墙', root: '定身藤蔓', mark: '标记引爆',
+      drain: '汲取场域', pullField: '牵引场域', frostTrail: '冰面',
+      sacrifice: '自损爆发', counter: '受击反震', counterPalm: '掌路反击',
+      deflect: '偏转反弹', shield: '护盾', buff: '增益', summon: '召唤',
+      thunderMark: '印记', heal: '治疗',
+    };
     for (const [pool, source] of [
       [UPGRADE_POOL, '升级三选一'],
       [SHOP_SPELL_POOL, '坊市'],
@@ -423,18 +439,23 @@ export class CodexScene extends Phaser.Scene {
         if (!spell) continue;
         const details: string[] = [
           `五行：${ELEMENT_NAMES[spell.element]}`,
-          `触发：${SPELL_TRIGGER_LABEL[spell.trigger] ?? spell.trigger}`,
-          `类型：${spell.type}`,
+          `触发：${SPELL_TRIGGER_LABEL[spell.trigger] ?? '特殊'}`,
+          `类型：${SPELL_TYPE_LABEL[spell.type] ?? '特殊'}`,
           `间隔：${spell.interval === undefined ? '—' : `${fmtNum(spell.interval)} 秒`}`,
           `伤害：${spell.damageMul === undefined ? '—' : `${fmtNum(spell.damageMul)}×`}`,
         ];
-        if (spell.range !== undefined) details.push(`范围：${fmtNum(spell.range)} px`);
-        if (spell.duration !== undefined) details.push(`持续：${fmtNum(spell.duration)} s`);
-        if (spell.value !== undefined) {
+        if (spell.range !== undefined) details.push(`范围：${fmtNum(spell.range)} 像素`);
+        if (spell.duration !== undefined) details.push(`持续：${fmtNum(spell.duration)} 秒`);
+        // value 的语义每个法术不同（回血量 / 定身时长 / 枚数…），中文名由法术自己声明；
+        // 没声明就整行不显示 —— 绝不把 `value` 这个字段名印到玩家脸上。
+        if (spell.value !== undefined && spell.valueLabel) {
           const scale = spell.valueScale === 'down'
-            ? '（递减增强）'
+            ? '（越叠越强）'
             : spell.valueScale === 'fixed' ? '（不随等级变化）' : '';
-          details.push(`value：${fmtNum(spell.value)}${scale}`);
+          const shown = spell.valuePercent
+            ? `${fmtNum(spell.value * 100)}%`
+            : fmtNum(spell.value);
+          details.push(`${spell.valueLabel}：${shown}${scale}`);
         }
         details.push(`叠加：${u.maxStacks} 层`);
         if (spell.poisonRatio !== undefined) {
@@ -882,8 +903,8 @@ export class CodexScene extends Phaser.Scene {
       // 结果门派弟子、宗门老祖、神之手全被标成天劫神使）
       const label =
         entry.id === 'disciple' ? '门派精英'
-          : entry.id === 'ancestor' ? '复仇 BOSS'
-            : entry.id === 'godhand' ? '最终 BOSS'
+          : entry.id === 'ancestor' ? '复仇首领'
+            : entry.id === 'godhand' ? '最终首领'
               : entry.id === 'wooddragon' ? '召唤物'
                 : '天劫神使';
       tags.push({ text: label, color: COLORS.DANGER });
@@ -922,7 +943,7 @@ export class CodexScene extends Phaser.Scene {
       if (i > 0) pairs.push({ key: d.slice(0, i), value: d.slice(i + 1) });
       else pairs.push({ key: '', value: d });
     }
-    // 「种类：妖兔」「种类：神之手（最终 BOSS）」这类与标题重复的，直接丢
+    // 「种类：妖兔」「种类：神之手（最终首领）」这类与标题重复的，直接丢
     const kept = pairs.filter(p => !(
       (p.key === '种类' || p.key === '名称')
       && (p.value === entry.name || p.value.startsWith(entry.name))

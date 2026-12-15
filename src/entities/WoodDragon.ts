@@ -35,7 +35,7 @@ const DRAGON_R = 12;
 /** 龙形召唤物基础参数（木行游龙 / 水行蛟龙共用；图鉴与局内同一份数） */
 export const WOOD_DRAGON_STATS = {
   defense: 5,
-  baseHp: 300,
+  baseHp: 400,
   hpPerSecond: 1.3,
   baseDamage: 10,
   damagePerSecond: 0.1,

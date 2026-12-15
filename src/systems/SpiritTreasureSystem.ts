@@ -43,14 +43,14 @@ export const SPIRIT_TREASURE_POOL: SpiritTreasure[] = [
   {
     id: 'zhan_yan_luo',
     name: '斩阎罗',
-    desc: '老雷头最爱の宝刀，劈砍减少敌人10%hp上限，并造成高额伤害；所有法术伤害 +20%，普攻伤害 +30%',
+    desc: '老雷头最爱の宝刀，劈砍减少敌人 10% 生命上限，并造成高额伤害；所有法术伤害 +20%，普攻伤害 +30%',
     price: 200,
     passive: { spellDamageMul: 1.2, basicAttackDamageMul: 1.3 },
   },
   {
     id: 'bu_gu_po_fa',
     name: '不顾破法之责',
-    desc: `老雷在木星买的神秘短棍，每 ${BU_GU_PO_FA_CLEANSE_INTERVAL} 秒自动驱散自身 debuff，生命上限 +${BU_GU_PO_FA_BONUS_HP}`,
+    desc: `老雷在木星买的神秘短棍，每 ${BU_GU_PO_FA_CLEANSE_INTERVAL} 秒自动驱散自身全部减益，生命上限 +${BU_GU_PO_FA_BONUS_HP}`,
     price: 250,
     passive: { maxHp: BU_GU_PO_FA_BONUS_HP },
   },

@@ -143,6 +143,17 @@ export interface SpellDef {
  *   数量按「基础 + 叠加层数」线性增长，乘 1.3 会跳着涨、面板也说不清。
  */
 valueScale?: 'up' | 'down' | 'fixed';
+  /**
+   * 图鉴里 `value` 这一行的中文名。
+   *
+   * `value` 的语义按法术而变（一次回血量 / 定身时长 / 飞刃枚数 / 吸血比例…），
+   * 字段名本身对玩家没有意义 —— 图鉴早先直接把 `value` 印出来，玩家看到的是
+   * 「value：0.4」。每个法术自己声明这一行的名字，留空则图鉴整行不显示
+   * （宁可少一行，也不要露出字段名）。
+   */
+  valueLabel?: string;
+  /** value 是 0~1 的比例时置 true：图鉴按百分比显示（0.2 → 20%） */
+  valuePercent?: boolean;
   /** 命中中毒：每秒按目标最大生命的比例扣血（0.03 = 3%/秒），时长复用 duration */
   poisonRatio?: number;
   /** 中毒持续时间每叠加一层增加多少秒（庚金剑气：+1 秒/级） */
@@ -291,7 +302,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       trigger: 'auto', interval: 5, type: 'buff',
       damageKind: 'heal',
       // 2026-12-01：25 → 30。5 秒一跳的节奏没变，只是单跳值抬高
-      value: 30, duration: 4,
+      value: 30, duration: 4, valueLabel: '单次恢复生命',
       desc: '每5秒恢复生命，移速短暂+30%',
     } },
   },
@@ -303,6 +314,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       id: 'water', element: 'water', name: '玄冰寒流',
       trigger: 'auto', interval: 1.7, type: 'aoe',
       range: 162, value: 0.4, valueScale: 'down', duration: 3, damageMul: 0.8,
+      valueLabel: '减速（移速降至）', valuePercent: true,
       desc: '对周围敌人造成低伤害，施加减速和可叠加减防',
     } },
   },
@@ -313,7 +325,7 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'fire', element: 'fire', name: '烈焰爆裂',
       trigger: 'auto', interval: 3.2, type: 'aoe',
-      range: 225, damageMul: 2.0, value: 200,
+      range: 225, damageMul: 2.0, value: 200, valueLabel: '击退力度',
       desc: '范围爆炸，造成中等伤害+击退',
     } },
   },
@@ -326,6 +338,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       trigger: 'auto', interval: 2.8, type: 'strike',
       // value = 麻痹时长。控制时长不参与数值叠加（否则满级变成六秒的群体麻痹）
       damageMul: 1.7, range: 135, value: 1.0, valueScale: 'fixed',
+      valueLabel: '麻痹时长（秒）',
       desc: '引落天雷，直击最近敌人并波及周围，麻痹1秒',
     } },
   },
@@ -341,6 +354,7 @@ export const UPGRADE_POOL: Upgrade[] = [
       // value = 定身时长。控制时长**不参与**升级/进化的 ×1.3 / ×1.5 / ×1.2：
       // 那是给伤害、范围、间隔的缩放，套到控制上会让满级定身十几秒。
       damageMul: 0.9, range: 220, value: 1.6, valueScale: 'fixed',
+      valueLabel: '定身时长（秒）',
       desc: '荆棘破土，范围内敌人定身1.6秒并造成低伤害',
     } },
   },
@@ -388,6 +402,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 5, type: 'drain',
       // damageMul = 每秒伤害系数；value = 吸血系数（按实际造成的伤害回血）
       range: 130, damageMul: 0.5, value: 0.4, duration: 4,
+      valueLabel: '吸血（按伤害的）', valuePercent: true,
       desc: '落下草藤，持续造成伤害并吸血；进化后在区域内获得闪避',
     } },
   },
@@ -400,6 +415,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 1.5, type: 'freeze',
       // value = 定身时长：配置 2.5 就固定 2.5，不随等级膨胀
       damageMul: 2.0, value: 2.5, valueScale: 'fixed',
+      valueLabel: '定身时长（秒）',
       desc: '4方向发射冰针，造成中等伤害和定身2.5秒；进化后8方向发射并且对已定身目标有追伤',
     } },
   },
@@ -427,6 +443,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_metal2', element: 'metal', name: '千机飞刃',
       trigger: 'auto', interval: 3.5, type: 'volley',
       damageMul: 1.5, value: 3, valueScale: 'fixed',
+      valueLabel: '飞刃数量（枚）',
       desc: '射出数枚中低伤害飞刃（初始3，每 2 级 +1）；进化后无视防御和部分减伤',
     } },
   },
@@ -439,7 +456,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 12, type: 'shield',
       damageKind: 'shield',
       value: 0.2, duration: 5,
-      desc: '生成最大HP20%护盾，抵消伤害并反弹，破碎后5秒恢复；进化后护盾获得额外防御和减伤',
+      valueLabel: '护盾（占最大生命）', valuePercent: true,
+      desc: '生成最大生命 20% 的护盾，抵消伤害并反弹，破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
   // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.2倍基础土行伤害
@@ -453,7 +471,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
       range: 300, damageMul: 1.2, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
-      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害；进化后击杀非BOSS单位和击中BOSS获得魔免`,
+      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害；进化后击杀非首领单位、击中首领时获得魔免`,
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
@@ -602,7 +620,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       // 每秒伤害系数（× 玩家基础伤害），不是单次命中伤害
       damageMul: 0.5,
       desc: '在最近敌群处生成水阵，把敌人拉向场心并造成低伤害；'
-        + '玩家在水阵内每3.3秒驱散一层debuff，每升1级减少0.4秒；'
+        + '玩家在水阵内每 3.3 秒驱散一层减益，每升1级减少0.4秒；'
         + '进化后按范围内敌人数量造成高额伤害',
     } },
   },

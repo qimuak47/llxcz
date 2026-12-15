@@ -315,7 +315,7 @@ export const TREASURE_POOL: Treasure[] = [
   // 天品稀有特效
   {
     id: 't7', name: '灭世雷劫', grade: 'heaven', element: 'none',
-    desc: '稀有：每8秒秒杀小怪，对精英造成80%HP伤害，对BOSS造成12%HP伤害',
+    desc: '稀有：每 8 秒秒杀小怪，对精英造成其生命上限 80% 的伤害，对首领造成生命上限 12% 的伤害',
     effect: { special: 'armageddon', specialValue: 1500, specialCooldown: 8 },
   },
   {
