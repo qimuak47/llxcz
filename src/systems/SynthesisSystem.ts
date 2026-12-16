@@ -12,7 +12,7 @@
  * (1疾风环+2雷鸣指环) → 1风雷拳套
  * 3斩妖符 → 1召雷符
  * 3噬魂幡 → 1移花接木龛
- * 3灵山竹杖 → 1太乙青木灵
+ * 3灵山竹杖 → 1月彩花芍氅
  * 3玄冰寒玉 → 1混沌玄冰
  * 3九转火丹 → 1焚天火莲
  * 3天罡金剑 → 1诛仙金锋
@@ -45,7 +45,7 @@ export const RECIPES: Recipe[] = [
   { materials: [{ id: 'h8', count: 3 }], resultId: 'e8', resultName: '召雷符' },
   // 普攻攻速线：1 疾风环 + 2 雷鸣指环 → 1 风雷拳套（同时也是造化玉碟的材料）
   { materials: [{ id: 'h7', count: 1 }, { id: 'h10', count: 2 }], resultId: 'e10', resultName: '风雷拳套' },
-  { materials: [{ id: 'e1', count: 3 }], resultId: 't1', resultName: '太乙青木灵' },
+  { materials: [{ id: 'e1', count: 3 }], resultId: 't1', resultName: '月彩花芍氅' },
   { materials: [{ id: 'e2', count: 3 }], resultId: 't2', resultName: '混沌玄冰' },
   { materials: [{ id: 'e3', count: 3 }], resultId: 't3', resultName: '焚天火莲' },
   { materials: [{ id: 'e4', count: 3 }], resultId: 't4', resultName: '诛仙金锋' },

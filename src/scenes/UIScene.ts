@@ -82,7 +82,7 @@ const HP_GLOW_PAD = 8;
  * 高度写在这里而不是各算一处：面板定高、网格容量、块本身位置三处必须同源，
  * 否则背包多一件就会把详情块顶出面板。
  */
-const TREASURE_DETAIL_H = 92;
+const TREASURE_DETAIL_H = 108;
 /**
  * 矮屏（390 高的横屏手机）专用的详情块高度。
  *
@@ -100,6 +100,8 @@ const TREASURE_DETAIL_H_SHORT = 60;
  * 所以按钮钉在详情块右侧一列，描述折行宽度同步减掉这一列。
  */
 const TREASURE_MELT_COL_W = 84;
+/** 详情块右侧「合成」按钮列的预留宽度（含与熔铸按钮的间距） */
+const TREASURE_SYNTH_COL_W = 78;
 
 /**
  * 竖屏断点：小于此宽度改为两行布局。
@@ -1894,6 +1896,60 @@ export class UIScene extends Phaser.Scene {
   }
 
   /**
+   * 详情块右侧「合成」按钮（熔铸按钮左边）：
+   * 仅在关闭自动合成、且详情件 == 当前选中件时出现；点击进入独立的手动合成页。
+   */
+  private renderTreasureSynthButton(treasure: any, blockW: number, cy: number): void {
+    const frame = this.treasureFrame;
+    if (!frame || frame.isClosed || !treasure) return;
+    const stats = (this.scene.get('Game') as any)?.stats;
+    if (!stats || !this.isMeltTarget(treasure)) return;
+
+    const bw = 72;
+    const bh = 34;
+    const meltBx = blockW / 2 - 10 - bw / 2;
+    const bx = meltBx - bw - 6;
+    const by = cy + 4;
+    const g = this.add.graphics();
+    const paint = (hover: boolean): void => {
+      g.clear();
+      paintChamfer(g, bx - bw / 2, by - bh / 2, bw, bh, {
+        cut: 6,
+        fill: 0x2a2318,
+        fillAlpha: hover ? 0.98 : 0.55,
+        stroke: 0xf0d49a,
+        strokeAlpha: hover ? 0.98 : 0.65,
+        lineWidth: 1,
+        shadow: false,
+      });
+    };
+    paint(false);
+    this.treasureSlots.push(g);
+    this.treasureSlots.push(this.add.text(bx, by - 7, '合成', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '13px',
+      color: '#f0d49a',
+      fontStyle: 'bold',
+    }).setOrigin(0.5));
+    this.treasureSlots.push(this.add.text(bx, by + 8, '手动', {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '9px',
+      color: '#c9a86a',
+    }).setOrigin(0.5));
+
+    const hit = this.add.rectangle(bx, by, bw, bh, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerover', () => paint(true));
+    hit.on('pointerout', () => paint(false));
+    hit.on('pointerdown', () => {
+      const id = treasure.id as string;
+      this.treasureFrame?.close();
+      this.showSynthesisPanel(id);
+    });
+    this.treasureSlots.push(hit);
+  }
+
+  /**
    * 熔铸当前选中的法宝，返回获得的业值（0 = 没熔成）。
    *
    * 与坊市 `ShopSystem.meltTreasure` 保持同一份数据契约：
@@ -1963,8 +2019,14 @@ export class UIScene extends Phaser.Scene {
     const gradeName = GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES];
     const elemName = ELEMENT_NAMES[(t.element ?? 'none') as Element] ?? '无';
     const isEquipped = equipped.includes(t);
-    // 详情里这件 == 当前选中件时，右侧那一列归熔铸按钮，文字全部让开
+    // 详情里这件 == 当前选中件时，右侧那一列归熔铸按钮，文字全部让开；
+    // 自动合成关闭时熔铸按钮左边再多一个「合成」按钮，预留双列
     const showMelt = this.isMeltTarget(t);
+    const autoOn = SaveSystem.getAutoSynthesis();
+    const showSynth = showMelt && !autoOn;
+    const meltReserve = showMelt
+      ? (showSynth ? TREASURE_MELT_COL_W + TREASURE_SYNTH_COL_W : TREASURE_MELT_COL_W)
+      : 0;
 
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 9, t.name, {
       fontFamily: 'Microsoft YaHei, sans-serif',
@@ -1973,18 +2035,23 @@ export class UIScene extends Phaser.Scene {
       fontStyle: 'bold',
     }));
     // 右侧状态行：平时报品级 / 五行 / 所在处，刚熔铸过就顶一条金色结果（点下一个栏位即清）
-    this.treasureSlots.push(this.add.text(
-      blockW / 2 - 12 - (showMelt ? TREASURE_MELT_COL_W : 0), cy - blockH / 2 + 12,
-      this.treasureMeltMsg ?? `${gradeName} · ${elemName}行${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '11px',
-        color: this.treasureMeltMsg ? '#ffd54f' : '#90a4ae',
-      }).setOrigin(1, 0));
+    // 窄屏 + 双按钮时右侧被按钮占满，放不下就整段不画，避免压到法宝名上
+    const statusX = blockW / 2 - 12 - meltReserve;
+    const estNameW = t.name.length * 15 + 8;
+    if (statusX - left > estNameW + 56) {
+      this.treasureSlots.push(this.add.text(
+        statusX, cy - blockH / 2 + 12,
+        this.treasureMeltMsg ?? `${gradeName} · ${elemName}行${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
+          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontSize: '11px',
+          color: this.treasureMeltMsg ? '#ffd54f' : '#90a4ae',
+        }).setOrigin(1, 0));
+    }
 
     // 描述：11px 字宽，每行可容纳 (宽度-20)/11 个全角字；
     // 右侧要让出熔铸按钮那一列，否则长描述会从按钮底下穿过去
     const charsPerLine = Math.max(8,
-      Math.floor((blockW - 28 - (showMelt ? TREASURE_MELT_COL_W : 0)) / 11));
+      Math.floor((blockW - 28 - meltReserve) / 11));
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 32,
       wrapByChars(t.desc ?? '', charsPerLine).replace(/\n$/, ''), {
         fontFamily: 'Microsoft YaHei, sans-serif',
@@ -1995,6 +2062,7 @@ export class UIScene extends Phaser.Scene {
 
     // 选中件才出现：详情里这件 == 当前选中件
     if (showMelt) this.renderTreasureMeltButton(t, blockW, cy);
+    if (showSynth) this.renderTreasureSynthButton(t, blockW, cy);
   }
 
   /** 创建单个法宝栏位 */
@@ -2095,12 +2163,6 @@ export class UIScene extends Phaser.Scene {
     hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (pointer.rightButtonDown()) {
         if (treasure) this.showTreasureDetail(treasure);
-        return;
-      }
-      if (treasure && !SaveSystem.getAutoSynthesis()) {
-        // 关闭自动合成后：点法宝进入手动合成页，查看它的后续配方与已有数量
-        this.treasureFrame?.close();
-        this.showSynthesisPanel(treasure.id);
         return;
       }
       if (treasure || this.treasureSelected) this.handleSlotClick(type, index, stats);
@@ -2241,8 +2303,9 @@ export class UIScene extends Phaser.Scene {
     const top = -hh + 68;
     const bottom = hh - 24;
 
-    const equipped = (stats.equippedTreasures as any[]).filter(Boolean);
-    const bag = (stats.treasures as any[]).filter(Boolean);
+    // 凡品不参与任何合成配方，手动合成页不展示
+    const equipped = (stats.equippedTreasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
+    const bag = (stats.treasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
     const all = [...equipped, ...bag];
     const byId = new Map<string, { treasure: any; count: number }>();
     const order: string[] = [];

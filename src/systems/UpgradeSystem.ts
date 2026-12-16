@@ -309,15 +309,16 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   // 木行：加速 + 回血
   {
-    id: 'spell_wood', name: '青木长生诀', desc: '每5秒恢复30生命，移速短暂+30%',
+    id: 'spell_wood', name: '青木长生诀', desc: '每5秒恢复30生命，移速 +30% 持续 2.5 秒',
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'wood', element: 'wood', name: '青木长生诀',
       trigger: 'auto', interval: 5, type: 'buff',
       damageKind: 'heal',
       // 2026-12-01：25 → 30。5 秒一跳的节奏没变，只是单跳值抬高
-      value: 30, duration: 4, valueLabel: '单次恢复生命',
-      desc: '每5秒恢复生命，移速短暂+30%',
+      // duration = 移速加成持续时间（固定 2.5 秒）
+      value: 30, duration: 2.5, valueLabel: '单次恢复生命',
+      desc: '每5秒恢复生命，移速 +30% 持续 2.5 秒',
     } },
   },
   // 水行：减速敌人
