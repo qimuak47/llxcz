@@ -2126,7 +2126,10 @@ export class UIScene extends Phaser.Scene {
     const gapY = 10;
     const rowHeights = measured.map(m => Math.max(60, 18 + 6 + m.descH + 20));
     const totalH = rowHeights.reduce((a, b) => a + b, 0) + gapY * Math.max(0, measured.length - 1);
-    const wantH = Math.min(460, 70 + totalH + 40);
+    // 空态也要给足高度：subtitle 落在「面板顶 54px」处，正文必须排在它下方。
+    // 旧实现空态只给 110 高（halfH=55），subtitle 的 y = -55+54 = -1，
+    // 而「（暂无先天灵宝）」被放在 (0,0) 面板中心 —— 两行字完全叠在一起。
+    const wantH = ids.length === 0 ? 176 : Math.min(460, 70 + totalH + 40);
 
     const frame = new PanelFrame(this, {
       title: '先天灵宝',
@@ -2145,10 +2148,13 @@ export class UIScene extends Phaser.Scene {
     const hh = frame.halfH;
 
     if (ids.length === 0) {
-      frame.add(this.add.text(0, 0, '（暂无先天灵宝）', {
+      // 正文只给「怎么拿到」，不再重复一句「暂无」（subtitle 已经说了）。
+      // 位置相对面板顶部（-hh+94），与 subtitle（-hh+54）和底部 hint（+hh-16）
+      // 都留出固定间距，窄屏被压高度时也不会互相压字。
+      frame.add(this.add.text(0, -hh + 94, '在红色坊市可用业值兑换', {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '15px',
-        color: '#546e7a',
+        color: '#8f8979',
       }).setOrigin(0.5));
       return;
     }

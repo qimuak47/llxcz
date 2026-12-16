@@ -149,6 +149,17 @@ document.addEventListener('DOMContentLoaded', () => {
   **一批只开一次**、dev server 只启一次；`openGame ≈ 23 s`。
 - 无头 rAF 约 1 Hz：相位 / 计时用 `__P.step()` 同步 `update(1/60)`；判「是否在走」用 `> 0.01`，别断言真实秒数。
 - 截图只在**视觉本身是交付物**时拍，拍前写判据，拍前 `clearAnnouncements()`。
+- **探针命令行禁止接 `| tail`**（v1.2.24 踩坑，25 分钟 + 再次 6m35s）：
+  `node probe.mjs 2>&1 | tail -30` 里 `tail` 要等 stdin 到 EOF 才吐字，而 Playwright 的
+  `browser.close()` 后 Node 可能因 Chromium 子进程/句柄不退出 —— 脚本 35 秒就跑完且 18 条全 PASS，
+  终端却在 110 秒超时转后台、6 分钟后被 kill 才把结果吐出来，表现就是「毫无反应」。
+  做法：① 不接 `| tail`（要截断用 `| head -n 60`，读够就退）；② 探针结尾
+  `try { await browser.close(); } catch {} finally { process.exit(0); }`；③ 每个阶段先 `console.log` 再跑下一段。
+- **多视口不重开游戏**：同一 `page` 用 `page.setViewportSize()` 切尺寸（`window.resize` → `main.ts handleResize` → `game.scale.resize`，面板每次打开都重读 `viewW/viewH`）。
+  3 个视口共用 1 次 `start('Game')`，总耗时 ≈ 35 秒；不要 3 个环境各等 26 秒开一局。
+- **布局类小修先算后测**：纯坐标/高度改动先在纸上推边界再让探针确认一次。
+  例（v1.2.24 先天灵宝空态，`halfH=88`）：副标题 −42..−26、正文 −4..+16、底部提示 65..79，互不相交。
+- **小修先交付**：改完 + `tsc` 通过 + 算术依据即可回报，不要自选「全量扫描」；用户要看效果再给单张图。
 
 ---
 
