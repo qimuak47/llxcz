@@ -28,6 +28,7 @@ import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef, getSpellDamage } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
+import { createVictoryRecord } from '../systems/VictoryRecord';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
@@ -3649,6 +3650,17 @@ export class GameScene extends Phaser.Scene {
     SaveSystem.updateBest(this.level, this.elapsed);
     // 快照在停场景之前取：scene.start 会 shutdown GameScene，单例随后被禁用
     const damage = this.snapshotDamageWithLevels();
+    // 通关存档：完整属性 / 法宝 / 法术 / 先天灵宝 / 本局伤害统计，
+    // 供主菜单「修行战绩 → 胜利次数」回看。必须在场景切走前取，理由同上。
+    SaveSystem.recordVictory(createVictoryRecord({
+      level: this.level,
+      time: this.elapsed,
+      kills: this.kills,
+      gems: this.gemsCollected,
+      stats: this.stats,
+      player: this.player,
+      damage,
+    }));
     this.time.delayedCall(1500, () => {
       this.scene.stop('UI');
       this.scene.start('GameOver', {

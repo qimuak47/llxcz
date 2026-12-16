@@ -2082,6 +2082,52 @@ export class UIScene extends Phaser.Scene {
     if (!stats) return;
 
     const ids = (stats.spiritTreasures ?? []) as string[];
+    const wrapW0 = Math.min(520, viewW(this) - 40) - 44 - 82; // 与 PanelFrame 同口径的先验宽度
+    const items = ids
+      .map(id => SPIRIT_TREASURE_POOL.find((s2: any) => s2.id === id))
+      .filter((t): t is NonNullable<typeof t> => !!t);
+
+    // 行高先量后排：**不要用 Phaser 的 wordWrap** —— 它按空格断行，中文长句
+    // （比如缚苍龙那句 26 个字没有一个空格）在窄屏上根本不折行，会直接横穿出卡片右缘，
+    // 跟下一行字叠在一起。这里统一走 wrapByChars（按全角字宽估算每行字数），
+    // 先折行量出真实高度，再反推面板高度，短描述的行不会被撑高、长描述也不会压边。
+    const descFont = items.length > 4 ? 11 : 12;
+    const nameFont = items.length > 4 ? 15 : 16;
+
+    // 面板高度：标题带 70 + 每行 (名称 18 + 间距 6 + 描述 + 上下内边距 20) + 行距 + 底部提示 30
+    const probe = this.add.text(0, 0, '', {
+      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: `${descFont}px`, lineSpacing: 5,
+    }).setVisible(false);
+    /**
+     * 按真实像素宽折行：wrapByChars 按「全角 1 / 半角 0.5」估宽，数字与 % 这类
+     * 半角字符实际比 0.5em 宽，估出来刚好卡在边界时会长出卡片右缘。
+     * 用离屏 probe 量一遍，超宽就逐字减列重排，直到最宽一行落在 wrapW 内。
+     */
+    const wrapToWidth = (text: string, maxW: number): string => {
+      let cpl = Math.max(6, Math.floor(maxW / descFont));
+      for (let i = 0; i < 10; i++) {
+        const wrapped = wrapByChars(text, cpl).replace(/\n$/, '');
+        probe.setText(wrapped);
+        if (probe.width <= maxW || cpl <= 6) return wrapped;
+        cpl--;
+      }
+      return wrapByChars(text, cpl).replace(/\n$/, '');
+    };
+    const rows: { t: (typeof items)[number]; wrapped: string }[] = items.map(t => ({
+      t,
+      wrapped: wrapToWidth(t.desc ?? '', wrapW0),
+    }));
+
+    const measured = rows.map(r => {
+      probe.setText(r.wrapped);
+      return { ...r, descH: probe.height };
+    });
+    probe.destroy();
+    const gapY = 10;
+    const rowHeights = measured.map(m => Math.max(60, 18 + 6 + m.descH + 20));
+    const totalH = rowHeights.reduce((a, b) => a + b, 0) + gapY * Math.max(0, measured.length - 1);
+    const wantH = Math.min(460, 70 + totalH + 40);
+
     const frame = new PanelFrame(this, {
       title: '先天灵宝',
       subtitle: ids.length > 0
@@ -2089,7 +2135,7 @@ export class UIScene extends Phaser.Scene {
         : '尚未寻得先天灵宝',
       color: COLORS.DANGER,
       width: 520,
-      height: Math.min(460, 78 + ids.length * 94 + 40),
+      height: wantH,
       pauseScene: 'Game',
       onClose: () => { if (this.spiritFrame === frame) this.spiritFrame = null; },
     });
@@ -2106,12 +2152,8 @@ export class UIScene extends Phaser.Scene {
       }).setOrigin(0.5));
       return;
     }
+    if (measured.length === 0) return;
 
-    // 每件一行：左侧纹样圆牌 + 名称 / 描述。
-    //
-    // 排版是**先量后排**：描述用 wordWrap 折行，行数不定（斩阎罗 3 行、缚苍龙 1 行），
-    // 旧实现把行高写死 84，长描述的第二行会压到下一张卡的上边框上 —— 这就是
-    // 「字体有重叠」的来源。现在逐个量出实际高度，按行排，并在可用高度里垂直居中。
     const cardLeft = -hw + 22;
     const cardRight = hw - 22;
     const cardW = cardRight - cardLeft;
@@ -2119,67 +2161,44 @@ export class UIScene extends Phaser.Scene {
     const textX = cardLeft + 66;
     const wrapW = cardW - 82;
     const topMost = -hh + 74;
-    const bottomMost = hh - 26;
+    const bottomMost = hh - 30;
+    const availH = bottomMost - topMost;
 
-    // 行数多时先降一档字号（156px 高的手机上三件就可能装不下），
-    // 再不够才截断 —— 宁可少一行，也不要压到下一张卡上。
-    const descFont = ids.length > 4 ? 11 : 12;
-    const nameFont = ids.length > 4 ? 15 : 16;
-
-    interface SpiriRow {
-      t: any;
-      name: Phaser.GameObjects.Text;
-      desc: Phaser.GameObjects.Text;
-      rowH: number;
+    // 极端情况（灵宝多到装不下）：按可用高度等比压行高，超出部分不画描述行也只截文字尾部
+    let rowsH = rowHeights.reduce((a, b) => a + b, 0) + gapY * (measured.length - 1);
+    if (rowsH > availH) {
+      const k = availH / rowsH;
+      for (let i = 0; i < rowHeights.length; i++) rowHeights[i] = Math.max(48, Math.floor(rowHeights[i] * k));
+      rowsH = rowHeights.reduce((a, b) => a + b, 0) + gapY * (measured.length - 1);
     }
-    const rows: SpiriRow[] = [];
-    for (const id of ids) {
-      const t = SPIRIT_TREASURE_POOL.find((s2: any) => s2.id === id);
-      if (!t) continue;
-      const name = this.add.text(textX, 0, t.name, {
+
+    let y = topMost + Math.max(0, (availH - rowsH) / 2);
+    measured.forEach((r, idx) => {
+      const rowH = rowHeights[idx];
+      const desc = this.add.text(textX, 0, r.wrapped, {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: `${descFont}px`,
+        color: '#a8a396',
+        lineSpacing: 5,
+      });
+      // 描述比行内可用高度还高（极端压缩）：按行数裁掉多余行并加省略号
+      const maxDescH = Math.max(descFont, rowH - 44);
+      if (desc.height > maxDescH) {
+        const lines = r.wrapped.split('\n');
+        const keep = Math.max(1, Math.floor(maxDescH / (descFont + 5)));
+        desc.setText(lines.slice(0, keep).join('\n').replace(/[，。、；：,.]$/, '') + (lines.length > keep ? '…' : ''));
+      }
+
+      const name = this.add.text(textX, 0, r.t.name, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: `${nameFont}px`,
         color: colorToStr(COLORS.TEXT_GOLD),
         fontStyle: 'bold',
       });
-      const desc = this.add.text(textX, 0, t.desc, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: `${descFont}px`,
-        color: '#a8a396',
-        lineSpacing: 5,
-        wordWrap: { width: wrapW },
-      });
-      // 名称 18 + 间距 6 + 描述实高 + 上下内边距
-      const rowH = Math.max(74, 18 + 6 + desc.height + 20);
-      rows.push({ t, name, desc, rowH });
-    }
-    if (rows.length === 0) return;
 
-    const gapY = 10;
-    let totalH = rows.reduce((acc, r) => acc + r.rowH, 0) + gapY * (rows.length - 1);
-    const availH = bottomMost - topMost;
-
-    // 还装不下：把描述按剩余高度截断（极端情况才走到这里）
-    if (totalH > availH) {
-      const overflow = totalH - availH;
-      const per = overflow / rows.length;
-      for (const r of rows) {
-        const target = Math.max(16, r.desc.height - per);
-        const lines = Math.max(1, Math.floor(target / (descFont + 5)));
-        const maxChars = Math.floor((target / (descFont + 5)) * (wrapW / descFont));
-        if (r.desc.text.length > maxChars) {
-          r.desc.setText(r.desc.text.slice(0, Math.max(6, maxChars - 1)).replace(/[，。、；：,.]$/, '') + '…');
-        }
-        r.rowH = Math.max(58, 18 + 6 + Math.min(r.desc.height, target) + 20 + lines * 0);
-      }
-      totalH = rows.reduce((acc, r) => acc + r.rowH, 0) + gapY * (rows.length - 1);
-    }
-
-    let y = topMost + Math.max(0, (availH - totalH) / 2);
-    for (const r of rows) {
       // 行底板：切角 + 墨底 + 金细线，主题色只留左竖条与圆牌
       const g = this.add.graphics();
-      paintChamfer(g, cardLeft, y, cardW, r.rowH, {
+      paintChamfer(g, cardLeft, y, cardW, rowH, {
         cut: 8,
         fill: 0x0b0f10,
         fillAlpha: 0.72,
@@ -2189,12 +2208,12 @@ export class UIScene extends Phaser.Scene {
         shadow: false,
       });
       g.fillStyle(COLORS.DANGER, 0.75);
-      g.fillRect(cardLeft + 1.5, y + 10, 1.8, r.rowH - 20);
+      g.fillRect(cardLeft + 1.5, y + 10, 1.8, rowH - 20);
       frame.add(g);
 
       // 纹样圆牌（垂直居中）
       const badgeG = this.add.graphics();
-      const badgeCy = y + r.rowH / 2;
+      const badgeCy = y + rowH / 2;
       badgeG.fillStyle(COLORS.DANGER, 0.10);
       badgeG.fillCircle(badgeX, badgeCy, 19);
       badgeG.lineStyle(1, COLORS.DANGER, 0.5);
@@ -2203,16 +2222,16 @@ export class UIScene extends Phaser.Scene {
       frame.add(this.add.image(badgeX, badgeCy, glyphTexture(this, 'none'))
         .setDisplaySize(22, 22).setTint(0xff8a80));
 
-      // 文字块整体垂直居中：名称在上、描述在下，居中后再落位
-      const textH = r.name.height + 6 + r.desc.height;
-      const textTop = y + (r.rowH - textH) / 2;
-      r.name.setPosition(textX, textTop);
-      r.desc.setPosition(textX, textTop + r.name.height + 6);
-      frame.add(r.name);
-      frame.add(r.desc);
+      // 文字块整体垂直居中：名称在上、描述在下
+      const textH = name.height + 6 + desc.height;
+      const textTop = y + Math.max(8, (rowH - textH) / 2);
+      name.setPosition(textX, textTop);
+      desc.setPosition(textX, textTop + name.height + 6);
+      frame.add(name);
+      frame.add(desc);
 
-      y += r.rowH + gapY;
-    }
+      y += rowH + gapY;
+    });
   }
 
   /**

@@ -5,6 +5,7 @@
  */
 
 import { DEATH_LOG_LIMIT, DeathRecord, sanitizeDeathLog } from './DeathRecord';
+import { VICTORY_LOG_LIMIT, VictoryRecord, sanitizeVictoryLog } from './VictoryRecord';
 
 const SAVE_KEY = 'lao_lei_save_v1';
 
@@ -29,6 +30,8 @@ export interface SaveData {
   arenaKills: number;
   /** 最近被击杀记录（最新在前，上限 DEATH_LOG_LIMIT 条） */
   deathLog: DeathRecord[];
+  /** 通关记录（击败最终决战神之手；最新在前，上限 VICTORY_LOG_LIMIT 条） */
+  victoryLog: VictoryRecord[];
   /** 上次存档时间戳 */
   lastSaved: number;
 }
@@ -44,6 +47,7 @@ const DEFAULT_SAVE: SaveData = {
   arenaWins: 0,
   arenaKills: 0,
   deathLog: [],
+  victoryLog: [],
   lastSaved: 0,
 };
 
@@ -140,6 +144,18 @@ export class SaveSystem {
   /** 读取被击杀记录（最新在前；存档损坏时返回空数组） */
   static getDeathLog(): DeathRecord[] {
     return sanitizeDeathLog(this.load().deathLog);
+  }
+
+  /** 记录一次通关（击败最终决战的神之手）：完整构建 + 伤害统计，最新在前 */
+  static recordVictory(record: VictoryRecord): void {
+    const cur = this.load();
+    const log = [record, ...sanitizeVictoryLog(cur.victoryLog)].slice(0, VICTORY_LOG_LIMIT);
+    this.save({ victoryLog: log });
+  }
+
+  /** 读取通关记录（最新在前；存档损坏时返回空数组） */
+  static getVictoryLog(): VictoryRecord[] {
+    return sanitizeVictoryLog(this.load().victoryLog);
   }
 
   /** 清空存档（调试用） */

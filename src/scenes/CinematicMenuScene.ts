@@ -11,6 +11,10 @@ import { bakeCanvasTexture } from '../utils/artCache';
 import { paintBirds, paintCliff, paintHero, paintPagoda } from '../ui/CinematicKeyArt';
 import { SaveSystem } from '../systems/SaveSystem';
 import { formatDeathLine } from '../systems/DeathRecord';
+import { formatVictoryDate, VictoryRecord } from '../systems/VictoryRecord';
+import { DAMAGE_SOURCES, DAMAGE_SOURCE_LABELS, DamageSource } from '../systems/DamageStats';
+import { Element, ELEMENT_NAMES } from '../systems/ElementSystem';
+import { GRADE_NAMES } from '../systems/TreasureSystem';
 import { formatTime } from '../utils/format';
 import { GAME_VERSION_LABEL } from '../version';
 
@@ -22,7 +26,7 @@ const GOLD = '#c9a86a';
 const BRIGHT_GOLD = '#f0d49a';
 const TAU = Math.PI * 2;
 
-type ModalKind = 'chapter' | 'records' | null;
+type ModalKind = 'chapter' | 'records' | 'victory' | null;
 
 interface Ember {
   image: Phaser.GameObjects.Image;
@@ -119,6 +123,7 @@ export class CinematicMenuScene extends Phaser.Scene {
     this.build(false);
     if (reopen === 'chapter') this.showChapter();
     if (reopen === 'records') this.showRecords();
+    if (reopen === 'victory') this.showVictoryLog(0, 0);
   }
 
   private build(animate: boolean): void {
@@ -797,8 +802,10 @@ export class CinematicMenuScene extends Phaser.Scene {
     }));
 
     const save = SaveSystem.load();
+    const victoryCount = SaveSystem.getVictoryLog().length;
     const stats: Array<[string, string]> = [
       ['累计修行', `${save.totalRuns} 次`],
+      ['胜利次数', `${victoryCount} 次`],
       ['累计击杀', `${save.totalKills}`],
       ['最高等级', `Lv.${save.bestLevel}`],
       ['最长存活', formatTime(save.bestTime)],
@@ -807,28 +814,47 @@ export class CinematicMenuScene extends Phaser.Scene {
     ];
     const statsW = twoCol ? contentW * 0.46 : contentW;
     const colW = statsW / 2;
+    // 竖屏面板要横竖都排得下：7 项 = 4 行，行距从 66 收到 56，给下方陨落记录留出位置
+    const statRowGap = twoCol ? 66 : 56;
+    const statRows = Math.ceil(stats.length / 2);
     stats.forEach(([label, value], index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
       const x = left + col * colW;
-      const y = top + 145 + row * 66;
+      const y = top + 145 + row * statRowGap;
       panel.add(this.add.text(x, y, label, {
         fontFamily: FONT, fontSize: '11px', color: '#858a85',
       }));
-      panel.add(this.add.text(x, y + 23, value, {
+      const valueText = this.add.text(x, y + 23, value, {
         fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '22px', color: '#e0d5bd',
-      }));
+      });
+      panel.add(valueText);
       const line = this.add.graphics();
       line.lineStyle(1, 0x8f8979, 0.16);
       line.lineBetween(x, y + 52, x + colW - 24, y + 52);
       panel.add(line);
+
+      // 「胜利次数」可点：亮金色 + 金下划线 + 右侧小字提示，点开胜利记录详情页
+      if (label === '胜利次数') {
+        const VICTORY_GOLD = '#f0d49a';
+        valueText.setColor(VICTORY_GOLD).setInteractive({ useHandCursor: true });
+        valueText.on('pointerover', () => valueText.setColor('#fff3d6'));
+        valueText.on('pointerout', () => valueText.setColor(VICTORY_GOLD));
+        valueText.on('pointerdown', () => this.showVictoryLog(0, 0));
+        line.lineStyle(1, 0xc9a86a, 0.55);
+        line.lineBetween(x, y + 50, x + valueText.width, y + 50);
+        panel.add(this.add.text(x + valueText.width + 12, y + 36, '查看每局详情 ›', {
+          fontFamily: FONT, fontSize: '11px', color: GOLD,
+        }).setOrigin(0, 0.5));
+      }
     });
 
     // ---- 陨落记录（最近 50 条，分页）----
     const log = SaveSystem.getDeathLog();
     const listX = twoCol ? left + statsW + 26 : left;
     const listW = twoCol ? contentW - statsW - 26 : contentW;
-    const listTop = twoCol ? top + 136 : top + 356;
+    const statBottom = top + 145 + (statRows - 1) * statRowGap + 54;
+    const listTop = twoCol ? top + 136 : statBottom + 28;
     const listBottom = bounds.height / 2 - 96;
     const rowH = 44;
     const perPage = Math.max(1, Math.floor((listBottom - listTop - 30) / rowH));
@@ -916,6 +942,440 @@ export class CinematicMenuScene extends Phaser.Scene {
       action: 'close-records',
       onClick: () => this.closeModal(),
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 胜利记录（每局通关的完整构建 + 伤害统计）
+  // ---------------------------------------------------------------------------
+
+  /**
+   * 胜利记录详情页：顶部逐场切换（最新在前），下方四个页签。
+   * 数据来自 `SaveSystem.getVictoryLog()` —— 由 `GameScene.showVictory` 落盘。
+   */
+  private showVictoryLog(initial = 0, initialTab = 0): void {
+    const W = viewW(this);
+    const H = viewH(this);
+    const portrait = H > W * 1.12;
+    const panel = this.createModal('victory', {
+      width: portrait ? W - 30 : Math.min(880, W - 56),
+      height: Math.min(portrait ? 640 : 560, H - 56),
+    });
+    const bounds = this.modalPanelBounds(panel);
+    const left = -bounds.width / 2 + 38;
+    const top = -bounds.height / 2;
+    const contentW = bounds.width - 76;
+    const bottom = bounds.height / 2;
+
+    panel.add(this.add.text(left, top + 38, 'LEGACY  /  VICTORIES OF THE STORM', {
+      fontFamily: 'Georgia, serif', fontSize: '11px', color: GOLD,
+    }));
+    panel.add(this.add.text(left, top + 68, '胜 利 记 录', {
+      fontFamily: DISPLAY_FONT, fontSize: '34px', color: IVORY,
+    }));
+
+    const records = SaveSystem.getVictoryLog();
+    const backToRecords = (): void => { this.closeModal(); this.showRecords(); };
+
+    if (records.length === 0) {
+      panel.add(this.add.text(0, -24, '尚无胜利记录', {
+        fontFamily: FONT, fontSize: '18px', color: IVORY,
+      }).setOrigin(0.5));
+      panel.add(this.add.text(0, 8, '击败最终决战的神之手、通关东南山脉后，\n这一局的完整修行痕迹都会留在这里。', {
+        fontFamily: FONT, fontSize: '12px', color: MUTED, align: 'center', lineSpacing: 6,
+      }).setOrigin(0.5));
+      this.createButton(panel, 0, bottom - 44, Math.min(240, contentW), 46, {
+        label: '返  回', english: 'BACK', action: 'close-victory', onClick: backToRecords,
+      });
+      return;
+    }
+
+    const tabDefs = ['属性', '五行法术', '法宝·灵宝', '伤害统计'];
+    let cur = clamp(initial, 0, records.length - 1);
+    let tab = clamp(initialTab, 0, tabDefs.length - 1);
+
+    const selectorY = top + 116;
+    const summaryY = top + 130;
+    const tabY = summaryY + (portrait ? 42 : 24);
+    const bodyTop = tabY + 32;
+    const bodyBottom = bottom - 86;
+    const availH = bodyBottom - bodyTop;
+
+    const prevText = this.add.text(left, selectorY, '‹ 上一场', {
+      fontFamily: FONT, fontSize: '13px', color: BRIGHT_GOLD,
+    }).setOrigin(0, 0.5).setInteractive({ useHandCursor: true });
+    const nextText = this.add.text(left + contentW, selectorY, '下一场 ›', {
+      fontFamily: FONT, fontSize: '13px', color: BRIGHT_GOLD,
+    }).setOrigin(1, 0.5).setInteractive({ useHandCursor: true });
+    const indexText = this.add.text(left + contentW / 2, selectorY, '', {
+      fontFamily: FONT, fontSize: '13px', color: IVORY,
+    }).setOrigin(0.5);
+    const summaryText = this.add.text(left + contentW / 2, summaryY, '', {
+      fontFamily: FONT, fontSize: '11px', color: MUTED, align: 'center', lineSpacing: 4,
+    }).setOrigin(0.5, 0);
+    panel.add([prevText, nextText, indexText, summaryText]);
+
+    const headG = this.add.graphics();
+    panel.add(headG);
+
+    const tabW = Math.min(140, contentW / tabDefs.length);
+    const tabTexts = tabDefs.map((label, i) => {
+      const t = this.add.text(left + i * tabW + tabW / 2, tabY, label, {
+        fontFamily: FONT, fontSize: '12px', color: MUTED,
+      }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+      t.on('pointerdown', () => { if (tab !== i) { tab = i; render(); } });
+      panel.add(t);
+      return t;
+    });
+
+    const body = this.add.container(0, 0);
+    panel.add(body);
+
+    prevText.on('pointerdown', () => { if (cur > 0) { cur--; render(); } });
+    nextText.on('pointerdown', () => { if (cur < records.length - 1) { cur++; render(); } });
+
+    this.createButton(panel, 0, bottom - 44, Math.min(240, contentW), 46, {
+      label: '返  回', english: 'BACK', action: 'close-victory', onClick: backToRecords,
+    });
+
+    // ---- 绘图小工具 ----
+    const estWidth = (str: string, fs: number): number => {
+      let w = 0;
+      for (const ch of str) w += /[\u2e80-\u9fff\uff00-\uffef]/.test(ch) ? fs : fs * 0.56;
+      return w;
+    };
+    const ellipsize = (str: string, fs: number, maxW: number): string => {
+      if (maxW <= 0) return '';
+      if (estWidth(str, fs) <= maxW) return str;
+      let out = '';
+      for (const ch of str) {
+        if (estWidth(out + ch + '…', fs) > maxW) break;
+        out += ch;
+      }
+      return out + '…';
+    };
+    const hex = (c: number): string => '#' + c.toString(16).padStart(6, '0');
+    const fmtInt = (v: number): string => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+    /** 切角小板（与主菜单按钮同切法：左上 / 右下各一刀）+ 左侧强调色竖条 */
+    const plate = (g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, accent: string, cut = 6): void => {
+      const color = parseInt(accent.slice(1), 16);
+      const path = (): void => {
+        g.beginPath();
+        g.moveTo(x + cut, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h - cut);
+        g.lineTo(x + w - cut, y + h); g.lineTo(x, y + h); g.lineTo(x, y + cut);
+        g.closePath();
+      };
+      g.fillStyle(0x141c20, 0.92);
+      path(); g.fillPath();
+      g.lineStyle(1, 0x8f8979, 0.26);
+      path(); g.strokePath();
+      g.fillStyle(color, 0.8);
+      g.fillRect(x + 1.4, y + 6, 1.8, Math.max(4, h - 12));
+    };
+
+    // ---- 页签 1：属性（与局内「老雷·修行录」同一套 11 格）----
+    const renderStatsTab = (rec: VictoryRecord): void => {
+      const st = rec.stats;
+      const shieldParts: string[] = [];
+      if (st.shieldEarth > 0) shieldParts.push(`土+${st.shieldEarth}`);
+      if (st.shieldFire > 0) shieldParts.push(`火+${st.shieldFire}`);
+      if (st.shieldVoid > 0) shieldParts.push(`塔+${st.shieldVoid}`);
+      const chips: Array<{ label: string; value: string; color: string }> = [
+        { label: '生命', value: `${st.hp}/${st.maxHp}`, color: '#ff6b6b' },
+        { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: '#c9a86a' },
+        { label: '防御', value: String(st.defense), color: '#b0bec5' },
+        { label: '伤害', value: String(st.damage), color: '#ffe066' },
+        { label: '普攻伤害', value: String(st.basicAttackDamage), color: '#ffe066' },
+        { label: '攻速', value: `${st.attackSpeed}/s`, color: '#ffe066' },
+        { label: '暴击率', value: `${Math.round(st.critChance * 100)}%`, color: '#ffe066' },
+        { label: '移速', value: String(st.moveSpeed), color: '#4fc3f7' },
+        { label: '生命回复', value: `${st.hpRegen}/s`, color: '#66bb6a' },
+        { label: '五行减伤', value: `${Math.round(st.elementReduction * 100)}%`, color: '#b388ff' },
+        { label: '状态抗性', value: `${Math.round(st.statusResistance * 100)}%`, color: '#4dd0e1' },
+      ];
+      const cols = portrait ? 2 : 4;
+      const gap = 8;
+      const rows = Math.ceil(chips.length / cols);
+      const cellH = Math.min(56, Math.max(34, Math.floor((availH - gap * (rows - 1)) / rows)));
+      const cellW = (contentW - gap * (cols - 1)) / cols;
+      const g = this.add.graphics();
+      body.add(g);
+      chips.forEach((c, i) => {
+        const x = left + (i % cols) * (cellW + gap);
+        const y = bodyTop + Math.floor(i / cols) * (cellH + gap);
+        plate(g, x, y, cellW, cellH, c.color, 6);
+      });
+      chips.forEach((c, i) => {
+        const x = left + (i % cols) * (cellW + gap);
+        const y = bodyTop + Math.floor(i / cols) * (cellH + gap);
+        body.add(this.add.text(x + 12, y + cellH / 2 - 15, c.label, {
+          fontFamily: FONT, fontSize: '10px', color: '#858a85',
+        }));
+        body.add(this.add.text(x + 12, y + cellH / 2 + 1, c.value, {
+          fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '17px', color: c.color,
+        }));
+      });
+    };
+
+    // ---- 页签 2：五行法术 ----
+    const renderSpellsTab = (rec: VictoryRecord): void => {
+      if (rec.spells.length === 0) {
+        body.add(this.add.text(left + contentW / 2, bodyTop + 48, '（本局未习得五行法术）', {
+          fontFamily: FONT, fontSize: '13px', color: '#858a85',
+        }).setOrigin(0.5));
+        return;
+      }
+      const cols = portrait ? 2 : 3;
+      const gap = 8;
+      const rows = Math.ceil(rec.spells.length / cols);
+      const cardH = Math.min(56, Math.max(40, Math.floor((availH - gap * (rows - 1)) / rows)));
+      const cardW = (contentW - gap * (cols - 1)) / cols;
+      const g = this.add.graphics();
+      body.add(g);
+      const elemHex: Record<string, string> = {
+        metal: '#ffd54f', wood: '#66bb6a', earth: '#c5a68a', water: '#4fc3f7', fire: '#ff7043', none: '#9e9e9e',
+      };
+      rec.spells.forEach((sp, i) => {
+        const x = left + (i % cols) * (cardW + gap);
+        const y = bodyTop + Math.floor(i / cols) * (cardH + gap);
+        const ec = elemHex[sp.element] ?? '#9e9e9e';
+        plate(g, x, y, cardW, cardH, ec, 6);
+        const lv = sp.cap > 0 ? `Lv.${sp.stacks}/${sp.cap}` : `Lv.${sp.stacks}`;
+        const name = `${sp.name}${sp.evolved ? ' ★' : ''}`;
+        const lvW = estWidth(lv, 10) + 6;
+        body.add(this.add.text(x + 10, y + cardH / 2 - 13, ellipsize(name, 12, cardW - 20 - lvW), {
+          fontFamily: FONT, fontSize: '12px', color: IVORY, fontStyle: 'bold',
+        }));
+        body.add(this.add.text(x + cardW - 10, y + cardH / 2 - 12, lv, {
+          fontFamily: FONT, fontSize: '10px', color: MUTED,
+        }).setOrigin(1, 0));
+        body.add(this.add.text(x + 10, y + cardH / 2 + 3, sp.valueLabel, {
+          fontFamily: FONT, fontSize: '12px', color: ec,
+        }));
+      });
+    };
+
+    // ---- 页签 3：法宝 · 先天灵宝 ----
+    const renderBuildTab = (rec: VictoryRecord): void => {
+      interface Row { badge: string; badgeColor: string; name: string; desc: string; }
+      const rowH = 22;
+      let y = bodyTop;
+      let skipped = 0;
+      const addSection = (title: string): void => {
+        body.add(this.add.text(left, y, title, {
+          fontFamily: FONT, fontSize: '12px', color: BRIGHT_GOLD, fontStyle: 'bold',
+        }));
+        y += 20;
+      };
+      const drawRow = (row: Row): boolean => {
+        if (y + rowH > bodyBottom + 2) return false;
+        const b = this.add.text(left, y + 10, row.badge, {
+          fontFamily: FONT, fontSize: '10px', color: row.badgeColor,
+        }).setOrigin(0, 0.5);
+        const n = this.add.text(left + b.width + 6, y + 10, row.name, {
+          fontFamily: FONT, fontSize: '12px', color: IVORY, fontStyle: 'bold',
+        }).setOrigin(0, 0.5);
+        body.add([b, n]);
+        const descX = n.x + n.width + 10;
+        const avail = left + contentW - descX;
+        if (avail > 30 && row.desc) {
+          body.add(this.add.text(descX, y + 10, ellipsize(row.desc, 11, avail), {
+            fontFamily: FONT, fontSize: '11px', color: MUTED,
+          }).setOrigin(0, 0.5));
+        } else if (avail > 30 && !row.desc) {
+          // 没描述时给名字留出更宽的截断余量
+          n.setText(ellipsize(row.name, 12, avail + n.width - 4));
+        }
+        y += rowH;
+        return true;
+      };
+
+      const gradeColor: Record<string, string> = {
+        mortal: '#a9a391', human: '#8fb3bd', earth: '#4dd0e1', heaven: '#f0d49a',
+      };
+      const equipped = rec.treasures.filter(t => t.equipped);
+      const bag = rec.treasures.filter(t => !t.equipped);
+      const treasureRows: Row[] = rec.treasures.map(t => ({
+        badge: `${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES] ?? '凡品'}·${ELEMENT_NAMES[t.element as Element] ?? '无'}${t.equipped ? '' : '·背包'}`,
+        badgeColor: gradeColor[t.grade] ?? '#a9a391',
+        name: t.name,
+        desc: t.desc,
+      }));
+      const spiritRows: Row[] = rec.spiritTreasures.map(sp => ({
+        badge: '灵宝', badgeColor: '#ff8a80', name: sp.name, desc: sp.desc,
+      }));
+
+      addSection(`法 宝 · 在身 ${equipped.length} / 背包 ${bag.length}`);
+      if (treasureRows.length === 0) {
+        body.add(this.add.text(left, y, '（本局未携带法宝）', {
+          fontFamily: FONT, fontSize: '11px', color: '#858a85',
+        }));
+        y += 20;
+      } else {
+        for (const r of treasureRows) { if (!drawRow(r)) skipped++; }
+      }
+      y += 8;
+      if (y + 22 <= bodyBottom) {
+        addSection(`先天灵宝 · ${rec.spiritTreasures.length} 件`);
+        if (spiritRows.length === 0) {
+          body.add(this.add.text(left, y, '（未寻得先天灵宝）', {
+            fontFamily: FONT, fontSize: '11px', color: '#858a85',
+          }));
+          y += 20;
+        } else {
+          for (const r of spiritRows) { if (!drawRow(r)) skipped++; }
+        }
+      } else {
+        skipped += spiritRows.length;
+      }
+      if (skipped > 0) {
+        body.add(this.add.text(left + contentW / 2, bodyBottom, `…另有 ${skipped} 项未展示`, {
+          fontFamily: FONT, fontSize: '10px', color: '#686d68',
+        }).setOrigin(0.5, 1));
+      }
+    };
+
+    // ---- 页签 4：伤害统计 ----
+    const renderDamageTab = (rec: VictoryRecord): void => {
+      const dmg = rec.damage;
+      const total = Math.max(0, dmg.total);
+      if (total <= 0) {
+        body.add(this.add.text(left + contentW / 2, bodyTop + 48, '（本局没有伤害统计）', {
+          fontFamily: FONT, fontSize: '13px', color: '#858a85',
+        }).setOrigin(0.5));
+        return;
+      }
+      const SRC_COLOR: Record<DamageSource, string> = {
+        basic: '#4fc3f7', spell: '#ff8a65', treasure: '#ffd54f', spirit: '#b388ff', other: '#80cbc4',
+      };
+      let y = bodyTop;
+      body.add(this.add.text(left, y, '总伤害', {
+        fontFamily: FONT, fontSize: '10px', color: '#858a85',
+      }));
+      body.add(this.add.text(left, y + 13, fmtInt(total), {
+        fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '24px', color: BRIGHT_GOLD, fontStyle: 'bold',
+      }));
+      body.add(this.add.text(left + contentW, y + 4, `对神之手 / Boss   ${fmtInt(dmg.byTarget.boss.total)}`, {
+        fontFamily: FONT, fontSize: '11px', color: '#c2bbaa',
+      }).setOrigin(1, 0));
+      body.add(this.add.text(left + contentW, y + 22, `对普通敌人   ${fmtInt(dmg.byTarget.nonBoss.total)}`, {
+        fontFamily: FONT, fontSize: '11px', color: MUTED,
+      }).setOrigin(1, 0));
+      y += 50;
+
+      const g = this.add.graphics();
+      body.add(g);
+      const srcRowH = Math.min(24, Math.max(18, Math.floor((availH - 100) / 5)));
+      const barX = left + 76;
+      const barW = Math.max(30, contentW - 76 - 116);
+      for (const src of DAMAGE_SOURCES) {
+        const val = dmg[src] ?? 0;
+        const pct = Math.round((val / total) * 100);
+        const col = parseInt(SRC_COLOR[src].slice(1), 16);
+        const cy = y + srcRowH / 2;
+        body.add(this.add.text(left, cy, DAMAGE_SOURCE_LABELS[src], {
+          fontFamily: FONT, fontSize: '11px', color: '#c2bbaa',
+        }).setOrigin(0, 0.5));
+        g.fillStyle(0x1a2226, 0.9);
+        g.fillRect(barX, cy - 3, barW, 6);
+        g.fillStyle(col, 0.85);
+        g.fillRect(barX, cy - 3, val > 0 ? Math.max(2, barW * (val / total)) : 0, 6);
+        body.add(this.add.text(left + contentW, cy, `${fmtInt(val)} · ${pct}%`, {
+          fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '11px', color: SRC_COLOR[src],
+        }).setOrigin(1, 0.5));
+        y += srcRowH;
+      }
+      y += 8;
+
+      const details: Array<{ src: DamageSource; label: string; level?: number; value: number }> = [];
+      for (const src of DAMAGE_SOURCES) {
+        for (const d of dmg.details[src] ?? []) {
+          if (d.value > 0) details.push({ src, label: d.label, level: d.level, value: d.value });
+        }
+      }
+      details.sort((a, b) => b.value - a.value);
+      body.add(this.add.text(left, y, '伤 害 明 细', {
+        fontFamily: FONT, fontSize: '12px', color: BRIGHT_GOLD, fontStyle: 'bold',
+      }));
+      if (details.length > 0) {
+        body.add(this.add.text(left + contentW, y + 1, `共 ${details.length} 项`, {
+          fontFamily: FONT, fontSize: '10px', color: '#858a85',
+        }).setOrigin(1, 0));
+      }
+      y += 20;
+      if (details.length === 0) {
+        body.add(this.add.text(left, y, '（无明细）', {
+          fontFamily: FONT, fontSize: '11px', color: '#858a85',
+        }));
+        return;
+      }
+      const dRowH = 20;
+      const cols = (!portrait && contentW >= 620) ? 2 : 1;
+      const colGap = cols === 2 ? 30 : 0;
+      const colW = (contentW - colGap * (cols - 1)) / cols;
+      const fitRows = Math.floor((bodyBottom - y) / dRowH);
+      if (fitRows <= 0) return;
+      const capacity = fitRows * cols;
+      const overflow = details.length > capacity;
+      const show = overflow
+        ? (capacity >= cols * 2 ? capacity - cols : capacity)
+        : Math.min(details.length, capacity);
+      const slice = details.slice(0, show);
+      const yStart = y;
+      slice.forEach((d, i) => {
+        const cc = i % cols;
+        const rr = Math.floor(i / cols);
+        const x0 = left + cc * (colW + colGap);
+        const cy0 = yStart + rr * dRowH;
+        const color = parseInt(SRC_COLOR[d.src].slice(1), 16);
+        g.fillStyle(color, 0.9);
+        g.fillCircle(x0 + 4, cy0 + dRowH / 2, 2.6);
+        const tail = `${fmtInt(d.value)} · ${Math.round((d.value / total) * 100)}%`;
+        const tailW = estWidth(tail, 10) + 8;
+        const rawLabel = `${d.label}${d.level !== undefined && d.level > 0 ? `  Lv.${d.level}` : ''}`;
+        body.add(this.add.text(x0 + 14, cy0 + dRowH / 2, ellipsize(rawLabel, 11, colW - 24 - tailW), {
+          fontFamily: FONT, fontSize: '11px', color: '#e0d5bd',
+        }).setOrigin(0, 0.5));
+        body.add(this.add.text(x0 + colW, cy0 + dRowH / 2, tail, {
+          fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '10px', color: '#b8b3a7',
+        }).setOrigin(1, 0.5));
+      });
+      y = yStart + Math.ceil(show / cols) * dRowH;
+      if (overflow) {
+        body.add(this.add.text(left + contentW / 2, y + 2, `…另有 ${details.length - slice.length} 项`, {
+          fontFamily: FONT, fontSize: '10px', color: '#686d68',
+        }).setOrigin(0.5, 0));
+      }
+    };
+
+    const render = (): void => {
+      const rec = records[cur];
+      indexText.setText(`第 ${cur + 1} / ${records.length} 场`);
+      summaryText.setText(portrait
+        ? `${formatVictoryDate(rec.at)} · 境界 Lv.${rec.level}\n存活 ${formatTime(rec.time)} · 击杀 ${rec.kills} · 灵石 ${rec.gems}`
+        : `${formatVictoryDate(rec.at)} · 境界 Lv.${rec.level} · 存活 ${formatTime(rec.time)} · 击杀 ${rec.kills} · 灵石 ${rec.gems}`);
+      prevText.setColor(cur > 0 ? BRIGHT_GOLD : '#55585a');
+      nextText.setColor(cur < records.length - 1 ? BRIGHT_GOLD : '#55585a');
+
+      headG.clear();
+      headG.lineStyle(1, 0x8f8979, 0.22);
+      headG.lineBetween(left, tabY + 14, left + contentW, tabY + 14);
+      tabTexts.forEach((t, i) => {
+        const active = i === tab;
+        t.setColor(active ? BRIGHT_GOLD : '#858a85');
+        if (active) {
+          headG.lineStyle(2, 0xc9a86a, 0.9);
+          headG.lineBetween(left + i * tabW + 12, tabY + 14, left + i * tabW + tabW - 12, tabY + 14);
+        }
+      });
+
+      body.removeAll(true);
+      if (tab === 0) renderStatsTab(rec);
+      else if (tab === 1) renderSpellsTab(rec);
+      else if (tab === 2) renderBuildTab(rec);
+      else renderDamageTab(rec);
+    };
+
+    render();
   }
 
   private modalPanelBounds(_panel: Phaser.GameObjects.Container): { width: number; height: number } {
