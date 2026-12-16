@@ -3972,6 +3972,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 自动合成检查（每3秒） */
   private checkAutoSynthesis(): void {
+    // 玩家在法宝栏关闭「自动合成」后，只在手动合成页里合成
+    if (!SaveSystem.getAutoSynthesis()) return;
     const available = checkSynthesizable([...this.stats.equippedTreasures.filter(t => t !== null) as any, ...this.stats.treasures]);
     for (const recipe of available) {
       // 执行合成

@@ -898,16 +898,17 @@ export class CodexScene extends Phaser.Scene {
     if (entry.element) tags.push({ text: ELEMENT_NAMES[entry.element] ?? '', color: ELEMENT_COLORS[entry.element] });
     if (entry.grade) tags.push({ text: GRADE_NAMES[entry.grade], color: GRADE_COLORS[entry.grade] });
     if (entry.category === 'spirit') tags.push({ text: '先天灵宝', color: 0xb388ff });
+    if (entry.id.startsWith('envoy_')) tags.push({ text: '天劫神使', color: COLORS.DANGER });
     if (tags.length === 0) {
-      // 没有五行 / 品级的条目：按身份给标签（原来自动挂「天劫神使」，
-      // 结果门派弟子、宗门老祖、神之手全被标成天劫神使）
+      // 没有五行 / 品级的条目：按身份给标签
       const label =
         entry.id === 'disciple' ? '门派精英'
+          : entry.id === 'inner_disciple' ? '内门执事'
           : entry.id === 'ancestor' ? '复仇首领'
             : entry.id === 'godhand' ? '最终首领'
               : entry.id === 'wooddragon' ? '召唤物'
-                : '天劫神使';
-      tags.push({ text: label, color: COLORS.DANGER });
+                : '';
+      if (label) tags.push({ text: label, color: COLORS.DANGER });
     }
 
     let tagX = textX;

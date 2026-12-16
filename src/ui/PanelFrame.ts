@@ -71,6 +71,8 @@ export class PanelFrame {
   /** 半宽 / 半高，便于内容排版 */
   readonly halfW: number;
   readonly halfH: number;
+  /** 副标题文本（存在时），宿主可动态改文案 */
+  subtitleText?: Phaser.GameObjects.Text;
 
   private color: number;
   private closed = false;
@@ -149,11 +151,12 @@ export class PanelFrame {
     this.root.add(titleText);
 
     if (opts.subtitle) {
-      this.root.add(scene.add.text(0, -this.halfH + TITLE_BAND + 8, opts.subtitle, {
+      this.subtitleText = scene.add.text(0, -this.halfH + TITLE_BAND + 8, opts.subtitle, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '12px',
         color: '#9b9b94',
-      }).setOrigin(0.5));
+      }).setOrigin(0.5);
+      this.root.add(this.subtitleText);
     }
 
     // ---- 关闭按钮（右上角圆形 X）----

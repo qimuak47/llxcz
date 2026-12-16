@@ -32,6 +32,8 @@ export interface SaveData {
   deathLog: DeathRecord[];
   /** 通关记录（击败最终决战神之手；最新在前，上限 VICTORY_LOG_LIMIT 条） */
   victoryLog: VictoryRecord[];
+  /** 法宝自动合成开关（默认开启；关闭后需在法宝栏手动合成） */
+  autoSynthesis: boolean;
   /** 上次存档时间戳 */
   lastSaved: number;
 }
@@ -48,6 +50,7 @@ const DEFAULT_SAVE: SaveData = {
   arenaKills: 0,
   deathLog: [],
   victoryLog: [],
+  autoSynthesis: true,
   lastSaved: 0,
 };
 
@@ -70,6 +73,16 @@ export class SaveSystem {
     }
     this.cache = data;
     return this.cache;
+  }
+
+  /** 法宝自动合成开关（默认开） */
+  static getAutoSynthesis(): boolean {
+    return this.load().autoSynthesis !== false;
+  }
+
+  /** 设置法宝自动合成开关 */
+  static setAutoSynthesis(on: boolean): void {
+    this.save({ autoSynthesis: on });
   }
 
   /** 写入存档 */

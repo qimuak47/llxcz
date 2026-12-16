@@ -37,7 +37,9 @@ import Phaser from 'phaser';
 import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf } from '../systems/PlayerGrowth';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
-import { GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
+import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
+import { RECIPES, executeSynthesis, checkSynthesizable, Recipe } from '../systems/SynthesisSystem';
+import { SaveSystem } from '../systems/SaveSystem';
 import { COUNTER_PALM } from '../systems/SpellConstants';
 import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf } from '../systems/SpiritTreasureSystem';
 import {
@@ -310,9 +312,15 @@ export class UIScene extends Phaser.Scene {
     this.statsFrame = null;
     this.treasureFrame = null;
     this.treasureSlots = [];
+    this.treasureGlowTweens = [];
     this.treasureSelected = null;
     this.treasureDetailShown = null;
     this.spiritFrame = null;
+    this.synthesisFrame = null;
+    this.synthesisSlots = [];
+    this.synthesisGlowTweens = [];
+    this.synthesisSelectedId = null;
+    this.synthesisMsg = null;
     this.damageFrame = null;
     // 场景实例是复用的：钻取控制器必须丢弃，否则重开一局会引用上一局的
     // 面板容器与输入监听（那两个对象已经随 PanelFrame 一起销毁）。
@@ -917,6 +925,8 @@ export class UIScene extends Phaser.Scene {
   private damageView: DamagePanelView | null = null;
   private treasureFrame: PanelFrame | null = null;
   private treasureSlots: Phaser.GameObjects.GameObject[] = [];
+  /** 法宝格呼吸光晕的 tween（不放进 slots：不是 GameObject，只用于关闭/重绘时清理） */
+  private treasureGlowTweens: Phaser.Tweens.Tween[] = [];
   private treasureSelected: { type: 'equip' | 'bag'; index: number } | null = null;
   /**
    * 底部详情块当前展示的法宝。
@@ -931,6 +941,12 @@ export class UIScene extends Phaser.Scene {
   /** 本次打开的面板里详情块占多高：矮屏走压缩档，开面板时定一次，渲染都读它 */
   private treasureDetailH = TREASURE_DETAIL_H - 8;
   private spiritFrame: PanelFrame | null = null;
+  /** 手动合成页（从法宝栏进入，关闭后返回法宝栏） */
+  private synthesisFrame: PanelFrame | null = null;
+  private synthesisSlots: Phaser.GameObjects.GameObject[] = [];
+  private synthesisGlowTweens: Phaser.Tweens.Tween[] = [];
+  private synthesisSelectedId: string | null = null;
+  private synthesisMsg: string | null = null;
 
   /**
    * 属性面板（修行录）。
@@ -1556,14 +1572,18 @@ export class UIScene extends Phaser.Scene {
     // 默认展示第一件已装备的法宝：面板一打开就有内容，不用先点
     this.treasureDetailShown = (stats.equippedTreasures as any[]).find(t => t) ?? null;
 
+    const autoOn = SaveSystem.getAutoSynthesis();
     const frame = new PanelFrame(this, {
       title: '法宝 · 装备栏',
-      subtitle: '点击栏位查看详情 · 再点其它栏位交换',
+      subtitle: autoOn ? '点击栏位查看详情 · 再点其它栏位交换' : '自动合成已关闭 · 点击法宝进入手动合成',
       color: COLORS.TEXT_GOLD,
       width: frameW,
       height: panelH,
       pauseScene: 'Game',
       onClose: () => {
+        for (const el of this.treasureSlots) this.tweens.killTweensOf(el);
+        for (const tw of this.treasureGlowTweens) tw.remove();
+        this.treasureGlowTweens = [];
         this.treasureSlots = [];
         this.treasureSelected = null;
         this.treasureDetailShown = null;
@@ -1583,7 +1603,12 @@ export class UIScene extends Phaser.Scene {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed) return;
 
-    for (const el of this.treasureSlots) el.destroy();
+    for (const el of this.treasureSlots) {
+      this.tweens.killTweensOf(el);
+      el.destroy(true);
+    }
+    for (const tw of this.treasureGlowTweens) tw.remove();
+    this.treasureGlowTweens = [];
     this.treasureSlots = [];
 
     const hw = frame.halfW;
@@ -1591,6 +1616,15 @@ export class UIScene extends Phaser.Scene {
     const gap = 8;
     const areaW = frame.width - 44;
     const top = -hh + 78;
+    const autoOn = SaveSystem.getAutoSynthesis();
+    // 关闭自动合成时：材料齐全、可以手动合成的法宝在格子上加淡金呼吸光晕
+    const readyIds = new Set<string>();
+    if (!autoOn) {
+      const allT = [...(stats.equippedTreasures as any[]).filter(Boolean), ...(stats.treasures as any[]).filter(Boolean)];
+      for (const r of checkSynthesizable(allT)) {
+        for (const m of r.materials) readyIds.add(m.id);
+      }
+    }
     // 底部留出详情块的高度（熔铸按钮就钉在这块里，不额外占高）：网格不允许压进去
     const bottomLimit = hh - 30 - this.treasureDetailH;
     const bag = stats.treasures as any[];
@@ -1626,6 +1660,48 @@ export class UIScene extends Phaser.Scene {
       fontStyle: 'bold',
     }).setOrigin(1, 0));
 
+    // ---- 自动合成开关（默认开；关闭后才能点法宝进手动合成页）----
+    {
+      const bw = 86;
+      const bh = 20;
+      const bx = 12;
+      const by = top + 9;
+      const tg = this.add.graphics();
+      const paintToggle = (hover: boolean): void => {
+        tg.clear();
+        paintChamfer(tg, bx - bw / 2, by - bh / 2, bw, bh, {
+          cut: 5,
+          fill: autoOn ? 0x2a2318 : 0x14181a,
+          fillAlpha: hover ? 0.98 : 0.88,
+          stroke: autoOn ? 0xf0d49a : 0x8f8979,
+          strokeAlpha: hover ? 0.95 : (autoOn ? 0.6 : 0.38),
+          lineWidth: 1,
+          shadow: false,
+        });
+      };
+      paintToggle(false);
+      this.treasureSlots.push(tg);
+      this.treasureSlots.push(this.add.text(bx, by, autoOn ? '自动合成 开' : '自动合成 关', {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: '10px',
+        color: autoOn ? '#f0d49a' : '#8f8979',
+        fontStyle: 'bold',
+      }).setOrigin(0.5));
+      const tHit = this.add.rectangle(bx, by, bw, bh, COLORS.BLACK, 0)
+        .setInteractive({ useHandCursor: true });
+      tHit.on('pointerover', () => paintToggle(true));
+      tHit.on('pointerout', () => paintToggle(false));
+      tHit.on('pointerdown', () => {
+        const next = !SaveSystem.getAutoSynthesis();
+        SaveSystem.setAutoSynthesis(next);
+        frame.subtitleText?.setText(next
+          ? '点击栏位查看详情 · 再点其它栏位交换'
+          : '自动合成已关闭 · 点击法宝进入手动合成');
+        this.renderTreasureSlots(stats);
+      });
+      this.treasureSlots.push(tHit);
+    }
+
     const equipTotalW = 5 * size + 4 * gap;
     const equipX0 = -equipTotalW / 2 + size / 2;
     const equipCY = top + 24 + size / 2;
@@ -1633,6 +1709,7 @@ export class UIScene extends Phaser.Scene {
       this.createTreasureSlot(
         equipX0 + i * (size + gap), equipCY, size,
         stats.equippedTreasures[i], 'equip', i, stats,
+        !autoOn && !!stats.equippedTreasures[i] && readyIds.has(stats.equippedTreasures[i].id),
       );
     }
 
@@ -1699,6 +1776,7 @@ export class UIScene extends Phaser.Scene {
         gridX0 + col * (size + gap),
         gridTop + row * (size + gap) + size / 2,
         size, bag[i], 'bag', i, stats,
+        !autoOn && !!bag[i] && readyIds.has(bag[i].id),
       );
     }
     if (bag.length > shown) {
@@ -1923,6 +2001,7 @@ export class UIScene extends Phaser.Scene {
   private createTreasureSlot(
     x: number, y: number, size: number,
     treasure: any, type: 'equip' | 'bag', index: number, stats: any,
+    glow = false,
   ): void {
     const frame = this.treasureFrame;
     if (!frame) return;
@@ -1955,6 +2034,30 @@ export class UIScene extends Phaser.Scene {
       ], true);
     }
     c.add(g);
+
+    if (glow) {
+      // 关闭自动合成时：可手动合成的法宝挂淡金呼吸光晕（缓慢、不抢品级色）
+      const glowG = this.add.graphics();
+      // 外圈柔光 + 内圈亮边，叠出淡金光晕
+      paintChamfer(glowG, -hs - 3, -hs - 3, size + 6, size + 6, {
+        cut: 9, fill: 0xf6e2b0, fillAlpha: 0.05, stroke: 0xf6e2b0, strokeAlpha: 0.35,
+        lineWidth: 4, shadow: false,
+      });
+      paintChamfer(glowG, -hs - 1.5, -hs - 1.5, size + 3, size + 3, {
+        cut: 8, fill: 0xf6e2b0, fillAlpha: 0.03, stroke: 0xf6e2b0, strokeAlpha: 1,
+        lineWidth: 1.4, shadow: false,
+      });
+      c.add(glowG);
+      glowG.setAlpha(0.2);
+      this.treasureGlowTweens.push(this.tweens.add({
+        targets: glowG,
+        alpha: 0.95,
+        duration: 1200,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      }));
+    }
 
     if (treasure) {
       // 每件法宝一张专属器物图标（`entities/TreasureArt`）。
@@ -1992,6 +2095,12 @@ export class UIScene extends Phaser.Scene {
     hit.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (pointer.rightButtonDown()) {
         if (treasure) this.showTreasureDetail(treasure);
+        return;
+      }
+      if (treasure && !SaveSystem.getAutoSynthesis()) {
+        // 关闭自动合成后：点法宝进入手动合成页，查看它的后续配方与已有数量
+        this.treasureFrame?.close();
+        this.showSynthesisPanel(treasure.id);
         return;
       }
       if (treasure || this.treasureSelected) this.handleSlotClick(type, index, stats);
@@ -2071,6 +2180,336 @@ export class UIScene extends Phaser.Scene {
   /** 关闭法宝面板 */
   private closeTreasurePanel(): void {
     this.treasureFrame?.close();
+  }
+
+  /**
+   * 手动合成页：单独一页，从法宝栏（关闭自动合成后）点击法宝进入。
+   * 上方列已有法宝（按 id 归并显示拥有数量），点击后下方展示它作为材料的
+   * 后续合成路线、每条材料的「已有 / 需要」与可继续合成的下游产物；
+   * 材料齐全时点「合成」直接消耗材料并把产物放入空装备栏（无空位则进背包）。
+   */
+  private showSynthesisPanel(initialId?: string): void {
+    if (this.synthesisFrame) { this.synthesisFrame.close(); return; }
+    const game = this.scene.get('Game') as any;
+    const stats = game?.stats;
+    if (!stats) return;
+    this.synthesisMsg = null;
+    this.synthesisSlots = [];
+
+    const frame = new PanelFrame(this, {
+      title: '法宝 · 手动合成',
+      subtitle: '点击已有法宝查看后续合成 · 材料齐全后点击「合成」',
+      color: COLORS.TEXT_GOLD,
+      width: Math.min(600, viewW(this) - 40),
+      height: Math.min(580, viewH(this) - 40),
+      pauseScene: 'Game',
+      onClose: () => {
+        for (const el of this.synthesisSlots) this.tweens.killTweensOf(el);
+        for (const tw of this.synthesisGlowTweens) tw.remove();
+        this.synthesisGlowTweens = [];
+        this.synthesisSlots = [];
+        this.synthesisSelectedId = null;
+        this.synthesisMsg = null;
+        if (this.synthesisFrame === frame) this.synthesisFrame = null;
+        const g = this.scene.get('Game') as any;
+        if (g?.stats && !g.gameOver) this.showTreasurePanel();
+      },
+    });
+    this.synthesisFrame = frame;
+    this.synthesisSelectedId = initialId ?? null;
+    this.renderSynthesisPage(stats);
+  }
+
+  /** 渲染手动合成页（选择变化 / 合成成功后整体重绘） */
+  private renderSynthesisPage(stats: any): void {
+    const frame = this.synthesisFrame;
+    if (!frame || frame.isClosed) return;
+    for (const el of this.synthesisSlots) {
+      this.tweens.killTweensOf(el);
+      el.destroy(true);
+    }
+    for (const tw of this.synthesisGlowTweens) tw.remove();
+    this.synthesisGlowTweens = [];
+    this.synthesisSlots = [];
+    const add = (o: any): any => { this.synthesisSlots.push(o); return o; };
+
+    const hw = frame.halfW;
+    const hh = frame.halfH;
+    const areaW = frame.width - 40;
+    const left = -areaW / 2;
+    const right = areaW / 2;
+    const top = -hh + 68;
+    const bottom = hh - 24;
+
+    const equipped = (stats.equippedTreasures as any[]).filter(Boolean);
+    const bag = (stats.treasures as any[]).filter(Boolean);
+    const all = [...equipped, ...bag];
+    const byId = new Map<string, { treasure: any; count: number }>();
+    const order: string[] = [];
+    for (const t of all) {
+      const cur = byId.get(t.id);
+      if (cur) cur.count++;
+      else { byId.set(t.id, { treasure: t, count: 1 }); order.push(t.id); }
+    }
+    const countOf = (id: string): number => byId.get(id)?.count ?? 0;
+    const readyIds = new Set<string>();
+    for (const r of checkSynthesizable(all)) {
+      for (const m of r.materials) readyIds.add(m.id);
+    }
+
+    if (!this.synthesisSelectedId || !byId.has(this.synthesisSelectedId)) {
+      this.synthesisSelectedId =
+        order.find(id => RECIPES.some(r => r.materials.some(m => m.id === id)
+          && r.materials.every(m => countOf(m.id) >= m.count)))
+        ?? order.find(id => RECIPES.some(r => r.materials.some(m => m.id === id)))
+        ?? order[0] ?? null;
+    }
+    const selId = this.synthesisSelectedId;
+
+    add(this.add.text(left, top, `【已有法宝】${all.length} 件 · 点击查看后续合成`, {
+      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontSize: '12px',
+      color: colorToStr(COLORS.TEXT_GOLD),
+      fontStyle: 'bold',
+    }).setOrigin(0, 0));
+
+    // ---- 已有法宝网格（按 id 归并 + ×数量角标） ----
+    const gap = 6;
+    let slotSize = 52;
+    let cols = 1;
+    let rows = 1;
+    for (; slotSize >= 36; slotSize -= 4) {
+      cols = Math.max(1, Math.floor((areaW + gap) / (slotSize + gap)));
+      rows = Math.max(1, Math.ceil(order.length / cols));
+      if (rows <= 4) break;
+    }
+    const gridTop = top + 22;
+    const gridH = rows * slotSize + (rows - 1) * gap;
+    const gridW = Math.min(cols, Math.max(1, order.length)) * slotSize + (Math.min(cols, Math.max(1, order.length)) - 1) * gap;
+    const gx0 = -gridW / 2 + slotSize / 2;
+    for (let i = 0; i < order.length; i++) {
+      const id = order[i];
+      const entry = byId.get(id)!;
+      const t = entry.treasure;
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const cx = gx0 + col * (slotSize + gap);
+      const cy = gridTop + row * (slotSize + gap) + slotSize / 2;
+      const gradeColor = GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS] ?? COLORS.HP_BG;
+      const c = this.add.container(cx, cy);
+      const hs = slotSize / 2;
+      const g = this.add.graphics();
+      paintCinePlate(g, -hs, -hs, slotSize, slotSize, {
+        color: undefined,
+        cut: 6,
+        selected: id === selId,
+        bar: false,
+      });
+      g.fillStyle(gradeColor, id === selId ? 0.95 : 0.65);
+      g.fillRect(-hs + 6, -hs + 2, slotSize - 12, 1.5);
+      c.add(g);
+      if (readyIds.has(id)) {
+        const glowG = this.add.graphics();
+        paintChamfer(glowG, -hs - 3, -hs - 3, slotSize + 6, slotSize + 6, {
+          cut: 8, fill: 0xf6e2b0, fillAlpha: 0.05, stroke: 0xf6e2b0, strokeAlpha: 0.35,
+          lineWidth: 4, shadow: false,
+        });
+        paintChamfer(glowG, -hs - 1.5, -hs - 1.5, slotSize + 3, slotSize + 3, {
+          cut: 7, fill: 0xf6e2b0, fillAlpha: 0.03, stroke: 0xf6e2b0, strokeAlpha: 1,
+          lineWidth: 1.4, shadow: false,
+        });
+        c.add(glowG);
+        glowG.setAlpha(0.2);
+        this.synthesisGlowTweens.push(this.tweens.add({
+          targets: glowG, alpha: 0.95,
+          duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+        }));
+      }
+      const iconSize = Math.max(16, slotSize * 0.46);
+      c.add(this.add.image(0, -slotSize * 0.14, treasureIconTexture(this, id))
+        .setDisplaySize(iconSize, iconSize));
+      c.add(this.add.text(0, slotSize * 0.22, t.name.slice(0, 4), {
+        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontSize: slotSize >= 46 ? '9px' : '8px',
+        color: id === selId ? '#ffffff' : '#cfd8dc',
+      }).setOrigin(0.5));
+      c.add(this.add.text(hs - 4, -hs + 3, `×${entry.count}`, {
+        fontFamily: 'Georgia, Microsoft YaHei, serif',
+        fontSize: '10px',
+        color: '#f0d49a',
+        fontStyle: 'bold',
+      }).setOrigin(1, 0));
+      const hit = this.add.rectangle(0, 0, slotSize, slotSize, COLORS.BLACK, 0)
+        .setInteractive({ useHandCursor: true });
+      hit.on('pointerdown', () => {
+        this.synthesisSelectedId = id;
+        this.synthesisMsg = null;
+        this.renderSynthesisPage(stats);
+      });
+      c.add(hit);
+      add(c);
+    }
+
+    // ---- 选中法宝详情 + 后续配方 ----
+    let y = gridTop + gridH + 10;
+    const selEntry = selId ? byId.get(selId) : null;
+    if (!selEntry) {
+      add(this.add.text(0, y + 24, '（暂无已有法宝）', {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#78909c',
+      }).setOrigin(0.5));
+      frame.add(...this.synthesisSlots);
+      return;
+    }
+    const selT = selEntry.treasure;
+    const selColor = GRADE_COLORS[selT.grade as keyof typeof GRADE_COLORS] ?? COLORS.TEXT_GOLD;
+    const descCpl = Math.max(10, Math.floor((areaW - 24) / 11));
+    const descWrapped = wrapByChars(selT.desc ?? '', descCpl).replace(/\n$/, '');
+    const descH = descWrapped.split('\n').length * 15;
+    add(this.add.text(left + 2, y + 2, selT.name, {
+      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '15px', color: colorToStr(selColor), fontStyle: 'bold',
+    }));
+    add(this.add.text(left + 2 + Math.max(70, selT.name.length * 15 + 10), y + 6,
+      `${GRADE_NAMES[selT.grade as keyof typeof GRADE_NAMES] ?? ''}`, {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: colorToStr(selColor),
+      }));
+    add(this.add.text(right, y + 5, `持有 ×${selEntry.count}`, {
+      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#f0d49a',
+    }).setOrigin(1, 0));
+    add(this.add.text(left + 2, y + 24, descWrapped, {
+      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#9fa8a8', lineSpacing: 4,
+    }));
+    y += 24 + descH + 8;
+
+    const recipes = RECIPES.filter(r => r.materials.some(m => m.id === selId));
+    add(this.add.text(left + 2, y, '后 续 合 成', {
+      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: colorToStr(COLORS.TEXT_GOLD), fontStyle: 'bold',
+    }));
+    if (this.synthesisMsg) {
+      add(this.add.text(right, y + 1, this.synthesisMsg, {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#ffd54f', fontStyle: 'bold',
+      }).setOrigin(1, 0));
+    }
+    y += 20;
+    if (recipes.length === 0) {
+      add(this.add.text(left + 2, y + 4, '这件法宝暂无可继续合成的配方', {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
+      }));
+      frame.add(...this.synthesisSlots);
+      return;
+    }
+
+    const doSynth = (r: Recipe): void => {
+      if (!r.materials.every(m => countOf(m.id) >= m.count)) return;
+      executeSynthesis(stats.equippedTreasures, stats.treasures, r);
+      stats.treasures = (stats.treasures as any[]).filter(t => t !== null);
+      const product = TREASURE_POOL.find(t => t.id === r.resultId);
+      if (product) {
+        const emptyIdx = (stats.equippedTreasures as any[]).findIndex(t => t === null);
+        if (emptyIdx >= 0) (stats.equippedTreasures as any[])[emptyIdx] = { ...product };
+        else (stats.treasures as any[]).push({ ...product });
+      }
+      this.synthesisMsg = `合成成功：${r.resultName}`;
+      this.synthesisSelectedId = r.resultId;
+      try { (this.scene.get('Game') as any)?.applyTreasurePassiveStats?.(); } catch { /* 恢复后每帧还会重算 */ }
+      this.renderSynthesisPage(stats);
+    };
+
+    let skipped = 0;
+    for (let ri = 0; ri < recipes.length; ri++) {
+      const r = recipes[ri];
+      const prod = TREASURE_POOL.find(t => t.id === r.resultId);
+      const pColor = prod ? (GRADE_COLORS[prod.grade] ?? COLORS.TEXT_GOLD) : COLORS.TEXT_GOLD;
+      const can = r.materials.every(m => countOf(m.id) >= m.count);
+      // 先排版材料片段，算出这条路线要几行
+      const chunks: { label: string; ok: boolean; x: number; line: number }[] = [];
+      const btnW = 74;
+      const matMaxX = areaW - btnW - 40;
+      let mx = 2;
+      let line = 0;
+      for (const m of r.materials) {
+        const matT = TREASURE_POOL.find(t => t.id === m.id);
+        const name = matT?.name ?? m.id;
+        const owned = countOf(m.id);
+        const label = `${name} ${owned}/${m.count}`;
+        const w = label.length * 10.2 + 10;
+        if (mx + w > matMaxX && mx > 2) { mx = 2; line++; }
+        chunks.push({ label, ok: owned >= m.count, x: mx, line });
+        mx += w + 4;
+      }
+      const matLines = line + 1;
+      const downstream = Array.from(new Set(
+        RECIPES.filter(rr => rr.materials.some(m => m.id === r.resultId)).map(rr => rr.resultName),
+      ));
+      const cardH = 24 + matLines * 15 + (downstream.length ? 15 : 0) + 10;
+      if (y + cardH > bottom) { skipped = recipes.length - ri; break; }
+
+      const cg = this.add.graphics();
+      paintCinePlate(cg, left, y, areaW, cardH, {
+        color: pColor, cut: 6, selected: false, bar: true,
+      });
+      add(cg);
+      const titleT = add(this.add.text(left + 10, y + 5, `→ ${r.resultName}`, {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '13px', color: colorToStr(pColor), fontStyle: 'bold',
+      }));
+      const prodTag = prod
+        ? `${GRADE_NAMES[prod.grade as keyof typeof GRADE_NAMES] ?? ''}${prod.element !== 'none' ? ' · ' + (ELEMENT_NAMES[prod.element as Element] ?? '') + '行' : ''}`
+        : '';
+      if (prodTag) {
+        add(this.add.text(titleT.x + titleT.width + 8, y + 8, prodTag, {
+          fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#90a4ae',
+        }));
+      }
+      // 合成按钮（右对齐）
+      const bx = right - 8 - btnW / 2;
+      const by = y + 16;
+      const btnG = this.add.graphics();
+      const paintBtn = (hover: boolean): void => {
+        btnG.clear();
+        paintChamfer(btnG, bx - btnW / 2, by - 11, btnW, 22, {
+          cut: 5,
+          fill: can ? (hover ? 0x3a2f1e : 0x2a2318) : 0x14181a,
+          fillAlpha: 0.95,
+          stroke: can ? 0xf0d49a : 0x6a6f6a,
+          strokeAlpha: can ? (hover ? 1 : 0.75) : 0.45,
+          lineWidth: 1, shadow: false,
+        });
+      };
+      paintBtn(false);
+      add(btnG);
+      add(this.add.text(bx, by, can ? '合 成' : '材料不足', {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: can ? '11px' : '9px',
+        color: can ? '#f0d49a' : '#6a6f6a', fontStyle: 'bold',
+      }).setOrigin(0.5));
+      if (can) {
+        const bHit = this.add.rectangle(bx, by, btnW, 22, COLORS.BLACK, 0)
+          .setInteractive({ useHandCursor: true });
+        bHit.on('pointerover', () => paintBtn(true));
+        bHit.on('pointerout', () => paintBtn(false));
+        bHit.on('pointerdown', () => doSynth(r));
+        add(bHit);
+      }
+      // 材料数量预览：已有 / 需要，够的亮绿、缺的暗红
+      for (const ch of chunks) {
+        add(this.add.text(left + 12 + ch.x, y + 26 + ch.line * 15, ch.label, {
+          fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10.5px',
+          color: ch.ok ? '#8fd694' : '#e57373',
+        }));
+      }
+      if (downstream.length) {
+        add(this.add.text(left + 12, y + 26 + matLines * 15 + 1,
+          wrapByChars(`可继续合成：${downstream.join(' / ')}`, Math.max(10, Math.floor((areaW - 24) / 10.5))).split('\n')[0], {
+            fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#8a8f8a',
+          }));
+      }
+      y += cardH + 8;
+    }
+    if (skipped > 0) {
+      add(this.add.text(right, Math.min(y + 2, bottom - 12), `…另有 ${skipped} 条合成路线`, {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#78909c',
+      }).setOrigin(1, 0));
+    }
+
+    frame.add(...this.synthesisSlots);
   }
 
   /** 先天灵宝面板（框体走 PanelFrame，标题不再用绝对坐标） */
