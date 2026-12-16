@@ -471,7 +471,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       damageKind: 'shield',
       value: 0.2, duration: 5,
       valueLabel: '护盾（占最大生命）', valuePercent: true,
-      desc: '生成最大生命 20% 的护盾，抵消伤害并反弹，破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
+      desc: '生成最大生命 20% 的护盾，抵消伤害并反弹（护盾上限为最大生命 120%），破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
   // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.2倍基础土行伤害

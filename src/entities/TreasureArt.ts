@@ -1329,6 +1329,59 @@ function iconThunderGauntlet(ctx: Ctx2D, c: number): void {
   glint(ctx, -7, -5, 6, 0.35);
 }
 
+/** t11 太虚交翦：交叉的两柄剪刃 + 指环柄，刃口一道雷光 */
+function iconVoidScissors(ctx: Ctx2D, c: number): void {
+  for (const s of [-1, 1]) {
+    // 剪刃（从左上/右上交叉到对侧，形成 X）
+    ctx.save();
+    ctx.translate(0, 0);
+    ctx.rotate(s * 0.62);
+    ctx.beginPath();
+    ctx.moveTo(-4.6, -4);
+    ctx.lineTo(-2.4, -24);
+    ctx.lineTo(2.2, -27);
+    ctx.lineTo(4.6, -4);
+    ctx.closePath();
+    ctx.fillStyle = bodyGrad(ctx, -26, 0, c);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // 刃口高光
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-1.8, -6);
+    ctx.lineTo(-1.2, -23);
+    ctx.stroke();
+    // 指环柄（底端圆环）
+    ctx.beginPath();
+    ctx.arc(0, 10.5, 6.6, 0, Math.PI * 2);
+    ctx.strokeStyle = css(darken(c, 0.35), 1);
+    ctx.lineWidth = 4.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 10.5, 6.6, 0, Math.PI * 2);
+    ctx.strokeStyle = css(c, 0.95);
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // 交轴铆钉
+  disc(ctx, 0, -4, 3.4, css(lighten(c, 0.45), 1), INK, 0.9);
+  disc(ctx, 0, -4, 1.4, 'rgba(30,22,10,0.9)', null);
+  // 雷光
+  ctx.beginPath();
+  ctx.moveTo(9, -22);
+  ctx.lineTo(14, -26);
+  ctx.lineTo(11.6, -20.4);
+  ctx.lineTo(16, -17.4);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
 /** 兜底：万一新增法宝忘了配图，给一个带问号的玉牌，不要崩也不要空白 */
 function iconFallback(ctx: Ctx2D, c: number): void {
   roundRect(ctx, -14, -18, 28, 36, 5);
@@ -1354,6 +1407,7 @@ const ICONS: Record<string, (ctx: Ctx2D, c: number) => void> = {
   e10: iconThunderGauntlet,
   t1: iconCloak, t2: iconChaosIce, t3: iconFireLotus, t4: iconBladeEdge, t5: iconStone,
   t6: iconJadeDisc, t7: iconThunderCloud, t8: iconSwordBox, t9: iconSunDial, t10: iconTaotie,
+  t11: iconVoidScissors,
 };
 
 /**

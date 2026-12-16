@@ -32,7 +32,7 @@ import { createVictoryRecord } from '../systems/VictoryRecord';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
@@ -1313,6 +1313,33 @@ export class GameScene extends Phaser.Scene {
     ctx.strokeRect(9, 9, W - 18, H - 18);
   }
 
+  /**
+   * 太虚交翦：普通雷弹命中后的追加结算。
+   * 非 BOSS：直接斩杀（走原有受伤链，护盾 / 减伤一概无视，统计按剩余生命结算）；
+   * BOSS：额外造成其最大生命 5% 的伤害（穿透防御与减伤；神之手的不屈上限照旧生效）。
+   * 返回目标是否因此死亡，由各碰撞分支照常走自己的死亡分派。
+   */
+  private applyBoltExecuteExtra(target: any): boolean {
+    if (!this.player.boltExecute || !target || target.isDead) return false;
+    if (target.damageTargetClass === 'boss') {
+      const maxHp = Number(target.maxHp) || 0;
+      if (maxHp <= 0) return false;
+      const dead = target.takeDamage(maxHp * TAIXU_BOLT_EXEC_BOSS_RATIO, false, {
+        ignoreAllReduction: true, ignoreDefense: true,
+      });
+      if ((target.lastHitDamage ?? 0) > 0) {
+        this.onEnemyHit(target, COLORS.LIGHTNING, 1.0, undefined, false);
+      }
+      return !!dead;
+    }
+    if (target instanceof WoodDragon) {
+      return target.takeDamage(Math.max(1, target.hp) + 1, 'none', true, { ignoreAllReduction: true });
+    }
+    // Enemy / Disciple / Ancestor 同一签名：(amount, skipFlash, pierceDesolation, opts)
+    const shield = Number(target.earthShield) || 0;
+    return target.takeDamage(Math.max(1, target.hp) + shield + 0.5, true, true, { ignoreAllReduction: true });
+  }
+
   /** 设置碰撞 */
   private setupCollisions(): void {
     // 投射物 vs 敌人（玩家普通雷电攻击，无五行属性）
@@ -1326,10 +1353,11 @@ export class GameScene extends Phaser.Scene {
       // 来源分类随弹体走；退出时恢复进入前的标签，避免污染紧随其后的 DoT / 光环结算。
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
-        const dead = e.takeDamage(p.damage);
+        let dead = e.takeDamage(p.damage);
         this.onEnemyHit(e, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         // 进化（引雷印）：普通攻击也叠一层引雷
         this.applyBasicAttackThunderMark(e);
+        if (!dead) dead = this.applyBoltExecuteExtra(e);
         if (dead) this.onEnemyDeath(e);
       } finally {
         damageStats.restoreTag(prevTag);
@@ -1344,9 +1372,10 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;  // 已命中过，不再造成伤害
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
-        const dead = d.takeDamage(p.damage);
+        let dead = d.takeDamage(p.damage);
         this.onEnemyHit(d as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(d);
+        if (!dead) dead = this.applyBoltExecuteExtra(d);
         if (dead) this.onDiscipleDeath(d);
       } finally {
         damageStats.restoreTag(prevTag);
@@ -1362,9 +1391,10 @@ export class GameScene extends Phaser.Scene {
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
         e.setAttackElement('none');
-        const dead = e.takeDamage(p.damage);
+        let dead = e.takeDamage(p.damage);
         this.onEnemyHit(e as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.applyBasicAttackThunderMark(e);
+        if (!dead) dead = this.applyBoltExecuteExtra(e);
         if (dead) this.onEnvoyDeath();
       } finally {
         damageStats.restoreTag(prevTag);
@@ -1570,9 +1600,10 @@ export class GameScene extends Phaser.Scene {
       if (consumed) return;
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
-        const dead = a.takeDamage(p.damage);
+        let dead = a.takeDamage(p.damage);
         this.onEnemyHit(a as any, COLORS.LIGHTNING);
         this.applyBasicAttackThunderMark(a);
+        if (!dead) dead = this.applyBoltExecuteExtra(a);
         if (dead) this.onAncestorDeath(a);
       } finally {
         damageStats.restoreTag(prevTag);
@@ -3991,6 +4022,7 @@ export class GameScene extends Phaser.Scene {
     this.player.treasureMoveSpeedBonus = bonus.moveSpeed;
     // 普攻攻速倍率（造化玉碟）：单存一份，普攻结算时并入，不改 stats.attackSpeed
     this.player.treasureBasicAttackSpeedMul = bonus.basicAttackSpeedMul;
+    this.player.boltExecute = bonus.boltExecute;
     // 生命上限加成：用差值法，只应用变化量，避免重复叠加
     const oldBonus = this.lastTreasureMaxHpBonus;
     const diff = bonus.maxHp - oldBonus;
@@ -5516,9 +5548,10 @@ export class GameScene extends Phaser.Scene {
               try {
                 (p as Projectile).onHit(gh as any, []);
                 gh.setAttackElement('none');
-                gh.takeDamage((p as Projectile).damage);
+                const ghDead = gh.takeDamage((p as Projectile).damage);
                 this.onEnemyHit(gh as any, COLORS.LIGHTNING);
                 this.applyBasicAttackThunderMark(gh);
+                if (!ghDead) this.applyBoltExecuteExtra(gh);
               } finally {
                 damageStats.restoreTag(prevTag);
               }
@@ -5639,6 +5672,7 @@ export class GameScene extends Phaser.Scene {
               try {
                 dead = d.takeDamage(projDmg);
                 if (!dead) this.applyBasicAttackThunderMark(d);
+                if (!dead) dead = this.applyBoltExecuteExtra(d);
               } finally {
                 damageStats.restoreTag(prevTag);
               }

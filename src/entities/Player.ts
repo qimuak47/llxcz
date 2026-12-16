@@ -35,6 +35,9 @@ import {
 
 const TAU = Math.PI * 2;
 
+/** 坚震甲胄：土行护盾上限（占最大生命比例） */
+export const EARTH_SHIELD_MAX_HP_RATIO = 1.2;
+
 export class Player extends Phaser.Physics.Arcade.Sprite {
   public stats: PlayerStats;
   /**
@@ -1320,7 +1323,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   /** 设置土行护盾（商店法术）；recoverTime 为破碎后的恢复秒数，取自 spell.duration */
   setEarthShield(ratio: number, recoverTime = 5, defenseBonus = 0, elementReduction = 0): void {
-    this.earthShieldMax = Math.round(this.stats.maxHp * ratio);
+    // 护盾上限封顶为最大生命的 120%：护盾值吃法术伤害加成，
+    // 后期加成叠高后不加顶会让护盾变成比血条还厚的第二生命条。
+    const cap = Math.round(this.stats.maxHp * EARTH_SHIELD_MAX_HP_RATIO);
+    this.earthShieldMax = Math.min(cap, Math.round(this.stats.maxHp * ratio));
     this.earthShield = this.earthShieldMax;
     this.earthShieldCooldown = 0;
     this.earthShieldRecoverTime = recoverTime;
@@ -1505,6 +1511,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 不并进 `stats.attackSpeed`（那是升级卡累积乘算出来的值，并进去会重复累乘）。
    */
   public treasureBasicAttackSpeedMul = 1;
+  /** 太虚交翦：普通雷弹是否带斩杀（秒杀非 BOSS / BOSS 额外 5% 最大生命） */
+  public boltExecute = false;
   /** 磁场转动剩余时间 */
   public magneticBoostTimer = 0;
   /** 防御属性（每升一级+1；extraDefense 汇总法宝带来的常驻加成） */

@@ -23,7 +23,7 @@ import {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
   ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
   ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
-  ENVOY_ABSORB_HEAL_RATIO, ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
+  ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
   LONE_WOLF, loneWolfDamageMultiplier, loneWolfIntervalMultiplier,
 } from '../systems/EnvoyTuning';
 /**
@@ -63,7 +63,7 @@ export const ENVOY_WOOD_GRIEVOUS_REGEN_MUL = 0.2;
 export {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE, ENVOY_FLAME_SPEED,
   ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP, DEATH_STRIFE,
-  ENVOY_ABSORB_HEAL_RATIO, ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
+  ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
   LONE_WOLF, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier,
 } from '../systems/EnvoyTuning';
 
@@ -769,11 +769,10 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     const hpBefore = this.hp;
     // 末法魔化减伤；护盾反弹连这一层一起无视
     if (this.magicDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
-    // 同属性吸收：不掉血且按比例回血
+    // 同属性吸收：不掉血（不再回血）
     // （进化飞刃连这条一起无视，护盾反弹同样无视，见 DamageOptions）
     if (!opts?.ignoreElementReduction && !opts?.ignoreAllReduction
       && ElementReductionSystem.isSameElementAbsorb(this.lastAttackElement, this.element)) {
-      this.hp = Math.min(this.maxHp, this.hp + amount * ENVOY_ABSORB_HEAL_RATIO);
       this.lastAttackElement = 'none';
       this.lastHitDamage = 0;   // 未掉血，飘字系统不应显示数字
       if (trace) envoyTrace('absorb', { el: this.element, raw: Math.round(rawAmount), hp: Math.round(this.hp) });

@@ -19,7 +19,7 @@ import { disciplePreviewTexture, DISCIPLE_STATS, INNER_DISCIPLE_STATS } from '..
 import { ancestorPreviewTexture, ANCESTOR_STATS } from '../entities/Ancestor';
 import { envoyCodexTexture } from '../entities/Envoy';
 import {
-  ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION, ENVOY_ABSORB_HEAL_RATIO,
+  ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
   ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
   ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
@@ -305,7 +305,7 @@ export class CodexScene extends Phaser.Scene {
           `速度：${cfg.speed}`,
           `防御：${def}`,
           `五行减伤：${pct(ENVOY_ELEMENT_REDUCTION)}`,
-          `同属性吸收：是（回血 ${pct(ENVOY_ABSORB_HEAL_RATIO)}）`,
+          `同属性吸收：是（同属性伤害不受伤）`,
           `攻击方式：${this.getAttackTypeName(cfg.attackType)} · 每 ${Math.round(cfg.attackInterval * 100) / 100} 秒`,
           ...traits,
         ],

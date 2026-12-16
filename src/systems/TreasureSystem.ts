@@ -65,6 +65,11 @@ export interface TreasureEffect {
   lifestealRatio?: number;
   /** 稀有特效 ID */
   special?: string;
+  /**
+   * 太虚交翦：普通雷弹附带斩杀 —— 秒杀非 BOSS 单位，
+   * 对 BOSS 额外造成其最大生命 5% 的伤害（见 TAIXU_BOLT_EXEC_BOSS_RATIO）。
+   */
+  boltExecute?: boolean;
   /** 稀有特效参数 */
   specialValue?: number;
   /** 稀有特效冷却（秒） */
@@ -130,6 +135,9 @@ export const GREEN_TIME_FIXED_SPEED = 400;
 export const VOID_SHIELD_REFRESH = 15;
 /** 凡品「渡厄·忘川」的单件护盾值（v1.1.4：200 → 150） */
 export const VOID_SHIELD_VALUE = 150;
+
+/** 太虚交翦：普通雷弹对 BOSS 额外造成其最大生命 5% 的伤害 */
+export const TAIXU_BOLT_EXEC_BOSS_RATIO = 0.05;
 
 /** 法宝池 */
 export const TREASURE_POOL: Treasure[] = [
@@ -323,6 +331,11 @@ export const TREASURE_POOL: Treasure[] = [
       spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22,
       basicAttackDamageMul: 1.5, basicAttackSpeedMul: 1.35,
     },
+  },
+  {
+    id: 't11', name: '太虚交翦', grade: 'heaven', element: 'none',
+    desc: '普攻攻速 +70%，所有法术频率 +15%；普通雷弹可以秒杀非 BOSS 单位，并对 BOSS 额外造成其最大生命 5% 的伤害；由 2 个风雷拳套 + 1 个召雷符合成',
+    effect: { basicAttackSpeedMul: 1.7, spellSpeedMul: 1.15, boltExecute: true, synthesizeOnly: true },
   },
   // 天品稀有特效
   {
@@ -598,6 +611,8 @@ export interface TreasurePassiveBonus {
   elementReduction: number;
   /** 吸血系数（加法叠加；多件吸血法宝相加） */
   lifestealRatio: number;
+  /** 太虚交翦：普通雷弹斩杀是否生效 */
+  boltExecute: boolean;
 }
 
 /**
@@ -608,7 +623,7 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
   const total: TreasurePassiveBonus = {
     moveSpeed: 0, defense: 0, maxHp: 0, hpRegen: 0, damage: 0, spirit: 0, basicAttackDamageMul: 1,
     basicAttackSpeedMul: 1,
-    statusResistance: 0, critChance: 0, lifestealRatio: 0, elementReduction: 0,
+    statusResistance: 0, critChance: 0, lifestealRatio: 0, elementReduction: 0, boltExecute: false,
   };
   /** 状态抗性的剩余比例（连乘）；循环结束换算成 `1 - 剩余` */
   let resistRemain = 1;
@@ -628,6 +643,7 @@ export function sumTreasurePassiveBonus(equipped: (Treasure | null)[]): Treasure
     if (e.statusResistance) resistRemain *= 1 - e.statusResistance;
     if (e.elementReduction) total.elementReduction += e.elementReduction;
     if (e.lifestealRatio) total.lifestealRatio += e.lifestealRatio;
+    if (e.boltExecute) total.boltExecute = true;
   }
   total.statusResistance = 1 - resistRemain;
   return total;

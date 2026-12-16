@@ -19,6 +19,7 @@
  * 3地脉灵珠 → 1镇岳神石
  * 3召雷符 → 1灭世雷劫
  * (2万灵宝匣+1风雷拳套) → 1造化玉碟
+ * (2风雷拳套+1召雷符) → 1太虚交翦
  * (1灵山竹杖+1玄冰寒玉+1九转火丹+1天罡金剑+1地脉灵珠) → 1万剑归宗
  */
 import { Treasure } from './TreasureSystem';
@@ -52,6 +53,8 @@ export const RECIPES: Recipe[] = [
   { materials: [{ id: 'e8', count: 3 }], resultId: 't7', resultName: '灭世雷劫' },
   // 万灵宝匣线与普攻攻速线合流：把「匣」的普攻伤害与「拳套」的攻速并到天品件上
   { materials: [{ id: 'e6', count: 2 }, { id: 'e10', count: 1 }], resultId: 't6', resultName: '造化玉碟' },
+  // 风雷拳套线与召雷符合流：雷弹流终点件（攻速 + 法术频率 + 普攻斩杀）
+  { materials: [{ id: 'e10', count: 2 }, { id: 'e8', count: 1 }], resultId: 't11', resultName: '太虚交翦' },
   { materials: [{ id: 'e7', count: 2 }, { id: 'e1', count: 1 }], resultId: 't9', resultName: '绿日光阴' },
   // 击杀回复线：3 面噬魂幡 → 1 座移花接木龛（固定回复 → 百分比回复）
   { materials: [{ id: 'h9', count: 3 }], resultId: 'e9', resultName: '移花接木龛' },
