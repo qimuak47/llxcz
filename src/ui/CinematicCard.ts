@@ -13,6 +13,13 @@ import { Upgrade } from '../systems/UpgradeSystem';
 import { upgradeIcon } from './UpgradeIcon';
 import { rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
+import { bakeCanvasTexture } from '../utils/artCache';
+import { RENDER_SCALE } from '../utils/render';
+import {
+  STELE_TUNING, STELE_ART_VERSION, STELE_SHADOW_PAD,
+  buildSteleLayers, drawStoneLayer, drawCrackGlowLayer, drawMistLayer,
+  steleDrawOpt, steleBaseVerts,
+} from './SteleArt';
 
 /** 主菜单同一套色值（改这里之前先看 CinematicMenuScene 顶部常量） */
 export const CINE = {
@@ -95,46 +102,159 @@ export interface CineCardConfig {
   taken?: number;
   index?: number;
   depth?: number;
+  /** 默认 true：石碑材质；传 false 退回旧的电影风暗板（留作退路） */
+  stele?: boolean;
 }
+
+interface SteleTextures {
+  stone: string;
+  crack: string;
+  mist: string;
+}
+
+/**
+ * 烘焙一张石碑卡的三层纹理（石板 / 裂缝光 / 雾气）。
+ *
+ * 尺寸与坐标：三层各自带自己的留白 —— 石板只要投影那点，裂缝光裁在碑形内不需要留白，
+ * 雾气要 `mistPad`。纹理按「尺寸 + 变体 + 超采样 + 品阶色」缓存，同款只烘一次。
+ *
+ * 雾气固定 1× 烘：它全是柔光梯度，2× 看不出差别，却要多占 3 倍纹理内存。
+ */
+function bakeStele(
+  scene: Phaser.Scene, w: number, h: number, tint: number, variant: number,
+): SteleTextures {
+  const ss = RENDER_SCALE >= 2 ? 2 : 1;
+  const layers = buildSteleLayers(w, h, variant);
+  const opt = steleDrawOpt(tint, ss);
+  const base = `stele/${STELE_ART_VERSION}/${w}x${h}/v${variant}/s${ss}`;
+  const sp = STELE_SHADOW_PAD;
+  const mp = STELE_TUNING.mistPad;
+  const hex = tint.toString(16).padStart(6, '0');
+
+  const stone = bakeCanvasTexture(
+    scene, `${base}/stone`,
+    Math.round((w + sp * 2) * ss), Math.round((h + sp * 2) * ss),
+    (ctx) => {
+      ctx.scale(ss, ss);
+      ctx.translate(sp, sp);
+      drawStoneLayer(ctx, w, h, layers, opt);
+    },
+  );
+  const crack = bakeCanvasTexture(
+    scene, `${base}/crack-${hex}`,
+    Math.round(w * ss), Math.round(h * ss),
+    (ctx) => {
+      ctx.scale(ss, ss);
+      drawCrackGlowLayer(ctx, w, h, layers, opt);
+    },
+  );
+  const mist = bakeCanvasTexture(
+    scene, `${base}/mist-${hex}`,
+    Math.round(w + mp * 2), Math.round(h + mp * 2),
+    (ctx) => {
+      ctx.translate(mp, mp);
+      drawMistLayer(ctx, w, h, layers, { ...opt, s: 1 });
+    },
+  );
+  return { stone, crack, mist };
+}
+
+/** 石碑卡上的文字：石面比旧暗板亮一档，字要自带一层极淡的刻痕阴影才压得住 */
+const STELE_TEXT_SHADOW = {
+  offsetX: 0, offsetY: 1, color: 'rgba(0,0,0,0.55)', blur: 0, fill: true,
+} as const;
 
 export function createCineCard(
   scene: Phaser.Scene, cfg: CineCardConfig,
 ): Phaser.GameObjects.Container {
-  const { x, y, w, h, upg } = cfg;
+  const { x, y, upg } = cfg;
+  const w = Math.round(cfg.w);
+  const h = Math.round(cfg.h);
   const taken = cfg.taken ?? 0;
   const index = cfg.index ?? 0;
   const tint = cineRarityColor(upg);
   const isSmall = h < 250;
+  const stele = cfg.stele !== false;
 
-  const plate = scene.add.graphics();
+  const children: Phaser.GameObjects.GameObject[] = [];
+  const loopTweens: Phaser.Tweens.Tween[] = [];
+  let mistWrap: Phaser.GameObjects.Container | null = null;
+  let glowBoost: Phaser.GameObjects.Image | null = null;
+  let hoverMistTween: Phaser.Tweens.Tween | undefined;
+  let hoverGlowTween: Phaser.Tweens.Tween | undefined;
+  let plate: Phaser.GameObjects.Graphics | null = null;
+  let paintPlate: (() => void) | null = null;
   let hovered = false;
-  const paint = (): void => {
-    plate.clear();
-    // 投影：比旧卡更轻，电影风靠对比不靠阴影堆体积
-    plate.fillStyle(0x000000, 0.45);
-    notchRect(plate, w + 6, h + 6, 10);
-    plate.fillPath();
-    // 板面
-    plate.fillStyle(hovered ? PLATE_HOVER : PLATE, hovered ? 0.98 : 0.94);
-    notchRect(plate, w, h, 10);
-    plate.fillPath();
-    // 顶部一道品阶色发丝线（只 1.5px，不做色条）
-    plate.fillStyle(tint, hovered ? 0.95 : 0.5);
-    plate.fillRect(-w / 2 + 10, -h / 2 + 1.5, w - 20, 1.5);
-    // 描边
-    plate.lineStyle(hovered ? 1.5 : 1, hovered ? LINE_GOLD : LINE, hovered ? 0.85 : 0.34);
-    notchRect(plate, w, h, 10);
-    plate.strokePath();
-    // 左侧竖条强调（主菜单每行按钮的那条），hover 才亮
-    plate.fillStyle(tint, hovered ? 0.9 : 0.28);
-    plate.fillRect(-w / 2 + 1.5, -h / 2 + 14, 1.6, h - 28);
-  };
-  paint();
+
+  if (stele) {
+    const variants = Math.max(1, STELE_TUNING.variants);
+    const variant = ((index % variants) + variants) % variants;
+    const tex = bakeStele(scene, w, h, tint, variant);
+    const sp = STELE_SHADOW_PAD;
+    const mp = STELE_TUNING.mistPad;
+
+    // 雾气在最底下：石板盖住板内部分，所以雾不会压到卡内文字
+    const mistImg = scene.add.image(0, 0, tex.mist).setDisplaySize(w + mp * 2, h + mp * 2);
+    mistWrap = scene.add.container(0, 0, [mistImg]);
+    const stoneImg = scene.add.image(0, 0, tex.stone).setDisplaySize(w + sp * 2, h + sp * 2);
+    const crackImg = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h);
+    // hover 额外叠的一层裂缝光：复用同一张纹理，不额外占内存
+    glowBoost = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h).setAlpha(0);
+    children.push(mistWrap, stoneImg, crackImg, glowBoost);
+
+    // 运行时零重绘：呼吸 / 漂移 / 起伏全部只改 alpha 与 position
+    const breath = Math.max(200, STELE_TUNING.breathSeconds * 1000);
+    const pulse = Math.max(400, STELE_TUNING.mistPulseSeconds * 1000);
+    const drift = STELE_TUNING.mistDrift;
+    loopTweens.push(scene.tweens.add({
+      targets: crackImg, alpha: { from: 0.68, to: 1 },
+      duration: breath / 2, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+    loopTweens.push(scene.tweens.add({
+      targets: mistImg, x: { from: -drift, to: drift },
+      duration: pulse, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+    loopTweens.push(scene.tweens.add({
+      targets: mistImg, y: { from: -drift * 0.7, to: drift * 0.7 },
+      duration: pulse * 1.37, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+    loopTweens.push(scene.tweens.add({
+      targets: mistImg, alpha: { from: 0.78, to: 1 },
+      duration: pulse / 2, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+  } else {
+    plate = scene.add.graphics();
+    paintPlate = (): void => {
+      if (!plate) return;
+      plate.clear();
+      // 投影：比旧卡更轻，电影风靠对比不靠阴影堆体积
+      plate.fillStyle(0x000000, 0.45);
+      notchRect(plate, w + 6, h + 6, 10);
+      plate.fillPath();
+      // 板面
+      plate.fillStyle(hovered ? PLATE_HOVER : PLATE, hovered ? 0.98 : 0.94);
+      notchRect(plate, w, h, 10);
+      plate.fillPath();
+      // 顶部一道品阶色发丝线（只 1.5px，不做色条）
+      plate.fillStyle(tint, hovered ? 0.95 : 0.5);
+      plate.fillRect(-w / 2 + 10, -h / 2 + 1.5, w - 20, 1.5);
+      // 描边
+      plate.lineStyle(hovered ? 1.5 : 1, hovered ? LINE_GOLD : LINE, hovered ? 0.85 : 0.34);
+      notchRect(plate, w, h, 10);
+      plate.strokePath();
+      // 左侧竖条强调（主菜单每行按钮的那条），hover 才亮
+      plate.fillStyle(tint, hovered ? 0.9 : 0.28);
+      plate.fillRect(-w / 2 + 1.5, -h / 2 + 14, 1.6, h - 28);
+    };
+    paintPlate();
+    children.push(plate);
+  }
+  const repaintPlate = (): void => { hovered = true; paintPlate?.(); };
+  const restPlate = (): void => { hovered = false; paintPlate?.(); };
 
   // 品阶标签 + 分隔线
   const rarityY = -h * 0.39;
   const ruleY = -h * 0.345;
-  const children: Phaser.GameObjects.GameObject[] = [plate];
 
   const dexRule = scene.add.graphics();
   dexRule.lineStyle(1, 0xc9a86a, 0.16);
@@ -146,6 +266,7 @@ export function createCineCard(
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '10px' : '11px',
     color: '#' + tint.toString(16).padStart(6, '0'),
+    ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
   }).setOrigin(1, 0.5);
   children.push(rarityText);
 
@@ -172,6 +293,7 @@ export function createCineCard(
     fontSize: isSmall ? '16px' : '21px',
     color: CINE.ivory,
     fontStyle: 'bold',
+    ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
   }).setOrigin(0.5);
   children.push(nameText);
 
@@ -195,6 +317,7 @@ export function createCineCard(
     color: CINE.muted,
     align: 'center',
     lineSpacing: 4,
+    ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
   }).setOrigin(0.5, 0);
   children.push(descText);
 
@@ -204,6 +327,7 @@ export function createCineCard(
       fontFamily: 'Microsoft YaHei, sans-serif',
       fontSize: isSmall ? '10px' : '11px',
       color: CINE.dim,
+      ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
     }).setOrigin(0.5);
     children.push(stackTxt);
   }
@@ -226,20 +350,64 @@ export function createCineCard(
   });
   c.setData('enterTween', enter);
   c.setData('style', 'cinematic');
+  c.setData('stele', stele);
+
+  // 循环补间跟着卡片一起销毁，否则会一直挂在已销毁的对象上
+  c.once(Phaser.GameObjects.Events.DESTROY, () => {
+    for (const t of loopTweens) t.stop();
+    hoverMistTween?.stop();
+    hoverGlowTween?.stop();
+  });
+
+  const stopHoverTweens = (): void => {
+    hoverMistTween?.stop();
+    hoverGlowTween?.stop();
+    hoverMistTween = undefined;
+    hoverGlowTween = undefined;
+  };
 
   c.on('pointerover', () => {
     (c.getData('enterTween') as Phaser.Tweens.Tween | undefined)?.stop();
     c.setAlpha(1);
-    hovered = true;
-    paint();
     nameText.setColor(CINE.brightIvory);
     scene.tweens.add({ targets: c, scaleX: 1.015, scaleY: 1.015, duration: 120 });
+    if (stele) {
+      // 石碑的 hover：雾往外涨一圈 + 裂缝光再亮一层（不动石板本身）
+      stopHoverTweens();
+      if (mistWrap) {
+        hoverMistTween = scene.tweens.add({
+          targets: mistWrap,
+          scaleX: STELE_TUNING.hoverMistScale,
+          scaleY: STELE_TUNING.hoverMistScale,
+          duration: 140,
+          ease: 'Sine.easeOut',
+        });
+      }
+      if (glowBoost) {
+        hoverGlowTween = scene.tweens.add({
+          targets: glowBoost, alpha: STELE_TUNING.hoverGlowBoost, duration: 140,
+        });
+      }
+    } else {
+      repaintPlate();
+    }
   });
   c.on('pointerout', () => {
-    hovered = false;
-    paint();
     nameText.setColor(CINE.ivory);
     scene.tweens.add({ targets: c, scaleX: 1, scaleY: 1, duration: 120 });
+    if (stele) {
+      stopHoverTweens();
+      if (mistWrap) {
+        hoverMistTween = scene.tweens.add({
+          targets: mistWrap, scaleX: 1, scaleY: 1, duration: 160, ease: 'Sine.easeOut',
+        });
+      }
+      if (glowBoost) {
+        hoverGlowTween = scene.tweens.add({ targets: glowBoost, alpha: 0, duration: 160 });
+      }
+    } else {
+      restPlate();
+    }
   });
 
   return c;
@@ -303,7 +471,22 @@ export function confirmCineCard(
   const h = card.height || 260;
   const sweep = scene.add.rectangle(0, 0, w * 0.92, 2, 0xf0d49a, 0)
     .setOrigin(0.5).setScale(0.2, 1);
-  const wash = scene.add.rectangle(0, 0, w, h, 0xc9a86a, 0).setOrigin(0.5);
+  // 石碑卡的提亮要按碑形走：整块矩形会从两个大斜角和崩口外面漏出去
+  let wash: Phaser.GameObjects.Rectangle | Phaser.GameObjects.Graphics;
+  if (card.getData('stele') === true) {
+    const g = scene.add.graphics();
+    const inset = 10;
+    const pts = steleBaseVerts(w, h).map(([px, py]) => new Phaser.Geom.Point(
+      (px - w / 2) * (1 - (inset * 2) / w),
+      (py - h / 2) * (1 - (inset * 2) / h),
+    ));
+    g.fillStyle(0xc9a86a, 1);
+    g.fillPoints(pts, true);
+    g.setAlpha(0);
+    wash = g;
+  } else {
+    wash = scene.add.rectangle(0, 0, w, h, 0xc9a86a, 0).setOrigin(0.5);
+  }
   card.add([wash, sweep]);
 
   scene.tweens.add({ targets: wash, alpha: 0.1, duration: 120, yoyo: true });
