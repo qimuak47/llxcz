@@ -159,8 +159,98 @@ function bakeStele(
   return { stone, crack, mist };
 }
 
+/**
+ * 一张石碑卡的**材质层**（雾 / 石板 / 裂缝光 / hover 补光），与内容层解耦。
+ *
+ * 三选一卡与天意馈赠卡共用这一份：两处都要「石碑 + 裂缝光 + 品阶雾」，
+ * 各写一遍就会在调参时漏掉一处。
+ */
+export interface SteleBackdrop {
+  /** 按顺序加进卡片容器：雾气容器 → 石板 → 裂缝光 → hover 补光层 */
+  parts: Phaser.GameObjects.GameObject[];
+  /** hover 开关：雾往外涨一圈 + 裂缝光再亮一层（不动石板本身） */
+  setHover(on: boolean): void;
+  /** 卡片销毁时调用：停掉循环补间，否则会一直挂在已销毁的对象上 */
+  dispose(): void;
+}
+
+export function createSteleBackdrop(
+  scene: Phaser.Scene, w: number, h: number, tint: number, index: number,
+): SteleBackdrop {
+  const variants = Math.max(1, STELE_TUNING.variants);
+  const variant = ((index % variants) + variants) % variants;
+  const tex = bakeStele(scene, w, h, tint, variant);
+  const sp = STELE_SHADOW_PAD;
+  const mp = STELE_TUNING.mistPad;
+
+  // 雾气在最底下：石板盖住板内部分，所以雾不会压到卡内文字
+  const mistImg = scene.add.image(0, 0, tex.mist).setDisplaySize(w + mp * 2, h + mp * 2);
+  const mistWrap = scene.add.container(0, 0, [mistImg]);
+  const stoneImg = scene.add.image(0, 0, tex.stone).setDisplaySize(w + sp * 2, h + sp * 2);
+  const crackImg = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h);
+  // hover 额外叠的一层裂缝光：复用同一张纹理，不额外占内存
+  const glowBoost = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h).setAlpha(0);
+
+  // 运行时零重绘：只改 alpha（呼吸 / 起伏）；漂移默认关（`mistDrift: 0`）
+  const loops: Phaser.Tweens.Tween[] = [];
+  const breath = Math.max(200, STELE_TUNING.breathSeconds * 1000);
+  loops.push(scene.tweens.add({
+    targets: crackImg, alpha: { from: 0.68, to: 1 },
+    duration: breath / 2, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+  }));
+  const mistBreath = STELE_TUNING.mistBreath;
+  if (mistBreath > 0) {
+    const dur = Math.max(400, STELE_TUNING.mistBreathSeconds * 1000);
+    loops.push(scene.tweens.add({
+      targets: mistImg, alpha: { from: 1 - mistBreath, to: 1 },
+      duration: dur / 2, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+  }
+  const drift = STELE_TUNING.mistDrift;
+  if (drift > 0) {
+    const dur = Math.max(400, STELE_TUNING.mistBreathSeconds * 1000);
+    loops.push(scene.tweens.add({
+      targets: mistImg, x: { from: -drift, to: drift },
+      duration: dur, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+    loops.push(scene.tweens.add({
+      targets: mistImg, y: { from: -drift * 0.7, to: drift * 0.7 },
+      duration: dur * 1.37, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
+    }));
+  }
+
+  let hoverMist: Phaser.Tweens.Tween | undefined;
+  let hoverGlow: Phaser.Tweens.Tween | undefined;
+  const stopHover = (): void => {
+    hoverMist?.stop();
+    hoverGlow?.stop();
+    hoverMist = undefined;
+    hoverGlow = undefined;
+  };
+
+  return {
+    parts: [mistWrap, stoneImg, crackImg, glowBoost],
+    setHover(on: boolean): void {
+      stopHover();
+      const s = on ? STELE_TUNING.hoverMistScale : 1;
+      hoverMist = scene.tweens.add({
+        targets: mistWrap, scaleX: s, scaleY: s,
+        duration: on ? 140 : 160, ease: 'Sine.easeOut',
+      });
+      hoverGlow = scene.tweens.add({
+        targets: glowBoost, alpha: on ? STELE_TUNING.hoverGlowBoost : 0,
+        duration: on ? 140 : 160,
+      });
+    },
+    dispose(): void {
+      for (const t of loops) t.stop();
+      stopHover();
+    },
+  };
+}
+
 /** 石碑卡上的文字：石面比旧暗板亮一档，字要自带一层极淡的刻痕阴影才压得住 */
-const STELE_TEXT_SHADOW = {
+export const STELE_TEXT_SHADOW = {
   offsetX: 0, offsetY: 1, color: 'rgba(0,0,0,0.55)', blur: 0, fill: true,
 } as const;
 
@@ -177,51 +267,14 @@ export function createCineCard(
   const stele = cfg.stele !== false;
 
   const children: Phaser.GameObjects.GameObject[] = [];
-  const loopTweens: Phaser.Tweens.Tween[] = [];
-  let mistWrap: Phaser.GameObjects.Container | null = null;
-  let glowBoost: Phaser.GameObjects.Image | null = null;
-  let hoverMistTween: Phaser.Tweens.Tween | undefined;
-  let hoverGlowTween: Phaser.Tweens.Tween | undefined;
+  let backdrop: SteleBackdrop | null = null;
   let plate: Phaser.GameObjects.Graphics | null = null;
   let paintPlate: (() => void) | null = null;
   let hovered = false;
 
   if (stele) {
-    const variants = Math.max(1, STELE_TUNING.variants);
-    const variant = ((index % variants) + variants) % variants;
-    const tex = bakeStele(scene, w, h, tint, variant);
-    const sp = STELE_SHADOW_PAD;
-    const mp = STELE_TUNING.mistPad;
-
-    // 雾气在最底下：石板盖住板内部分，所以雾不会压到卡内文字
-    const mistImg = scene.add.image(0, 0, tex.mist).setDisplaySize(w + mp * 2, h + mp * 2);
-    mistWrap = scene.add.container(0, 0, [mistImg]);
-    const stoneImg = scene.add.image(0, 0, tex.stone).setDisplaySize(w + sp * 2, h + sp * 2);
-    const crackImg = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h);
-    // hover 额外叠的一层裂缝光：复用同一张纹理，不额外占内存
-    glowBoost = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h).setAlpha(0);
-    children.push(mistWrap, stoneImg, crackImg, glowBoost);
-
-    // 运行时零重绘：呼吸 / 漂移 / 起伏全部只改 alpha 与 position
-    const breath = Math.max(200, STELE_TUNING.breathSeconds * 1000);
-    const pulse = Math.max(400, STELE_TUNING.mistPulseSeconds * 1000);
-    const drift = STELE_TUNING.mistDrift;
-    loopTweens.push(scene.tweens.add({
-      targets: crackImg, alpha: { from: 0.68, to: 1 },
-      duration: breath / 2, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-    }));
-    loopTweens.push(scene.tweens.add({
-      targets: mistImg, x: { from: -drift, to: drift },
-      duration: pulse, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-    }));
-    loopTweens.push(scene.tweens.add({
-      targets: mistImg, y: { from: -drift * 0.7, to: drift * 0.7 },
-      duration: pulse * 1.37, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-    }));
-    loopTweens.push(scene.tweens.add({
-      targets: mistImg, alpha: { from: 0.78, to: 1 },
-      duration: pulse / 2, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
-    }));
+    backdrop = createSteleBackdrop(scene, w, h, tint, index);
+    children.push(...backdrop.parts);
   } else {
     plate = scene.add.graphics();
     paintPlate = (): void => {
@@ -353,61 +406,21 @@ export function createCineCard(
   c.setData('stele', stele);
 
   // 循环补间跟着卡片一起销毁，否则会一直挂在已销毁的对象上
-  c.once(Phaser.GameObjects.Events.DESTROY, () => {
-    for (const t of loopTweens) t.stop();
-    hoverMistTween?.stop();
-    hoverGlowTween?.stop();
-  });
-
-  const stopHoverTweens = (): void => {
-    hoverMistTween?.stop();
-    hoverGlowTween?.stop();
-    hoverMistTween = undefined;
-    hoverGlowTween = undefined;
-  };
+  c.once(Phaser.GameObjects.Events.DESTROY, () => backdrop?.dispose());
 
   c.on('pointerover', () => {
     (c.getData('enterTween') as Phaser.Tweens.Tween | undefined)?.stop();
     c.setAlpha(1);
     nameText.setColor(CINE.brightIvory);
     scene.tweens.add({ targets: c, scaleX: 1.015, scaleY: 1.015, duration: 120 });
-    if (stele) {
-      // 石碑的 hover：雾往外涨一圈 + 裂缝光再亮一层（不动石板本身）
-      stopHoverTweens();
-      if (mistWrap) {
-        hoverMistTween = scene.tweens.add({
-          targets: mistWrap,
-          scaleX: STELE_TUNING.hoverMistScale,
-          scaleY: STELE_TUNING.hoverMistScale,
-          duration: 140,
-          ease: 'Sine.easeOut',
-        });
-      }
-      if (glowBoost) {
-        hoverGlowTween = scene.tweens.add({
-          targets: glowBoost, alpha: STELE_TUNING.hoverGlowBoost, duration: 140,
-        });
-      }
-    } else {
-      repaintPlate();
-    }
+    if (backdrop) backdrop.setHover(true);
+    else repaintPlate();
   });
   c.on('pointerout', () => {
     nameText.setColor(CINE.ivory);
     scene.tweens.add({ targets: c, scaleX: 1, scaleY: 1, duration: 120 });
-    if (stele) {
-      stopHoverTweens();
-      if (mistWrap) {
-        hoverMistTween = scene.tweens.add({
-          targets: mistWrap, scaleX: 1, scaleY: 1, duration: 160, ease: 'Sine.easeOut',
-        });
-      }
-      if (glowBoost) {
-        hoverGlowTween = scene.tweens.add({ targets: glowBoost, alpha: 0, duration: 160 });
-      }
-    } else {
-      restPlate();
-    }
+    if (backdrop) backdrop.setHover(false);
+    else restPlate();
   });
 
   return c;

@@ -5,10 +5,10 @@
  * 不读全局状态。因此同一份代码既能经 `bakeCanvasTexture` 烘成游戏纹理，
  * 也能粘进一个独立 HTML 里双击预览（调参时不必开引擎）。
  *
- * 分层（运行时零重绘，只改 position / alpha / scale）：
+ * 分层（运行时零重绘，只改 alpha / scale）：
  *   · 石板   —— 静态：轮廓 / 体积 / 石纹 / 裂缝暗槽
  *   · 裂缝光 —— 静态烘焙，运行时只改 alpha（呼吸）
- *   · 雾气   —— 静态烘焙，运行时只改 position + alpha（漂移 + 起伏）
+ *   · 雾气   —— 静态烘焙，运行时只改 alpha（极缓的明暗起伏，**不漂移**）
  *
  * 坐标约定：绘制回调里 **卡片左上角为原点**（调用方负责把原点平移到雾区 / 投影留白内）。
  */
@@ -35,10 +35,15 @@ export const STELE_TUNING = {
   tierRule: false,
   /** 裂缝光呼吸周期（秒） */
   breathSeconds: 2.4,
-  /** 雾气漂移幅度（设计像素） */
-  mistDrift: 6,
+  /**
+   * 雾气漂移幅度（设计像素）。
+   * 默认 0 = 不漂移：整圈雾一起平移会读成「卡片在晃」，而且雾团被雾区边界切掉的那条硬边会跟着扫。
+   */
+  mistDrift: 0,
+  /** 雾气明暗起伏幅度（0 = 完全静止）。只改 alpha，不动位置 */
+  mistBreath: 0.1,
   /** 雾气明暗起伏周期（秒） */
-  mistPulseSeconds: 5.5,
+  mistBreathSeconds: 5.5,
   /** 石板 / 裂纹变体数：按卡片序号轮换，三张并排不会长一个样 */
   variants: 3,
   /** hover 时雾气的放大倍率 */
@@ -48,7 +53,7 @@ export const STELE_TUNING = {
 };
 
 /** 纹理 key 的版本号：改了上面任何一项又不想清缓存时，把它 +1 */
-export const STELE_ART_VERSION = 'v1';
+export const STELE_ART_VERSION = 'v4';
 
 /** 石板投影留白（设计像素）：阴影模糊 14 + 下偏 5，再留一点余量 */
 export const STELE_SHADOW_PAD = 26;
@@ -69,12 +74,15 @@ export interface SteleCrackSeg {
 
 export interface SteleMistBlob {
   x: number; y: number;
-  /** 沿边缘切向的朝向 */
+  /** 椭圆朝向（弧度）：沿法线 = 向外散发的雾羽，沿切线 = 贴边雾缕 */
   rot: number;
-  r: number;
-  /** 拉长成雾缕而不是正圆光斑 */
-  sx: number; sy: number;
-  ph: number; sp: number; a: number;
+  /** 沿 rot 方向的半径 */
+  rMajor: number;
+  /** 垂直于 rot 方向的半径 */
+  rMinor: number;
+  /** 峰值不透明度（很淡，靠叠加成云） */
+  a: number;
+  ph: number; sp: number;
 }
 
 export interface SteleLayers {
@@ -210,32 +218,65 @@ export function buildCracks(w: number, h: number, rnd: () => number): SteleCrack
   return segs;
 }
 
-/** 雾气：沿四边与四角分布的柔光团，沿边缘切向拉长成雾缕 */
+/**
+ * 雾气：沿四边撒点的柔光团，一半向外拉成雾羽、一半贴边拉成雾缕。
+ *
+ * 三条硬约束：
+ *   1. **不描边**：贴边描边 + 模糊会变成一圈发亮的描边（第一版就是这么被否掉的）。
+ *   2. **不出雾区**：每团的「中心离边距离 + 沿法线半径」必须 ≤ 雾区，否则会被画布边界切出一条硬边。
+ *   3. **够淡**：单团峰值只有 2~7%，靠几十团 `lighter` 叠加成云；单团太实就成了一坨棉花。
+ */
 export function buildMistBlobs(w: number, h: number, rnd: () => number): SteleMistBlob[] {
   const k = steleScale(w);
+  const pad = STELE_TUNING.mistPad;
+  const corner = 16 * k;
   const blobs: SteleMistBlob[] = [];
-  const add = (x: number, y: number, rot: number): void => {
+
+  // 四条边：起点 / 终点 / 外法线 / 长度（两端各让开一个角，角上单独补）
+  const edges = [
+    { x1: corner, y1: 0, x2: w - corner, y2: 0, nx: 0, ny: -1, len: w - corner * 2 },
+    { x1: w, y1: corner, x2: w, y2: h - corner, nx: 1, ny: 0, len: h - corner * 2 },
+    { x1: w - corner, y1: h, x2: corner, y2: h, nx: 0, ny: 1, len: w - corner * 2 },
+    { x1: 0, y1: h - corner, x2: 0, y2: corner, nx: -1, ny: 0, len: h - corner * 2 },
+  ];
+
+  const push = (x: number, y: number, nx: number, ny: number): void => {
+    const d = (2 + rnd() * 17) * k;                                    // 中心离边距离：有近有远才成团
+    const rOut = Math.min(pad - d - 2, (16 + rnd() * 22) * k);          // 沿法线半径：不许超出雾区
+    if (rOut < 5) return;
+    const rTan = rOut * (1.1 + rnd() * 1.0);
+    const plume = rnd() < 0.55;                                         // 雾羽（向外）还是雾缕（贴边）
+    const normalAng = Math.atan2(ny, nx);
     blobs.push({
-      x, y, rot,
-      r: (20 + rnd() * 22) * k,
-      sx: 1.5 + rnd() * 0.9,
-      sy: 0.6 + rnd() * 0.3,
+      x: x + nx * d,
+      y: y + ny * d,
+      rot: plume ? normalAng + (rnd() - 0.5) * 0.6 : normalAng + Math.PI / 2 + (rnd() - 0.5) * 0.6,
+      rMajor: plume ? rOut : rTan,
+      rMinor: plume ? rTan : rOut,
+      // 越远越淡：贴边最浓，向外散开时自然衰减
+      a: (0.06 + rnd() * 0.09) * (1 - 0.55 * (d / pad)),
       ph: rnd() * TAU,
       sp: 0.75 + rnd() * 0.5,
-      a: 0.07 + rnd() * 0.14,
     });
   };
-  for (let i = 0; i < 4; i++) {
-    const t = (i + 0.5) / 4;
-    add(w * t + (rnd() - 0.5) * 20 * k, (-5 - rnd() * 12) * k, (rnd() - 0.5) * 0.5);                    // 上
-    add(w * t + (rnd() - 0.5) * 20 * k, h + (5 + rnd() * 12) * k, (rnd() - 0.5) * 0.5);                  // 下
-    add((-5 - rnd() * 12) * k, h * t + (rnd() - 0.5) * 20 * k, Math.PI / 2 + (rnd() - 0.5) * 0.5);       // 左
-    add(w + (5 + rnd() * 12) * k, h * t + (rnd() - 0.5) * 20 * k, Math.PI / 2 + (rnd() - 0.5) * 0.5);    // 右
+
+  for (const e of edges) {
+    const n = Math.max(3, Math.round(e.len / (25 * k)));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.15 + rnd() * 0.7) / n;
+      const along = (rnd() - 0.5) * 12 * k;
+      // 沿边方向抖动：横边抖 x，竖边抖 y
+      const px = e.x1 + (e.x2 - e.x1) * t + (e.ny !== 0 ? along : 0);
+      const py = e.y1 + (e.y2 - e.y1) * t + (e.nx !== 0 ? along : 0);
+      push(px, py, e.nx, e.ny);
+    }
   }
-  add(-3 * k, -3 * k, -0.78);
-  add(w + 3 * k, -3 * k, 0.78);
-  add(-3 * k, h + 3 * k, 0.78);
-  add(w + 3 * k, h + 3 * k, -0.78);
+  // 四角各补一团（角上最容易露空）
+  const diag = Math.SQRT1_2;
+  push(0, 0, -diag, -diag);
+  push(w, 0, diag, -diag);
+  push(0, h, -diag, diag);
+  push(w, h, diag, diag);
   return blobs;
 }
 
@@ -300,7 +341,8 @@ export function drawStoneLayer(
 
   // 投影（shadowBlur 不受 transform 影响，必须自己乘超采样倍率）
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
+  // 投影压得很淡：它落在雾最浓的那一圈上，太实会把雾气吃掉
+  ctx.shadowColor = 'rgba(0,0,0,0.30)';
   ctx.shadowBlur = 14 * opt.s;
   ctx.shadowOffsetY = 5 * opt.s;
   traceStelePath(ctx, outline);
@@ -477,39 +519,33 @@ export function drawCrackGlowLayer(
   ctx.restore();
 }
 
-/** 雾气层：贴边光晕 + 雾缕，`lighter` 叠加（画在石板之下，不会压到卡内文字） */
+/**
+ * 雾气层：几十团极淡的柔光 `lighter` 叠加成云，画在石板之下（不会压到卡内文字）。
+ *
+ * **不描边**：沿轮廓描一圈再模糊，会得到一圈发亮的描边 —— 那不是雾，是灯管。
+ */
 export function drawMistLayer(
   ctx: CanvasRenderingContext2D, w: number, h: number,
   layers: SteleLayers, opt: SteleDrawOpt,
 ): void {
   if (opt.mist <= 0) return;
-  const { outline, blobs } = layers;
-  const k = steleScale(w);
+  const { blobs } = layers;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-
-  // 贴边光晕：让雾与石板边缘融合
-  ctx.shadowColor = cssColor(opt.color, 0.85);
-  ctx.shadowBlur = 20 * opt.s;
-  ctx.strokeStyle = cssColor(opt.color, Math.min(1, 0.42 * opt.mist));
-  ctx.lineWidth = 2.5 * k;
-  traceStelePath(ctx, outline);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-
   for (const b of blobs) {
     const a = Math.min(1, b.a * opt.mist);
     ctx.save();
     ctx.translate(b.x, b.y);
     ctx.rotate(b.rot);
-    ctx.scale(b.sx, b.sy);
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, b.r);
+    ctx.scale(b.rMajor, b.rMinor);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     g.addColorStop(0, cssColor(opt.color, a));
-    g.addColorStop(0.5, cssColor(opt.color, a * 0.42));
+    g.addColorStop(0.4, cssColor(opt.color, a * 0.62));
+    g.addColorStop(0.75, cssColor(opt.color, a * 0.24));
     g.addColorStop(1, cssColor(opt.color, 0));
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(0, 0, b.r, 0, TAU);
+    ctx.arc(0, 0, 1, 0, TAU);
     ctx.fill();
     ctx.restore();
   }

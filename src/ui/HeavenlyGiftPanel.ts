@@ -6,6 +6,8 @@
  *
  * 与升级卡唯一的差别是内容话术：这里是**法宝品级**（凡/人/地/天）+ 五行，
  * 不是卡牌稀有度（凡品/灵品/仙品），所以不直接复用三选一的卡片工厂。
+ * 材质则共用 `CinematicCard.createSteleBackdrop`（石碑 + 裂缝光 + 品阶雾）——
+ * 三个三选一弹层必须长一个样。
  *
  * 面板只负责画与回调，暂停 / 装备 / 销毁都由 GameScene 决定 —— 与 `ShopPanel` 同一口径。
  */
@@ -19,6 +21,7 @@ import {
   CINE_BRIGHT_GOLD, CINE_DIM, CINE_FAINT, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED,
   CINE_MUTED_HEX, paintChamfer,
 } from './CinematicStyle';
+import { createSteleBackdrop, STELE_TEXT_SHADOW } from './CinematicCard';
 
 export interface HeavenlyGiftConfig {
   /** 视口中心与尺寸（设计像素，取自 GameScene.getCameraCenter） */
@@ -49,33 +52,14 @@ function mutedGradeColor(grade: keyof typeof GRADE_COLORS): number {
 
 function buildCard(
   scene: Phaser.Scene, x: number, y: number, cardW: number, cardH: number, t: Treasure,
+  index = 0,
 ): Phaser.GameObjects.Container {
   const tint = mutedGradeColor(t.grade as keyof typeof GRADE_COLORS);
   const isSmall = cardH < 250;
-  const cut = 10;
 
-  const plate = scene.add.graphics();
-  let hovered = false;
-  const paint = (): void => {
-    plate.clear();
-    paintChamfer(plate, -cardW / 2, -cardH / 2, cardW, cardH, {
-      cut,
-      fill: hovered ? 0x131b1e : CINE_INK,
-      fillAlpha: hovered ? 0.98 : 0.95,
-      stroke: hovered ? CINE_GOLD_HEX : 0x8f8979,
-      strokeAlpha: hovered ? 0.85 : 0.32,
-      lineWidth: hovered ? 1.5 : 1,
-    });
-    // 顶部品阶发丝
-    plate.fillStyle(tint, hovered ? 0.95 : 0.5);
-    plate.fillRect(-cardW / 2 + cut, -cardH / 2 + 1.5, cardW - cut * 2, 1.5);
-    // 左侧竖条
-    plate.fillStyle(tint, hovered ? 0.9 : 0.28);
-    plate.fillRect(-cardW / 2 + 1.5, -cardH / 2 + 14, 1.6, cardH - 28);
-  };
-  paint();
-
-  const children: Phaser.GameObjects.GameObject[] = [plate];
+  // 石碑材质层（雾 / 石板 / 裂缝光 / hover 补光）与三选一卡共用同一份实现
+  const backdrop = createSteleBackdrop(scene, Math.round(cardW), Math.round(cardH), tint, index);
+  const children: Phaser.GameObjects.GameObject[] = [...backdrop.parts];
 
   // 品阶 + 分隔线（与升级卡同一读法：右上角小字，一条金细线压住）
   const rarityY = -cardH * 0.39;
@@ -84,6 +68,7 @@ function buildCard(
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: isSmall ? '10px' : '11px',
     color: '#' + tint.toString(16).padStart(6, '0'),
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(1, 0.5);
   children.push(gradeText);
 
@@ -119,6 +104,7 @@ function buildCard(
     fontSize: isSmall ? '16px' : '21px',
     color: CINE_IVORY,
     fontStyle: 'bold',
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0.5);
   children.push(nameText);
 
@@ -152,6 +138,7 @@ function buildCard(
     color: CINE_MUTED,
     align: 'center',
     lineSpacing: 4,
+    shadow: STELE_TEXT_SHADOW,
     // 兜底：手算换行只是控制行数与省略号，最终宽度交给 wordWrap 裁，
     // 否则字体回退（无雅黑的机器）时会横穿出卡。
     wordWrap: { width: cardW - (isSmall ? 20 : 34), useAdvancedWrap: true },
@@ -167,15 +154,16 @@ function buildCard(
   card.setSize(cardW, cardH);
   card.setInteractive({ useHandCursor: true });
   card.setData('style', 'cinematic');
+  card.setData('stele', true);
+  // 循环补间跟着卡片一起销毁，否则会一直挂在已销毁的对象上
+  card.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
   card.on('pointerover', () => {
-    hovered = true;
-    paint();
+    backdrop.setHover(true);
     nameText.setColor(CINE_BRIGHT_GOLD);
     scene.tweens.add({ targets: card, scaleX: 1.015, scaleY: 1.015, duration: 120 });
   });
   card.on('pointerout', () => {
-    hovered = false;
-    paint();
+    backdrop.setHover(false);
     nameText.setColor(CINE_IVORY);
     scene.tweens.add({ targets: card, scaleX: 1, scaleY: 1, duration: 120 });
   });
@@ -329,7 +317,7 @@ export function showHeavenlyGift(
     const card = asRows
       ? buildRow(scene, cx, blockTop + 100 + rowH / 2 + i * (rowH + rowGap), rowW, rowH, t)
       : buildCard(scene, cx - (cardW * 3 + gap * 2) / 2 + cardW / 2 + i * (cardW + gap),
-        blockTop + 100 + cardH / 2, cardW, cardH, t);
+        blockTop + 100 + cardH / 2, cardW, cardH, t, i);
     card.on('pointerdown', () => onPick(t));
     root.add(card);
     // 错峰入场：从下轻轻托起，与三选一同一节奏
