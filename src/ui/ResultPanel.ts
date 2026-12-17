@@ -31,6 +31,8 @@ export interface ResultRow {
 }
 
 export interface ResultPanelOptions {
+  /** 框体材质：默认 `stele`（石碑），传 `ink` 退回旧墨板 */
+  material?: 'ink' | 'stele';
   title: string;
   color: number;
   rows: ResultRow[];
@@ -67,6 +69,8 @@ export function createResultPanel(
     mask: false,
     closable: false,
     hint: null,
+    // 结算卡与局内四面板同一套石碑材质（石板 + 四角裂缝 + 主题色雾）
+    material: opts.material ?? 'stele',
   });
 
   const left = -frameW / 2;

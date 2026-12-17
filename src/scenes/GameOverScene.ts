@@ -303,6 +303,7 @@ export class GameOverScene extends Phaser.Scene {
       title: '伤害明细',
       subtitle: '本局累计 · 点击分类查看具体来源',
       color: COLORS.LIGHTNING,
+      material: 'stele',
       width: Math.min(460, viewW(this) - 40),
       height: layout.height,
       hint: '统计实际落地伤害 · 点击空白处或 ESC 关闭',

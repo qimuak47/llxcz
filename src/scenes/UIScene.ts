@@ -2265,6 +2265,7 @@ export class UIScene extends Phaser.Scene {
       title: '法宝 · 手动合成',
       subtitle: '点击已有法宝查看后续合成 · 材料齐全后点击「合成」',
       color: COLORS.TEXT_GOLD,
+      material: 'stele',
       width: Math.min(600, viewW(this) - 40),
       height: Math.min(580, viewH(this) - 40),
       pauseScene: 'Game',
