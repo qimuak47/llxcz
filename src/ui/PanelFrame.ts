@@ -24,6 +24,7 @@ import { UI_DEPTH } from '../utils/depth';
 import {
   CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, paintChamfer,
 } from './CinematicStyle';
+import { createStelePanelBackdrop, StelePanelBackdrop } from './StelePanel';
 
 export interface PanelFrameOptions {
   title: string;
@@ -52,6 +53,12 @@ export interface PanelFrameOptions {
   hint?: string | null;
   /** 面板垂直中心（默认屏幕中心），结算页用它把框体放到标题下方 */
   y?: number;
+  /**
+   * 框体材质：默认 `ink`（切角墨板 + 金细线）；
+   * `stele` = 石碑材质（石板 + 四角裂缝 + 主题色雾气），与三选一卡同一套材质。
+   * 属性 / 法宝 / 伤害统计 / 先天灵宝四个面板用它。
+   */
+  material?: 'ink' | 'stele';
 }
 
 /** 标题带高度：标题文字骑在这条带的上下缝之间 */
@@ -78,6 +85,7 @@ export class PanelFrame {
   private closed = false;
   private escHandler: () => void;
   private mask?: Phaser.GameObjects.Rectangle;
+  private backdrop?: StelePanelBackdrop;
   private maskClose: boolean;
   private closable: boolean;
   private pauseScene?: string;
@@ -109,9 +117,17 @@ export class PanelFrame {
     }
 
     // ---- 框体 ----
-    const g = scene.add.graphics();
-    this.drawFrame(g);
-    this.root.add(g);
+    if (opts.material === 'stele') {
+      // 石碑材质：雾 → 石板 → 裂缝光，主题色只体现在雾与裂缝光上
+      this.backdrop = createStelePanelBackdrop(
+        scene, Math.round(this.width), Math.round(this.height), this.color,
+      );
+      this.root.add(this.backdrop.parts);
+    } else {
+      const g = scene.add.graphics();
+      this.drawFrame(g);
+      this.root.add(g);
+    }
 
     // 面板主体挡板：吞掉落在面板空白处的点击。
     // 没有它的话，点面板内部（不是按钮/行）会穿透到下面的遮罩，把整个面板关掉。
@@ -269,6 +285,7 @@ export class PanelFrame {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.backdrop?.dispose();
     this.scene.input.keyboard?.off('keydown-ESC', this.escHandler);
     this.root.destroy(true);
     if (this.pauseScene) {

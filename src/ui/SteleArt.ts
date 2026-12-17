@@ -55,6 +55,45 @@ export const STELE_TUNING = {
 /** 纹理 key 的版本号：改了上面任何一项又不想清缓存时，把它 +1 */
 export const STELE_ART_VERSION = 'v4';
 
+/**
+ * 面板（属性 / 法宝 / 伤害统计 / 先天灵宝）的石碑材质参数。
+ *
+ * 与卡片分开一份：卡片是「一块招牌」，可以整面裂开、裂缝光当品阶标识；
+ * 面板里全是正文，裂缝只能缩在四角、石板要压得更暗，否则字就花了。
+ */
+export const STELE_PANEL_TUNING = {
+  /** 雾气强度 */
+  mist: 1.25,
+  /**
+   * 雾气去饱和（0~1）：面板主题色是纯色（亮黄 / 正红），直接当雾会读成霓虹灯管；
+   * 往同亮度灰里掺一档，色相不变但服帖。
+   */
+  mistDesat: 0.3,
+  /** 裂缝溢光强度：面板里只留一点微光，主要靠暗槽读出「有缝」 */
+  crackGlow: 0.22,
+  /** 石纹强度 */
+  stoneNoise: 0.85,
+  /** 雾区外扩（设计像素）：面板四周留给雾气的宽度 */
+  mistPad: 58,
+  /** 石板整体压暗：比卡片（0.10）暗一档，正文对比度优先 */
+  stoneDarken: 0.3,
+  /** 裂缝暗槽不透明度：卡片是 0.58 */
+  groove: 0.3,
+  /** 裂缝最多伸进面板多少（占短边的比例）—— 只在四角，不穿正文 */
+  crackReach: 0.13,
+  /** 崩口上限：面板周长长，3 个不够看 */
+  chips: 6,
+  /** 裂缝光呼吸周期（秒） */
+  breathSeconds: 3.4,
+  /** 雾气明暗起伏幅度 */
+  mistBreath: 0.08,
+  /** 雾气明暗起伏周期（秒） */
+  mistBreathSeconds: 6.5,
+};
+
+/** 面板纹理 key 的版本号 */
+export const STELE_PANEL_ART_VERSION = 'p1';
+
 /** 石板投影留白（设计像素）：阴影模糊 14 + 下偏 5，再留一点余量 */
 export const STELE_SHADOW_PAD = 26;
 
@@ -101,6 +140,8 @@ export interface SteleDrawOpt {
   mist: number;
   darken: number;
   tierRule: boolean;
+  /** 裂缝暗槽不透明度（默认 0.58）。面板里正文多，暗槽要压淡 */
+  groove?: number;
 }
 
 /** 可复现的伪随机（同一 seed 每次烘出来一模一样，纹理才能被缓存复用） */
@@ -129,6 +170,19 @@ function lighten(color: number, k: number, alpha = 1): string {
   return `rgba(${f((color >> 16) & 0xff)},${f((color >> 8) & 0xff)},${f(color & 0xff)},${alpha})`;
 }
 
+/**
+ * 把 0xRRGGBB 朝「同亮度灰」掺 k（0~1），返回新的 0xRRGGBB。
+ * 色相不变、饱和度降低：雾气用它，避免纯色主题色在暗底上跳成塑料色。
+ */
+export function muteColor(color: number, k: number): number {
+  const r = (color >> 16) & 0xff;
+  const g = (color >> 8) & 0xff;
+  const b = color & 0xff;
+  const y = Math.round(r * 0.299 + g * 0.587 + b * 0.114);
+  const f = (v: number): number => Math.round(v + (y - v) * k);
+  return (f(r) << 16) | (f(g) << 8) | f(b);
+}
+
 /** 未加凿痕的碑形轮廓：上缘两个大斜角做碑额，底缘小斜角 */
 export function steleBaseVerts(w: number, h: number): StelePts {
   const k = steleScale(w);
@@ -141,7 +195,7 @@ export function steleBaseVerts(w: number, h: number): StelePts {
 }
 
 /** 轮廓：碑形 + ±1px 凿痕抖动 + 最多 3 处崩口 */
-export function buildOutline(w: number, h: number, rnd: () => number): StelePts {
+export function buildOutline(w: number, h: number, rnd: () => number, maxChips = 3): StelePts {
   const k = steleScale(w);
   const verts = steleBaseVerts(w, h);
   const pts: StelePts = [];
@@ -157,7 +211,7 @@ export function buildOutline(w: number, h: number, rnd: () => number): StelePts 
     const ml = Math.hypot(mx, my) || 1;
     const inX = -mx / ml;
     const inY = -my / ml;
-    const chipAt = (chips < 3 && len > 60 && rnd() < 0.55) ? 1 + Math.floor(rnd() * (n - 2)) : -1;
+    const chipAt = (chips < maxChips && len > 60 && rnd() < 0.55) ? 1 + Math.floor(rnd() * (n - 2)) : -1;
     for (let j = 0; j < n; j++) {
       const t = j / n;
       let px = a[0] + (b[0] - a[0]) * t;
@@ -226,9 +280,10 @@ export function buildCracks(w: number, h: number, rnd: () => number): SteleCrack
  *   2. **不出雾区**：每团的「中心离边距离 + 沿法线半径」必须 ≤ 雾区，否则会被画布边界切出一条硬边。
  *   3. **够淡**：单团峰值只有 2~7%，靠几十团 `lighter` 叠加成云；单团太实就成了一坨棉花。
  */
-export function buildMistBlobs(w: number, h: number, rnd: () => number): SteleMistBlob[] {
+export function buildMistBlobs(
+  w: number, h: number, rnd: () => number, pad = STELE_TUNING.mistPad,
+): SteleMistBlob[] {
   const k = steleScale(w);
-  const pad = STELE_TUNING.mistPad;
   const corner = 16 * k;
   const blobs: SteleMistBlob[] = [];
 
@@ -278,6 +333,73 @@ export function buildMistBlobs(w: number, h: number, rnd: () => number): SteleMi
   push(0, h, -diag, diag);
   push(w, h, diag, diag);
   return blobs;
+}
+
+/**
+ * 面板的裂缝：四个角各一条短裂缝，朝板心偏一点，最多伸进 `crackReach`。
+ *
+ * 与卡片的两条贯穿主干不同 —— 面板中部全是正文，裂缝从中间穿过会把字切碎；
+ * 缩在四角既保住「石碑」的读法，又不干扰阅读。
+ */
+export function buildPanelCracks(w: number, h: number, rnd: () => number): SteleCrackSeg[] {
+  const segs: SteleCrackSeg[] = [];
+  const reach = Math.min(w, h) * STELE_PANEL_TUNING.crackReach;
+  const walk = (
+    x: number, y: number, ang: number, n: number, w0: number, k0: number, depth: number,
+  ): void => {
+    let a = ang;
+    for (let i = 0; i < n; i++) {
+      const len = (reach / n) * (0.7 + rnd() * 0.5);
+      const nx = x + Math.cos(a) * len;
+      const ny = y + Math.sin(a) * len;
+      // 越往里越暗：裂缝在角上最明显，伸进正文区前就散掉
+      const fade = 1 - i / n;
+      segs.push({
+        x1: x, y1: y, x2: nx, y2: ny,
+        w: w0 * (0.55 + 0.45 * fade),
+        k: k0 * (0.3 + 0.7 * fade),
+        ph: rnd() * TAU,
+      });
+      if (depth < 1 && i === 1 && rnd() < 0.7) {
+        const side = rnd() < 0.5 ? -1 : 1;
+        walk(nx, ny, a + side * (0.7 + rnd() * 0.4), 2, w0 * 0.6, k0 * 0.55, depth + 1);
+      }
+      x = nx;
+      y = ny;
+      a += (rnd() - 0.5) * 0.8;
+    }
+  };
+  // 四条都贴着左右边缘走（几乎竖直），只占侧边留白：斜着往板心扎会切到正文，
+  // 贴着边走则只在留白里留一道细痕。
+  walk(w * 0.020, h * 0.11, Math.PI * 0.46, 5, 1.6, 1.0, 0);    // 左上 → 沿左边向下
+  walk(w * 0.980, h * 0.13, Math.PI * 0.54, 5, 1.5, 0.9, 0);    // 右上 → 沿右边向下
+  walk(w * 0.018, h * 0.92, -Math.PI * 0.46, 4, 1.4, 0.85, 0);  // 左下 → 沿左边向上
+  walk(w * 0.982, h * 0.90, -Math.PI * 0.54, 4, 1.4, 0.8, 0);   // 右下 → 沿右边向上
+  return segs;
+}
+
+/** 面板的三层几何（同 seed 可复现） */
+export function buildPanelLayers(w: number, h: number, variant = 0): SteleLayers {
+  const rnd = mulberry32(20261218 + variant * 7919);
+  return {
+    outline: buildOutline(w, h, rnd, STELE_PANEL_TUNING.chips),
+    cracks: buildPanelCracks(w, h, rnd),
+    blobs: buildMistBlobs(w, h, rnd, STELE_PANEL_TUNING.mistPad),
+  };
+}
+
+/** 按 `STELE_PANEL_TUNING` 组出面板的绘制参数 */
+export function stelePanelOpt(color: number, s: number): SteleDrawOpt {
+  return {
+    s,
+    color,
+    noise: STELE_PANEL_TUNING.stoneNoise,
+    glow: STELE_PANEL_TUNING.crackGlow,
+    mist: STELE_PANEL_TUNING.mist,
+    darken: STELE_PANEL_TUNING.stoneDarken,
+    tierRule: false,
+    groove: STELE_PANEL_TUNING.groove,
+  };
 }
 
 /** 一次性生成三层共用的几何（同 seed 可复现） */
@@ -440,8 +562,9 @@ export function drawStoneLayer(
   // 裂缝暗槽（只比亮芯宽一点，否则会把光压掉）
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  const groove = opt.groove ?? 0.58;
   for (const s of cracks) {
-    ctx.strokeStyle = 'rgba(0,0,0,0.58)';
+    ctx.strokeStyle = `rgba(0,0,0,${groove})`;
     ctx.lineWidth = s.w + 0.8;
     ctx.beginPath();
     ctx.moveTo(s.x1, s.y1);
