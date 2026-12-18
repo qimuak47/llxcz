@@ -32,6 +32,11 @@ export interface Recipe {
   resultId: string;
   /** 合成产物名称 */
   resultName: string;
+  /**
+   * 聚灵佩替代路线专用：被替代的那一种五行人品法宝 id。
+   * 有值 = 这条配方只在**手动合成页**出现，且用了 1 个聚灵佩顶替 1 个该材料。
+   */
+  substituteBaseId?: string;
 }
 
 /** 全部合成配方 */
@@ -66,6 +71,65 @@ export const RECIPES: Recipe[] = [
   ], resultId: 't8', resultName: '万剑归宗' },
 ];
 
+/** 聚灵佩（人品·无五行）：手动合成时可顶替 1 个五行人品法宝 */
+export const PENDANT_TREASURE_ID = 'h6';
+/** 可被聚灵佩替代的五行人品法宝（青木符 / 寒冰玉 / 烈火珠 / 庚金钉 / 厚土印） */
+export const PENDANT_SUBSTITUTE_BASE_IDS = ['h1', 'h2', 'h3', 'h4', 'h5'] as const;
+
+/**
+ * 聚灵佩的替代合成路线（**仅手动合成**使用）。
+ *
+ * 原配方是「3 个同门人品法宝 → 1 个五行地品法宝」，这里把其中 1 个换成聚灵佩：
+ * 「2 个同门人品法宝 + 1 个聚灵佩 → 同一个地品法宝」。
+ *
+ * 三条硬约束：
+ * - 必须真的有 2 个同门法宝（第 3 个才由聚灵佩顶），手里只有 1 个时不成立；
+ * - 每条路线消耗 1 个聚灵佩，所以最多只列出「持有聚灵佩数量」条 ——
+ *   否则玩家会以为一条聚灵佩能把 5 个方向全合一遍；
+ * - 自动合成不走这里（`checkSynthesizable` 只读 `RECIPES`），聚灵佩在自动合成里
+ *   仍然只按原配方当万灵宝匣的材料。
+ */
+export function pendantSubstituteRecipes(allTreasures: Treasure[], preferId?: string): Recipe[] {
+  const countOf = (id: string): number =>
+    allTreasures.filter(t => t && t.id === id && t.grade !== 'mortal').length;
+  const pendants = countOf(PENDANT_TREASURE_ID);
+  if (pendants <= 0) return [];
+
+  const routes: Recipe[] = [];
+  for (const baseId of PENDANT_SUBSTITUTE_BASE_IDS) {
+    // 原配方（单一材料、3 个）就是这条替代路线的产物来源
+    const base = RECIPES.find(r => r.materials.length === 1
+      && r.materials[0].id === baseId && r.materials[0].count === 3);
+    if (!base) continue;
+    const owned = countOf(baseId);
+    // 同门法宝够 3 个时走原配方就行，不必烧掉一个聚灵佩
+    if (owned >= base.materials[0].count) continue;
+    // 必须真有 2 个同门法宝（第 3 个才由聚灵佩顶）
+    if (owned < 2) continue;
+    routes.push({
+      materials: [{ id: baseId, count: 2 }, { id: PENDANT_TREASURE_ID, count: 1 }],
+      resultId: base.resultId,
+      resultName: base.resultName,
+      substituteBaseId: baseId,
+    });
+  }
+  // 玩家正点着哪一种法宝，就先给哪一种；剩下的再按每条路线各烧 1 个聚灵佩截断，
+  // 避免一条聚灵佩看起来能把五个方向全合一遍
+  if (preferId) routes.sort((a, b) => (a.substituteBaseId === preferId ? -1 : 0) - (b.substituteBaseId === preferId ? -1 : 0));
+  return routes.slice(0, pendants);
+}
+
+/**
+ * 某种五行人品法宝能不能用「2 个同门 + 1 个聚灵佩」顶替合成（不受聚灵佩条数截断影响）。
+ * 用于法宝栏呼吸光晕：发光的法宝点进去一定能看到那条替代路线。
+ */
+export function canSubstituteWithPendant(allTreasures: Treasure[], baseId: string): boolean {
+  if (!PENDANT_SUBSTITUTE_BASE_IDS.includes(baseId as any)) return false;
+  const count = allTreasures.filter(t => t && t.id === baseId && t.grade !== 'mortal').length;
+  const pendants = allTreasures.filter(t => t && t.id === PENDANT_TREASURE_ID && t.grade !== 'mortal').length;
+  return count === 2 && pendants > 0;
+}
+
 /**
  * 检查是否可以合成，返回可合成的配方列表
  * @param allTreasures 所有法宝（装备栏+背包）
@@ -85,6 +149,14 @@ export function checkSynthesizable(allTreasures: Treasure[]): Recipe[] {
     if (canSynth) result.push(recipe);
   }
   return result;
+}
+
+/**
+ * 手动合成页专用：原配方 + 聚灵佩替代路线（自动合成**不要**用这个）。
+ * @param allTreasures 所有法宝（装备栏+背包）
+ */
+export function checkManualSynthesizable(allTreasures: Treasure[], preferId?: string): Recipe[] {
+  return [...checkSynthesizable(allTreasures), ...pendantSubstituteRecipes(allTreasures, preferId)];
 }
 
 /**

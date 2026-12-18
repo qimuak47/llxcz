@@ -38,7 +38,11 @@ import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf }
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
-import { RECIPES, executeSynthesis, checkSynthesizable, Recipe } from '../systems/SynthesisSystem';
+import {
+  RECIPES, executeSynthesis, checkSynthesizable, checkManualSynthesizable,
+  pendantSubstituteRecipes, canSubstituteWithPendant, PENDANT_SUBSTITUTE_BASE_IDS,
+  PENDANT_TREASURE_ID, Recipe,
+} from '../systems/SynthesisSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { COUNTER_PALM } from '../systems/SpellConstants';
 import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf } from '../systems/SpiritTreasureSystem';
@@ -1627,8 +1631,15 @@ export class UIScene extends Phaser.Scene {
     const readyIds = new Set<string>();
     if (!autoOn) {
       const allT = [...(stats.equippedTreasures as any[]).filter(Boolean), ...(stats.treasures as any[]).filter(Boolean)];
+      // 手动合成口径：含聚灵佩替代路线，聚灵佩本身也会跟着呼吸
       for (const r of checkSynthesizable(allT)) {
         for (const m of r.materials) readyIds.add(m.id);
+      }
+      for (const baseId of PENDANT_SUBSTITUTE_BASE_IDS) {
+        if (canSubstituteWithPendant(allT, baseId)) {
+          readyIds.add(baseId);
+          readyIds.add(PENDANT_TREASURE_ID);
+        }
       }
     }
     // 底部留出详情块的高度（熔铸按钮就钉在这块里，不额外占高）：网格不允许压进去
@@ -2337,8 +2348,16 @@ export class UIScene extends Phaser.Scene {
     }
     const countOf = (id: string): number => byId.get(id)?.count ?? 0;
     const readyIds = new Set<string>();
-    for (const r of checkSynthesizable(all)) {
+    const allRecipes = checkSynthesizable(all);
+    for (const r of allRecipes) {
       for (const m of r.materials) readyIds.add(m.id);
+    }
+    // 发光与「点进去一定有可合成路线」对齐：替代路线不受聚灵佩条数截断影响
+    for (const baseId of PENDANT_SUBSTITUTE_BASE_IDS) {
+      if (canSubstituteWithPendant(all, baseId)) {
+        readyIds.add(baseId);
+        readyIds.add(PENDANT_TREASURE_ID);
+      }
     }
 
     if (!this.synthesisSelectedId || !byId.has(this.synthesisSelectedId)) {
@@ -2533,7 +2552,10 @@ export class UIScene extends Phaser.Scene {
     }));
     y += 24 + descH + 8;
 
-    const recipes = RECIPES.filter(r => r.materials.some(m => m.id === selId));
+    // 原配方在上、聚灵佩替代路线在下；替代路线只有「2 个同门 + 有聚灵佩」时才进这个列表，
+    // 且按当前选中的法宝优先，所以面板上最多多出一条，不会把五个方向一次性摊开
+    const recipes = [...RECIPES, ...pendantSubstituteRecipes(all, selId)]
+      .filter(r => r.materials.some(m => m.id === selId));
     addScroll(this.add.text(left + 2, y, '后 续 合 成', {
       fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: colorToStr(COLORS.TEXT_GOLD), fontStyle: 'bold',
     }));
@@ -2592,7 +2614,11 @@ export class UIScene extends Phaser.Scene {
       const downstream = Array.from(new Set(
         RECIPES.filter(rr => rr.materials.some(m => m.id === r.resultId)).map(rr => rr.resultName),
       ));
-      const cardH = 24 + matLines * 15 + (downstream.length ? 15 : 0) + 10;
+      const subBase = r.substituteBaseId
+        ? TREASURE_POOL.find(t => t.id === r.substituteBaseId)
+        : undefined;
+      const subNoteH = subBase ? 14 : 0;
+      const cardH = 24 + matLines * 15 + (downstream.length ? 15 : 0) + subNoteH + 10;
 
       const cg = this.add.graphics();
       paintCinePlate(cg, left, y, areaW, cardH, {
@@ -2602,14 +2628,16 @@ export class UIScene extends Phaser.Scene {
       const titleT = addScroll(this.add.text(left + 10, y + 5, `→ ${r.resultName}`, {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '13px', color: colorToStr(pColor), fontStyle: 'bold',
       }));
+      // 替代路线直接在成色标签后挂「聚灵佩替代」，避免和「3 个同门」的老路线混淆
       const prodTag = prod
-        ? `${GRADE_NAMES[prod.grade as keyof typeof GRADE_NAMES] ?? ''}${prod.element !== 'none' ? ' · ' + (ELEMENT_NAMES[prod.element as Element] ?? '') + '行' : ''}`
+        ? `${GRADE_NAMES[prod.grade as keyof typeof GRADE_NAMES] ?? ''}${prod.element !== 'none' ? ' · ' + (ELEMENT_NAMES[prod.element as Element] ?? '') + '行' : ''}${subBase ? ' · 聚灵佩替代' : ''}`
         : '';
       if (prodTag) {
         addScroll(this.add.text(titleT.x + titleT.width + 8, y + 8, prodTag, {
           fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#90a4ae',
         }));
       }
+
       // 合成按钮（右对齐）
       const bx = right - 8 - btnW / 2;
       const by = y + 16;
@@ -2647,8 +2675,14 @@ export class UIScene extends Phaser.Scene {
           color: ch.ok ? '#8fd694' : '#e57373',
         }));
       }
+      if (subBase) {
+        addScroll(this.add.text(left + 12, y + 26 + matLines * 15,
+          `可用 1 个聚灵佩顶替 1 个${subBase.name}（仅手动合成）`, {
+            fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '9.5px', color: '#c9a86a',
+          }));
+      }
       if (downstream.length) {
-        addScroll(this.add.text(left + 12, y + 26 + matLines * 15 + 1,
+        addScroll(this.add.text(left + 12, y + 26 + matLines * 15 + subNoteH + 1,
           wrapByChars(`可继续合成：${downstream.join(' / ')}`, Math.max(10, Math.floor((areaW - 24) / 10.5))).split('\n')[0], {
             fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#8a8f8a',
           }));
