@@ -387,13 +387,13 @@ export const UPGRADE_POOL: Upgrade[] = [
 ];
 
 /**
- * 巨门化暗的固定伤害项：每层 90（`90 × 层数 + 面板 × 1.2`）。
+ * 巨门化暗的固定伤害项：每层 100（`100 × 层数`，不再追加面板倍率伤害）。
  *
  * 定义在这里是为了让**卡面文案与数据字段同源** —— 以前 90 同时出现在
  * 描述字符串和伤害公式的 `case 'shop_earth2'` 里，改一个忘一个；
- * 现在 90 只出现在本常量和 `flatDamagePerStack` 字段。
+ * 现在 100 只出现在本常量和 `flatDamagePerStack` 字段。
  */
-const DARK_DOOR_FLAT_PER_STACK = 90;
+const DARK_DOOR_FLAT_PER_STACK = 100;
 
 /** 商店专属五行法术（用击杀数购买，更强力） */
 export const SHOP_SPELL_POOL: Upgrade[] = [
@@ -475,18 +475,17 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       desc: '生成最大生命 20% 的护盾，抵消伤害并反弹（护盾上限为最大生命 120%），破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
-  // 土：巨门化暗 - 标记最近敌人，1秒后造成 90×层数 + 1.2倍基础土行伤害
-  // damageMul 就是「面板写的倍数」，不要再藏一层固定系数（曾用 3.0 + 隐式 ×1.2，
-  // 导致字段值与描述/实际伤害三者对不上）；固定项写在 `flatDamagePerStack` 上，
-  // 公式里不再按 id 判。
+  // 土：巨门化暗 - 标记最近敌人，1 秒后只造成 100×层数的固定伤害。
+  // damageMul 必须显式为 0：getSpellDamage 的缺省倍率是 1，删字段会误带回一份面板伤害。
+  // 固定项写在 `flatDamagePerStack` 上，公式里不再按 id 判。
   {
-    id: 'shop_earth2', name: '巨门化暗', desc: `土行：${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害`,
+    id: 'shop_earth2', name: '巨门化暗', desc: `土行：${DARK_DOOR_FLAT_PER_STACK}×层数伤害`,
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
-      range: 300, damageMul: 1.2, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
-      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数 + 1.2倍伤害；进化后击杀非首领单位、击中首领时获得魔免`,
+      range: 300, damageMul: 0, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
+      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数伤害；进化后击杀非首领单位、击中首领时获得魔免`,
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
@@ -828,7 +827,7 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
  * (stats.damage × (damageMul + (层数−1) × damageMulPerStack) + flatDamagePerStack × 层数) × 法宝增伤
  * ```
  * - `damageMulPerStack`：每额外一层追加的系数（化镜为刃 1.2）；
- * - `flatDamagePerStack`：每层固定伤害（巨门化暗 90）；
+ * - `flatDamagePerStack`：每层固定伤害（巨门化暗 100）；
  * - `damageKind !== 'damage'`：治疗 / 护盾类不造成伤害，返回 null。
  *
  * 整条乘法宝增伤是有意为之：只乘倍率那半会让固定项相对缩水，

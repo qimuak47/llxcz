@@ -93,11 +93,8 @@ const TREASURE_DETAIL_H = 108;
  */
 const TREASURE_DETAIL_H_SHORT = 60;
 /**
- * 法宝详情块右侧给「熔铸」按钮让出的宽度（含左侧留白）。
- *
- * 熔铸按钮不单独占一行：面板高度是逐格反算出来的，
- * 在 390 高的横屏上再塞一行会把背包格顶到熔铸条上（实测直接重叠）。
- * 所以按钮钉在详情块右侧一列，描述折行宽度同步减掉这一列。
+ * 法宝详情块右侧给操作按钮让出的单列宽度（含左侧留白）。
+ * 手机竖屏的「合成 / 熔铸」上下排列，只占这一列；桌面仍沿用左右双列。
  */
 const TREASURE_MELT_COL_W = 84;
 /** 详情块右侧「合成」按钮列的预留宽度（含与熔铸按钮的间距） */
@@ -1849,7 +1846,9 @@ export class UIScene extends Phaser.Scene {
    * **只在「详情里这件 == 当前选中件」时画出来**：详情块在选中项被熔掉后会回退去显示别的法宝，
    * 那时按钮如果还在，就等于给了个「熔的和你看到的不是同一件」的入口。
    */
-  private renderTreasureMeltButton(treasure: any, blockW: number, cy: number): void {
+  private renderTreasureMeltButton(
+    treasure: any, blockW: number, cy: number, stacked = false,
+  ): void {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed || !treasure) return;
     const stats = (this.scene.get('Game') as any)?.stats;
@@ -1857,10 +1856,11 @@ export class UIScene extends Phaser.Scene {
 
     const gain = meltValueOf(treasure);
     const bw = 72;
-    const bh = 34;
-    // 右边缘收在详情块边框内 10px：出了框就成了"贴在面板上的补丁"
+    const compact = stacked && this.treasureDetailH <= TREASURE_DETAIL_H_SHORT;
+    const bh = compact ? 27 : 34;
+    // 竖屏双按钮共用右列：合成在上、熔铸在下；矮屏压缩按钮高度，仍留在详情块内。
     const bx = blockW / 2 - 10 - bw / 2;
-    const by = cy + 4;
+    const by = cy + (stacked ? (compact ? 15 : 20) : 4);
     const g = this.add.graphics();
     const paint = (hover: boolean): void => {
       g.clear();
@@ -1906,17 +1906,20 @@ export class UIScene extends Phaser.Scene {
    * 详情块右侧「合成」按钮（熔铸按钮左边）：
    * 仅在关闭自动合成、且详情件 == 当前选中件时出现；点击进入独立的手动合成页。
    */
-  private renderTreasureSynthButton(treasure: any, blockW: number, cy: number): void {
+  private renderTreasureSynthButton(
+    treasure: any, blockW: number, cy: number, stacked = false,
+  ): void {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed || !treasure) return;
     const stats = (this.scene.get('Game') as any)?.stats;
     if (!stats || !this.isMeltTarget(treasure)) return;
 
     const bw = 72;
-    const bh = 34;
+    const compact = stacked && this.treasureDetailH <= TREASURE_DETAIL_H_SHORT;
+    const bh = compact ? 27 : 34;
     const meltBx = blockW / 2 - 10 - bw / 2;
-    const bx = meltBx - bw - 6;
-    const by = cy + 4;
+    const bx = stacked ? meltBx : meltBx - bw - 6;
+    const by = stacked ? cy - (compact ? 15 : 20) : cy + 4;
     const g = this.add.graphics();
     const paint = (hover: boolean): void => {
       g.clear();
@@ -2031,8 +2034,11 @@ export class UIScene extends Phaser.Scene {
     const showMelt = this.isMeltTarget(t);
     const autoOn = SaveSystem.getAutoSynthesis();
     const showSynth = showMelt && !autoOn;
+    // 手机竖屏把「合成 / 熔铸」改为上下排列，只占右侧一列；
+    // 左侧描述因此只需让出单列宽，不再被两个横排按钮挤成窄条。
+    const stackActions = showSynth && viewW(this) < HUD_PORTRAIT_W;
     const meltReserve = showMelt
-      ? (showSynth ? TREASURE_MELT_COL_W + TREASURE_SYNTH_COL_W : TREASURE_MELT_COL_W)
+      ? (showSynth && !stackActions ? TREASURE_MELT_COL_W + TREASURE_SYNTH_COL_W : TREASURE_MELT_COL_W)
       : 0;
 
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 9, t.name, {
@@ -2068,8 +2074,8 @@ export class UIScene extends Phaser.Scene {
       }));
 
     // 选中件才出现：详情里这件 == 当前选中件
-    if (showMelt) this.renderTreasureMeltButton(t, blockW, cy);
-    if (showSynth) this.renderTreasureSynthButton(t, blockW, cy);
+    if (showMelt) this.renderTreasureMeltButton(t, blockW, cy, stackActions);
+    if (showSynth) this.renderTreasureSynthButton(t, blockW, cy, stackActions);
   }
 
   /** 创建单个法宝栏位 */

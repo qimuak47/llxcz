@@ -175,8 +175,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   public fireShieldTimer = 0;
   public fireShieldMax = 0;
   /**
-   * 魔免（巨门化暗进化）：期间不接受任何**新**的 debuff。
-   * 只挡施加，不清已有的 —— 已经挂上的燃烧/撕裂照常跳完，否则它同时是净化。
+   * 魔免（巨门化暗进化）：期间不接受任何**新**的 debuff，已有 debuff 的效果暂停。
+   * 状态与计时照常保留、推进，不是净化；直接伤害与特殊扣血不归魔免拦截。
    */
   public magicImmuneTimer = 0;
   /**
@@ -1229,6 +1229,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       source?: DamageOrigin;
     },
   ): boolean {
+    // 魔免只作用于 debuff 及其持续伤害，不是通用伤害免疫：本入口故意不检查 magicImmune。
+    // 投射物、接触、泰山压顶与其它直接伤害仍走各自既有的无敌帧 / 护盾 / 防御结算。
     if (this.invuln > 0) return false;
     // 磁场护体：触发护盾抵挡一次
     if (this.stats.hasShield && this.shieldCooldown <= 0 && !this.shieldActive) {
