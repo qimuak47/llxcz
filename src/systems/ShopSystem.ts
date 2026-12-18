@@ -22,6 +22,7 @@ import {
   createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle,
 } from '../ui/ShopPanel';
 import { createUpgradeRow } from '../ui/UpgradeCard';
+import { createSteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
 import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
 import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
 import { showEventBanner } from '../ui/EventBanner';
@@ -88,6 +89,9 @@ export interface ShopHost {
   takenUpgrades: Record<string, number>;
   coin: number;
 }
+
+/** 货架卡雾区：卡间距只有 10px，雾区收到 18 才不会压到邻居的石面 */
+const SHOP_CARD_MIST_PAD = 18;
 
 export class ShopSystem {
   constructor(private readonly host: ShopHost) {}
@@ -188,7 +192,7 @@ export class ShopSystem {
         } else {
           panel.tip(this.host.scene, `业值不足：需要 ${t.price}，当前 ${this.host.getStats().karma}`);
         }
-      }, portrait);
+      }, portrait, i);
       panel.add(card.container);
     });
     if (available.length === 0) {
@@ -611,26 +615,13 @@ export class ShopSystem {
     t: { id: string; name: string; desc: string; price: number },
     onBuy: () => void,
     row = false,
+    index = 0,
   ): { container: Phaser.GameObjects.Container; setSold: () => void } {
     const accent = COLORS.DANGER;
-    const g = this.host.add.graphics();
-    let hovered = false;
-    const paint = (): void => {
-      g.clear();
-      paintChamfer(g, -w / 2, -h / 2, w, h, {
-        cut: 9,
-        fill: hovered ? 0x131b1e : CINE_INK,
-        fillAlpha: hovered ? 0.98 : 0.94,
-        stroke: hovered ? CINE_BRIGHT_GOLD_HEX : 0x8f8979,
-        strokeAlpha: hovered ? 0.85 : 0.3,
-        lineWidth: hovered ? 1.5 : 1,
-        shadow: false,
-      });
-      // 红坊的识别色：左端一条朱红细竖条（与面板同位置），品阶金色只留在价格上
-      g.fillStyle(accent, hovered ? 0.95 : 0.65);
-      g.fillRect(-w / 2 + 1.4, -h / 2 + 8, 1.8, h - 16);
-    };
-    paint();
+    // 石碑材质（与三选一 / 面板同一套）：雾 / 石板 / 裂缝光，雾色用红坊识别色
+    const backdrop = createSteleBackdrop(
+      this.host.scene, Math.round(w), Math.round(h), accent, index, { mistPad: SHOP_CARD_MIST_PAD, style: 'panel' },
+    );
 
     if (row) {
       // ===== 竖屏行卡：图标在左、名称+价格一行、描述占满剩余宽度 =====
@@ -648,6 +639,7 @@ export class ShopSystem {
         fontSize: '14px',
         color: CINE_IVORY,
         fontStyle: 'bold',
+        shadow: STELE_TEXT_SHADOW,
       }).setOrigin(0, 0.5);
       const price = this.host.add.text(w / 2 - 14, -h / 2 + 21, `${t.price} 业`, {
         fontFamily: 'Microsoft YaHei, sans-serif',
@@ -662,22 +654,24 @@ export class ShopSystem {
         fontSize: '11px',
         color: CINE_MUTED,
         lineSpacing: 2,
+        shadow: STELE_TEXT_SHADOW,
       }).setOrigin(0, 0);
 
       const icon = this.host.add.image(iconX, 0, spiritTreasureIconTexture(this.host.scene, t.id as SpiritTreasureId))
         .setDisplaySize(30, 30);
       const hit = this.host.add.rectangle(0, 0, w, h, COLORS.BLACK, 0).setInteractive({ useHandCursor: true });
-      hit.on('pointerover', () => { hovered = true; paint(); });
-      hit.on('pointerout', () => { hovered = false; paint(); });
+      hit.on('pointerover', () => backdrop.setHover(true));
+      hit.on('pointerout', () => backdrop.setHover(false));
       hit.on('pointerdown', onBuy);
 
-      const c = this.host.add.container(x, y, [g, tray, icon, name, price, desc, hit]);
+      const c = this.host.add.container(x, y, [...backdrop.parts, tray, icon, name, price, desc, hit]);
+      c.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
       c.setDepth(UI_DEPTH.OVERLAY_2);
       c.setSize(w, h);
       return {
         container: c,
         setSold: () => {
-          hovered = false;
+          backdrop.setHover(false);
           hit.disableInteractive();
           price.setText('已获得').setColor('#66bb6a');
           c.setAlpha(0.45);
@@ -692,6 +686,7 @@ export class ShopSystem {
       fontSize: '12px',
       color: CINE_IVORY,
       fontStyle: 'bold',
+      shadow: STELE_TEXT_SHADOW,
     }).setOrigin(0.5);
     const price = this.host.add.text(0, -h / 2 + 50, `${t.price} 业`, {
       fontFamily: 'Microsoft YaHei, sans-serif',
@@ -707,14 +702,16 @@ export class ShopSystem {
       color: CINE_MUTED,
       align: 'center',
       lineSpacing: 2,
+      shadow: STELE_TEXT_SHADOW,
     }).setOrigin(0.5);
 
     const hit = this.host.add.rectangle(0, 0, w, h, COLORS.BLACK, 0).setInteractive({ useHandCursor: true });
-    hit.on('pointerover', () => { hovered = true; paint(); });
-    hit.on('pointerout', () => { hovered = false; paint(); });
+    hit.on('pointerover', () => backdrop.setHover(true));
+    hit.on('pointerout', () => backdrop.setHover(false));
     hit.on('pointerdown', onBuy);
 
-    const c = this.host.add.container(x, y, [g, icon, name, price, desc, hit]);
+    const c = this.host.add.container(x, y, [...backdrop.parts, icon, name, price, desc, hit]);
+    c.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
     c.setDepth(UI_DEPTH.OVERLAY_2);
     c.setSize(w, h);
 
@@ -722,7 +719,7 @@ export class ShopSystem {
       container: c,
       // 已购卡：整卡压暗 + 撤掉点击区域（容器本身不可交互，真正吃点击的是 hit 矩形）
       setSold: () => {
-        hovered = false;
+        backdrop.setHover(false);
         hit.disableInteractive();
         price.setText('已获得').setColor('#66bb6a');
         c.setAlpha(0.45);

@@ -379,12 +379,14 @@ export function buildPanelCracks(w: number, h: number, rnd: () => number): Stele
 }
 
 /** 面板的三层几何（同 seed 可复现） */
-export function buildPanelLayers(w: number, h: number, variant = 0): SteleLayers {
+export function buildPanelLayers(
+  w: number, h: number, variant = 0, mistPad = STELE_PANEL_TUNING.mistPad,
+): SteleLayers {
   const rnd = mulberry32(20261218 + variant * 7919);
   return {
     outline: buildOutline(w, h, rnd, STELE_PANEL_TUNING.chips),
     cracks: buildPanelCracks(w, h, rnd),
-    blobs: buildMistBlobs(w, h, rnd, STELE_PANEL_TUNING.mistPad),
+    blobs: buildMistBlobs(w, h, rnd, mistPad),
   };
 }
 
@@ -403,12 +405,14 @@ export function stelePanelOpt(color: number, s: number): SteleDrawOpt {
 }
 
 /** 一次性生成三层共用的几何（同 seed 可复现） */
-export function buildSteleLayers(w: number, h: number, variant: number): SteleLayers {
+export function buildSteleLayers(
+  w: number, h: number, variant: number, mistPad = STELE_TUNING.mistPad,
+): SteleLayers {
   const rnd = mulberry32(20261217 + variant * 7919);
   return {
     outline: buildOutline(w, h, rnd),
     cracks: buildCracks(w, h, rnd),
-    blobs: buildMistBlobs(w, h, rnd),
+    blobs: buildMistBlobs(w, h, rnd, mistPad),
   };
 }
 

@@ -59,6 +59,11 @@ export interface PanelFrameOptions {
    * 属性 / 法宝 / 伤害统计 / 先天灵宝四个面板用它。
    */
   material?: 'ink' | 'stele';
+  /**
+   * 石碑材质的雾 / 裂缝光主色，默认与 `color` 相同。
+   * 伤害统计用它单独指定紫色：标题仍是原来的亮黄，只有雾与裂缝光换色。
+   */
+  steleColor?: number;
 }
 
 /** 标题带高度：标题文字骑在这条带的上下缝之间 */
@@ -120,7 +125,7 @@ export class PanelFrame {
     if (opts.material === 'stele') {
       // 石碑材质：雾 → 石板 → 裂缝光，主题色只体现在雾与裂缝光上
       this.backdrop = createStelePanelBackdrop(
-        scene, Math.round(this.width), Math.round(this.height), this.color,
+        scene, Math.round(this.width), Math.round(this.height), opts.steleColor ?? this.color,
       );
       this.root.add(this.backdrop.parts);
     } else {

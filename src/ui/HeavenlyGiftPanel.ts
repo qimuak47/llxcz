@@ -34,6 +34,9 @@ export interface HeavenlyGiftConfig {
   onPick: (t: Treasure) => void;
 }
 
+/** 行卡雾区：行间距只有 10px，雾区收到 18 才不会压到上下邻居的石面 */
+const ROW_MIST_PAD = 18;
+
 /** 卡宽 / 卡高 / 间距：与境界三选一同档，窄屏自动缩 */
 function cardMetrics(viewWidth: number): { cardW: number; cardH: number; gap: number } {
   if (viewWidth < 500) return { cardW: Math.min(140, viewWidth * 0.28), cardH: 210, gap: 10 };
@@ -178,25 +181,14 @@ function buildCard(
  */
 function buildRow(
   scene: Phaser.Scene, x: number, y: number, rowW: number, rowH: number, t: Treasure,
+  index = 0,
 ): Phaser.GameObjects.Container {
   const tint = mutedGradeColor(t.grade as keyof typeof GRADE_COLORS);
-  const plate = scene.add.graphics();
-  let hovered = false;
-  const paint = (): void => {
-    plate.clear();
-    paintChamfer(plate, -rowW / 2, -rowH / 2, rowW, rowH, {
-      cut: 9,
-      fill: hovered ? 0x131b1e : CINE_INK,
-      fillAlpha: hovered ? 0.98 : 0.94,
-      stroke: hovered ? CINE_GOLD_HEX : 0x8f8979,
-      strokeAlpha: hovered ? 0.8 : 0.28,
-      lineWidth: hovered ? 1.5 : 1,
-      shadow: false,
-    });
-    plate.fillStyle(tint, hovered ? 0.95 : 0.7);
-    plate.fillRect(-rowW / 2 + 1.4, -rowH / 2 + 8, 1.8, rowH - 16);
-  };
-  paint();
+  // 材质与竖卡同一份（石碑 + 裂缝光 + 品阶雾），只是雾区收窄到不会压到上下邻居
+  const backdrop = createSteleBackdrop(
+    scene, Math.round(rowW), Math.round(rowH), tint, index, { mistPad: ROW_MIST_PAD, style: 'panel' },
+  );
+  const children: Phaser.GameObjects.GameObject[] = [...backdrop.parts];
 
   const iconX = -rowW / 2 + 38;
   const iconR = Math.min(22, rowH * 0.3);
@@ -205,9 +197,11 @@ function buildRow(
   halo.fillCircle(iconX, 0, iconR + 2);
   halo.lineStyle(1, CINE_GOLD_HEX, 0.22);
   halo.strokeCircle(iconX, 0, iconR + 2);
+  children.push(halo);
 
   const icon = scene.add.image(iconX, 0, treasureIconTexture(scene, t.id))
     .setDisplaySize(iconR * 1.5, iconR * 1.5);
+  children.push(icon);
 
   const textLeft = iconX + iconR + 14;
   const descW = rowW - (textLeft + rowW / 2) - 26;
@@ -217,6 +211,7 @@ function buildRow(
     fontSize: '17px',
     color: CINE_IVORY,
     fontStyle: 'bold',
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0.5);
 
   const elemKey = t.element as Exclude<Treasure['element'], 'none'>;
@@ -228,6 +223,7 @@ function buildRow(
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '11px',
     color: elemColor,
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0.5).setAlpha(0.9);
 
   // 行卡只留一行描述：超出的截断并加 …，避免第二行压到行底边
@@ -238,6 +234,7 @@ function buildRow(
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '11px',
     color: CINE_MUTED,
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0);
 
   const chevron = scene.add.text(rowW / 2 - 16, 0, '›', {
@@ -245,14 +242,20 @@ function buildRow(
     fontSize: '22px',
     color: '#' + tint.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0.5);
 
-  const row = scene.add.container(x, y, [plate, halo, icon, nameText, elemText, descText, chevron]);
+  children.push(nameText, elemText, descText, chevron);
+
+  const row = scene.add.container(x, y, children);
   row.setSize(rowW, rowH);
   row.setInteractive({ useHandCursor: true });
   row.setData('style', 'cinematic');
-  row.on('pointerover', () => { hovered = true; paint(); nameText.setColor(CINE_BRIGHT_GOLD); });
-  row.on('pointerout', () => { hovered = false; paint(); nameText.setColor(CINE_IVORY); });
+  row.setData('stele', true);
+  // 循环补间跟着行卡一起销毁，否则会一直挂在已销毁的对象上
+  row.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
+  row.on('pointerover', () => { backdrop.setHover(true); nameText.setColor(CINE_BRIGHT_GOLD); });
+  row.on('pointerout', () => { backdrop.setHover(false); nameText.setColor(CINE_IVORY); });
   return row;
 }
 
@@ -315,7 +318,7 @@ export function showHeavenlyGift(
 
   choices.forEach((t, i) => {
     const card = asRows
-      ? buildRow(scene, cx, blockTop + 100 + rowH / 2 + i * (rowH + rowGap), rowW, rowH, t)
+      ? buildRow(scene, cx, blockTop + 100 + rowH / 2 + i * (rowH + rowGap), rowW, rowH, t, i)
       : buildCard(scene, cx - (cardW * 3 + gap * 2) / 2 + cardW / 2 + i * (cardW + gap),
         blockTop + 100 + cardH / 2, cardW, cardH, t, i);
     card.on('pointerdown', () => onPick(t));

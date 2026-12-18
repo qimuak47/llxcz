@@ -1418,6 +1418,7 @@ export class UIScene extends Phaser.Scene {
       subtitle: '本局累计 · 五类互斥，合计等于总伤害',
       color: COLORS.LIGHTNING,
       material: 'stele',
+      steleColor: COLORS.PURPLE,
       width: Math.min(460, viewW(this) - 40),
       height: layout.height,
       pauseScene: 'Game',

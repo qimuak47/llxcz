@@ -55,6 +55,13 @@ export const COLORS = {
   BLACK: 0x000000,
   /** 危险 / 伤害类强调红（与血条填充色 HP_FILL 不同值，勿混用） */
   DANGER: 0xff5252,
+
+  /**
+   * 统计面板的雾 / 裂缝光主色（紫）。
+   * 伤害统计原本用亮黄（LIGHTNING），和法宝的金色雾在并排时分不清；紫与两者都拉得开。
+   * 数值与 `COLOR_STR.PURPLE` 同源。
+   */
+  PURPLE: 0xb388ff,
   /** 信息类浅蓝（提示文字、护盾类特效） */
   INFO: 0x4fc3f7,
   /**

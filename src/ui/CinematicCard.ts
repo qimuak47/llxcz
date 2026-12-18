@@ -16,9 +16,9 @@ import { wrapByChars } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { RENDER_SCALE } from '../utils/render';
 import {
-  STELE_TUNING, STELE_ART_VERSION, STELE_SHADOW_PAD,
-  buildSteleLayers, drawStoneLayer, drawCrackGlowLayer, drawMistLayer,
-  steleDrawOpt, steleBaseVerts,
+  STELE_TUNING, STELE_PANEL_TUNING, STELE_ART_VERSION, STELE_SHADOW_PAD,
+  buildSteleLayers, buildPanelLayers, drawStoneLayer, drawCrackGlowLayer, drawMistLayer,
+  steleDrawOpt, stelePanelOpt, steleBaseVerts, muteColor,
 } from './SteleArt';
 
 /** 主菜单同一套色值（改这里之前先看 CinematicMenuScene 顶部常量） */
@@ -121,14 +121,20 @@ interface SteleTextures {
  * 雾气固定 1× 烘：它全是柔光梯度，2× 看不出差别，却要多占 3 倍纹理内存。
  */
 function bakeStele(
-  scene: Phaser.Scene, w: number, h: number, tint: number, variant: number,
+  scene: Phaser.Scene, w: number, h: number, tint: number, variant: number, mp: number,
+  style: 'card' | 'panel',
 ): SteleTextures {
   const ss = RENDER_SCALE >= 2 ? 2 : 1;
-  const layers = buildSteleLayers(w, h, variant);
-  const opt = steleDrawOpt(tint, ss);
-  const base = `stele/${STELE_ART_VERSION}/${w}x${h}/v${variant}/s${ss}`;
+  const panel = style === 'panel';
+  // 行卡 / 货架卡走「面板档」：石板更暗、裂缝贴边且更淡，正文压得住
+  const layers = panel ? buildPanelLayers(w, h, variant, mp) : buildSteleLayers(w, h, variant, mp);
+  const opt = panel ? stelePanelOpt(tint, ss) : steleDrawOpt(tint, ss);
+  const mistOpt = panel
+    ? { ...opt, s: 1, color: muteColor(tint, STELE_PANEL_TUNING.mistDesat) }
+    : { ...opt, s: 1 };
+  // 雾区宽度与材质档位都进 key：同一尺寸的卡不能共用纹理
+  const base = `stele/${STELE_ART_VERSION}/${w}x${h}/v${variant}/s${ss}/m${mp}/${style}`;
   const sp = STELE_SHADOW_PAD;
-  const mp = STELE_TUNING.mistPad;
   const hex = tint.toString(16).padStart(6, '0');
 
   const stone = bakeCanvasTexture(
@@ -153,7 +159,7 @@ function bakeStele(
     Math.round(w + mp * 2), Math.round(h + mp * 2),
     (ctx) => {
       ctx.translate(mp, mp);
-      drawMistLayer(ctx, w, h, layers, { ...opt, s: 1 });
+      drawMistLayer(ctx, w, h, layers, mistOpt);
     },
   );
   return { stone, crack, mist };
@@ -176,12 +182,22 @@ export interface SteleBackdrop {
 
 export function createSteleBackdrop(
   scene: Phaser.Scene, w: number, h: number, tint: number, index: number,
+  opts: { mistPad?: number; style?: 'card' | 'panel' } = {},
 ): SteleBackdrop {
   const variants = Math.max(1, STELE_TUNING.variants);
   const variant = ((index % variants) + variants) % variants;
-  const tex = bakeStele(scene, w, h, tint, variant);
+  /**
+   * 雾区宽度：默认 44（三选一竖卡）。行卡 / 货架卡彼此只隔 10px，
+   * 用 44 的雾会压到上下邻居的石面上，所以调用方传一个收窄的值。
+   */
+  const mp = opts.mistPad ?? STELE_TUNING.mistPad;
+  /**
+   * 材质档位：`card` = 三选一竖卡（裂缝贯穿、裂缝光当品阶标识）；
+   * `panel` = 面板档（石板更暗、裂缝只在左右边缘、更淡），给「整行都是正文」的行卡 / 货架卡用。
+   */
+  const style = opts.style ?? 'card';
+  const tex = bakeStele(scene, w, h, tint, variant, mp, style);
   const sp = STELE_SHADOW_PAD;
-  const mp = STELE_TUNING.mistPad;
 
   // 雾气在最底下：石板盖住板内部分，所以雾不会压到卡内文字
   const mistImg = scene.add.image(0, 0, tex.mist).setDisplaySize(w + mp * 2, h + mp * 2);

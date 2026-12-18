@@ -19,6 +19,10 @@ import { upgradeIcon } from './UpgradeIcon';
 import { rarityColor, rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
 import { CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from './CinematicStyle';
+import { createSteleBackdrop, cineRarityColor, STELE_TEXT_SHADOW } from './CinematicCard';
+
+/** 行卡雾区：行间距只有 10~12px，雾区收到 18 才不会压到上下邻居的石面 */
+const ROW_MIST_PAD = 18;
 
 /**
  * 稀有度主题色 / 标签 / 已修习文案统一在 `UpgradeTier`（无 Phaser 依赖）里，
@@ -225,25 +229,11 @@ export function createUpgradeRow(
   const color = rarityColor(upg);
   const r = 10;
 
-  // 材质与三选一 / 面板统一：切角墨板 + 金细线，品阶色只留左竖条与图标圈
-  const plate = scene.add.graphics();
-  let hovered = false;
-  const paint = (): void => {
-    plate.clear();
-    paintChamfer(plate, -w / 2, -h / 2, w, h, {
-      cut: 8,
-      fill: hovered ? 0x131b1e : CINE_INK,
-      fillAlpha: hovered ? 0.98 : 0.94,
-      stroke: hovered ? CINE_GOLD_HEX : 0x8f8979,
-      strokeAlpha: hovered ? 0.8 : 0.28,
-      lineWidth: hovered ? 1.5 : 1,
-      shadow: false,
-    });
-    // 左端品阶色条
-    plate.fillStyle(color, hovered ? 0.95 : 0.7);
-    plate.fillRect(-w / 2 + 1.4, -h / 2 + 8, 1.8, h - 16);
-  };
-  paint();
+  // 材质与三选一竖卡同一份（石碑 + 裂缝光 + 品阶雾）；雾区收窄，避免压到上下行
+  const tint = cineRarityColor(upg);
+  const backdrop = createSteleBackdrop(
+    scene, Math.round(w), Math.round(h), tint, index, { mistPad: ROW_MIST_PAD, style: 'panel' },
+  );
 
   // 图标托盘：一圈极淡的品阶光，不再压一块实心圆
   const iconX = -w / 2 + 42;
@@ -275,6 +265,7 @@ export function createUpgradeRow(
     fontSize: '16px',
     color: CINE_IVORY,
     fontStyle: 'bold',
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0.5);
 
   const rareText = scene.add.text(nameText.x + nameText.width + 8, blockTop + 10, rarityLabel(upg), {
@@ -288,6 +279,7 @@ export function createUpgradeRow(
     fontSize: '12px',
     color: CINE_MUTED,
     lineSpacing: 3,
+    shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0);
 
   // 右端：已修习次数 + 指示箭头
@@ -304,7 +296,9 @@ export function createUpgradeRow(
     fontStyle: 'bold',
   }).setOrigin(0.5);
 
-  const children: Phaser.GameObjects.GameObject[] = [plate, plateIco, iconImg, nameText, rareText, descText, chevron];
+  const children: Phaser.GameObjects.GameObject[] = [
+    ...backdrop.parts, plateIco, iconImg, nameText, rareText, descText, chevron,
+  ];
   if (stackLabel) children.push(stackLabel);
 
   const c = scene.add.container(x, y, children);
@@ -324,16 +318,17 @@ export function createUpgradeRow(
   });
   c.setData('enterTween', enter);
 
+  // 循环补间跟着行卡一起销毁，否则会一直挂在已销毁的对象上
+  c.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
+
   c.on('pointerover', () => {
     (c.getData('enterTween') as Phaser.Tweens.Tween | undefined)?.stop();
     c.setAlpha(1);
-    hovered = true;
-    paint();
+    backdrop.setHover(true);
     chevron.setX(w / 2 - 12);
   });
   c.on('pointerout', () => {
-    hovered = false;
-    paint();
+    backdrop.setHover(false);
     chevron.setX(w / 2 - 16);
   });
 
