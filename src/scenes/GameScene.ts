@@ -1321,23 +1321,36 @@ export class GameScene extends Phaser.Scene {
    */
   private applyBoltExecuteExtra(target: any): boolean {
     if (!this.player.boltExecute || !target || target.isDead) return false;
+    // 太虚交翦的斩杀 / BOSS 百分比追加是法宝效果，不混进「普通攻击（雷电弹体）」；
+    // 归到「法宝 · 太虚交翦」，Boss / 非Boss 维度由受击实体的 damageTargetClass 自动分开。
     if (target.damageTargetClass === 'boss') {
       const maxHp = Number(target.maxHp) || 0;
       if (maxHp <= 0) return false;
-      const dead = target.takeDamage(maxHp * TAIXU_BOLT_EXEC_BOSS_RATIO, false, {
-        ignoreAllReduction: true, ignoreDefense: true,
-      });
+      const prevTag = damageStats.setTag('treasure', 't11', '太虚交翦');
+      let dead = false;
+      try {
+        dead = target.takeDamage(maxHp * TAIXU_BOLT_EXEC_BOSS_RATIO, false, {
+          ignoreAllReduction: true, ignoreDefense: true,
+        });
+      } finally {
+        damageStats.restoreTag(prevTag);
+      }
       if ((target.lastHitDamage ?? 0) > 0) {
         this.onEnemyHit(target, COLORS.LIGHTNING, 1.0, undefined, false);
       }
       return !!dead;
     }
-    if (target instanceof WoodDragon) {
-      return target.takeDamage(Math.max(1, target.hp) + 1, 'none', true, { ignoreAllReduction: true });
+    const prevTag = damageStats.setTag('treasure', 't11', '太虚交翦');
+    try {
+      if (target instanceof WoodDragon) {
+        return target.takeDamage(Math.max(1, target.hp) + 1, 'none', true, { ignoreAllReduction: true });
+      }
+      // Enemy / Disciple / Ancestor 同一签名：(amount, skipFlash, pierceDesolation, opts)
+      const shield = Number(target.earthShield) || 0;
+      return target.takeDamage(Math.max(1, target.hp) + shield + 0.5, true, true, { ignoreAllReduction: true });
+    } finally {
+      damageStats.restoreTag(prevTag);
     }
-    // Enemy / Disciple / Ancestor 同一签名：(amount, skipFlash, pierceDesolation, opts)
-    const shield = Number(target.earthShield) || 0;
-    return target.takeDamage(Math.max(1, target.hp) + shield + 0.5, true, true, { ignoreAllReduction: true });
   }
 
   /** 设置碰撞 */
