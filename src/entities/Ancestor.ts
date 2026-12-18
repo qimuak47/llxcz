@@ -26,7 +26,7 @@ export const ANCESTOR_STATS = {
   hp: 700,
   // 2026-12-01：90 → 75 → 60。老祖还会乘 enemyAtkScale 成长，90 起步在第二个老祖
   // （约 8 分钟）就已经能两下带走同血量的玩家；75 实测仍偏硬，再 −15 到 60。
-  damage: 60,
+  damage: 72,
   defense: 12,
   moveSpeed: 90,
 } as const;

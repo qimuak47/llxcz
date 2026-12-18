@@ -721,7 +721,7 @@ export function planSpell(
         kind: 'sacrifice',
         x: ctx.x, y: ctx.y, radius: range,
         damage, element,
-        healOnKillRatio: spell.healOnKillRatio ?? 0.02,
+        healOnKillRatio: spell.healOnKillRatio ?? 0.0075,
         damagePlusPaidHp: true,
         paidHpDamageMul: bonus.damageMul,
         // 进化：本发实际伤害按目标档位折成火焰护盾

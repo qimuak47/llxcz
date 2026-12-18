@@ -9,6 +9,8 @@ import Phaser from 'phaser';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { fmtNum } from '../utils/format';
 import { colorToStr, PanelFrame } from './PanelFrame';
+import { spellElementOf } from '../systems/UpgradeSystem';
+import { ELEMENT_COLOR_STR } from '../systems/ElementSystem';
 import {
   DAMAGE_SOURCE_LABELS, DamageSnapshot, DamageSource, DamageDetailSnapshot,
   DamageTargetClass,
@@ -393,8 +395,12 @@ export function drawDamageDetailList(
     const itemNonBossPct = item.value > 0 ? item.nonBoss / item.value * 100 : 0;
     list.add(scene.add.circle(left + 12, y + (compact ? 7 : 9), 2.5, row.color, 0.9));
     const levelText = source === 'spell' && item.level ? ` Lv.${item.level}` : '';
+    // 五行法术明细的条目名用对应五行主色，一眼能看出是哪一系的伤害
+    const labelColor = source === 'spell'
+      ? (ELEMENT_COLOR_STR[spellElementOf(item.key)] ?? '#e8eef5')
+      : '#e8eef5';
     list.add(scene.add.text(left + 22, y + (compact ? 0 : 2), item.label + levelText, {
-      fontFamily: FONT, fontSize: `${nameFont}px`, color: '#e8eef5',
+      fontFamily: FONT, fontSize: `${nameFont}px`, color: labelColor,
     }));
     list.add(scene.add.text(left + rowW - (compact ? 38 : 46), y + (compact ? 0 : 3),
       fmtNum(Math.round(item.value)), {

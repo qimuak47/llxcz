@@ -45,7 +45,7 @@ export interface UpgradeEffect {
   /** 状态抗性加成（**乘算叠加**：`1-(1-a)(1-b)`，与法宝同一条口径） */
   statusResistanceAdd?: number;
   /**
-   * 背水一战：每层的**固定**基础伤害（20）。
+   * 背水一战：每层的**固定**基础伤害（35）。
    * 只在血量低于一半时计入，且加在 `damageMul` 之后的乘法之外 ——
    * 它是「独立计算的基础伤害值」，不随任何伤害倍率成长。
    */
@@ -170,7 +170,7 @@ valueScale?: 'up' | 'down' | 'fixed';
    * 仅 `type: 'sacrifice'` 使用。
    */
   hpCostRatio?: number;
-  /** 本次施法每击杀 1 名敌人回复的最大生命比例（0.02 = 2%）。仅 `type: 'sacrifice'` 使用 */
+  /** 本次施法每击杀 1 名敌人回复的最大生命比例（0.0075 = 0.75%）。仅 `type: 'sacrifice'` 使用 */
   healOnKillRatio?: number;
   /** 描述 */
   desc: string;
@@ -256,12 +256,12 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { moveSpeedAdd: 30 },
   },
   {
-    // 残血补偿：血量 < 50% 时按层数给**固定**基础伤害（20/层），
+    // 残血补偿：血量 < 50% 时按层数给**固定**基础伤害（35/层），
     // 不吃 damageMul、也不吃法宝增伤 —— 它是「独立计算」的一笔，
     // 加在 getSpellDamage / basicAttackDamageOf 的乘法之后。
-    id: 'last1', name: '背水一战', desc: '生命低于一半时，基础伤害 +20（可叠加，不受伤害加成影响）',
-    rarity: 'rare', maxStacks: 4,
-    effect: { desperateFlatPerStack: 20 },
+    id: 'last1', name: '背水一战', desc: '生命低于一半时，基础伤害 +35（可叠加，不受伤害加成影响）',
+    rarity: 'rare', maxStacks: 3,
+    effect: { desperateFlatPerStack: 35 },
   },
 
   // ===== 灵石收集 =====
@@ -533,8 +533,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_fire3', element: 'fire', name: '焚血符',
       trigger: 'auto', interval: 8, type: 'sacrifice',
       range: 9999,  // 全屏：战场 2880×1620，取一个远大于对角线的半径
-      damageMul: 1.5, hpCostRatio: SACRIFICE_HP_COST_RATIO, healOnKillRatio: 0.02,
-      desc: `每8秒燃血成符，消耗当前生命${SACRIFICE_HP_COST_RATIO * 100}%，对全场敌人造成1.5倍火行伤害+本次消耗的生命；每击杀1名敌人回复2%最大生命；进化后造成的伤害可获得护盾`,
+      damageMul: 1.5, hpCostRatio: SACRIFICE_HP_COST_RATIO, healOnKillRatio: 0.0075,
+      desc: `每8秒燃血成符，消耗当前生命${SACRIFICE_HP_COST_RATIO * 100}%，对全场敌人造成1.5倍火行伤害+本次消耗的生命；每击杀1名敌人回复0.75%最大生命；进化后造成的伤害可获得护盾`,
     } },
   },
   // 木：引雷印 —— 不是新的伤害圈，而是给**现有伤害装引信**：
@@ -677,7 +677,7 @@ export interface PlayerStats {
   /** 防御加成（升级提供） */
   defenseAdd: number;
   /**
-   * 背水一战累计的固定基础伤害（层数 × 20）。
+   * 背水一战累计的固定基础伤害（层数 × 35）。
    * 只是「账」，是否生效看 `desperateDamage`。
    */
   desperateDamageAdd: number;
@@ -901,6 +901,11 @@ export function findSpellUpgrade(spellId: string): Upgrade | undefined {
     }
   }
   return undefined;
+}
+
+/** 按法术 id 反查五行属性（伤害统计明细着色用；查不到落 'none'） */
+export function spellElementOf(spellId: string): Element {
+  return findSpellUpgrade(spellId)?.effect.unlockSpell?.element ?? 'none';
 }
 
 /**

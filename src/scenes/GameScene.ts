@@ -4040,7 +4040,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 生命恢复加成
     this.player.treasureHpRegenBonus = bonus.hpRegen;
-    // 基础伤害加成（凡品·猪鲜剑 +10）：与生命上限同一套差值法 ——
+    // 基础伤害加成（凡品·猪鲜剑 +15）：与生命上限同一套差值法 ——
     // 直接加会在每帧重算时无限叠加，而 stats.damage 又是升级卡乘算的基数，
     // 记错一次会让整局伤害漂移。
     const oldDmgBonus = this.lastTreasureDamageBonus;
@@ -5207,7 +5207,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 背水一战：血量低于一半时，把「层数 × 20」写进 `stats.desperateDamage`。
+   * 背水一战：血量低于一半时，把「层数 × 35」写进 `stats.desperateDamage`。
    *
    * 血量在 Player 实体上、公式只拿得到 stats，所以这条同步必须由场景每帧推一次；
    * 写的是**生效值**而不是 `desperateDamageAdd`，公式里只看这一处，

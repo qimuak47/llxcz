@@ -146,8 +146,8 @@ export const TREASURE_POOL: Treasure[] = [
   // 用来把开局的空白期填上，而不是又一条能滚雪球的成长线。
   {
     id: 'm1', name: '猪鲜剑', grade: 'mortal', element: 'none',
-    desc: '基础伤害 +10；每次击杀有 0.6% 几率碎裂',
-    effect: { damageAdd: 10, shatterOnKillChance: 0.006 },
+    desc: '基础伤害 +15；每次击杀有 0.6% 几率碎裂',
+    effect: { damageAdd: 15, shatterOnKillChance: 0.006 },
   },
   {
     id: 'm2', name: '富硒琴', grade: 'mortal', element: 'none',

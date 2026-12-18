@@ -29,7 +29,7 @@ const INNER_SHIELD_RATIO = 0.15;
 /** 门派弟子基础属性（图鉴与局内共用；成长在 GameScene.spawnDisciple 按 EnemyStats 结算） */
 export const DISCIPLE_STATS = {
   hp: 150,
-  damage: 18,
+  damage: 23,
   defense: 8,
   moveSpeed: 80,
 } as const;
@@ -41,12 +41,13 @@ export const DISCIPLE_STATS = {
  *   · 御剑变三连扇形（不再单发，走位躲不掉）；
  *   · 每 8 秒自铺一层罡气护盾（必须在他开盾前打完，否则输出全打进盾里）；
  *   · 掉 8 颗灵石 + 人品法宝（掉落品级与外门弟子一致，靠**数量**给收益而非品级）。
- * 数值按"活 8~10 秒、打错顺序会很难受"来定：血 420 / 防 14 / 伤害 26。
+ * 数值按"活 8~10 秒、打错顺序会很难受"来定：血 220 / 防 14 / 伤害 34。
  * 2026-12-01：420 → 320（−100），执事太能扛，玩家在它身上耗的时间比老祖还长。
+ * 2026-12-18：320 → 220（−100），伤害 26 → 34（+8）。
  */
 export const INNER_DISCIPLE_STATS = {
-  hp: 320,
-  damage: 26,
+  hp: 220,
+  damage: 34,
   defense: 14,
   moveSpeed: 74,
 } as const;

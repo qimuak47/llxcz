@@ -13,7 +13,8 @@ import { SaveSystem } from '../systems/SaveSystem';
 import { formatDeathLine } from '../systems/DeathRecord';
 import { formatVictoryDate, VictoryRecord } from '../systems/VictoryRecord';
 import { DAMAGE_SOURCES, DAMAGE_SOURCE_LABELS, DamageSource } from '../systems/DamageStats';
-import { Element, ELEMENT_NAMES } from '../systems/ElementSystem';
+import { Element, ELEMENT_NAMES, ELEMENT_COLOR_STR } from '../systems/ElementSystem';
+import { spellElementOf } from '../systems/UpgradeSystem';
 import { GRADE_NAMES } from '../systems/TreasureSystem';
 import { formatTime } from '../utils/format';
 import { GAME_VERSION_LABEL } from '../version';
@@ -58,6 +59,8 @@ export class CinematicMenuScene extends Phaser.Scene {
   private uiRoot!: Phaser.GameObjects.Container;
   private modal: Phaser.GameObjects.Container | null = null;
   private modalKind: ModalKind = null;
+  /** 浮层特有的清理（滚动监听 / 遮罩），关闭或重建时调用 */
+  private modalCleanup: (() => void) | null = null;
   /** 当前浮层面板的尺寸（createModal 写入，内容排布读它） */
   private modalWidth = 0;
   private modalHeight = 0;
@@ -96,6 +99,8 @@ export class CinematicMenuScene extends Phaser.Scene {
     this.resizeDebounce?.remove();
     this.resizeDebounce = null;
     // 销毁时一并断掉引用，别把已死的容器留在字段里
+    this.modalCleanup?.();
+    this.modalCleanup = null;
     this.modal = null;
     this.modalKind = null;
   }
@@ -117,6 +122,8 @@ export class CinematicMenuScene extends Phaser.Scene {
     this.time.removeAllEvents();
     this.modal = null;
     this.modalKind = null;
+    this.modalCleanup?.();
+    this.modalCleanup = null;
     this.backgroundRoot?.destroy(true);
     this.effectsRoot?.destroy(true);
     this.uiRoot?.destroy(true);
@@ -997,7 +1004,7 @@ export class CinematicMenuScene extends Phaser.Scene {
     const summaryY = top + 130;
     const tabY = summaryY + (portrait ? 42 : 24);
     const bodyTop = tabY + 32;
-    const bodyBottom = bottom - 86;
+    const bodyBottom = bottom - 92;
     const availH = bodyBottom - bodyTop;
 
     const prevText = this.add.text(left, selectorY, '‹ 上一场', {
@@ -1029,6 +1036,72 @@ export class CinematicMenuScene extends Phaser.Scene {
 
     const body = this.add.container(0, 0);
     panel.add(body);
+
+    // 内容超出可视区时：裁剪 + 拖动/滚轮滚动，替代旧的「…另有 N 项」截断。
+    // 遮罩用世界坐标（panel 在屏幕中心），几何遮罩不随 body 平移。
+    const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
+    maskShape.fillStyle(0xffffff, 1);
+    maskShape.fillRect(W / 2 + left, H / 2 + bodyTop, contentW, availH);
+    const bodyMask = maskShape.createGeometryMask();
+    body.setMask(bodyMask);
+
+    let scroll = 0;
+    let scrollMax = 0;
+    let dragStartY: number | null = null;
+    let dragStartScroll = 0;
+    let dragging = false;
+    const dragRect = { x: W / 2 + left, y: H / 2 + bodyTop, w: contentW, h: availH };
+    const scrollHint = this.add.text(left + contentW / 2, bodyBottom + 3, '', {
+      fontFamily: FONT, fontSize: '10px', color: '#9b9b94',
+    }).setOrigin(0.5, 0).setVisible(false);
+    panel.add(scrollHint);
+    const refreshHint = (): void => {
+      if (scrollMax <= 0) { scrollHint.setVisible(false); return; }
+      scrollHint.setVisible(true);
+      scrollHint.setText(scroll >= scrollMax - 1
+        ? '— 已到末尾 —'
+        : (scroll <= 1 ? '↕ 上下拖动查看更多' : '↕ 上下拖动查看剩余内容'));
+    };
+    const setScroll = (next: number): void => {
+      scroll = clamp(next, 0, scrollMax);
+      body.y = -scroll;
+      refreshHint();
+    };
+    const onScrollWheel = (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number): void => {
+      if (scrollMax <= 0) return;
+      setScroll(scroll + (dy > 0 ? 32 : -32));
+    };
+    const onScrollDown = (pointer: Phaser.Input.Pointer): void => {
+      if (scrollMax <= 0) return;
+      // 用 worldX / worldY（设计像素），p.x / p.y 在 DPR≥2 手机上会放大 RENDER_SCALE 倍
+      const px = pointer.worldX;
+      const py = pointer.worldY;
+      const r = dragRect;
+      if (px < r.x || px > r.x + r.w || py < r.y || py > r.y + r.h) return;
+      dragging = true;
+      dragStartY = py;
+      dragStartScroll = scroll;
+    };
+    const onScrollMove = (pointer: Phaser.Input.Pointer): void => {
+      if (!dragging || dragStartY === null) return;
+      setScroll(dragStartScroll + (dragStartY - pointer.worldY));
+    };
+    const onScrollUp = (): void => {
+      dragging = false;
+      dragStartY = null;
+    };
+    this.input.on('wheel', onScrollWheel);
+    this.input.on('pointerdown', onScrollDown);
+    this.input.on('pointermove', onScrollMove);
+    this.input.on('pointerup', onScrollUp);
+    this.modalCleanup = () => {
+      this.input.off('wheel', onScrollWheel);
+      this.input.off('pointerdown', onScrollDown);
+      this.input.off('pointermove', onScrollMove);
+      this.input.off('pointerup', onScrollUp);
+      bodyMask.destroy();
+      maskShape.destroy();
+    };
 
     prevText.on('pointerdown', () => { if (cur > 0) { cur--; render(); } });
     nextText.on('pointerdown', () => { if (cur < records.length - 1) { cur++; render(); } });
@@ -1155,19 +1228,17 @@ export class CinematicMenuScene extends Phaser.Scene {
     };
 
     // ---- 页签 3：法宝 · 先天灵宝 ----
-    const renderBuildTab = (rec: VictoryRecord): void => {
+    const renderBuildTab = (rec: VictoryRecord): number => {
       interface Row { badge: string; badgeColor: string; name: string; desc: string; }
       const rowH = 22;
       let y = bodyTop;
-      let skipped = 0;
       const addSection = (title: string): void => {
         body.add(this.add.text(left, y, title, {
           fontFamily: FONT, fontSize: '12px', color: BRIGHT_GOLD, fontStyle: 'bold',
         }));
         y += 20;
       };
-      const drawRow = (row: Row): boolean => {
-        if (y + rowH > bodyBottom + 2) return false;
+      const drawRow = (row: Row): void => {
         const b = this.add.text(left, y + 10, row.badge, {
           fontFamily: FONT, fontSize: '10px', color: row.badgeColor,
         }).setOrigin(0, 0.5);
@@ -1186,7 +1257,6 @@ export class CinematicMenuScene extends Phaser.Scene {
           n.setText(ellipsize(row.name, 12, avail + n.width - 4));
         }
         y += rowH;
-        return true;
       };
 
       const gradeColor: Record<string, string> = {
@@ -1211,38 +1281,30 @@ export class CinematicMenuScene extends Phaser.Scene {
         }));
         y += 20;
       } else {
-        for (const r of treasureRows) { if (!drawRow(r)) skipped++; }
+        for (const r of treasureRows) drawRow(r);
       }
       y += 8;
-      if (y + 22 <= bodyBottom) {
-        addSection(`先天灵宝 · ${rec.spiritTreasures.length} 件`);
-        if (spiritRows.length === 0) {
-          body.add(this.add.text(left, y, '（未寻得先天灵宝）', {
-            fontFamily: FONT, fontSize: '11px', color: '#858a85',
-          }));
-          y += 20;
-        } else {
-          for (const r of spiritRows) { if (!drawRow(r)) skipped++; }
-        }
+      addSection(`先天灵宝 · ${rec.spiritTreasures.length} 件`);
+      if (spiritRows.length === 0) {
+        body.add(this.add.text(left, y, '（未寻得先天灵宝）', {
+          fontFamily: FONT, fontSize: '11px', color: '#858a85',
+        }));
+        y += 20;
       } else {
-        skipped += spiritRows.length;
+        for (const r of spiritRows) drawRow(r);
       }
-      if (skipped > 0) {
-        body.add(this.add.text(left + contentW / 2, bodyBottom, `…另有 ${skipped} 项未展示`, {
-          fontFamily: FONT, fontSize: '10px', color: '#686d68',
-        }).setOrigin(0.5, 1));
-      }
+      return y;
     };
 
     // ---- 页签 4：伤害统计 ----
-    const renderDamageTab = (rec: VictoryRecord): void => {
+    const renderDamageTab = (rec: VictoryRecord): number => {
       const dmg = rec.damage;
       const total = Math.max(0, dmg.total);
       if (total <= 0) {
         body.add(this.add.text(left + contentW / 2, bodyTop + 48, '（本局没有伤害统计）', {
           fontFamily: FONT, fontSize: '13px', color: '#858a85',
         }).setOrigin(0.5));
-        return;
+        return bodyTop + 60;
       }
       const SRC_COLOR: Record<DamageSource, string> = {
         basic: '#4fc3f7', spell: '#ff8a65', treasure: '#ffd54f', spirit: '#b388ff', other: '#80cbc4',
@@ -1286,10 +1348,10 @@ export class CinematicMenuScene extends Phaser.Scene {
       }
       y += 8;
 
-      const details: Array<{ src: DamageSource; label: string; level?: number; value: number }> = [];
+      const details: Array<{ src: DamageSource; key: string; label: string; level?: number; value: number }> = [];
       for (const src of DAMAGE_SOURCES) {
         for (const d of dmg.details[src] ?? []) {
-          if (d.value > 0) details.push({ src, label: d.label, level: d.level, value: d.value });
+          if (d.value > 0) details.push({ src, key: d.key, label: d.label, level: d.level, value: d.value });
         }
       }
       details.sort((a, b) => b.value - a.value);
@@ -1306,22 +1368,15 @@ export class CinematicMenuScene extends Phaser.Scene {
         body.add(this.add.text(left, y, '（无明细）', {
           fontFamily: FONT, fontSize: '11px', color: '#858a85',
         }));
-        return;
+        return y + 24;
       }
       const dRowH = 20;
       const cols = (!portrait && contentW >= 620) ? 2 : 1;
       const colGap = cols === 2 ? 30 : 0;
       const colW = (contentW - colGap * (cols - 1)) / cols;
-      const fitRows = Math.floor((bodyBottom - y) / dRowH);
-      if (fitRows <= 0) return;
-      const capacity = fitRows * cols;
-      const overflow = details.length > capacity;
-      const show = overflow
-        ? (capacity >= cols * 2 ? capacity - cols : capacity)
-        : Math.min(details.length, capacity);
-      const slice = details.slice(0, show);
       const yStart = y;
-      slice.forEach((d, i) => {
+      // 全部画出，超出一屏的部分靠拖动滚动查看
+      details.forEach((d, i) => {
         const cc = i % cols;
         const rr = Math.floor(i / cols);
         const x0 = left + cc * (colW + colGap);
@@ -1332,19 +1387,17 @@ export class CinematicMenuScene extends Phaser.Scene {
         const tail = `${fmtInt(d.value)} · ${Math.round((d.value / total) * 100)}%`;
         const tailW = estWidth(tail, 10) + 8;
         const rawLabel = `${d.label}${d.level !== undefined && d.level > 0 ? `  Lv.${d.level}` : ''}`;
+        const labelColor = d.src === 'spell'
+          ? (ELEMENT_COLOR_STR[spellElementOf(d.key)] ?? '#e0d5bd')
+          : '#e0d5bd';
         body.add(this.add.text(x0 + 14, cy0 + dRowH / 2, ellipsize(rawLabel, 11, colW - 24 - tailW), {
-          fontFamily: FONT, fontSize: '11px', color: '#e0d5bd',
+          fontFamily: FONT, fontSize: '11px', color: labelColor,
         }).setOrigin(0, 0.5));
         body.add(this.add.text(x0 + colW, cy0 + dRowH / 2, tail, {
           fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '10px', color: '#b8b3a7',
         }).setOrigin(1, 0.5));
       });
-      y = yStart + Math.ceil(show / cols) * dRowH;
-      if (overflow) {
-        body.add(this.add.text(left + contentW / 2, y + 2, `…另有 ${details.length - slice.length} 项`, {
-          fontFamily: FONT, fontSize: '10px', color: '#686d68',
-        }).setOrigin(0.5, 0));
-      }
+      return yStart + Math.ceil(details.length / cols) * dRowH;
     };
 
     const render = (): void => {
@@ -1369,10 +1422,15 @@ export class CinematicMenuScene extends Phaser.Scene {
       });
 
       body.removeAll(true);
-      if (tab === 0) renderStatsTab(rec);
-      else if (tab === 1) renderSpellsTab(rec);
-      else if (tab === 2) renderBuildTab(rec);
-      else renderDamageTab(rec);
+      scroll = 0;
+      body.y = 0;
+      let contentBottom = bodyTop;
+      if (tab === 0) { renderStatsTab(rec); contentBottom = bodyTop + availH; }
+      else if (tab === 1) { renderSpellsTab(rec); contentBottom = bodyTop + availH; }
+      else if (tab === 2) contentBottom = renderBuildTab(rec);
+      else contentBottom = renderDamageTab(rec);
+      scrollMax = Math.max(0, contentBottom - bodyBottom);
+      refreshHint();
     };
 
     render();
@@ -1383,6 +1441,8 @@ export class CinematicMenuScene extends Phaser.Scene {
   }
 
   private closeModal(): void {
+    this.modalCleanup?.();
+    this.modalCleanup = null;
     this.modal?.destroy(true);
     this.modal = null;
     this.modalKind = null;
