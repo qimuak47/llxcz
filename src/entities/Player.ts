@@ -31,6 +31,7 @@ import {
   PLAYER_WALK_FRAMES,
   playerFrameTexture,
   playerShadowTexture,
+  playerMagicBellTexture,
 } from './PlayerArt';
 
 const TAU = Math.PI * 2;
@@ -237,6 +238,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private auraSpin = 0;
   private glowGfx: Phaser.GameObjects.Graphics;
   private shieldGfx: Phaser.GameObjects.Arc;
+  /** 魔免期间的淡金色金钟罩（透明底烘焙贴图，随本体呼吸） */
+  private magicBellArt: Phaser.GameObjects.Image;
 
   constructor(scene: Phaser.Scene, x: number, y: number, stats: PlayerStats) {
     // 使用一个隐藏的 1x1 纹理作为 sprite 基底，实际用 Graphics 绘制
@@ -275,6 +278,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.shieldGfx = scene.add.circle(x, y, 22, COLORS.WHITE, 0)
       .setStrokeStyle(2, COLORS.MAGNETIC_GLOW, 0);
     this.shieldGfx.setDepth(WORLD_DEPTH.STRUCTURE);
+
+    // 魔免金钟罩：罩在本体之上（半透明不会遮挡人物），默认隐藏
+    this.magicBellArt = scene.add.image(x, y, playerMagicBellTexture(scene))
+      .setDepth(WORLD_DEPTH.PLAYER + 0.5)
+      .setVisible(false);
 
     this.setDepth(WORLD_DEPTH.PLAYER);
   }
@@ -1001,6 +1009,18 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
+    // 魔免：淡金色金钟罩，随 auraSpin 做轻微呼吸（暂停时随 dt 停住，不撒谎）
+    if (this.magicImmune) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.auraSpin * 5.2);
+      this.magicBellArt
+        .setVisible(true)
+        .setPosition(this.x, this.y - 2)
+        .setAlpha(0.76 + 0.18 * pulse)
+        .setScale(0.985 + 0.025 * pulse);
+    } else if (this.magicBellArt.visible) {
+      this.magicBellArt.setVisible(false);
+    }
+
     // 撕裂 / 眩晕 / 衰弱的附着表现统一由 DebuffAura 接管
     // （原先在这里每帧重绘 Graphics，既与 DebuffAura 重复，也违反烘焙/池化约定）
   }
@@ -1628,6 +1648,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.bodyArt.destroy();
     this.glowGfx.destroy();
     this.shieldGfx.destroy();
+    this.magicBellArt.destroy();
     super.destroy(fromScene);
   }
 }

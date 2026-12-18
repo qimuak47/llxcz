@@ -426,6 +426,127 @@ export function playerShadowTexture(scene: Phaser.Scene): string {
 }
 
 /**
+ * 魔免护罩（巨门化暗进化）：罩在主角身上的透明淡金色「金钟罩」。
+ *
+ * 钟形穹顶从头顶扣到脚边，不是一圈细线：填充极淡的暖金渐变、外沿两道金线 +
+ * 柔和外发光，左侧留一道弧形高光，底部钟口略微外翻。整张贴图透明底，
+ * Player 只负责跟随位置做轻微呼吸缩放与透明度变化。
+ */
+export function playerMagicBellTexture(scene: Phaser.Scene): string {
+  return bakeCanvasTexture(scene, 'player/magic-bell', 96, 112, (ctx, w, h) => {
+    const cx = w / 2;
+    const topY = 16;
+    const bottomY = 98;
+    const lip = 36;
+    ctx.save();
+    ctx.translate(cx, 0);
+
+    // 钟体路径：圆顶（不是尖锥）→ 两肩饱满外鼓 → 下摆外撇成钟口
+    const bellPath = (inset: number): void => {
+      const b = bottomY - inset;
+      const l = lip - inset;
+      ctx.beginPath();
+      ctx.moveTo(-15 + inset * 0.5, topY + 7 + inset);
+      // 圆顶弧
+      ctx.quadraticCurveTo(0, topY - 5 + inset, 15 - inset * 0.5, topY + 7 + inset);
+      // 右肩外鼓下收，再外撇到钟口
+      ctx.bezierCurveTo(23 - inset * 0.6, topY + 13, 27 - inset * 0.7, 46, 27 - inset * 0.7, 66);
+      ctx.quadraticCurveTo(27 - inset * 0.7, 82, l, b - 8);
+      ctx.quadraticCurveTo(l + 2, b, l - 6, b);
+      ctx.lineTo(-l + 6, b);
+      ctx.quadraticCurveTo(-l - 2, b, -l, b - 8);
+      // 左肩对称
+      ctx.quadraticCurveTo(-27 + inset * 0.7, 82, -27 + inset * 0.7, 66);
+      ctx.bezierCurveTo(-27 + inset * 0.7, 46, -23 + inset * 0.6, topY + 13, -15 + inset * 0.5, topY + 7 + inset);
+      ctx.closePath();
+    };
+
+    // 钟体内部：上淡下浓的透明暖金，像透过琉璃看见里面的人
+    const fill = ctx.createLinearGradient(0, topY, 0, bottomY);
+    fill.addColorStop(0, 'rgba(255,244,200,0.10)');
+    fill.addColorStop(0.38, 'rgba(255,226,140,0.16)');
+    fill.addColorStop(0.8, 'rgba(255,214,110,0.24)');
+    fill.addColorStop(1, 'rgba(255,232,160,0.16)');
+    ctx.fillStyle = fill;
+    bellPath(0);
+    ctx.fill();
+
+    // 外沿主金线 + 柔和辉光
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,222,130,0.85)';
+    ctx.shadowBlur = 9;
+    ctx.strokeStyle = 'rgba(255,238,180,0.88)';
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    bellPath(1.2);
+    ctx.stroke();
+    ctx.restore();
+
+    // 内沿细线（留出壁厚，读作「罩」而不是单层描边）
+    ctx.strokeStyle = 'rgba(255,244,205,0.36)';
+    ctx.lineWidth = 1;
+    bellPath(4.2);
+    ctx.stroke();
+
+    // 钟口：两道扁椭圆弧做出外翻的唇边
+    ctx.strokeStyle = 'rgba(255,238,180,0.82)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, bottomY, lip - 1, 7, 0, 0.04 * Math.PI, 0.96 * Math.PI);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,238,180,0.34)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(0, bottomY - 4, lip - 8, 5.5, 0, 0.06 * Math.PI, 0.94 * Math.PI);
+    ctx.stroke();
+
+    // 左侧弧形高光 + 右肩淡反光
+    const sheen = ctx.createLinearGradient(-22, 22, -14, 82);
+    sheen.addColorStop(0, 'rgba(255,255,240,0.0)');
+    sheen.addColorStop(0.35, 'rgba(255,255,240,0.45)');
+    sheen.addColorStop(1, 'rgba(255,255,240,0.0)');
+    ctx.strokeStyle = sheen;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-13, 32);
+    ctx.quadraticCurveTo(-25, 56, -28, 80);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,248,220,0.22)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(15, 32);
+    ctx.quadraticCurveTo(24, 54, 26, 75);
+    ctx.stroke();
+
+    // 钟顶钮：一圈小圆环 + 一点高光
+    ctx.fillStyle = 'rgba(255,232,160,0.28)';
+    ctx.strokeStyle = 'rgba(255,240,190,0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, topY - 7, 4.4, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,235,0.6)';
+    ctx.beginPath();
+    ctx.arc(-1.2, topY - 8.2, 1.1, 0, TAU);
+    ctx.fill();
+
+    // 钟身极淡的竖向纹理，增加金属罩的质感
+    ctx.strokeStyle = 'rgba(255,236,175,0.12)';
+    ctx.lineWidth = 1;
+    for (const rx of [-11, 0, 11]) {
+      ctx.beginPath();
+      ctx.moveTo(rx * 0.75, topY + 10);
+      ctx.quadraticCurveTo(rx * 1.35, 56, rx * 1.65, bottomY - 8);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+  });
+}
+
+/**
  * 预热全部主角帧纹理。
  * 首帧烘焙要建 8 张画布 + 一次 GPU 上传，放在开局第一帧会掉帧；
  * 在 BootScene 里提前烘掉，进场就只剩 setTexture。
@@ -434,4 +555,5 @@ export function prewarmPlayerArt(scene: Phaser.Scene): void {
   for (let i = 0; i < PLAYER_IDLE_FRAMES; i++) playerFrameTexture(scene, -1 - i);
   for (let i = 0; i < PLAYER_WALK_FRAMES; i++) playerFrameTexture(scene, i);
   playerShadowTexture(scene);
+  playerMagicBellTexture(scene);
 }

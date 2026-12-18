@@ -323,6 +323,7 @@ export class UIScene extends Phaser.Scene {
     this.synthesisGlowTweens = [];
     this.synthesisSelectedId = null;
     this.synthesisMsg = null;
+    this.synthesisCleanup = null;
     this.damageFrame = null;
     // 场景实例是复用的：钻取控制器必须丢弃，否则重开一局会引用上一局的
     // 面板容器与输入监听（那两个对象已经随 PanelFrame 一起销毁）。
@@ -949,6 +950,8 @@ export class UIScene extends Phaser.Scene {
   private synthesisGlowTweens: Phaser.Tweens.Tween[] = [];
   private synthesisSelectedId: string | null = null;
   private synthesisMsg: string | null = null;
+  /** 手动合成页下半区滚动监听的清理（重绘 / 关闭时调用） */
+  private synthesisCleanup: (() => void) | null = null;
 
   /**
    * 属性面板（修行录）。
@@ -2271,6 +2274,8 @@ export class UIScene extends Phaser.Scene {
       height: Math.min(580, viewH(this) - 40),
       pauseScene: 'Game',
       onClose: () => {
+        this.synthesisCleanup?.();
+        this.synthesisCleanup = null;
         for (const el of this.synthesisSlots) this.tweens.killTweensOf(el);
         for (const tw of this.synthesisGlowTweens) tw.remove();
         this.synthesisGlowTweens = [];
@@ -2291,6 +2296,8 @@ export class UIScene extends Phaser.Scene {
   private renderSynthesisPage(stats: any): void {
     const frame = this.synthesisFrame;
     if (!frame || frame.isClosed) return;
+    this.synthesisCleanup?.();
+    this.synthesisCleanup = null;
     for (const el of this.synthesisSlots) {
       this.tweens.killTweensOf(el);
       el.destroy(true);
@@ -2298,7 +2305,10 @@ export class UIScene extends Phaser.Scene {
     for (const tw of this.synthesisGlowTweens) tw.remove();
     this.synthesisGlowTweens = [];
     this.synthesisSlots = [];
-    const add = (o: any): any => { this.synthesisSlots.push(o); return o; };
+    const fixedSlots: any[] = [];
+    const scrollSlots: any[] = [];
+    const add = (o: any): any => { fixedSlots.push(o); return o; };
+    const addScroll = (o: any): any => { scrollSlots.push(o); return o; };
 
     const hw = frame.halfW;
     const hh = frame.halfH;
@@ -2420,12 +2430,81 @@ export class UIScene extends Phaser.Scene {
 
     // ---- 选中法宝详情 + 后续配方 ----
     let y = gridTop + gridH + 10;
+    const detailRoot = this.add.container(0, 0);
+    const scrollTop = y;
+    /** 把固定区 + 可滚区挂进框体；下半区超出可视高度时启用遮罩 + 拖动/滚轮滚动 */
+    const finishPage = (endY: number): void => {
+      detailRoot.add(scrollSlots);
+      frame.add(...fixedSlots);
+      frame.add(detailRoot);
+      this.synthesisSlots.push(...fixedSlots, detailRoot);
+
+      const viewBottom = bottom - 12;
+      const scrollMax = Math.max(0, endY - viewBottom + 4);
+      if (scrollMax <= 0) return;
+
+      const W = viewW(this);
+      const H = viewH(this);
+      const maskG = this.make.graphics({ x: 0, y: 0 }, false);
+      maskG.fillStyle(0xffffff, 1);
+      maskG.fillRect(W / 2 + left, H / 2 + scrollTop, areaW, viewBottom - scrollTop);
+      detailRoot.setMask(maskG.createGeometryMask());
+
+      const hint = this.add.text(right, bottom - 4, '↕ 上下拖动查看更多', {
+        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#9b9b94',
+      }).setOrigin(1, 1);
+      frame.add(hint);
+      this.synthesisSlots.push(hint);
+
+      let scroll = 0;
+      let dragging = false;
+      let dragStartY = 0;
+      let dragStartScroll = 0;
+      const applyScroll = (next: number): void => {
+        scroll = Phaser.Math.Clamp(next, 0, scrollMax);
+        detailRoot.y = -scroll;
+        hint.setText(scroll >= scrollMax - 1 ? '— 已到末尾 —' : '↕ 上下拖动查看剩余合成路线');
+      };
+      const onDown = (ptr: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]): void => {
+        // 按在「合成」按钮上不进入拖拽，避免拖动时误触合成；
+        // 不能简单看 over.length —— 面板的整块挡板 bodyHit 永远在 currentlyOver 里
+        if (over && over.some((o: any) => o?.getData?.('synthesisAction'))) return;
+        if (ptr.worldX < W / 2 + left || ptr.worldX > W / 2 + right) return;
+        if (ptr.worldY < H / 2 + scrollTop || ptr.worldY > H / 2 + viewBottom) return;
+        dragging = true;
+        dragStartY = ptr.worldY;
+        dragStartScroll = scroll;
+      };
+      const onMove = (ptr: Phaser.Input.Pointer): void => {
+        if (!dragging) return;
+        applyScroll(dragStartScroll + (dragStartY - ptr.worldY));
+      };
+      const onUp = (): void => { dragging = false; };
+      const onWheel = (_ptr: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void => {
+        applyScroll(scroll + dy * 0.5);
+      };
+      this.input.on('pointerdown', onDown);
+      this.input.on('pointermove', onMove);
+      this.input.on('pointerup', onUp);
+      this.input.on('pointerupoutside', onUp);
+      this.input.on('wheel', onWheel);
+      this.synthesisCleanup = () => {
+        this.input.off('pointerdown', onDown);
+        this.input.off('pointermove', onMove);
+        this.input.off('pointerup', onUp);
+        this.input.off('pointerupoutside', onUp);
+        this.input.off('wheel', onWheel);
+        // PanelFrame.close 会先销毁 root 再回调 onClose，这里要兼容已销毁的状态
+        if (detailRoot.active) detailRoot.clearMask();
+        if (maskG.active) maskG.destroy();
+      };
+    };
     const selEntry = selId ? byId.get(selId) : null;
     if (!selEntry) {
-      add(this.add.text(0, y + 24, '（暂无已有法宝）', {
+      addScroll(this.add.text(0, y + 24, '（暂无已有法宝）', {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#78909c',
       }).setOrigin(0.5));
-      frame.add(...this.synthesisSlots);
+      finishPage(y + 48);
       return;
     }
     const selT = selEntry.treasure;
@@ -2433,36 +2512,36 @@ export class UIScene extends Phaser.Scene {
     const descCpl = Math.max(10, Math.floor((areaW - 24) / 11));
     const descWrapped = wrapByChars(selT.desc ?? '', descCpl).replace(/\n$/, '');
     const descH = descWrapped.split('\n').length * 15;
-    add(this.add.text(left + 2, y + 2, selT.name, {
+    addScroll(this.add.text(left + 2, y + 2, selT.name, {
       fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '15px', color: colorToStr(selColor), fontStyle: 'bold',
     }));
-    add(this.add.text(left + 2 + Math.max(70, selT.name.length * 15 + 10), y + 6,
+    addScroll(this.add.text(left + 2 + Math.max(70, selT.name.length * 15 + 10), y + 6,
       `${GRADE_NAMES[selT.grade as keyof typeof GRADE_NAMES] ?? ''}`, {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: colorToStr(selColor),
       }));
-    add(this.add.text(right, y + 5, `持有 ×${selEntry.count}`, {
+    addScroll(this.add.text(right, y + 5, `持有 ×${selEntry.count}`, {
       fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#f0d49a',
     }).setOrigin(1, 0));
-    add(this.add.text(left + 2, y + 24, descWrapped, {
+    addScroll(this.add.text(left + 2, y + 24, descWrapped, {
       fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#9fa8a8', lineSpacing: 4,
     }));
     y += 24 + descH + 8;
 
     const recipes = RECIPES.filter(r => r.materials.some(m => m.id === selId));
-    add(this.add.text(left + 2, y, '后 续 合 成', {
+    addScroll(this.add.text(left + 2, y, '后 续 合 成', {
       fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: colorToStr(COLORS.TEXT_GOLD), fontStyle: 'bold',
     }));
     if (this.synthesisMsg) {
-      add(this.add.text(right, y + 1, this.synthesisMsg, {
+      addScroll(this.add.text(right, y + 1, this.synthesisMsg, {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#ffd54f', fontStyle: 'bold',
       }).setOrigin(1, 0));
     }
     y += 20;
     if (recipes.length === 0) {
-      add(this.add.text(left + 2, y + 4, '这件法宝暂无可继续合成的配方', {
+      addScroll(this.add.text(left + 2, y + 4, '这件法宝暂无可继续合成的配方', {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
       }));
-      frame.add(...this.synthesisSlots);
+      finishPage(y + 24);
       return;
     }
 
@@ -2482,7 +2561,6 @@ export class UIScene extends Phaser.Scene {
       this.renderSynthesisPage(stats);
     };
 
-    let skipped = 0;
     for (let ri = 0; ri < recipes.length; ri++) {
       const r = recipes[ri];
       const prod = TREASURE_POOL.find(t => t.id === r.resultId);
@@ -2509,21 +2587,20 @@ export class UIScene extends Phaser.Scene {
         RECIPES.filter(rr => rr.materials.some(m => m.id === r.resultId)).map(rr => rr.resultName),
       ));
       const cardH = 24 + matLines * 15 + (downstream.length ? 15 : 0) + 10;
-      if (y + cardH > bottom) { skipped = recipes.length - ri; break; }
 
       const cg = this.add.graphics();
       paintCinePlate(cg, left, y, areaW, cardH, {
         color: pColor, cut: 6, selected: false, bar: true,
       });
-      add(cg);
-      const titleT = add(this.add.text(left + 10, y + 5, `→ ${r.resultName}`, {
+      addScroll(cg);
+      const titleT = addScroll(this.add.text(left + 10, y + 5, `→ ${r.resultName}`, {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '13px', color: colorToStr(pColor), fontStyle: 'bold',
       }));
       const prodTag = prod
         ? `${GRADE_NAMES[prod.grade as keyof typeof GRADE_NAMES] ?? ''}${prod.element !== 'none' ? ' · ' + (ELEMENT_NAMES[prod.element as Element] ?? '') + '行' : ''}`
         : '';
       if (prodTag) {
-        add(this.add.text(titleT.x + titleT.width + 8, y + 8, prodTag, {
+        addScroll(this.add.text(titleT.x + titleT.width + 8, y + 8, prodTag, {
           fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#90a4ae',
         }));
       }
@@ -2543,44 +2620,40 @@ export class UIScene extends Phaser.Scene {
         });
       };
       paintBtn(false);
-      add(btnG);
-      add(this.add.text(bx, by, can ? '合 成' : '材料不足', {
+      addScroll(btnG);
+      addScroll(this.add.text(bx, by, can ? '合 成' : '材料不足', {
         fontFamily: 'Microsoft YaHei, sans-serif', fontSize: can ? '11px' : '9px',
         color: can ? '#f0d49a' : '#6a6f6a', fontStyle: 'bold',
       }).setOrigin(0.5));
       if (can) {
         const bHit = this.add.rectangle(bx, by, btnW, 22, COLORS.BLACK, 0)
-          .setInteractive({ useHandCursor: true });
+          .setInteractive({ useHandCursor: true })
+          .setData('synthesisAction', true);
         bHit.on('pointerover', () => paintBtn(true));
         bHit.on('pointerout', () => paintBtn(false));
         bHit.on('pointerdown', () => doSynth(r));
-        add(bHit);
+        addScroll(bHit);
       }
       // 材料数量预览：已有 / 需要，够的亮绿、缺的暗红
       for (const ch of chunks) {
-        add(this.add.text(left + 12 + ch.x, y + 26 + ch.line * 15, ch.label, {
+        addScroll(this.add.text(left + 12 + ch.x, y + 26 + ch.line * 15, ch.label, {
           fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10.5px',
           color: ch.ok ? '#8fd694' : '#e57373',
         }));
       }
       if (downstream.length) {
-        add(this.add.text(left + 12, y + 26 + matLines * 15 + 1,
+        addScroll(this.add.text(left + 12, y + 26 + matLines * 15 + 1,
           wrapByChars(`可继续合成：${downstream.join(' / ')}`, Math.max(10, Math.floor((areaW - 24) / 10.5))).split('\n')[0], {
             fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#8a8f8a',
           }));
       }
       y += cardH + 8;
     }
-    if (skipped > 0) {
-      add(this.add.text(right, Math.min(y + 2, bottom - 12), `…另有 ${skipped} 条合成路线`, {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#78909c',
-      }).setOrigin(1, 0));
-    }
+    finishPage(y);
 
-    frame.add(...this.synthesisSlots);
   }
 
-  /** 先天灵宝面板（框体走 PanelFrame，标题不再用绝对坐标） */
+  /** 先天灵宝面板题不再用绝对坐标） */
   private showSpiritTreasurePanel(): void {
     if (this.spiritFrame) { this.spiritFrame.close(); return; }
 
