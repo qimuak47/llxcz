@@ -26,7 +26,7 @@ import { MELT_VALUES } from '../systems/SpiritTreasureSystem';
 import { ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 
 /** 进化倍率（与 UpgradeSystem.applyUpgrade 里的 stacks === 5 分支同步） */
-const EVOLVE_TEXT = '第 5 层进化：伤害 ×2、范围 ×1.2、数值 ×1.5、间隔 ×2/3、持续 ×1.3，并解锁专属机制。';
+const EVOLVE_TEXT = '第 5 层进化：数值大幅上升，并且解锁新的专属机制。';
 
 interface GuideBlock {
   kind: 'section' | 'entry';
@@ -382,19 +382,19 @@ export class GuideScene extends Phaser.Scene {
       { kind: 'section', title: '玩  法' },
 
       {
-        kind: 'entry', title: '目标 · 在这片山里活下去',
+        kind: 'entry', title: '目标 · 活下去',
         body: '妖兽会随时间不断变强、变多。撑过一轮又一轮天劫，最后击败终章的神之手，'
-          + '中途倒下，则留下这一局的战绩。',
+          + '中途倒下则留下这一局的战绩。',
       },
       {
         kind: 'entry', title: '升级与三选一',
-        body: '击杀敌人掉落经验灵石，靠近吸附拾取。每次升级可以从三种奖励中选一个：'
+        body: '击杀敌人掉落经验灵石，靠近吸附拾取。每次升级从随机的三种奖励中选一个：'
           + '较弱的五行法术、属性强化（生命 / 伤害 / 防御 / 移速 / 回血等）。',
       },
       {
         kind: 'entry', title: '五行生克',
         body: '金克木、木克土、土克水、水克火、火克金。克制时伤害 ×2，被克时 ×0.5。'
-          + '注意：神使对同属性伤害完全免疫（不受伤），别以为主力法术的等级堆高了就稳赢。',
+          + '注意：神使对同属性伤害完全免疫，别以为堆高单种法术的等级就稳赢。',
       },
       {
         kind: 'entry', title: '法术叠加与进化',
@@ -402,10 +402,10 @@ export class GuideScene extends Phaser.Scene {
       },
       {
         kind: 'entry', title: '法宝与业值',
-        body: `法宝分凡、人、地、天四品，品级越高越强。用不上的法宝可以在法宝栏熔铸成业值：`
+        body: `法宝分凡、人、地、天四品，用不上的法宝可以在法宝栏熔铸成业值：`
           + `凡品 ${MELT_VALUES.mortal}、人品 ${MELT_VALUES.human}、地品 ${MELT_VALUES.earth}、天品 ${MELT_VALUES.heaven}，`
-          + '（万灵宝匣 40、万剑游匣 150、造化玉碟 120，另有定价）；'
-          + '业值能在蓝色和红色坊市换奖励。法宝栏里还有「一键熔铸凡品」，一次清掉背包里的凡品。',
+          + '（极少数特殊法宝另有定价）；'
+          + '业值能在蓝色和红色坊市换奖励。法宝栏里有「一键熔铸凡品」可以一次清掉背包里的凡品。',
       },
       {
         kind: 'entry', title: '坊市',
@@ -427,7 +427,7 @@ export class GuideScene extends Phaser.Scene {
 
       {
         kind: 'entry', accent: 'danger', title: '撕裂',
-        body: `每移动 20 距离，每层结算一次「每秒生命恢复 × ${pct(LEVEL_RATIO_BASE)} + 超过 ${LEVEL_RATIO_START} 级后每级 ${pct(LEVEL_RATIO_PER_LEVEL)}」的纯粹伤害且忽略护盾，`
+        body: `移动时会根据玩家的生命恢复速度造成伤害，每层结算一次忽略护盾的纯粹伤害，`
           + `上限 ${TEAR_DEBUFF.maxStacks} 层，满层时刷新最早到期的一层。`
           + '静止则不受撕裂伤害，移动时伤口会有剧烈喷血特效作为提示。',
       },
@@ -443,11 +443,11 @@ export class GuideScene extends Phaser.Scene {
       },
       {
         kind: 'entry', accent: 'danger', title: '减速 / 定身',
-        body: '减速按倍率压低移速，同时中多个只取最强的一档；定身是减速的极端形态，移速直接归零。',
+        body: '同时中多个减速只取最强的一档；定身是减速的极端形态，移速直接归零。',
       },
       {
         kind: 'entry', accent: 'danger', title: '眩晕',
-        body: '完全失去行动：不能移动、不能攻击、不能施法。魔免可免疫。',
+        body: '完全失去行动：不能移动、不能攻击、不能施法。',
       },
       {
         kind: 'entry', accent: 'danger', title: '锈蚀',
@@ -461,7 +461,7 @@ export class GuideScene extends Phaser.Scene {
       },
       {
         kind: 'entry', accent: 'danger', title: '禁疗',
-        body: '期间任何治疗与生命恢复都不生效；魔免期间不生效。',
+        body: '期间任何治疗与生命恢复都不生效。',
       },
       {
         kind: 'entry', accent: 'danger', title: '重伤',

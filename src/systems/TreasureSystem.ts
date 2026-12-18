@@ -142,7 +142,7 @@ export const TAIXU_BOLT_EXEC_BOSS_RATIO = 0.05;
 /** 法宝池 */
 export const TREASURE_POOL: Treasure[] = [
   // ===== 凡品法宝（开局馈赠 / 弟子执事掉落兜底）=====
-  // 凡品不可合成、会碎裂、熔铸只值 2 业值：它们只在「还没有 build」的阶段有用，
+  // 凡品不可合成、会碎裂：它们只在「还没有 build」的阶段有用，
   // 用来把开局的空白期填上，而不是又一条能滚雪球的成长线。
   {
     id: 'm1', name: '猪鲜剑', grade: 'mortal', element: 'none',
@@ -156,7 +156,7 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'm3', name: '好甜塔', grade: 'mortal', element: 'none',
-    desc: `获得 ${VOID_SHIELD_VALUE} 点临时护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
+    desc: `获得 ${VOID_SHIELD_VALUE} 点护盾，每 ${VOID_SHIELD_REFRESH} 秒回满；护盾被打空则碎裂`,
     effect: { voidShield: VOID_SHIELD_VALUE },
   },
   {
@@ -193,8 +193,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'h2', name: '寒冰玉', grade: 'human', element: 'water',
-    desc: '水行法术范围 +25%',
-    effect: { elementBonus: { water: { rangeMul: 1.25 } } },
+    desc: '水行法术频率 +10%',
+    effect: { elementBonus: { water: { speedMul: 1.10 } } },
   },
   {
     id: 'h3', name: '烈火珠', grade: 'human', element: 'fire',
@@ -208,8 +208,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'h5', name: '厚土印', grade: 'human', element: 'earth',
-    desc: '土行法术范围 +25%，防御 +8',
-    effect: { elementBonus: { earth: { rangeMul: 1.25 } }, defenseAdd: 8 },
+    desc: '土行法术范围 +8%，防御 +8',
+    effect: { elementBonus: { earth: { rangeMul: 1.08 } }, defenseAdd: 8 },
   },
   {
     id: 'h6', name: '聚灵佩', grade: 'human', element: 'none',
@@ -230,13 +230,13 @@ export const TREASURE_POOL: Treasure[] = [
   // 人品·击杀回复：清怪流派的核心续航，越到后期小怪越密、收益越高
   {
     id: 'h9', name: '噬魂幡', grade: 'human', element: 'none',
-    desc: '每击杀 1 个敌人恢复 1 点生命；3 面可合成「移花接木龛」',
+    desc: '每击杀 1 个敌人恢复 1 点生命；',
     effect: { healPerKill: 1 },
   },
   // 人品·普攻攻速：雷弹流的补强件，也是「风雷拳套」的两份材料
   {
     id: 'h10', name: '雷鸣指环', grade: 'human', element: 'none',
-    desc: '普攻攻速 +12%；2 枚可与 1 个疾风环合成「风雷拳套」',
+    desc: '普攻攻速 +12%；',
     effect: { basicAttackSpeedMul: 1.12 },
   },
 
@@ -279,19 +279,19 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 'e8', name: '召雷符', grade: 'earth', element: 'none',
-    desc: '稀有：每10秒秒杀700范围内小怪，对弟子老祖造成40%最大生命伤害',
+    desc: '稀有：每10秒秒杀700范围内小怪，对精英造成40%最大生命伤害',
     effect: { special: 'thunder_tribulation', specialValue: 700, specialCooldown: 10 },
   },
   // 地品·击杀回复：3 面噬魂幡合成而来，也作为老祖掉落的地品之一
   {
     id: 'e9', name: '移花接木龛', grade: 'earth', element: 'none',
-    desc: '每击杀 1 个敌人恢复 1 点生命 + 0.5% 生命上限；由 3 面噬魂幡合成',
+    desc: '每击杀 1 个敌人恢复 1 点生命 + 0.5% 生命上限；',
     effect: { healPerKill: 1, healPerKillPct: 0.005 },
   },
   // 地品·普攻攻速：1 疾风环 + 2 雷鸣指环 合成，攻速与法术频率双修
   {
     id: 'e10', name: '风雷拳套', grade: 'earth', element: 'none',
-    desc: '普攻攻速 +25%，所有法术频率 +9%；由 1 个疾风环 + 2 枚雷鸣指环合成',
+    desc: '普攻攻速 +25%，所有法术频率 +9%；',
     effect: { basicAttackSpeedMul: 1.25, spellSpeedMul: 1.09 },
   },
 
@@ -326,7 +326,7 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
-    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%，普攻攻速 +35%；由 2 个万灵宝匣 + 1 个风雷拳套合成',
+    desc: '所有法术伤害 +44%，范围 +15%，频率 +22%，普攻伤害 +50%，普攻攻速 +35%；',
     effect: {
       spellDamageMul: 1.44, spellRangeMul: 1.15, spellSpeedMul: 1.22,
       basicAttackDamageMul: 1.5, basicAttackSpeedMul: 1.35,
@@ -334,7 +334,7 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't11', name: '太虚交翦', grade: 'heaven', element: 'none',
-    desc: '普攻攻速 +70%，所有法术频率 +15%；普通雷弹可以秒杀非 BOSS 单位，并对 BOSS 额外造成其最大生命 5% 的伤害；由 2 个风雷拳套 + 1 个召雷符合成',
+    desc: '普攻攻速 +70%，所有法术频率 +15%；普通雷弹可以秒杀非 BOSS 单位，并对 BOSS 额外造成其最大生命 5% 的伤害；',
     effect: { basicAttackSpeedMul: 1.7, spellSpeedMul: 1.15, boltExecute: true, synthesizeOnly: true },
   },
   // 天品稀有特效
@@ -345,18 +345,18 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '稀有：每6秒对全屏敌人发射彩色飞剑，造成25倍伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+30，状态抗性+18%，暴击率+20%，普攻雷弹伤害+35%',
+    desc: '每6秒全屏发射彩色飞剑造成高额伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+30，状态抗性+18%，暴击率+20%，普攻雷弹伤害+35%',
     effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 30, statusResistance: 0.18, critChance: 0.20, basicAttackDamageMul: 1.35 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
-    desc: `每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 ${GREEN_TIME_FIXED_SPEED} 移速（不受加减速影响）`,
+    desc: `每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 ${GREEN_TIME_FIXED_SPEED} 移速`,
     effect: { special: 'stun_all', specialValue: 2, specialCooldown: 6 },
   },
   {
     // 唯一的「合成专用」天品：只能由 3 件移花接木龛合成，不进任何掉落表
     id: 't10', name: '吞食天地', grade: 'heaven', element: 'none',
-    desc: '每击杀 1 个单位恢复 1 点生命 + 2% 生命上限；造成的所有伤害额外吸取 10% 作为生命（普攻 / 法术 / 法宝均生效）',
+    desc: '击杀恢复 1 点 + 2% 生命；造成伤害吸血 10% ',
     effect: { healPerKill: 1, healPerKillPct: 0.02, lifestealRatio: 0.1, synthesizeOnly: true },
   },
 ];
