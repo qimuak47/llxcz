@@ -387,13 +387,13 @@ export const UPGRADE_POOL: Upgrade[] = [
 ];
 
 /**
- * 巨门化暗的固定伤害项：每层 100（`100 × 层数`，不再追加面板倍率伤害）。
+ * 巨门化暗的固定伤害项：每层 125（`125 × 层数`，不再追加面板倍率伤害）。
  *
  * 定义在这里是为了让**卡面文案与数据字段同源** —— 以前 90 同时出现在
  * 描述字符串和伤害公式的 `case 'shop_earth2'` 里，改一个忘一个；
- * 现在 100 只出现在本常量和 `flatDamagePerStack` 字段。
+ * 现在 125 只出现在本常量和 `flatDamagePerStack` 字段。
  */
-const DARK_DOOR_FLAT_PER_STACK = 100;
+const DARK_DOOR_FLAT_PER_STACK = 125;
 
 /** 商店专属五行法术（用击杀数购买，更强力） */
 export const SHOP_SPELL_POOL: Upgrade[] = [
@@ -475,7 +475,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       desc: '生成最大生命 20% 的护盾，抵消伤害并反弹（护盾上限为最大生命 120%），破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
-  // 土：巨门化暗 - 标记最近敌人，1 秒后只造成 100×层数的固定伤害。
+  // 土：巨门化暗 - 标记最近敌人，1 秒后只造成 125×层数的固定伤害。
   // damageMul 必须显式为 0：getSpellDamage 的缺省倍率是 1，删字段会误带回一份面板伤害。
   // 固定项写在 `flatDamagePerStack` 上，公式里不再按 id 判。
   {
@@ -827,7 +827,7 @@ export function applyUpgrade(stats: PlayerStats, upgrade: Upgrade): void {
  * (stats.damage × (damageMul + (层数−1) × damageMulPerStack) + flatDamagePerStack × 层数) × 法宝增伤
  * ```
  * - `damageMulPerStack`：每额外一层追加的系数（化镜为刃 1.2）；
- * - `flatDamagePerStack`：每层固定伤害（巨门化暗 100）；
+ * - `flatDamagePerStack`：每层固定伤害（巨门化暗 125）；
  * - `damageKind !== 'damage'`：治疗 / 护盾类不造成伤害，返回 null。
  *
  * 整条乘法宝增伤是有意为之：只乘倍率那半会让固定项相对缩水，

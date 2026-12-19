@@ -1321,7 +1321,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 太虚交翦：普通雷弹命中后的追加结算。
    * 非 BOSS：直接斩杀（走原有受伤链，护盾 / 减伤一概无视，统计按剩余生命结算）；
-   * BOSS：额外造成其最大生命 5% 的伤害（穿透防御与减伤；神之手的不屈上限照旧生效）。
+   * BOSS：额外造成其最大生命 1% 的伤害（穿透防御与减伤；神之手的不屈上限照旧生效）。
    * 返回目标是否因此死亡，由各碰撞分支照常走自己的死亡分派。
    */
   private applyBoltExecuteExtra(target: any): boolean {

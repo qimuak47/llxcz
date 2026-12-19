@@ -1533,7 +1533,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 不并进 `stats.attackSpeed`（那是升级卡累积乘算出来的值，并进去会重复累乘）。
    */
   public treasureBasicAttackSpeedMul = 1;
-  /** 太虚交翦：普通雷弹是否带斩杀（秒杀非 BOSS / BOSS 额外 5% 最大生命） */
+  /** 太虚交翦：普通雷弹是否带斩杀（秒杀非 BOSS / BOSS 额外 1% 最大生命） */
   public boltExecute = false;
   /** 磁场转动剩余时间 */
   public magneticBoostTimer = 0;
@@ -1622,7 +1622,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.stats.damage += 1;
     // 每级 +10 拾取范围
     this.stats.pickupRange += 10;
-    // 每级 +1.5 每秒生命恢复（2026-11-30 新增：让等级本身也承担续航，不只是数值）
+    // 每级 +0.5 每秒生命恢复（让等级本身也承担续航，不只是数值）
     this.stats.hpRegen += PLAYER_LEVEL_REGEN_GROWTH;
   }
 
