@@ -309,14 +309,18 @@ export function createHudNameplate(
   const plateTex = bakePlate(
     scene, `hud/plate/${portrait ? 'p' : 'l'}/${M.W}x${M.H}`, M.W, M.H, M.cut, PLATE_INK,
   );
-  const plateImg = scene.add.image(-PLATE_PAD, -PLATE_PAD, plateTex).setOrigin(0, 0);
+  // 烘焙纹理按超采样倍率放大过：必须用 setDisplaySize 缩回逻辑尺寸（DPR≥2 设备上才不糊也不错位）
+  const plateImg = scene.add.image(-PLATE_PAD, -PLATE_PAD, plateTex)
+    .setOrigin(0, 0)
+    .setDisplaySize(M.W + PLATE_PAD * 2, M.H + PLATE_PAD * 2);
   root.add(plateImg);
 
   // 2. 朱漆名章
   const sealX = 1.5 + M.padL;
   const sealY = (M.H - M.seal) / 2;
   const sealImg = scene.add.image(sealX - SEAL_PAD, sealY - SEAL_PAD, bakeSeal(scene, M.seal))
-    .setOrigin(0, 0);
+    .setOrigin(0, 0)
+    .setDisplaySize(M.seal + SEAL_PAD * 2, M.seal + SEAL_PAD * 2);
   root.add(sealImg);
   const sealTxt = scene.add.text(sealX + M.seal / 2, sealY + M.seal / 2 + 0.5, '雷', {
     fontFamily: HUD_SERIF,
@@ -377,7 +381,8 @@ export function createHudNameplate(
   const hpX = mainX;
   const hpY = mainTop + M.nameRowH + M.xpGap;
   const hpGlow = scene.add.image(hpX - 8, hpY - 8, bakeHpGlow(scene, M.hpW, M.hpH))
-    .setOrigin(0, 0).setAlpha(0);
+    .setOrigin(0, 0).setAlpha(0)
+    .setDisplaySize(M.hpW + 16, M.hpH + 16);
   root.add(hpGlow);
   const hpTrack = scene.add.image(hpX, hpY, bakeHpTrack(scene, M.hpW, M.hpH)).setOrigin(0, 0);
   root.add(hpTrack);
@@ -649,7 +654,8 @@ export function createTribWidget(scene: Phaser.Scene, portrait: boolean): TribWi
   const texUrgent = bakePlate(
     scene, `hud/trib/u/${portrait ? 'p' : 'l'}/${M.W}x${M.H}`, M.W, M.H, M.cut, PLATE_RED_URGENT,
   );
-  const bg = scene.add.image(0, 0, texNormal).setOrigin(0.5);
+  const bg = scene.add.image(0, 0, texNormal).setOrigin(0.5)
+    .setDisplaySize(M.W + PLATE_PAD * 2, M.H + PLATE_PAD * 2);
   root.add(bg);
 
   const ic = scene.add.image(0, M.cy, iconTexture(scene, 'time'))

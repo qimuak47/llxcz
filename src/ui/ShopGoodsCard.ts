@@ -289,8 +289,10 @@ export function createShopGoodsCard(
     const wellR = Math.round(iconSize * 0.86);
     const wellCx = -w / 2 + Math.max(42, wellR + 18);
     const wellCy = -1;
+    const wellSize = (wellR + 10) * 2;
     children.push(
-      scene.add.image(wellCx, wellCy, elementWellTexture(scene, element, wellR, cardTint)),
+      scene.add.image(wellCx, wellCy, elementWellTexture(scene, element, wellR, cardTint))
+        .setDisplaySize(wellSize, wellSize),
     );
     const iconImg = scene.add.image(wellCx, wellCy, iconRef.tex)
       .setDisplaySize(iconSize, iconSize);
@@ -399,7 +401,11 @@ export function createShopGoodsCard(
     const wellR = 42;
     const iconSize = 50;
     const wellY = -h * 0.13;
-    children.push(scene.add.image(0, wellY, elementWellTexture(scene, element, wellR, cardTint)));
+    const wellSize = (wellR + 10) * 2;
+    children.push(
+      scene.add.image(0, wellY, elementWellTexture(scene, element, wellR, cardTint))
+        .setDisplaySize(wellSize, wellSize),
+    );
     const iconImg = scene.add.image(0, wellY, iconRef.tex).setDisplaySize(iconSize, iconSize);
     if (iconRef.tint !== undefined) iconImg.setTint(iconRef.tint);
     children.push(iconImg);
