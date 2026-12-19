@@ -11,32 +11,85 @@
  */
 export const COIN_NAME = '灵钱';
 
+/** 全角字符（汉字 + 中文标点 + 全角符号）：宽度按 1 个汉字算 */
+const FULL_WIDTH = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+/** 收尾标点：绝不能出现在行首，粘到前一个 token 后面 */
+const CLOSERS = /[，。、；：！？）」』】》〉·]/;
+/** 起始标点：绝不能出现在行尾，和后一个 token 合并 */
+const OPENERS = /[（「『【《〈]/;
+/** 数字 / 英文 / 百分号：连续串不拆（「每 15 秒」不能断成「每 1 / 5 秒」） */
+const RUN = /[0-9A-Za-z.%+\-]/;
+
+/** 估算一段文字的宽度（全角 1 / 半角 0.5） */
+function estWidth(s: string): number {
+  let w = 0;
+  for (const ch of s) w += FULL_WIDTH.test(ch) ? 1 : 0.5;
+  return w;
+}
+
 /**
- * 按汉字数量换行（2个非汉字算1个汉字）
- * 用于中文文本在固定宽度下的手动折行
+ * 按「全角 1 / 半角 0.5」估算宽度做折行（中文文本在固定宽度下的手工折行）。
+ *
+ * v1.2.34 起从「数够字数就硬断」改成 token 折行，三条规矩：
+ *   1. **数字 / 英文连续串不拆**：「每 15 秒」断成「每 1 / 5 秒」读起来像错字；
+ *   2. **标点不落错边**：收尾标点（，。）」）跟前一字走，起始标点（（「）跟后一字走，
+ *      不会出现「，不受…」这种行首逗号；
+ *   3. **不留孤字行**：末行只剩一两个字时，从上一行匀一个 token 下来。
+ *
+ * 旧实现把中文标点也按半角（0.5）估宽：一行 12 字里夹 4 个全角标点就多出 2 个字的
+ * 宽度，描述会顶到卡片边缘甚至溢出 —— 这就是「文字过长 / 看起来没分行」的来源。
+ *
+ * 文本里自带的 `\n` 会被保留：先按它切段，再逐段折行。
  */
 export function wrapByChars(text: string, charsPerLine: number): string {
-  let result = '';
-  let count = 0;
-  const chars = [...text];
-  for (let i = 0; i < chars.length; i++) {
-    const ch = chars[i];
-    result += ch;
-    if (/[\u4e00-\u9fff]/.test(ch)) {
-      count += 1;
-    } else {
-      count += 0.5;
+  const out: string[] = [];
+  for (const seg of text.split('\n')) {
+    const chars = [...seg];
+    // 1) 切 token
+    const tokens: string[] = [];
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i];
+      const last = tokens[tokens.length - 1];
+      if (last !== undefined) {
+        const prevCh = last[last.length - 1];
+        if (RUN.test(ch) && RUN.test(prevCh)) { tokens[tokens.length - 1] = last + ch; continue; }
+        if (CLOSERS.test(ch)) { tokens[tokens.length - 1] = last + ch; continue; }
+      }
+      if (OPENERS.test(ch) && i + 1 < chars.length) { tokens.push(ch + chars[i + 1]); i++; continue; }
+      tokens.push(ch);
     }
-    if (count >= charsPerLine) {
-      // 不在数字 / 英文词中间断行：「每 15 秒」被拆成「每 1 / 5 秒」读起来像错字。
-      // 允许这一行多放一两个半角字符，等这串连续字符结束再换行。
-      const next = chars[i + 1];
-      if (next && /[0-9A-Za-z.%]/.test(ch) && /[0-9A-Za-z.%]/.test(next)) continue;
-      result += '\n';
-      count = 0;
+    // 2) 贪心装行
+    const lines: string[][] = [];
+    let cur: string[] = [];
+    let curW = 0;
+    for (const tk of tokens) {
+      const w = estWidth(tk);
+      if (cur.length > 0 && curW + w > charsPerLine + 1e-6) {
+        lines.push(cur);
+        cur = [tk];
+        curW = w;
+      } else {
+        cur.push(tk);
+        curW += w;
+      }
     }
+    if (cur.length > 0) lines.push(cur);
+    // 3) 末行回补：末行短于半行就从前一行匀 token（不留「成影响）」这种孤字行）
+    const minLast = Math.max(3, charsPerLine * 0.5);
+    for (let i = lines.length - 1; i >= 1; i--) {
+      for (let guard = 0; guard < 4; guard++) {
+        const last = lines[i];
+        const prev = lines[i - 1];
+        if (estWidth(last.join('')) >= minLast || prev.length <= 1) break;
+        const moved = prev[prev.length - 1];
+        if (estWidth(prev.slice(0, -1).join('')) < 4) break;
+        prev.pop();
+        last.unshift(moved);
+      }
+    }
+    out.push(...lines.map(l => l.join('').trim()));
   }
-  return result;
+  return out.join('\n');
 }
 
 /**

@@ -23,6 +23,7 @@ import { bakeArt } from '../utils/artCache';
 import {
   CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
 } from './CinematicStyle';
+import { createStelePanelBackdrop } from './StelePanel';
 
 /** 切角尺寸：与 PanelFrame / 主菜单一致 */
 const CUT = 14;
@@ -157,35 +158,25 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
     .setInteractive();
   root.add(mask);
 
-  // ===== 框体：近黑墨底 + 切角 + 金细线 =====
-  // 三种坊市（普通黄 / 特殊红 / 自选蓝）仍靠 accent 区分：
-  // 它只出现在「顶部发丝 + 左侧竖条 + 标题 + 币种」四处，够认，不破坏材质统一。
+  // ===== 框体：石碑材质（与属性 / 法宝 / 统计 / 灵宝四个面板同一套，v1.2.34）=====
+  // 以前这里是近黑墨底 + 切角金线，框是旧的、里面的卡是石碑，两套材质打架。
+  // 三种坊市（普通黄 / 特殊红 / 自选蓝）仍靠 accent 区分：雾与裂缝光用它，
+  // 另外保留「顶部发丝 + 左侧竖条 + 标题 + 币种」四处，够认，不破坏材质统一。
+  const backdrop = createStelePanelBackdrop(scene, Math.round(width), Math.round(height), accent);
+  for (const part of backdrop.parts) {
+    (part as Phaser.GameObjects.Image).setPosition(cx, cy);
+    root.add(part);
+  }
+  // 循环补间跟着框体一起销毁，否则会一直挂在已销毁的对象上
+  root.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
+
   const frame = scene.add.graphics();
-  paintChamfer(frame, left, top, width, height, {
-    cut: CUT,
-    fill: CINE_INK,
-    fillAlpha: 0.97,
-    stroke: CINE_GOLD_HEX,
-    strokeAlpha: 0.34,
-    lineWidth: 1,
-  });
-  // 顶部品阶色发丝（只在切角之间）
-  frame.fillStyle(accent, 0.72);
-  frame.fillRect(left + CUT, top + 1.5, width - CUT * 2, 1.6);
+  // 顶部品阶色发丝（石板边缘是崩口，往里收 4px 才落在石面上）
+  frame.fillStyle(accent, 0.6);
+  frame.fillRect(left + CUT, top + 4, width - CUT * 2, 1.6);
   // 左侧竖条
-  frame.fillStyle(accent, 0.42);
-  frame.fillRect(left + 1.5, top + CUT + 10, 1.6, height - CUT * 2 - 20);
-  // 内衬细线：做出「双层板」的厚度
-  frame.lineStyle(1, CINE_GOLD_HEX, 0.1);
-  frame.beginPath();
-  frame.moveTo(left + CUT + 6, top + 6);
-  frame.lineTo(left + width - 6, top + 6);
-  frame.lineTo(left + width - 6, top + height - CUT - 6);
-  frame.lineTo(left + width - CUT - 6, top + height - 6);
-  frame.lineTo(left + 6, top + height - 6);
-  frame.lineTo(left + 6, top + CUT + 6);
-  frame.closePath();
-  frame.strokePath();
+  frame.fillStyle(accent, 0.36);
+  frame.fillRect(left + 4, top + CUT + 10, 1.6, height - CUT * 2 - 20);
   // 标题带下沿的细分隔（金线，不用主题色，避免三色框各画一条）
   frame.lineStyle(1, CINE_GOLD_HEX, 0.16);
   frame.lineBetween(left + 16, top + 52, left + width - 16, top + 52);
@@ -276,11 +267,12 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const contentTop = subY + 24;
   const contentBottom = top + height - footerH - 8;
 
-  // 货架凹槽：内容区压一层更深的墨，卡片（0x0c1215）才浮得起来。
-  // 不这么做时，卡面与面板底色几乎同值，远看是一整块黑板。
+  // 货架凹槽：内容区压一层更深的墨，卡片才浮得起来。
+  // v1.2.34 框体换成石碑后，这层从 0.72 降到 0.5：既保住「凹槽」的层次，又让石纹透出来，
+  // 否则一整块近黑墨板会把石碑材质盖掉，等于白换。
   const well = scene.add.graphics();
   paintChamfer(well, left + 14, contentTop - 10, width - 28, contentBottom - contentTop + 14, {
-    cut: 10, fill: 0x04070a, fillAlpha: 0.72, stroke: CINE_GOLD_HEX, strokeAlpha: 0.1,
+    cut: 10, fill: 0x04070a, fillAlpha: 0.5, stroke: CINE_GOLD_HEX, strokeAlpha: 0.1,
     lineWidth: 1, shadow: false,
   });
   root.add(well);

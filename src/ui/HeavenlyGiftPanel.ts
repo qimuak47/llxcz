@@ -206,7 +206,9 @@ function buildRow(
   const textLeft = iconX + iconR + 14;
   const descW = rowW - (textLeft + rowW / 2) - 26;
 
-  const nameText = scene.add.text(textLeft, -12, t.name, {
+  const descLinesAll = wrapByChars(t.desc, Math.max(8, Math.floor(Math.max(80, descW) / 12))).split('\n');
+  const twoLines = descLinesAll.length > 1;
+  const nameText = scene.add.text(textLeft, twoLines ? -15 : -12, t.name, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '17px',
     color: CINE_IVORY,
@@ -219,21 +221,21 @@ function buildRow(
   const elemColor = t.element === 'none'
     ? CINE_MUTED
     : '#' + (ELEMENT_COLORS[elemKey] ?? CINE_MUTED_HEX).toString(16).padStart(6, '0');
-  const elemText = scene.add.text(nameText.x + nameText.width + 8, -11, elemLabel, {
+  const elemText = scene.add.text(nameText.x + nameText.width + 8, twoLines ? -14 : -11, elemLabel, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '11px',
     color: elemColor,
     shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0.5).setAlpha(0.9);
 
-  // 行卡只留一行描述：超出的截断并加 …，避免第二行压到行底边
-  const descCols = Math.max(8, Math.floor(Math.max(80, descW) / 12));
-  const descLine = wrapByChars(t.desc, descCols).split('\n')[0];
-  const descBody = descLine.length < t.desc.length ? descLine + '…' : descLine;
-  const descText = scene.add.text(textLeft, 10, descBody, {
+  // v1.2.34：行卡从「只留一行」放宽到两行（原来超出的部分直接丢掉，连 … 都没有）。
+  // 再长就加 … 收尾，两行仍放得下：行高 80，名称 -15 / 描述 2 → 底边 2+26=28 < 40。
+  const descBody = descLinesAll.slice(0, 2).join('\n') + (descLinesAll.length > 2 ? '…' : '');
+  const descText = scene.add.text(textLeft, twoLines ? 2 : 10, descBody, {
     fontFamily: 'Microsoft YaHei, sans-serif',
     fontSize: '11px',
     color: CINE_MUTED,
+    lineSpacing: 2,
     shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0);
 

@@ -369,13 +369,26 @@ export function createCineCard(
   // 描述：暖灰，不再用冷青（冷色在这块暗板上会显脏）。
   // 小卡（竖屏 120px 宽）必须按「卡内剩余高度」截断：长描述原本会溢出卡底，
   // 被卡框硬切掉半个字，比少一行更难读。
-  const descFont = isSmall ? 10 : 13;
-  const lineH = descFont + 4;
-  const descCharsPerLine = Math.max(6, Math.floor((w - (isSmall ? 16 : 40)) / (isSmall ? 10 : 14)));
-  const descTop = nameY + (isSmall ? 18 : 24);
-  const descBottom = h / 2 - (taken > 0 ? 34 : 14);
-  const maxLines = Math.max(1, Math.floor((descBottom - descTop) / lineH));
-  const allLines = wrapByChars(upg.desc, descCharsPerLine).split('\n');
+  // v1.2.34：长描述先**缩字号**再折行，实在放不下才截断 —— 「背水一战」这类 30 字描述
+  // 以前在小卡上被硬切成三行还带半句省略号，读起来像没分行。
+  // 小卡（竖屏 109px 宽）高度只有 220：把描述区的上下留白再收一点、字号下限放到 8，
+  // 「背水一战」这类 30 字描述才放得下四行，不至于被截成半句。
+  const descTop = nameY + (isSmall ? 16 : 24);
+  const descBottom = h / 2 - (taken > 0 ? (isSmall ? 30 : 34) : (isSmall ? 8 : 14));
+  const minFont = isSmall ? 8 : 11;
+  const lineGap = isSmall ? 3 : 4;
+  let descFont = isSmall ? 10 : 13;
+  let maxLines = 1;
+  let allLines: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const lineH = descFont + lineGap;
+    maxLines = Math.max(1, Math.floor((descBottom - descTop) / lineH));
+    // 每行字数跟着字号走：全角字宽 ≈ 字号，右侧再留一点呼吸
+    const cpl = Math.max(6, Math.floor((w - (isSmall ? 16 : 40)) / (descFont * 1.08)));
+    allLines = wrapByChars(upg.desc, cpl).split('\n');
+    if (allLines.length <= maxLines || descFont <= minFont) break;
+    descFont -= 1;
+  }
   let descBody = allLines.slice(0, maxLines).join('\n');
   if (allLines.length > maxLines) {
     descBody = descBody.replace(/[，。、；：,.]$/, '') + '…';
@@ -385,7 +398,7 @@ export function createCineCard(
     fontSize: `${descFont}px`,
     color: CINE.muted,
     align: 'center',
-    lineSpacing: 4,
+    lineSpacing: lineGap,
     ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
   }).setOrigin(0.5, 0);
   children.push(descText);

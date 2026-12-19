@@ -250,11 +250,12 @@ export function createUpgradeRow(
 
   const textLeft = iconX + iconR + 14;
 
-  // 描述两行封顶：行卡高度有限，多出来的用 ⋯ 收尾
+  // 描述封顶两行（行高 ≥ 90 时放宽到三行）：行卡高度有限，多出来的用 ⋯ 收尾
+  const maxDescLines = h >= 90 ? 3 : 2;
   const descCols = Math.max(10, Math.floor((w - (textLeft + w / 2) - 26) / 12));
   const lines = wrapByChars(upg.desc, descCols).split('\n');
-  const descBody = lines.slice(0, 2).join('\n') + (lines.length > 2 ? '…' : '');
-  const descLines = Math.min(2, lines.length);
+  const descBody = lines.slice(0, maxDescLines).join('\n') + (lines.length > maxDescLines ? '…' : '');
+  const descLines = Math.min(maxDescLines, lines.length);
 
   // 文字块整体垂直居中（行高在 84~100 之间浮动，写死偏移会让下方留一大块空）
   const blockH = 18 + 4 + descLines * 15;

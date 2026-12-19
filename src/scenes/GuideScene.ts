@@ -19,6 +19,8 @@ import {
   bakeCinematicBackdrop, paintChamfer,
 } from '../ui/CinematicStyle';
 import { UI_DEPTH } from '../utils/depth';
+import { COLORS } from '../utils/colors';
+import { createStelePanelBackdrop } from '../ui/StelePanel';
 import { TEAR_DEBUFF, BURN_DEBUFF, RUST_DEBUFF } from '../systems/DebuffSystem';
 import { LEVEL_RATIO_BASE, LEVEL_RATIO_PER_LEVEL, LEVEL_RATIO_START } from '../systems/LevelScaling';
 import { DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
@@ -175,15 +177,16 @@ export class GuideScene extends Phaser.Scene {
     const panelTop = 52;
     const panelH = H - panelTop - 44;
 
-    const panel = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
-    paintChamfer(panel, panelX, panelTop, panelW, panelH, {
-      cut: 10,
-      fill: CINE_INK,
-      fillAlpha: 0.9,
-      stroke: CINE_GOLD_HEX,
-      strokeAlpha: 0.3,
-      lineWidth: 1,
-    });
+    // 石碑材质（v1.2.34）：说明页原来是一块近黑墨板，和局内四个石碑面板不是一套东西。
+    // 雾用金色 —— 说明页是「书」，不抢任何一项玩法的主题色。
+    const panelBackdrop = createStelePanelBackdrop(this, Math.round(panelW), Math.round(panelH), COLORS.TEXT_GOLD);
+    for (const part of panelBackdrop.parts) {
+      (part as Phaser.GameObjects.Image)
+        .setPosition(panelX + panelW / 2, panelTop + panelH / 2)
+        // 背景图在 OVERLAY(100)，石板必须压在它上面；正文在 CONTENT(102)
+        .setDepth(UI_DEPTH.OVERLAY_2 - 0.5);
+    }
+    this.events.once('shutdown', () => panelBackdrop.dispose());
 
     // 可滚动视口
     const gutter = 18;                        // 右侧给滚动条留的位置

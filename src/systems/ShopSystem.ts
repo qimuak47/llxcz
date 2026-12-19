@@ -22,7 +22,7 @@ import {
   createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle,
 } from '../ui/ShopPanel';
 import { createUpgradeRow } from '../ui/UpgradeCard';
-import { createSteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
+import { createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
 import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
 import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
 import { showEventBanner } from '../ui/EventBanner';
@@ -333,7 +333,11 @@ export class ShopSystem {
     panel.add(spellContainer);
     let page = 0;
 
+    // 石碑行卡的循环补间句柄：重绘前必须 dispose，否则会一直挂在已销毁的对象上
+    const rowBackdrops: SteleBackdrop[] = [];
     const rebuildSpells = (): void => {
+      for (const b of rowBackdrops) b.dispose();
+      rowBackdrops.length = 0;
       spellContainer.removeAll(true);
       upgradable = collectUpgradable();
       const pages = Math.max(1, Math.ceil(upgradable.length / perPage));
@@ -359,21 +363,28 @@ export class ShopSystem {
         const chipW = 58;
         const chipX = right - 8 - chipW;
 
+        // 石碑材质（v1.2.34）：雾色 = 这条法术的五行色，和三选一 / 坊市卡同一套
+        const rowBackdrop = createSteleBackdrop(
+          this.host.scene, Math.round(contentW), Math.round(rowH - 4), elemColor, i,
+          { mistPad: SHOP_CARD_MIST_PAD, style: 'panel' },
+        );
+        for (const part of rowBackdrop.parts) {
+          (part as Phaser.GameObjects.Image).setPosition(left + contentW / 2, y);
+        }
+        rowBackdrops.push(rowBackdrop);
+
         const g = this.host.add.graphics();
         const paint = (hovered: boolean): void => {
           g.clear();
-          paintChamfer(g, left, y - rowH / 2, contentW, rowH - 4, {
-            cut: 8,
-            fill: hovered ? 0x131b1e : CINE_INK,
-            fillAlpha: hovered ? 0.98 : 0.92,
-            stroke: hovered ? CINE_BRIGHT_GOLD_HEX : 0x8f8979,
-            strokeAlpha: hovered ? 0.8 : 0.24,
-            lineWidth: hovered ? 1.5 : 1,
-            shadow: false,
-          });
+          rowBackdrop.setHover(hovered);
+          // 悬停：石板边缘压一圈亮金细线（材质本身不重绘）
+          if (hovered) {
+            g.lineStyle(1.4, CINE_BRIGHT_GOLD_HEX, 0.7);
+            g.strokeRect(left + 2, y - rowH / 2 + 2, contentW - 4, rowH - 8);
+          }
           // 五行色左条：一眼分清这条是哪个属性的法术
           g.fillStyle(elemColor, hovered ? 1 : 0.8);
-          g.fillRect(left + 1.4, y - rowH / 2 + 7, 1.8, rowH - 18);
+          g.fillRect(left + 4, y - rowH / 2 + 7, 1.8, rowH - 18);
           // 业值徽标：窄切角签，买不起时转红
           paintChamfer(g, chipX, y - 10, chipW, 20, {
             cut: 5,
@@ -393,7 +404,7 @@ export class ShopSystem {
           color: CINE_IVORY,
           fontStyle: 'bold',
         }).setOrigin(0, 0.5);
-        const parts: Phaser.GameObjects.GameObject[] = [g, name];
+        const parts: Phaser.GameObjects.GameObject[] = [...rowBackdrop.parts, g, name];
         if (isEvolve) {
           parts.push(this.host.add.text(left + 16 + name.width + 8, y, '进化', {
             fontFamily: 'Microsoft YaHei, sans-serif',
@@ -504,7 +515,11 @@ export class ShopSystem {
     let page = 0;
     let selRepaint: ((on: boolean) => void) | null = null;
 
+    // 石碑格子的循环补间句柄：重绘前必须 dispose，否则会一直挂在已销毁的对象上
+    const cellBackdrops: SteleBackdrop[] = [];
     const refresh = (): void => {
+      for (const b of cellBackdrops) b.dispose();
+      cellBackdrops.length = 0;
       container.removeAll(true);
       selSrc = null; selIdx = -1; selRepaint = null;
       // 重绘即代表「没有选中项」（翻页 / 熔铸后都会重置），副标题同步回落，
@@ -544,20 +559,27 @@ export class ShopSystem {
         const mx = left + cellW / 2 + (i % mCols) * (cellW + mGap);
         const my = areaTop + cellH / 2 + Math.floor(i / mCols) * (cellH + mGap);
 
+        // 石碑材质（v1.2.34）：雾色 = 这件法宝的品阶色
+        const cellBackdrop = createSteleBackdrop(
+          this.host.scene, Math.round(cellW), Math.round(cellH), gc, i,
+          { mistPad: 14, style: 'panel' },
+        );
+        for (const part of cellBackdrop.parts) {
+          (part as Phaser.GameObjects.Image).setPosition(mx, my);
+        }
+        cellBackdrops.push(cellBackdrop);
+
         const g = this.host.add.graphics();
         const paint = (on: boolean): void => {
           g.clear();
-          paintChamfer(g, mx - cellW / 2, my - cellH / 2, cellW, cellH, {
-            cut: 6,
-            fill: on ? 0x1d1813 : CINE_INK,
-            fillAlpha: on ? 0.98 : 0.9,
-            stroke: on ? CINE_BRIGHT_GOLD_HEX : 0x8f8979,
-            strokeAlpha: on ? 0.95 : 0.26,
-            lineWidth: on ? 1.5 : 1,
-            shadow: false,
-          });
+          cellBackdrop.setHover(on);
+          // 选中：石板边缘压一圈亮金细线（材质本身不重绘）
+          if (on) {
+            g.lineStyle(1.5, CINE_BRIGHT_GOLD_HEX, 0.85);
+            g.strokeRect(mx - cellW / 2 + 2, my - cellH / 2 + 2, cellW - 4, cellH - 4);
+          }
           g.fillStyle(gc, on ? 1 : 0.6);
-          g.fillRect(mx - cellW / 2 + 1.2, my - cellH / 2 + 6, 1.6, cellH - 12);
+          g.fillRect(mx - cellW / 2 + 4, my - cellH / 2 + 6, 1.6, cellH - 12);
         };
         paint(false);
         const name = this.host.add.text(mx, my - cellH * 0.14, t.treasure.name.slice(0, 4), {
@@ -578,7 +600,7 @@ export class ShopSystem {
           paint(true);
           panel.setSubtitle(`已选中：${t.treasure.name}（熔铸得 ${mv} 业）`);
         });
-        container.add([g, name, val, hit]);
+        container.add([...cellBackdrop.parts, g, name, val, hit]);
       }
 
       // ---- 分页器（只有装不下时才出现；与段标同一行，不额外吃高度）----

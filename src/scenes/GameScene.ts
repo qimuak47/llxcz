@@ -63,10 +63,12 @@ import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL } from '../systems/SpiritTreasureSystem';
 import { envoyTrace } from '../utils/envoyTrace';
+import { wrapByChars } from '../utils/format';
 import { showEventBanner } from '../ui/EventBanner';
 import { CINE, cineRule } from '../ui/CinematicCard';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
+import { playTreasureBagOpen } from '../ui/TreasureBagFx';
 
 /** 主线地图尺寸：放在使用侧，避免入口 main.ts 与 GameScene 互相导入 */
 const WORLD_W = 2880;
@@ -406,6 +408,8 @@ export class GameScene extends Phaser.Scene {
   private currentBoss: Enemy | null = null;
   /** 暂停 / HUD / ESC 遮罩（见 systems/PauseController.ts）；字段经 getter 转发，外部读法不变 */
   private pauseCtl!: PauseController;
+  /** 天品法宝「开袋」演出进行中（2 秒，期间游戏暂停，见 ui/TreasureBagFx.ts） */
+  private bagFxActive = false;
   private get paused(): boolean { return this.pauseCtl.paused; }
   private set paused(v: boolean) { this.pauseCtl.paused = v; }
 
@@ -939,6 +943,7 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = false;
     this.currentBoss = null;
     this.paused = false;
+    this.bagFxActive = false;
     // 上一局的暂停遮罩随场景销毁，这里只清引用，避免 resumeGame 操作已销毁对象
     this.pauseOverlay = undefined;
     this.hudVisible = true;
@@ -3721,6 +3726,13 @@ export class GameScene extends Phaser.Scene {
   /** 掉落法宝 */
   private dropTreasure(x: number, y: number, grade: TreasureGrade, element?: Element | 'none'): void {
     const treasure = rollTreasure(grade, element);
+    // 天品：暂停 2 秒 → 开袋动画 → 再出「获得法宝」提示（v1.2.34）。
+    // 法宝先入包（免得演出期间场景结束把奖励吞了），提示留到动画结束再弹。
+    if (grade === 'heaven' && !this.bagFxActive && !this.gameOver) {
+      this.collectTreasure(treasure, x, y, false);
+      this.playHeavenBag(treasure);
+      return;
+    }
     // 创建法宝拾取物（用 XPGem 的机制简化，直接获得）
     const fx = this.add.circle(x, y, 8, GRADE_COLORS[grade], 1)
       .setStrokeStyle(2, COLORS.WHITE, 0.8);
@@ -3742,7 +3754,37 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 收集法宝 */
-  private collectTreasure(treasure: Treasure, x: number, y: number): void {
+  /**
+   * 天品法宝开袋演出：暂停游戏 2 秒 → 播放开袋动画 → 恢复并显示获得提示。
+   * 演出期间若场景已结束（第三个神之手击杀后直接结算）就静默收场，不弹提示。
+   */
+  private playHeavenBag(treasure: Treasure): void {
+    const { cx, cy, w, h } = this.getCameraCenter();
+    this.bagFxActive = true;
+    const wasPaused = this.paused;
+    this.paused = true;
+    this.physics.pause();
+    this.pauseCtl.setHudVisible(false);
+    playTreasureBagOpen(this, {
+      cx, cy, viewW: w, viewH: h,
+      treasureId: treasure.id,
+      gradeColor: GRADE_COLORS[treasure.grade],
+      onDone: () => {
+        this.bagFxActive = false;
+        if (!this.sys.isActive() || this.gameOver) return;
+        // 演出期间若已有别的弹窗接管暂停（升级 / 馈赠 / ESC），把暂停交还给它们
+        const busy = !!(this.upgradeOverlay || this.giftOverlay || this.pauseCtl.pauseOverlay);
+        if (!busy) {
+          // 原本就暂停（极少见）时保持原样，只把 HUD 放回来
+          if (!wasPaused) this.resumeGame();
+          this.pauseCtl.setHudVisible(true);
+        }
+        this.showTreasureTip(treasure);
+      },
+    });
+  }
+
+  private collectTreasure(treasure: Treasure, x: number, y: number, showTip = true): void {
     // 先尝试自动装备到空栏位
     const emptySlot = this.stats.equippedTreasures.findIndex(t => t === null);
     if (emptySlot >= 0) {
@@ -3754,7 +3796,11 @@ export class GameScene extends Phaser.Scene {
     // 检查合成（背包里3个相同法宝）
     this.trySynthesize();
 
-    // 显示获得提示
+    if (showTip) this.showTreasureTip(treasure);
+  }
+
+  /** 「获得【X品法宝】+ 名称 + 描述」三行提示 */
+  private showTreasureTip(treasure: Treasure): void {
     const { cx, cy } = this.getCameraCenter();
     const gradeColor = '#' + GRADE_COLORS[treasure.grade].toString(16).padStart(6, '0');
     const text1 = this.add.text(cx, cy - 60,
@@ -3775,8 +3821,9 @@ export class GameScene extends Phaser.Scene {
         stroke: '#000',
         strokeThickness: 4,
       }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    // 描述：Phaser 的 wordWrap 只在空格处断行，纯中文长句会一路顶出屏幕（v1.2.34 改走按字折行）
     const text3 = this.add.text(cx, cy + 20,
-      treasure.desc, {
+      wrapByChars(treasure.desc, 34), {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '14px',
         color: '#b0bec5',
@@ -3784,7 +3831,6 @@ export class GameScene extends Phaser.Scene {
         stroke: '#000',
         strokeThickness: 3,
         align: 'center',
-        wordWrap: { width: 520 },
       }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
     this.tweens.add({ targets: [text1, text2, text3], alpha: 1, duration: 400, yoyo: true, hold: 2500, onComplete: () => { text1.destroy(); text2.destroy(); text3.destroy(); } });
   }

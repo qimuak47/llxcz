@@ -2683,7 +2683,12 @@ export class UIScene extends Phaser.Scene {
       }
       if (downstream.length) {
         addScroll(this.add.text(left + 12, y + 26 + matLines * 15 + subNoteH + 1,
-          wrapByChars(`可继续合成：${downstream.join(' / ')}`, Math.max(10, Math.floor((areaW - 24) / 10.5))).split('\n')[0], {
+          (() => {
+            // 只放一行（卡片高度固定，第二行会压到下一张卡），但截断必须带 …，
+            // 否则玩家看到的是半句话，还以为配方就长这样。
+            const dl = wrapByChars(`可继续合成：${downstream.join(' / ')}`, Math.max(10, Math.floor((areaW - 24) / 10.5))).split('\n');
+            return dl[0] + (dl.length > 1 ? '…' : '');
+          })(), {
             fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#8a8f8a',
           }));
       }

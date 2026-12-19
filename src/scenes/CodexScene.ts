@@ -58,6 +58,7 @@ import {
 } from '../ui/CinematicStyle';
 
 import { UI_DEPTH } from '../utils/depth';
+import { createStelePanelBackdrop, StelePanelBackdrop } from '../ui/StelePanel';
 
 type CodexCategory = 'enemy' | 'item' | 'spirit' | 'spell';
 
@@ -105,6 +106,8 @@ export class CodexScene extends Phaser.Scene {
   private category: CodexCategory = 'enemy';
   private selectedIndex = 0;
   private elements: Phaser.GameObjects.GameObject[] = [];
+  /** 石碑面板的循环补间句柄：重绘前必须 dispose，否则会一直挂在已销毁的对象上 */
+  private backdrops: StelePanelBackdrop[] = [];
   private scrollOffset = 0;
   private dragStartY = 0;
   private dragStartScroll = 0;
@@ -508,6 +511,8 @@ export class CodexScene extends Phaser.Scene {
   private drawList(): void {
     for (const e of this.elements) e.destroy();
     this.elements = [];
+    for (const b of this.backdrops) b.dispose();
+    this.backdrops = [];
 
     const W = viewW(this);
     const H = viewH(this);
@@ -596,6 +601,24 @@ export class CodexScene extends Phaser.Scene {
 
     // ---- 返回按钮 ----
     this.drawButton(W / 2, H - 24, 108, 32, '返回', COLORS.DANGER, () => returnToPreferredMenu(this));
+  }
+
+  /**
+   * 图鉴的两块大板：石碑材质（v1.2.34）。
+   *
+   * 以前是近黑墨底 + 切角金线，和局内属性 / 法宝 / 统计 / 灵宝四个石碑面板不是一套东西。
+   * 雾与裂缝光用当前页签的主题色（妖兽红 / 法宝金 / 灵宝红 / 法术青），换页签时跟着换。
+   */
+  private addStelePlate(x: number, y: number, w: number, h: number): void {
+    const tint = TABS.find(t => t.key === this.category)?.color ?? COLORS.TEXT_GOLD;
+    const backdrop = createStelePanelBackdrop(this, Math.round(w), Math.round(h), tint);
+    for (const part of backdrop.parts) {
+      (part as Phaser.GameObjects.Image)
+        .setPosition(x + w / 2, y + h / 2)
+        .setDepth(UI_DEPTH.OVERLAY_2 - 0.5);
+      this.elements.push(part);
+    }
+    this.backdrops.push(backdrop);
   }
 
   /**
@@ -696,16 +719,7 @@ export class CodexScene extends Phaser.Scene {
 
   /** 列表区：切角墨板 + 金线，行选中用左侧亮金竖条（不再是圆角高亮块） */
   private drawListPanel(x: number, y: number, w: number, h: number, cols: number): void {
-    const g = this.add.graphics().setDepth(UI_DEPTH.OVERLAY_2);
-    paintChamfer(g, x, y, w, h, {
-      cut: 10,
-      fill: CINE_INK_DEEP,
-      fillAlpha: 0.9,
-      stroke: CINE_GOLD_HEX,
-      strokeAlpha: 0.22,
-      lineWidth: 1,
-    });
-    this.elements.push(g);
+    this.addStelePlate(x, y, w, h);
 
     const pad = 8;
     const innerW = w - pad * 2;
@@ -799,16 +813,7 @@ export class CodexScene extends Phaser.Scene {
    *   3. 右下角补「出没 / 掉落」两行 —— 数据来自 GameScene 的刷新与掉落逻辑。
    */
   private drawDetailPanel(x: number, y: number, w: number, h: number): void {
-    const g = this.add.graphics().setDepth(UI_DEPTH.OVERLAY_2);
-    paintChamfer(g, x, y, w, h, {
-      cut: 10,
-      fill: CINE_INK_DEEP,
-      fillAlpha: 0.9,
-      stroke: CINE_GOLD_HEX,
-      strokeAlpha: 0.2,
-      lineWidth: 1,
-    });
-    this.elements.push(g);
+    this.addStelePlate(x, y, w, h);
 
     const entry = this.filtered[this.selectedIndex];
     if (!entry) return;
