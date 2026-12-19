@@ -21,7 +21,7 @@ import { Shop } from '../entities/Shop';
 import {
   createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle,
 } from '../ui/ShopPanel';
-import { createUpgradeRow } from '../ui/UpgradeCard';
+import { createShopGoodsCard } from '../ui/ShopGoodsCard';
 import { createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
 import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
 import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
@@ -1010,7 +1010,7 @@ export class ShopSystem {
       height: 88 + rowsH + 26 + (portrait ? 62 : 70),
       accent: COLORS.TEXT_GOLD,
       title: '坊　市',
-      subtitle: `每件商品消耗 ${this.host.shopCost} ${COIN_NAME}`,
+      subtitle: `每件 ${this.host.shopCost} ${COIN_NAME} · 购得后本坊市即散`,
       currency: `${COIN_NAME} ${this.host.coin}`,
       portrait,
     });
@@ -1057,18 +1057,26 @@ export class ShopSystem {
 
     const addCard = (upg: Upgrade, i: number): void => {
       let card: Phaser.GameObjects.Container;
+      const base = {
+        w: cardW,
+        h: cardH,
+        upg,
+        taken: this.host.takenUpgrades[upg.id] ?? 0,
+        index: i,
+        portrait,
+        price: this.host.shopCost,
+        coin: this.host.coin,
+        depth: UI_DEPTH.OVERLAY_2,
+      };
       if (portrait) {
         const y = rowsTop + cardH / 2 + i * (cardH + gap);
-        card = createUpgradeRow(this.host.scene, {
-          x: cx, y, w: cardW, h: cardH, upg,
-          taken: this.host.takenUpgrades[upg.id] ?? 0,
-          index: i,
-          depth: UI_DEPTH.OVERLAY_2,
-        });
+        card = createShopGoodsCard(this.host.scene, { ...base, x: cx, y });
       } else {
         const totalW = cardW * 3 + gap * 2;
         const sx = cx - totalW / 2 + cardW / 2 + i * (cardW + gap);
-        card = this.host.levelUp.createUpgradeCard(sx, panel.contentTop + contentH / 2, cardW, cardH, upg, i, 'cinematic');
+        card = createShopGoodsCard(this.host.scene, {
+          ...base, x: sx, y: panel.contentTop + contentH / 2,
+        });
       }
       panel.add(card);
       const choice: UpgradeChoice = { upgrade: upg, card };
@@ -1115,6 +1123,11 @@ export class ShopSystem {
           this.host.coin -= refreshCost;
           this.addShopIntervalPenalty();
           panel.setCurrency(`${COIN_NAME} ${this.host.coin}`);
+        }
+        for (const c of cards) {
+          (c.card.getData('updateShopState') as ((p: number, n: number) => void) | undefined)?.(
+            this.host.shopCost, this.host.coin,
+          );
         }
         for (const c of cards) c.card.destroy(true);
         cards.length = 0;

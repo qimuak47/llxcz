@@ -24,6 +24,7 @@ import {
   CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop } from './StelePanel';
+import { HUD_SERIF } from './HudBeautify';
 
 /** 切角尺寸：与 PanelFrame / 主菜单一致 */
 const CUT = 14;
@@ -185,7 +186,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   // ===== 标题：主题色大字 + 两侧金细线（不再是圆角招牌） =====
   const titleFontSize = portrait ? 20 : 23;
   const title = scene.add.text(cx, top + 26, cfg.title, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: HUD_SERIF,
     fontSize: `${titleFontSize}px`,
     color: '#' + accent.toString(16).padStart(6, '0'),
     fontStyle: 'bold',

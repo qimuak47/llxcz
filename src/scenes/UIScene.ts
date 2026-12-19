@@ -56,20 +56,21 @@ import { DamagePanelView } from '../ui/DamagePanelView';
 import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
-import { hpBarFillWidth, paintHpBarFill, bakeHpBarFrame, HP_BAR_FRAME_PAD } from '../ui/HpBar';
-import { bakeShapes } from '../utils/artCache';
-import { createStatChip, StatChipHandle } from '../ui/StatChip';
+import {
+  createHudNameplate, createTribWidget, HudNameplateHandle, TribWidgetHandle,
+} from '../ui/HudBeautify';
 import { PanelFrame, colorToStr } from '../ui/PanelFrame';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
 import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
 
-/** HUD 血条 / 经验条几何（create 与 relayout 共用，避免两处硬编码漂移） */
-const HUD_BAR_W = 280;
-const HUD_BAR_H = 18;
-const HUD_XP_H = 8;
-const HUD_XP_GAP = 4;
+/**
+ * 竖屏断点：小于此宽度改用竖屏 HUD（玄墨金漆名牌窄版 + 紧凑天劫牌）。
+ * 名牌宽度固定 360（横屏）/ 242（竖屏），420×800 基准竖屏放不下横屏名牌，
+ * 竖屏版同步收小名章、字号与血条宽度，而不是把整块 setScale 压糊。
+ */
+const HUD_PORTRAIT_W = 520;
 /**
  * 面板入口圆钮的宫格几何：46 的钮 + 10 的缝 = 102×102，只占右下角一小块。
  * 竖屏 390 宽下，横排 4 个带字长条要 350 宽，正好压在摇杆上 —— 这是改宫格的原因。
@@ -77,10 +78,6 @@ const HUD_XP_GAP = 4;
 const PANEL_BTN = 46;
 const PANEL_GAP = 10;
 const PANEL_MARGIN = 16;
-/** 经验条顶部 Y（相对血条容器） */
-const HUD_XP_Y = HUD_BAR_H + HUD_XP_GAP;
-/** 低血光晕纹理的外扩余量（光晕比条体四周各宽 4px，再留 4px 柔和边） */
-const HP_GLOW_PAD = 8;
 /**
  * 法宝面板底部「详情块」占用的总高度（含与网格之间的 8px 间距）。
  * 高度写在这里而不是各算一处：面板定高、网格容量、块本身位置三处必须同源，
@@ -103,29 +100,6 @@ const TREASURE_DETAIL_H_SHORT = 60;
 const TREASURE_MELT_COL_W = 84;
 /** 详情块右侧「合成」按钮列的预留宽度（含与熔铸按钮的间距） */
 const TREASURE_SYNTH_COL_W = 78;
-
-/**
- * 竖屏断点：小于此宽度改为两行布局。
- *
- * 420×800（基准竖屏）下单行放不下 —— 血条 280 + 名称 + Lv 徽章 + 右上计时，
- * 三块互相压在一起。两行不是"缩小"，而是**重新分组**：
- *   第 1 行  身份 + 生命（名称 / 血条 / 等级）
- *   第 2 行  成长 + 战况（经验条 / 计时·击杀胶囊）
- * 这样任意两个元素的包围盒都不会相交，也不需要把字缩到看不清。
- */
-const HUD_PORTRAIT_W = 520;
-/** 竖屏两侧安全边距 */
-const PORTRAIT_MARGIN = 12;
-/** 竖屏「老雷」名字列宽（固定，不按 Text.width 反算 —— 字号来回切换后测量值会差几像素） */
-const PORTRAIT_NAME_W = 26;
-/** 竖屏等级徽章尺寸（横屏是 54×23） */
-const PORTRAIT_BADGE_W = 34;
-const PORTRAIT_BADGE_H = 20;
-/** 竖屏「计时 / 击杀」胶囊尺寸 */
-// 竖屏胶囊宽 104：右侧要放「灵钱123」这种 3~4 字符的次值，
-// 92 会压到中缝。加宽的 12px 从经验条里扣，视觉上几乎无感。
-const PORTRAIT_CHIP_W = 104;
-const PORTRAIT_CHIP_H = 20;
 
 
 /** HUD 上一个 debuff 条目（图标点 + 名称 + 剩余时间条） */
@@ -200,41 +174,13 @@ export class UIScene extends Phaser.Scene {
   /** 已注册的 DOM 监听器，供场景关闭时移除（否则每次开局都会累积一份） */
   private domListeners: { target: EventTarget; type: string; fn: EventListener }[] = [];
 
-  // ===== HUD：血条 / 经验条 / 等级徽章（整体装在容器里，resize 只移动容器） =====
-  private hudBars!: Phaser.GameObjects.Container;
-  private hpLabel!: Phaser.GameObjects.Text;
-  private hpFrameImg!: Phaser.GameObjects.Image;
-  private hpFillGfx!: Phaser.GameObjects.Graphics;
-  private hpGlossGfx!: Phaser.GameObjects.Graphics;
-  private hpDangerGlow!: Phaser.GameObjects.Image;
-  private hpBarText!: Phaser.GameObjects.Text;
-  private xpFrameImg!: Phaser.GameObjects.Image;
-  private xpFillGfx!: Phaser.GameObjects.Graphics;
-  private xpFlowDot!: Phaser.GameObjects.Arc;
-  private levelBadge!: Phaser.GameObjects.Container;
-  private levelBadgeBg!: Phaser.GameObjects.Image;
-  private levelText!: Phaser.GameObjects.Text;
-  /** 当前血条宽度（横屏固定 280，竖屏按屏宽反算 —— 所有绘制/数值都读它） */
-  private barW = HUD_BAR_W;
-  /** 当前经验条宽度（竖屏比血条窄，给右侧「计时/击杀」胶囊让位） */
-  private xpW = HUD_BAR_W;
-  /** 当前是否竖屏两行布局 */
+  // ===== HUD：玄墨金漆名牌 + 天劫碑牌（方案 A） =====
+  private hudPlate?: HudNameplateHandle;
+  private tribWidget?: TribWidgetHandle;
+  /** 当前名牌是否为竖屏窄版（横竖屏切换时才重建） */
+  private hudPortrait: boolean | null = null;
+  /** 当前是否竖屏布局（debuff / 血条排布读它） */
   private portraitHud = false;
-  /** 竖屏专用：计时 + 击杀合一的胶囊（横屏用右上角的大字） */
-  private infoChip!: StatChipHandle;
-  /** 上次绘制的填充像素宽：无变化就跳过重绘（UI 每秒 20 次推送，多数帧无变化） */
-  private lastHpDrawW = -1;
-  private lastXpDrawW = -1;
-  private hpRatio = 1;
-  private xpRatio = 0;
-  /** 经验条流光相位（0~1，前后往返） */
-  private xpFlowPhase = 0;
-  private hpLowTween: Phaser.Tweens.Tween | null = null;
-
-  private timeText!: Phaser.GameObjects.Text;
-  private killsText!: Phaser.GameObjects.Text;
-  /** 坊市货币（灵钱）。与击杀分离后必须单独显示，否则玩家攒了钱看不到余额 */
-  private coinText!: Phaser.GameObjects.Text;
 
   // ===== Boss / 神使血条（含掉血白缓冲段） =====
   private bossBar?: Phaser.GameObjects.Container;
@@ -284,9 +230,6 @@ export class UIScene extends Phaser.Scene {
    * 所以第一局给一次带字段的提示，之后靠图标记忆 —— 比常驻文字省地方。
    */
   private panelHint?: Phaser.GameObjects.Text;
-  // 天劫 UI
-  private tribulationTimerText!: Phaser.GameObjects.Text;
-  private tribulationTimerBg!: Phaser.GameObjects.Rectangle;
 
   constructor() {
     super('UI');
@@ -297,16 +240,15 @@ export class UIScene extends Phaser.Scene {
     invalidateSafeAreaCache();
     // 场景实例会被复用（重开一局不是新建对象）：上一次运行留下的引用与计时必须归零，
     // 否则会拿到已销毁的 tween / GameObject，冷却也会带进新局。
-    this.hpLowTween = null;
-    this.lastHpDrawW = -1;
-    this.lastXpDrawW = -1;
+    this.hudPortrait = null;
+    this.hudPlate = undefined;
+    this.tribWidget = undefined;
     this.lastBossDrawW = -1;
     this.lastBossBufW = -1;
     this.lastEnvoyDrawW = -1;
     this.lastEnvoyBufW = -1;
     this.bossRatio = 1; this.bossBuffer = 1;
     this.envoyRatio = 1; this.envoyBuffer = 1; this.envoyElement = null;
-    this.hpRatio = 1; this.xpRatio = 0; this.xpFlowPhase = 0;
     this.magneticCooldown = 0; this.magneticActive = false; this.magneticActiveTimer = 0;
     this.magneticCdLabel = -1; this.magneticCdTimer = 0;
     this.debuffChips.clear();
@@ -330,42 +272,7 @@ export class UIScene extends Phaser.Scene {
     // 面板容器与输入监听（那两个对象已经随 PanelFrame 一起销毁）。
     this.damageView = null;
 
-    const view = getSafeViewport(this.scale);
-    const top = view.y;
-    const right = view.x + view.width;
-
-    // ===== 顶部血条 + 经验条 + 等级徽章（避开刘海）=====
-    this.createHudBars();
-
-    // ===== 右上：计时 + 击杀 =====
-    // 计时 / 击杀：底色从纯黑换成宣纸后，原来的「纯白 28px + 冷灰 14px」
-    // 在纸面上几乎看不见（白 on 米 ≈ 1.3:1）。改暖墨字 + 米色描边，
-    // 压到山脊（Y≈0.25）时也有 3.5:1。
-    this.timeText = this.add.text(right - 20, top + 12, '0:00', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '28px',
-      color: '#2b2418',
-      fontStyle: 'bold',
-      stroke: '#f5eedf',
-      strokeThickness: 3,
-    }).setOrigin(1, 0);
-
-    this.killsText = this.add.text(right - 20, top + 50, '击杀 0', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '14px',
-      color: '#3b3428',
-      stroke: '#f2ebdc',
-      strokeThickness: 2,
-    }).setOrigin(1, 0);
-
-    this.coinText = this.add.text(right - 20, top + 74, `${COIN_NAME} 0`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '14px',
-      color: '#8a6414',
-      stroke: '#f2ebdc',
-      strokeThickness: 2,
-      fontStyle: 'bold',
-    }).setOrigin(1, 0);
+    // ===== 顶部 HUD（玄墨金漆名牌 / 天劫碑牌）在 relayoutForViewport 里按安全区创建 =====
 
     // ===== Boss 血条（顶部中央，仅 boss 存在时显示） =====
     this.createBossBar();
@@ -390,9 +297,6 @@ export class UIScene extends Phaser.Scene {
 
     // 磁场转动按钮（右侧正中，跟随相机）
     this.createMagneticButton();
-
-    // 天劫倒计时（顶部中央，醒目）
-    this.createTribulationTimer();
 
     // 神使血条（顶部中央，天劫时显示）
     this.createEnvoyBar();
@@ -436,196 +340,17 @@ export class UIScene extends Phaser.Scene {
   }
 
   /**
-   * 顶部 HUD：血条 + 经验条 + 等级徽章。
-   *
-   * 全部装进容器、坐标用局部值（容器左上 = 血条左上）：
-   * resize 时只需移动容器，不必重算每个子对象位置，也不会漏掉新增的子元素。
-   *
-   * 宽度不写死：`this.barW` 由 {@link relayoutForViewport} 按视口算出，
-   * 绘制与数值更新全部读它，避免"create 用一套尺寸、resize 后另一套"的漂移。
+   * 按当前朝向创建（或重建）HUD 名牌与天劫碑牌。
+   * 横竖屏版的名章尺寸、字号、血条宽度都不同，切换时整体重建一次（低频操作），
+   * 其余 resize 只移动容器位置。
    */
-  private createHudBars(): void {
-    const view = getSafeViewport(this.scale);
-    const barX = view.x + 18;
-    const barY = view.y + 20;
-
-    this.hpLabel = this.add.text(barX, barY - 9, '老雷', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '13px',
-      color: COLOR_STR.CYAN,
-      fontStyle: 'bold',
-    }).setOrigin(0, 0.5).setDepth(UI_DEPTH.GUIDE_2);
-    this.hudBars = this.add.container(barX, barY).setDepth(UI_DEPTH.GUIDE);
-
-    // 低血脉动光晕（压在条下面，仅 <30% 时呼吸）—— 烘焙纹理 + alpha 补间
-    this.hpDangerGlow = this.add.image(-HP_GLOW_PAD, -HP_GLOW_PAD, this.bakeHpGlow(HUD_BAR_W))
-      .setOrigin(0, 0);
-    this.hpDangerGlow.setAlpha(0);
-    this.hudBars.add(this.hpDangerGlow);
-
-    // 血条框体 / 经验条槽底也都是烘焙纹理：它们是静态几何，
-    // 留在 Graphics 里等于每帧替 322 条指令跑一次三角化。
-    this.hpFrameImg = this.add.image(-HP_BAR_FRAME_PAD, -HP_BAR_FRAME_PAD,
-      bakeHpBarFrame(this, { width: HUD_BAR_W, height: HUD_BAR_H })).setOrigin(0, 0);
-    this.hpFillGfx = this.add.graphics();
-    this.hpGlossGfx = this.add.graphics();
-    this.hpBarText = this.add.text(HUD_BAR_W / 2, HUD_BAR_H / 2, '', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '11px',
-      color: COLOR_STR.WHITE,
-      fontStyle: 'bold',
-      stroke: '#0a0e1a',
-      strokeThickness: 2,
-    }).setOrigin(0.5);
-
-    this.xpFrameImg = this.add.image(0, 0, this.bakeXpFrame(HUD_BAR_W)).setOrigin(0, 0);
-    this.xpFillGfx = this.add.graphics();
-    // 经验流光点：沿填充段前后往返，让「在涨经验」这件事有存在感
-    this.xpFlowDot = this.add.circle(0, HUD_XP_Y + HUD_XP_H / 2, 2.2, COLORS.WHITE, 0.9);
-    this.xpFlowDot.setVisible(false);
-
-    this.hudBars.add([
-      this.hpFrameImg, this.hpFillGfx, this.hpGlossGfx, this.hpBarText,
-      this.xpFrameImg, this.xpFillGfx, this.xpFlowDot,
-    ]);
-
-    // 等级徽章（血条右侧）
-    this.levelBadge = this.add.container(barX + HUD_BAR_W + 36, barY + HUD_BAR_H / 2)
-      .setDepth(UI_DEPTH.GUIDE);
-    this.levelBadgeBg = this.add.image(0, 0, this.bakeLevelBadge(54, 23))
-      .setOrigin(0, 0);
-    this.levelBadge.add(this.levelBadgeBg);
-    this.levelText = this.add.text(0, -1, 'Lv.1', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '13px',
-      color: COLOR_STR.GOLD,
-      fontStyle: 'bold',
-      stroke: '#1a1a2e',
-      strokeThickness: 2,
-    }).setOrigin(0.5);
-    this.levelBadge.add(this.levelText);
-    this.paintLevelBadge(54, 23);
-
-    // 竖屏「计时 / 击杀」胶囊（横屏隐藏在右上角用大字）
-    this.infoChip = createStatChip(this, 0, 0, {
-      width: PORTRAIT_CHIP_W,
-      height: PORTRAIT_CHIP_H,
-      depth: UI_DEPTH.GUIDE,
-    });
-    this.infoChip.setVisible(false);
-
-    this.paintHudFrames();
-    this.paintHpFill(1);
-    this.paintXpFill(0);
-  }
-
-  /**
-   * 重绘等级徽章（横屏 54×23 / 竖屏 34×20）。
-   * 不用 `setScale` 缩放：文字会跟着放大缩小，13px 缩到 8px 就糊了。
-   */
-  private paintLevelBadge(w: number, h: number): void {
-    this.levelBadgeBg.setTexture(this.bakeLevelBadge(w, h));
-    this.levelBadgeBg.setPosition(-(w / 2 + 1), -(h / 2 + 2));
-    this.levelText.setFontSize(w < 44 ? 10 : 13);
-    this.levelText.setY(h < 22 ? -0.5 : -1);
-  }
-
-  /** 等级徽章底板烘焙（尺寸只有横屏 54×23 / 竖屏 34×20 两种，纹理命中缓存） */
-  private bakeLevelBadge(w: number, h: number): string {
-    return bakeShapes(this, `ui/hud/badge/${w}x${h}`, w + 2, h + 5, w / 2 + 1, h / 2 + 2.5, g => {
-      const hw = w / 2;
-      g.fillStyle(COLORS.BLACK, 0.42);
-      g.fillRoundedRect(-hw, -h / 2 + 2, w, h, 6);
-      g.fillStyle(COLORS.BG_DARK, 0.75);
-      g.fillRoundedRect(-hw, -h / 2, w, h - 1, 6);
-      g.fillStyle(COLORS.TEXT_GOLD, 0.1);
-      g.fillRoundedRect(-hw, -h / 2, w, h * 0.46, { tl: 6, tr: 6, bl: 0, br: 0 });
-      g.lineStyle(1.4, COLORS.TEXT_GOLD, 0.75);
-      g.strokeRoundedRect(-hw + 0.5, -h / 2 + 0.5, w - 1, h - 2, 6);
-    });
-  }
-
-  /** 低血光晕纹理：条体外扩 4px 的圆角光斑（宽度变了才需要重烘） */
-  private bakeHpGlow(w: number): string {
-    return bakeShapes(this, `ui/hud/hpglow/${w}`, w + HP_GLOW_PAD * 2, HUD_BAR_H + HP_GLOW_PAD * 2,
-      HP_GLOW_PAD, HP_GLOW_PAD, g => {
-        g.fillStyle(COLORS.DANGER, 0.55);
-        g.fillRoundedRect(-4, -4, w + 8, HUD_BAR_H + 8, 9);
-      });
-  }
-
-  /** 经验条空槽纹理（含凹槽内阴影与外沿墨线） */
-  private bakeXpFrame(w: number): string {
-    return bakeShapes(this, `ui/hud/xpframe/${w}`, w + 2, HUD_XP_Y + HUD_XP_H + 2, 0, 0, g => {
-      // 槽底提亮到 0x1c2740 + 内描边：近黑槽底与 HUD 内轨只差 1.1:1，条一空整条就消失
-      g.fillStyle(0x1c2740, 1);
-      g.fillRoundedRect(0, HUD_XP_Y, w, HUD_XP_H, 4);
-      g.fillStyle(COLORS.BLACK, 0.30);
-      g.fillRoundedRect(1, HUD_XP_Y + 1, w - 2, HUD_XP_H * 0.5, { tl: 3, tr: 3, bl: 0, br: 0 });
-      g.lineStyle(1, 0x2f4160, 0.55);
-      g.strokeRoundedRect(1.5, HUD_XP_Y + 1.5, w - 3, HUD_XP_H - 3, 3);
-      // 外沿墨线：HUD 压在宣纸底上，浅灰槽没有边界线会和纸面糊在一起
-      g.lineStyle(1, 0x0d1420, 0.45);
-      g.strokeRoundedRect(0.5, HUD_XP_Y + 0.5, w - 1, HUD_XP_H - 1, 3.5);
-    });
-  }
-
-  /** 切换血条 / 经验条宽度（只有真的变了才重绘，resize 事件里不必每次重画） */
-  private setBarWidth(hpW: number, xpWidth = hpW): void {
-    const same = Math.abs(this.barW - hpW) < 0.5 && Math.abs(this.xpW - xpWidth) < 0.5;
-    if (same) return;
-    this.barW = hpW;
-    this.xpW = xpWidth;
-    this.lastHpDrawW = -1;
-    this.lastXpDrawW = -1;
-    this.hpDangerGlow.setTexture(this.bakeHpGlow(hpW));
-    this.hpBarText.setPosition(hpW / 2, HUD_BAR_H / 2);
-    this.paintHudFrames();
-    this.paintHpFill(this.hpRatio);
-    this.paintXpFill(this.xpRatio);
-  }
-
-  /** 重烘 HUD 静态框体 —— 配方在 ui/HpBar，竞技场共用同一份 */
-  private paintHudFrames(): void {
-    this.hpFrameImg.setTexture(bakeHpBarFrame(this, { width: this.barW, height: HUD_BAR_H }));
-    this.xpFrameImg.setTexture(this.bakeXpFrame(this.xpW));
-  }
-
-  /** 重绘血条填充（低血三段压暗 + 顶部高光） */
-  private paintHpFill(ratio: number): void {
-    paintHpBarFill(this.hpFillGfx, this.hpGlossGfx, { width: this.barW, height: HUD_BAR_H }, ratio);
-  }
-
-  /** 重绘经验条填充 */
-  private paintXpFill(ratio: number): void {
-    const g = this.xpFillGfx;
-    g.clear();
-    const w = Math.round((this.xpW - 2) * ratio);
-    const h = HUD_XP_H - 2;
-    if (w < 2) return;
-    g.fillStyle(COLORS.XP_FILL, 1);
-    g.fillRoundedRect(1, HUD_XP_Y + 1, w, h, 3);
-    g.fillStyle(COLORS.WHITE, 0.22);
-    g.fillRoundedRect(1, HUD_XP_Y + 1, w, h * 0.45, { tl: 3, tr: 3, bl: 0, br: 0 });
-  }
-
-  /** 低血呼吸光晕：进入/退出只切换一次 tween，不做每帧判断重绘 */
-  private setLowHpState(low: boolean): void {
-    if (low) {
-      if (this.hpLowTween) return;
-      this.hpLowTween = this.tweens.add({
-        targets: this.hpDangerGlow,
-        alpha: { from: 0.12, to: 0.55 },
-        duration: 620,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
-    } else if (this.hpLowTween) {
-      this.hpLowTween.stop();
-      this.hpLowTween = null;
-      this.hpDangerGlow.setAlpha(0);
-    }
+  private ensureHudChrome(portrait: boolean): void {
+    if (this.hudPortrait === portrait && this.hudPlate && this.tribWidget) return;
+    this.hudPlate?.destroy();
+    this.hudPlate = createHudNameplate(this, portrait);
+    this.tribWidget = createTribWidget(this, portrait);
+    this.tribWidget.update(undefined);
+    this.hudPortrait = portrait;
   }
 
   // ===== debuff 条目 =====
@@ -2908,72 +2633,32 @@ export class UIScene extends Phaser.Scene {
     const bottom = view.y + view.height;
     const cx = (left + right) / 2;
 
-    // ===== 顶部：横屏单行 / 竖屏两行 =====
+    // ===== 顶部：玄墨金漆名牌（横屏宽版 / 竖屏窄版）+ 天劫碑牌 =====
     const portrait = view.width < HUD_PORTRAIT_W;
     this.portraitHud = portrait;
+    this.ensureHudChrome(portrait);
+    const hudPlate = this.hudPlate!;
+    const tribWidget = this.tribWidget!;
+
+    const hudX = left + (portrait ? 10 : 14);
+    const hudY = top + (portrait ? 10 : 12);
+    hudPlate.setPosition(hudX, hudY);
+    const hudBottom = hudY + hudPlate.height;
+    const hudRight = hudX + hudPlate.width;
 
     if (portrait) {
-      // ---- 第 1 行：名称 + 血条 + 等级徽章 ----
-      const m = PORTRAIT_MARGIN;
-      const row1Y = top + 6;
-      this.hpLabel.setFontSize(11);
-      const barX = left + m + PORTRAIT_NAME_W + 6;
-      // 血条右侧留给「间距 8 + 徽章 34 + 边距 12」，宽度由屏宽反算
-      const barW = Math.max(150, right - m - PORTRAIT_BADGE_W - 8 - barX);
-      this.setBarWidth(barW);
-      this.hudBars.setPosition(barX, row1Y);
-      this.hpLabel.setPosition(left + m, row1Y + HUD_BAR_H / 2);
-      this.levelBadge.setPosition(right - m - PORTRAIT_BADGE_W / 2, row1Y + HUD_BAR_H / 2);
-      this.paintLevelBadge(PORTRAIT_BADGE_W, PORTRAIT_BADGE_H);
-      this.levelText.setY(0);
-
-      // ---- 第 2 行：经验条 + 计时/击杀胶囊 ----
-      const row2Top = row1Y + HUD_BAR_H + 6;
-      const chipCy = row2Top + PORTRAIT_CHIP_H / 2;
-      const xpW = Math.max(120, right - m - PORTRAIT_CHIP_W - 8 - barX);
-      this.setBarWidth(barW, xpW);
-      this.infoChip.setVisible(true);
-      this.infoChip.setPosition(right - m - PORTRAIT_CHIP_W / 2, chipCy);
-      this.timeText.setVisible(false);
-      this.killsText.setVisible(false);
-      this.coinText.setVisible(false);
-
-      // 横屏的「天劫倒计时常驻条」在竖屏会压住第 2 行：整块下移到第 2 行下方
-      this.tribulationTimerBg.setPosition(cx, row2Top + PORTRAIT_CHIP_H + 22);
-      this.tribulationTimerText.setPosition(cx, row2Top + PORTRAIT_CHIP_H + 22);
-
-      // debuff 排在第 2 行下方
-      this.debuffGroup.setPosition(left + m, row2Top + PORTRAIT_CHIP_H + 8);
+      // 右上紧凑天劫牌（与名牌齐顶，中间留出呼吸区）
+      tribWidget.setPosition(right - 10 - tribWidget.width / 2, top + 10 + tribWidget.height / 2);
     } else {
-      // ---- 横屏：维持单行 ----
-      const barX = left + 18;
-      const barY = top + 20;
-      this.hpLabel.setFontSize(13);
-      this.setBarWidth(HUD_BAR_W);
-      this.hudBars.setPosition(barX, barY);
-      this.hpLabel.setPosition(barX, barY - 9);
-      this.levelBadge.setPosition(barX + this.barW + 36, barY + HUD_BAR_H / 2);
-      this.paintLevelBadge(54, 23);
-      this.levelText.setY(-1);
-      this.infoChip.setVisible(false);
-      this.timeText.setVisible(true);
-      this.killsText.setVisible(true);
-      this.coinText.setVisible(true);
-      this.debuffGroup.setPosition(barX, barY + HUD_BAR_H + 18);
-
-      // 天劫倒计时：居中，但要避开左侧等级徽章与右上角计时。
-      // 900 宽的"窄横屏"下 cx 会正好压在 Lv 徽章上（640 宽以上才够位置），
-      // 因此按两侧的可用区间夹一次。
-      const badgeRight = barX + this.barW + 36 + 27;
-      const tribX = Phaser.Math.Clamp(cx, badgeRight + 104, right - 20 - 130);
-      this.tribulationTimerBg.setPosition(tribX, top + 48);
-      this.tribulationTimerText.setPosition(tribX, top + 48);
+      // 顶部居中，夹在名牌与右缘之间（窄横屏时贴右，绝不压名牌）
+      const minX = hudRight + 16 + tribWidget.width / 2;
+      const maxX = right - 16 - tribWidget.width / 2;
+      const tribX = maxX >= minX ? Phaser.Math.Clamp(cx, minX, maxX) : maxX;
+      tribWidget.setPosition(tribX, top + 12 + tribWidget.height / 2);
     }
 
-    // 右上：计时 + 击杀 + 灵钱（避开右侧刘海；竖屏已隐藏）
-    this.timeText.setPosition(right - 20, top + 12);
-    this.killsText.setPosition(right - 20, top + 50);
-    this.coinText.setPosition(right - 20, top + 74);
+    // debuff 排在名牌下方
+    this.debuffGroup.setPosition(hudX, hudBottom + 6);
 
     // 右下角四个面板入口：2×2 宫格（顺序对应 panelButtons）。
     // 尺寸固定，resize 只挪位置，不重建 —— 无文字标签就没有「宽度档位」要处理。
@@ -2986,8 +2671,9 @@ export class UIScene extends Phaser.Scene {
     this.magneticBtn.setPosition(right - 55, (top + bottom) / 2);
 
     // 顶部中央：boss 血条 / 神使血条（容器整体移动，子对象用局部坐标）
-    this.bossBar?.setPosition(cx, top + 70);
-    this.envoyBar?.setPosition(cx, top + 90);
+    // 名牌比旧血条高约 20px，Boss / 神使条随之下移，避免压住名牌下沿
+    this.bossBar?.setPosition(cx, top + (portrait ? 98 : 92));
+    this.envoyBar?.setPosition(cx, top + (portrait ? 118 : 112));
   }
 
   /**
@@ -3035,26 +2721,6 @@ export class UIScene extends Phaser.Scene {
         if (this.panelHint === txt) this.panelHint = undefined;
       },
     });
-  }
-
-  /** 创建天劫倒计时（顶部中央醒目） */
-  private createTribulationTimer(): void {
-    const view = getSafeViewport(this.scale);
-    const cx = view.x + view.width / 2;
-    const y = view.y + 48;
-    // 背景
-    this.tribulationTimerBg = this.add.rectangle(cx, y, 200, 32, COLORS.BLACK, 0.6)
-      .setStrokeStyle(2, COLORS.DANGER, 0.8);
-    this.tribulationTimerBg.setDepth(UI_DEPTH.GUIDE);
-    // 文字
-    this.tribulationTimerText = this.add.text(cx, y, '', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '15px',
-      color: '#ff5252',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 3,
-    }).setOrigin(0.5).setDepth(UI_DEPTH.GUIDE_2);
   }
 
   /** 创建神使血条（顶部中央，天劫时显示；描边/填充随神使五行变色） */
@@ -3254,38 +2920,17 @@ export class UIScene extends Phaser.Scene {
   }
 
   private updateUI(data: UIData): void {
-    // 血条
-    const hpRatio = Phaser.Math.Clamp(data.hp / Math.max(1, data.maxHp), 0, 1);
-    this.hpRatio = hpRatio;
-    const hpW = hpBarFillWidth({ width: this.barW, height: HUD_BAR_H }, hpRatio);
-    if (hpW !== this.lastHpDrawW) {
-      this.lastHpDrawW = hpW;
-      this.paintHpFill(hpRatio);
-    }
-    this.hpBarText.setText(`${Math.ceil(data.hp)} / ${Math.ceil(data.maxHp)}`);
-    this.setLowHpState(hpRatio < 0.3 && hpRatio > 0);
-
-    // 经验条
-    const xpRatio = Phaser.Math.Clamp(data.xp / Math.max(1, data.xpToNext), 0, 1);
-    this.xpRatio = xpRatio;
-    const xpW = Math.round((this.xpW - 2) * xpRatio);
-    if (xpW !== this.lastXpDrawW) {
-      this.lastXpDrawW = xpW;
-      this.paintXpFill(xpRatio);
-    }
-
-    // 等级
-    this.levelText.setText(`Lv.${data.level}`);
-
-    // 时间 / 击杀：横屏是大字（右上角），竖屏是同一个胶囊（第 2 行右端）
-    const timeStr = formatTime(data.time);
-    this.timeText.setText(timeStr);
-    this.infoChip.setLeft(timeStr);
-    this.killsText.setText(`击杀 ${data.kills}`);
-    this.coinText.setText(`${COIN_NAME} ${data.coin}`);
-    // 竖屏只有一处次值位（胶囊右侧，约 33px 宽），优先放货币 ——
-    // 击杀已降级为纯统计，可在结算页与横屏 HUD 查看。
-    this.infoChip.setRight(`${COIN_NAME}${data.coin}`);
+    // 玄墨金漆名牌：血条 / 经验 / 等级 / 时间 / 击杀 / 灵钱
+    this.hudPlate?.update({
+      hp: data.hp,
+      maxHp: data.maxHp,
+      xp: data.xp,
+      xpToNext: data.xpToNext,
+      level: data.level,
+      time: data.time,
+      kills: data.kills,
+      coin: data.coin,
+    });
 
     // boss 血条：主条立即生效，白缓冲段在 update() 里延迟追上
     if (data.boss && this.bossBar) {
@@ -3303,33 +2948,15 @@ export class UIScene extends Phaser.Scene {
     this.updateTribulation(data.tribulation);
   }
 
-  /**
-   * 天劫倒计时的显隐。
-   *
-   * 竖屏顶栏只有两行，常驻的 200×32 倒计时条一定会压住经验条；
-   * 而它在开局很长一段时间内都是「2:00 → 0:30」这种无信息量的常驻，
-   * 因此竖屏只在 **最后 10 秒** 出现，天劫进行中由神使血条接管。
-   */
-  private setTribTimerVisible(v: boolean): void {
-    this.tribulationTimerBg.setVisible(v);
-    this.tribulationTimerText.setVisible(v);
-  }
-
-  /** 更新天劫 UI */
+  /** 更新天劫 UI（赤底金框碑牌 + 神使血条） */
   private updateTribulation(trib?: UIData['tribulation']): void {
+    this.tribWidget?.update(trib);
     if (!trib) {
-      this.tribulationTimerText.setText('天劫 2:00');
       this.envoyBar?.setVisible(false);
-      this.setTribTimerVisible(!this.portraitHud);
       return;
     }
     if (trib.active) {
-      // 天劫进行中：显示神使血条，隐藏倒计时
-      this.tribulationTimerText.setText('「天劫降临」');
-      // 竖屏：神使血条已经带了名字与血量，倒计时条只会撞它，直接收起
-      this.setTribTimerVisible(!this.portraitHud);
-      this.tribulationTimerText.setColor('#ff5252');
-      this.tribulationTimerBg.setStrokeStyle(2, COLORS.DANGER, 1);
+      // 天劫进行中：碑牌显示「天劫降临」，神使血条接管具体血量
       if (trib.envoy) {
         this.envoyBar?.setVisible(true);
         this.envoyRatio = Phaser.Math.Clamp(trib.envoy.hp / Math.max(1, trib.envoy.maxHp), 0, 1);
@@ -3347,30 +2974,13 @@ export class UIScene extends Phaser.Scene {
           `${trib.envoy.name}  ${Math.round(trib.envoy.hp)}/${Math.round(trib.envoy.maxHp)}${wolf}`,
         );
       }
-    } else {
-      // 倒计时阶段
-      this.envoyBar?.setVisible(false);
-      // 神使血条下次出现时从头计起（否则会残留上一只的白色缓冲段）
-      this.envoyBuffer = 1;
-      this.envoyRatio = 1;
-      this.envoyElement = null;
-      const t = Math.max(0, trib.timer);
-      const timeStr = formatTime(t);
-      this.setTribTimerVisible(!this.portraitHud || t <= 10);
-      // 最后 30 秒闪烁警示
-      if (t < 30) {
-        const blink = Math.floor(t * 4) % 2 === 0;
-        this.tribulationTimerText.setText(`天劫 ${timeStr}`);
-        this.tribulationTimerText.setColor(blink ? '#ff5252' : '#ffffff');
-        this.tribulationTimerBg.setFillStyle(0x4a0000, 0.8);
-        this.tribulationTimerBg.setStrokeStyle(3, COLORS.DANGER, 1);
-      } else {
-        this.tribulationTimerText.setText(`天劫倒计时 ${timeStr}`);
-        this.tribulationTimerText.setColor('#ffb74d');
-        this.tribulationTimerBg.setFillStyle(COLORS.BLACK, 0.6);
-        this.tribulationTimerBg.setStrokeStyle(2, COLORS.DANGER, 0.8);
-      }
+      return;
     }
+    // 倒计时阶段：收起神使血条，清掉上一只的缓冲 / 五行残留
+    this.envoyBar?.setVisible(false);
+    this.envoyBuffer = 1;
+    this.envoyRatio = 1;
+    this.envoyElement = null;
   }
 
   update(time: number, delta: number): void {
@@ -3428,16 +3038,8 @@ export class UIScene extends Phaser.Scene {
       }
     }
 
-    // 经验条流光：沿已填充段前后往返（相位驱动，不新建 tween）
-    if (this.xpRatio > 0.02) {
-      this.xpFlowDot.setVisible(true);
-      this.xpFlowPhase += dt * 0.5;
-      const t = 0.5 - 0.5 * Math.cos(this.xpFlowPhase * Math.PI * 2);
-      const span = (this.xpW - 2) * this.xpRatio;
-      this.xpFlowDot.setPosition(1 + span * t, HUD_XP_Y + HUD_XP_H / 2);
-    } else if (this.xpFlowDot.visible) {
-      this.xpFlowDot.setVisible(false);
-    }
+    // 经验条流光：名牌内部相位驱动
+    this.hudPlate?.tick(dt);
 
     // 掉血白缓冲段：按指数逼近目标值（约 0.4s 追上），回血则立即对齐
     if (this.bossBuffer > this.bossRatio + 0.001) {
