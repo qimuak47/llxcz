@@ -23,7 +23,8 @@ import { bakeArt } from '../utils/artCache';
 import {
   CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
 } from './CinematicStyle';
-import { FONT_SANS, PLATE_INK, createLacquerPlate } from './LacquerStyle';
+import { createStelePanelBackdrop } from './StelePanel';
+import { FONT_SANS } from './LacquerStyle';
 import { HUD_SERIF } from './HudBeautify';
 
 /** 切角尺寸：与 PanelFrame / 主菜单一致 */
@@ -159,22 +160,27 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
     .setInteractive();
   root.add(mask);
 
-  // ===== 框体：玄墨金漆切角漆板（v1.2.39，与 HUD 名牌 / 碑铭弹窗 / 卡片同一套）=====
-  // 三种坊市（普通黄 / 特殊红 / 自选蓝）仍靠 accent 区分：
-  // 顶部发丝 + 左侧竖条 + 标题 + 币种四处保留主题色，框体本身统一墨漆金边。
-  const plate = createLacquerPlate(scene, 'shop-panel', width, height, CUT, PLATE_INK);
-  plate.setPosition(cx, cy);
-  root.add(plate);
+  // ===== 框体：石碑材质（与属性 / 法宝 / 统计 / 灵宝四个面板同一套，v1.2.34）=====
+  // 以前这里是近黑墨底 + 切角金线，框是旧的、里面的卡是石碑，两套材质打架。
+  // 三种坊市（普通黄 / 特殊红 / 自选蓝）仍靠 accent 区分：雾与裂缝光用它，
+  // 另外保留「顶部发丝 + 左侧竖条 + 标题 + 币种」四处，够认，不破坏材质统一。
+  const backdrop = createStelePanelBackdrop(scene, Math.round(width), Math.round(height), accent);
+  for (const part of backdrop.parts) {
+    (part as Phaser.GameObjects.Image).setPosition(cx, cy);
+    root.add(part);
+  }
+  // 循环补间跟着框体一起销毁，否则会一直挂在已销毁的对象上
+  root.once(Phaser.GameObjects.Events.DESTROY, () => backdrop.dispose());
 
   const frame = scene.add.graphics();
-  // 顶部主题色发丝（切角之间）
-  frame.fillStyle(accent, 0.62);
-  frame.fillRect(left + CUT, top + 2.2, width - CUT * 2, 1.6);
+  // 顶部品阶色发丝（石板边缘是崩口，往里收 4px 才落在石面上）
+  frame.fillStyle(accent, 0.6);
+  frame.fillRect(left + CUT, top + 4, width - CUT * 2, 1.6);
   // 左侧竖条
   frame.fillStyle(accent, 0.36);
   frame.fillRect(left + 4, top + CUT + 10, 1.6, height - CUT * 2 - 20);
   // 标题带下沿的细分隔（金线，不用主题色，避免三色框各画一条）
-  frame.lineStyle(1, CINE_GOLD_HEX, 0.22);
+  frame.lineStyle(1, CINE_GOLD_HEX, 0.16);
   frame.lineBetween(left + 16, top + 52, left + width - 16, top + 52);
   root.add(frame);
 
@@ -263,10 +269,12 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const contentTop = subY + 24;
   const contentBottom = top + height - footerH - 8;
 
-  // 货架凹槽：内容区压一层更深的墨，卡片才浮得起来（漆板上更沉一档的墨槽）。
+  // 货架凹槽：内容区压一层更深的墨，卡片才浮得起来。
+  // v1.2.34 框体换成石碑后，这层从 0.72 降到 0.5：既保住「凹槽」的层次，又让石纹透出来，
+  // 否则一整块近黑墨板会把石碑材质盖掉，等于白换。
   const well = scene.add.graphics();
   paintChamfer(well, left + 14, contentTop - 10, width - 28, contentBottom - contentTop + 14, {
-    cut: 10, fill: 0x04070a, fillAlpha: 0.42, stroke: CINE_GOLD_HEX, strokeAlpha: 0.12,
+    cut: 10, fill: 0x04070a, fillAlpha: 0.5, stroke: CINE_GOLD_HEX, strokeAlpha: 0.1,
     lineWidth: 1, shadow: false,
   });
   root.add(well);

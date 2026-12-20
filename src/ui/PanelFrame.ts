@@ -22,11 +22,10 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import {
-  CINE_DIM, CINE_GOLD_HEX,
+  CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, paintChamfer,
 } from './CinematicStyle';
-import {
-  FONT_SANS, FONT_SERIF, PLATE_INK, PLATE_INK_HOVER, createLacquerPlate, traceChamfer,
-} from './LacquerStyle';
+import { createStelePanelBackdrop, StelePanelBackdrop } from './StelePanel';
+import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
 export interface PanelFrameOptions {
   title: string;
@@ -92,6 +91,7 @@ export class PanelFrame {
   private closed = false;
   private escHandler: () => void;
   private mask?: Phaser.GameObjects.Rectangle;
+  private backdrop?: StelePanelBackdrop;
   private maskClose: boolean;
   private closable: boolean;
   private pauseScene?: string;
@@ -123,15 +123,17 @@ export class PanelFrame {
     }
 
     // ---- 框体 ----
-    // v1.2.39：全部面板统一「玄墨金漆」切角漆板（与 HUD 名牌 / 坊市同款）。
-    // `material: 'stele'` 保留在接口里兼容旧调用，但不再切换材质。
-    const plate = createLacquerPlate(
-      scene, 'panel', Math.round(this.width), Math.round(this.height), CUT, PLATE_INK,
-    );
-    this.root.add(plate);
-    const accent = scene.add.graphics();
-    this.drawAccent(accent);
-    this.root.add(accent);
+    if (opts.material === 'stele') {
+      // 石碑材质：雾 → 石板 → 裂缝光，主题色只体现在雾与裂缝光上
+      this.backdrop = createStelePanelBackdrop(
+        scene, Math.round(this.width), Math.round(this.height), opts.steleColor ?? this.color,
+      );
+      this.root.add(this.backdrop.parts);
+    } else {
+      const g = scene.add.graphics();
+      this.drawFrame(g);
+      this.root.add(g);
+    }
 
     // 面板主体挡板：吞掉落在面板空白处的点击。
     // 没有它的话，点面板内部（不是按钮/行）会穿透到下面的遮罩，把整个面板关掉。
@@ -179,22 +181,21 @@ export class PanelFrame {
       this.root.add(this.subtitleText);
     }
 
-    // ---- 关闭按钮（右上角切角小漆章 X，与漆板语言一致）----
+    // ---- 关闭按钮（右上角圆形 X）----
     if (this.closable) {
-      const cx = this.halfW - 28;
-      const cy = -this.halfH + 26;
-      const CLOSE_SIZE = 24;
+      const cx = this.halfW - 26;
+      const cy = -this.halfH + 24;
       const closeG = scene.add.graphics();
       const paintClose = (hover: boolean): void => {
         closeG.clear();
-        closeG.fillStyle(hover ? 0x3a2f20 : 0x14191b, hover ? 0.98 : 0.92);
-        traceChamfer(closeG, CLOSE_SIZE, CLOSE_SIZE, 5, cx, cy);
-        closeG.fillPath();
-        closeG.lineStyle(hover ? 1.4 : 1, hover ? CINE_GOLD_HEX : 0xa98648, hover ? 0.95 : 0.55);
-        traceChamfer(closeG, CLOSE_SIZE, CLOSE_SIZE, 5, cx, cy);
-        closeG.strokePath();
+        closeG.fillStyle(0x000000, 0.35);
+        closeG.fillCircle(cx, cy, 13);
+        closeG.fillStyle(hover ? 0x1c1613 : CINE_INK, hover ? 0.95 : 0.9);
+        closeG.fillCircle(cx, cy, 12);
+        closeG.lineStyle(1, hover ? CINE_GOLD_HEX : 0x8f8979, hover ? 0.9 : 0.45);
+        closeG.strokeCircle(cx, cy, 12);
         // X
-        closeG.lineStyle(1.8, hover ? 0xf0d49a : 0xd8c7a4, hover ? 1 : 0.85);
+        closeG.lineStyle(1.8, hover ? 0xf0d49a : this.color, hover ? 1 : 0.85);
         closeG.beginPath();
         closeG.moveTo(cx - 4, cy - 4);
         closeG.lineTo(cx + 4, cy + 4);
@@ -204,7 +205,7 @@ export class PanelFrame {
       };
       paintClose(false);
       this.root.add(closeG);
-      const closeHit = scene.add.rectangle(cx, cy, 32, 32, COLORS.BLACK, 0)
+      const closeHit = scene.add.rectangle(cx, cy, 30, 30, COLORS.BLACK, 0)
         .setInteractive({ useHandCursor: true });
       this.root.add(closeHit);
       closeHit.on('pointerover', () => paintClose(true));
@@ -240,20 +241,44 @@ export class PanelFrame {
   }
 
   /**
-   * 主题色装饰：顶部一道发丝 + 左侧一条竖条（漆板本体已烘焙金边 / 内金线）。
-   * 主题色只留在这两处与标题上，保留四个面板各自的身份色而不破坏统一框体。
+   * 框体轮廓 + 装饰（局部坐标，原点为面板中心）。
+   *
+   * 材质换成主菜单 / 图鉴那一套：近黑墨底 + 切角 + 1px 暖金细线；
+   * 主题色只留三处 —— 顶部一道发丝、左侧一条竖条、标题。这样四个面板
+   * 一眼是同一块界面，靠颜色区分是哪一个，而不是靠四种不同的框。
    */
-  private drawAccent(g: Phaser.GameObjects.Graphics): void {
+  private drawFrame(g: Phaser.GameObjects.Graphics): void {
     const hw = this.halfW;
     const hh = this.halfH;
     const w = this.width;
     const h = this.height;
-    // 顶部主题色发丝（只到切角为止）
+
+    // 投影 + 主体 + 金细描边（paintChamfer 自带投影，坐标用绝对量）
+    paintChamfer(g, -hw, -hh, w, h, {
+      cut: CUT,
+      fill: CINE_INK,
+      fillAlpha: 0.96,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: 0.32,
+      lineWidth: 1,
+    });
+    // 顶部主题色发丝（1.5px，只到切角为止）
     g.fillStyle(this.color, 0.55);
-    g.fillRect(-hw + CUT, -hh + 2, w - CUT * 2, 1.5);
-    // 左侧主题色竖条
-    g.fillStyle(this.color, 0.42);
-    g.fillRect(-hw + 1.8, -hh + CUT + 10, 1.8, h - CUT * 2 - 20);
+    g.fillRect(-hw + CUT, -hh + 1.5, w - CUT * 2, 1.5);
+    // 左侧主题色竖条（与升级卡同一处强调）
+    g.fillStyle(this.color, 0.4);
+    g.fillRect(-hw + 1.5, -hh + CUT + 8, 1.6, h - CUT * 2 - 16);
+    // 内衬一圈更淡的金线，做出「双层板」的厚度
+    g.lineStyle(1, CINE_GOLD_HEX, 0.1);
+    g.beginPath();
+    g.moveTo(-hw + CUT + 6, -hh + 6);
+    g.lineTo(hw - 6, -hh + 6);
+    g.lineTo(hw - 6, hh - CUT - 6);
+    g.lineTo(hw - CUT - 6, hh - 6);
+    g.lineTo(-hw + 6, hh - 6);
+    g.lineTo(-hw + 6, -hh + CUT + 6);
+    g.closePath();
+    g.strokePath();
   }
 
   /** 添加内容（放进 content 容器；按调用顺序叠放） */
@@ -266,6 +291,7 @@ export class PanelFrame {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.backdrop?.dispose();
     this.scene.input.keyboard?.off('keydown-ESC', this.escHandler);
     this.root.destroy(true);
     if (this.pauseScene) {
