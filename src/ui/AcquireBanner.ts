@@ -9,6 +9,8 @@ import Phaser from 'phaser';
 import { UI_DEPTH } from '../utils/depth';
 import { wrapByChars } from '../utils/format';
 import { viewW, viewH } from '../utils/render';
+import { Element } from '../systems/ElementSystem';
+import { emblemTexture } from '../entities/ElementEmblem';
 import {
   FONT_SANS, FONT_SERIF, PLATE_INK, PLATE_PAD,
   createLacquerPlate, traceChamfer,
@@ -27,6 +29,8 @@ export interface AcquireBannerOptions {
   holdMs?: number;
   /** 相对屏幕中心的纵向偏移（向上为负），默认 -10 */
   yOffset?: number;
+  /** 法宝五行：传入时在眉题左侧挂统一五行纹章 */
+  element?: Element | 'none';
 }
 
 const ACCENT_GOLD = 0xd8b574;
@@ -99,6 +103,14 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
     letterSpacing: 1.5,
   }).setOrigin(0.5);
   root.add(eyebrow);
+  const elemTex = opts.element && opts.element !== 'none' ? emblemTexture(scene, opts.element) : null;
+  if (elemTex) {
+    // v1.2.41：五行纹章与眉题成组居中（不挤压主名号）
+    const sz = 20;
+    const total = sz + 6 + eyebrow.width;
+    eyebrow.setX(total / 2 - eyebrow.width / 2);
+    root.add(scene.add.image(-total / 2 + sz / 2, eyebrow.y, elemTex).setDisplaySize(sz, sz));
+  }
 
   // 主名号（宋体）
   const title = scene.add.text(0, -h / 2 + 24 + 14 + 7 + 15, opts.title, {
@@ -153,8 +165,9 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
  */
 export function showSynthesisBanner(
   scene: Phaser.Scene, title: string, desc?: string, accent = 0xf0d49a,
+  element?: Element | 'none',
 ): void {
-  showAcquireBanner(scene, { eyebrow: '法 宝 合 成', title, desc, accent, holdMs: 2200 });
+  showAcquireBanner(scene, { eyebrow: '法 宝 合 成', title, desc, accent, holdMs: 2200, element });
 }
 
 // 保留 traceChamfer 引用，供后续在此模块内扩展角标装饰时复用（避免未使用告警）

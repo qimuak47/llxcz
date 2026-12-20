@@ -15,6 +15,7 @@ import Phaser from 'phaser';
 import { UI_DEPTH } from '../utils/depth';
 import { Treasure, GRADE_COLORS, GRADE_NAMES } from '../systems/TreasureSystem';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from '../systems/ElementSystem';
+import { emblemTexture } from '../entities/ElementEmblem';
 import { wrapByChars } from '../utils/format';
 import { treasureIconTexture } from '../entities/TreasureArt';
 import {
@@ -117,11 +118,21 @@ function buildCard(
   const elemColor = t.element === 'none'
     ? CINE_MUTED
     : '#' + (ELEMENT_COLORS[elemKey] ?? CINE_MUTED_HEX).toString(16).padStart(6, '0');
-  children.push(scene.add.text(0, nameY + (isSmall ? 17 : 21), elemLabel, {
+  const elemY = nameY + (isSmall ? 17 : 21);
+  const elemText = scene.add.text(0, elemY, elemLabel, {
     fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '12px',
     color: elemColor,
-  }).setOrigin(0.5).setAlpha(0.85));
+  }).setOrigin(0.5).setAlpha(0.85);
+  const elemSealTex = t.element !== 'none' ? emblemTexture(scene, t.element) : null;
+  if (elemSealTex) {
+    // v1.2.41：五行标签前挂统一纹章
+    const sz = isSmall ? 12 : 14;
+    const total = sz + 4 + elemText.width;
+    elemText.setPosition(total / 2 - elemText.width / 2, elemY);
+    children.push(scene.add.image(-total / 2 + sz / 2, elemY, elemSealTex).setDisplaySize(sz, sz));
+  }
+  children.push(elemText);
 
   // 描述：按卡内剩余高度截断（同升级卡，避免溢出卡底被硬切）
   const descFont = isSmall ? 10 : 13;
@@ -222,7 +233,13 @@ function buildRow(
   const elemColor = t.element === 'none'
     ? CINE_MUTED
     : '#' + (ELEMENT_COLORS[elemKey] ?? CINE_MUTED_HEX).toString(16).padStart(6, '0');
-  const elemText = scene.add.text(nameText.x + nameText.width + 8, twoLines ? -14 : -11, elemLabel, {
+  const elemX = nameText.x + nameText.width + 8;
+  const elemYRow = twoLines ? -14 : -11;
+  const elemSealTex = t.element !== 'none' ? emblemTexture(scene, t.element) : null;
+  if (elemSealTex) {
+    children.push(scene.add.image(elemX + 6, elemYRow, elemSealTex).setDisplaySize(12, 12));
+  }
+  const elemText = scene.add.text(elemX + (elemSealTex ? 16 : 0), elemYRow, elemLabel, {
     fontFamily: FONT_SANS,
     fontSize: '11px',
     color: elemColor,

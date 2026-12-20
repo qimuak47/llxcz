@@ -50,6 +50,7 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+import { emblemTexture } from '../entities/ElementEmblem';
 import {
   CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
   CINE_IVORY, CINE_MUTED, CINE_DIM, CINE_GOLD, CINE_BRIGHT_GOLD,
@@ -763,11 +764,22 @@ export class CodexScene extends Phaser.Scene {
       }
       this.elements.push(rowG);
 
-      // 分类色点：保留（属性识别），但压暗到 0.75/0.5，不抢金线
-      const dot = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
-      dot.fillStyle(this.entryColor(entry), selected ? 0.95 : 0.5);
-      dot.fillCircle(ix + 14, iy + ROW_H / 2, 3);
-      this.elements.push(dot);
+      // v1.2.41：有五行归属的条目直接挂统一五行纹章（与坊市 / 伤害明细同源）；
+      // 无五行的条目（精英 / 灵宝 / 神之手等）继续用分类色点兜底。
+      const entryEmblem = entry.element && entry.element !== 'none'
+        ? emblemTexture(this, entry.element) : null;
+      if (entryEmblem) {
+        const seal = this.add.image(ix + 14, iy + ROW_H / 2, entryEmblem)
+          .setDisplaySize(15, 15)
+          .setAlpha(selected ? 1 : 0.72)
+          .setDepth(UI_DEPTH.CONTENT_2);
+        this.elements.push(seal);
+      } else {
+        const dot = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+        dot.fillStyle(this.entryColor(entry), selected ? 0.95 : 0.5);
+        dot.fillCircle(ix + 14, iy + ROW_H / 2, 3);
+        this.elements.push(dot);
+      }
 
       const t = this.add.text(ix + 24, iy + ROW_H / 2, entry.name, {
         fontFamily: CINE_FONT,
@@ -855,17 +867,20 @@ export class CodexScene extends Phaser.Scene {
     const pvX = x + padX;
     const pvY = y + padY;
     const pv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+    // v1.2.41：妖兽 / 精英 / 神使已改为墨影剪影，预览窗改用宣纸底，
+    // 与它们在战场上的真实背景一致；暗底只留给法宝 / 法术（亮色图标）。
+    const onPaper = entry.category === 'enemy';
     paintChamfer(pv, pvX, pvY, previewSize, previewSize, {
       cut: 9,
-      fill: 0x080c0d,
-      fillAlpha: 0.92,
+      fill: onPaper ? 0xd8ceb8 : 0x080c0d,
+      fillAlpha: onPaper ? 0.97 : 0.92,
       stroke: CINE_GOLD_HEX,
-      strokeAlpha: 0.34,
+      strokeAlpha: onPaper ? 0.55 : 0.34,
       lineWidth: 1,
       shadow: false,
     });
     // 底部元素色地台
-    pv.fillStyle(accent, 0.16);
+    pv.fillStyle(accent, onPaper ? 0.26 : 0.16);
     pv.fillEllipse(pvX + previewSize / 2, pvY + previewSize - 16, previewSize * 0.62, 12);
     // 左上角一道元素色短饰线：五行身份的唯一彩色锚点
     pv.fillStyle(accent, 0.8);
@@ -899,8 +914,8 @@ export class CodexScene extends Phaser.Scene {
     }).setShadow(0, 2, '#000000', 8).setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(name);
 
-    const tags: { text: string; color: number }[] = [];
-    if (entry.element) tags.push({ text: ELEMENT_NAMES[entry.element] ?? '', color: ELEMENT_COLORS[entry.element] });
+    const tags: { text: string; color: number; element?: Element }[] = [];
+    if (entry.element) tags.push({ text: ELEMENT_NAMES[entry.element] ?? '', color: ELEMENT_COLORS[entry.element], element: entry.element });
     if (entry.grade) tags.push({ text: GRADE_NAMES[entry.grade], color: GRADE_COLORS[entry.grade] });
     if (entry.category === 'spirit') tags.push({ text: '先天灵宝', color: 0xb388ff });
     if (entry.id.startsWith('envoy_')) tags.push({ text: '天劫神使', color: COLORS.DANGER });
@@ -920,7 +935,9 @@ export class CodexScene extends Phaser.Scene {
     const tagY = pvY + (compact ? 34 : 40);
     for (const tag of tags) {
       if (!tag.text) continue;
-      const tw = tag.text.length * 13 + 16;
+      const isElemTag = !!tag.element && tag.element !== 'none';
+      const emblemW = isElemTag ? 22 : 0;
+      const tw = tag.text.length * 13 + 16 + emblemW;
       const tg = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
       // 标签也从圆角胶囊改成切角小牌：整屏不能只有它还是"圆角"语言
       paintChamfer(tg, tagX, tagY, tw, 20, {
@@ -933,7 +950,14 @@ export class CodexScene extends Phaser.Scene {
         shadow: false,
       });
       this.elements.push(tg);
-      this.elements.push(this.add.text(tagX + tw / 2, tagY + 10, tag.text, {
+      if (isElemTag) {
+        const tex = emblemTexture(this, tag.element!);
+        if (tex) {
+          this.elements.push(this.add.image(tagX + 14, tagY + 10, tex)
+            .setDisplaySize(16, 16).setDepth(UI_DEPTH.CONTENT_2));
+        }
+      }
+      this.elements.push(this.add.text(tagX + emblemW + (tw - emblemW) / 2, tagY + 10, tag.text, {
         fontFamily: CINE_FONT,
         fontSize: '11px',
         color: '#' + tag.color.toString(16).padStart(6, '0'),

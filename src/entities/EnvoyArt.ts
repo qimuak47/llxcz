@@ -19,6 +19,7 @@
  * **兵器剪影**（长剑 / 木杖+符 / 冰矛 / 火焰刀 / 巨盾）、**法相轮色**。
  */
 import { ELEMENT_COLORS, Element } from '../systems/ElementSystem';
+import { drawElementEmblem } from './ElementEmblem';
 import {
   GOLD, PAPER, TAU,
   fillPoly, groundAura, hexOf, inkPoly, line, rgba, type Pt,
@@ -231,19 +232,16 @@ export function drawEnvoyArt(
     line(ctx, cx - r * 0.42, chestTop + r * t * 1.4, cx + r * 0.42, chestTop + r * t * 1.4, rgba(skin.trim, 0.45), Math.max(0.9, lw * 0.55));
   }
 
-  // 护心：金色菱形 + 元素心
+  // 护心：金色菱形托座 + 统一五行纹章（形状 + 颜色双区分，与坊市 / 图鉴 / 伤害明细同源）
   const gem: Pt[] = [
-    [cx, chestTop + r * 0.06],
-    [cx + r * 0.15, chestTop + r * 0.26],
-    [cx, chestTop + r * 0.46],
-    [cx - r * 0.15, chestTop + r * 0.26],
+    [cx, chestTop + r * 0.02],
+    [cx + r * 0.20, chestTop + r * 0.26],
+    [cx, chestTop + r * 0.50],
+    [cx - r * 0.20, chestTop + r * 0.26],
   ];
   fillPoly(ctx, gem, hexOf(skin.trim));
   inkPoly(ctx, gem, Math.max(1, lw * 0.8));
-  ctx.beginPath();
-  ctx.arc(cx, chestTop + r * 0.26, r * 0.065, 0, TAU);
-  ctx.fillStyle = rgba(elC, 1);
-  ctx.fill();
+  drawElementEmblem(ctx, cx, chestTop + r * 0.26, r * 0.205, el === 'none' ? 'none' : el);
 
   // ---- 腰带 + 前垂绶带 ----
   fillPoly(ctx, [

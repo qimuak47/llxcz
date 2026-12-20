@@ -69,6 +69,7 @@ import { CINE, cineRule } from '../ui/CinematicCard';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
 import { playTreasureBagOpen } from '../ui/TreasureBagFx';
+import { emblemTexture } from '../entities/ElementEmblem';
 
 /** 主线地图尺寸：放在使用侧，避免入口 main.ts 与 GameScene 互相导入 */
 const WORLD_W = 2880;
@@ -421,6 +422,8 @@ export class GameScene extends Phaser.Scene {
   private pauseCtl!: PauseController;
   /** 天品法宝「开袋」演出进行中（2 秒，期间游戏暂停，见 ui/TreasureBagFx.ts） */
   private bagFxActive = false;
+  /** 获得凡 / 人 / 地品法宝时的 1 秒「看提示」冻结截止时刻（scene.time.now，v1.2.41，不接管 ESC / 弹窗暂停） */
+  private treasurePreviewUntil = 0;
   private get paused(): boolean { return this.pauseCtl.paused; }
   private set paused(v: boolean) { this.pauseCtl.paused = v; }
 
@@ -982,6 +985,7 @@ export class GameScene extends Phaser.Scene {
     this.currentBoss = null;
     this.paused = false;
     this.bagFxActive = false;
+    this.treasurePreviewUntil = 0;
     // 上一局的暂停遮罩随场景销毁，这里只清引用，避免 resumeGame 操作已销毁对象
     this.pauseOverlay = undefined;
     this.hudVisible = true;
@@ -3779,9 +3783,21 @@ export class GameScene extends Phaser.Scene {
     const fx = this.add.circle(x, y, 8, GRADE_COLORS[grade], 1)
       .setStrokeStyle(2, COLORS.WHITE, 0.8);
     fx.setDepth(WORLD_DEPTH.FX_TOP);
+    // v1.2.41：掉落物外圈照旧按品阶色，中心叠统一五行纹章（与坊市 / 图鉴 / 获得提示同源）
+    const dropEl = treasure.element !== 'none'
+      ? treasure.element
+      : (element && element !== 'none' ? element : 'none');
+    const dropTex = emblemTexture(this, dropEl);
+    const fxObjects: (Phaser.GameObjects.Arc | Phaser.GameObjects.Image)[] = [fx];
+    if (dropTex) {
+      const seal = this.add.image(x, y, dropTex)
+        .setDisplaySize(15, 15)
+        .setDepth(WORLD_DEPTH.FX_TOP + 1);
+      fxObjects.push(seal);
+    }
     // 浮动动画
     this.tweens.add({
-      targets: fx,
+      targets: fxObjects,
       y: y - 10,
       duration: 600,
       yoyo: true,
@@ -3791,7 +3807,7 @@ export class GameScene extends Phaser.Scene {
     // 1秒后自动拾取
     this.time.delayedCall(1000, () => {
       this.collectTreasure(treasure, x, y);
-      fx.destroy();
+      fxObjects.forEach(o => o.destroy());
     });
   }
 
@@ -3838,7 +3854,20 @@ export class GameScene extends Phaser.Scene {
     // 检查合成（背包里3个相同法宝）
     this.trySynthesize();
 
-    if (showTip) this.showTreasureTip(treasure);
+    if (showTip) {
+      // v1.2.41：凡 / 人 / 地品获得时冻结 1 秒，留出空隙看清获得提示；
+      // 天品已有 2 秒开袋演出（playHeavenBag），不重复叠加。
+      if (treasure.grade !== 'heaven') this.startTreasurePreviewPause(1);
+      this.showTreasureTip(treasure);
+    }
+  }
+
+  /** 法宝获得提示期的短冻结（不接管 ESC / 弹窗暂停，见 update 顶部） */
+  private startTreasurePreviewPause(seconds: number): void {
+    if (this.gameOver) return;
+    const until = this.time.now + seconds * 1000;
+    this.treasurePreviewUntil = Math.max(this.treasurePreviewUntil, until);
+    this.physics.pause();
   }
 
   /** 获得法宝提示：玄墨金漆横幅（眉题=品阶 · 主名号=法宝名 · 说明=效果） */
@@ -3850,6 +3879,7 @@ export class GameScene extends Phaser.Scene {
       desc: treasure.desc,
       accent: gradeColor,
       holdMs: 2500,
+      element: treasure.element,
     });
   }
 
@@ -3877,6 +3907,7 @@ export class GameScene extends Phaser.Scene {
       upgraded.name,
       `${GRADE_NAMES[upgraded.grade]}法宝 · 已收入背包`,
       GRADE_COLORS[upgraded.grade],
+      upgraded.element,
     );
     // 递归检查是否还能合成
     this.trySynthesize();
@@ -4758,6 +4789,8 @@ export class GameScene extends Phaser.Scene {
   private resumeGame(): void {
     this.cameras.main.setLerp(CAMERA_FOLLOW_LERP, CAMERA_FOLLOW_LERP);
     this.pauseCtl.resumeGame();
+    // 法宝提示冻结期未结束时，弹窗关闭也不能提前放行物理
+    if (this.treasurePreviewUntil > this.time.now) this.physics.pause();
   }
 
   /** 切换暂停 */
@@ -5281,6 +5314,18 @@ export class GameScene extends Phaser.Scene {
    *   · 磁场光环最后结算，避免与各实体自身的 update 抢同一帧的血量。
    */
   update(time: number, delta: number): void {
+    // 获得法宝的「看提示」冻结：只停模拟与物理，不压 HUD、不抢暂停遮罩；
+    // 横幅 tween 照常播完，1 秒后自动恢复（若期间被三选一 / ESC 接管则保持暂停）。
+    if (this.treasurePreviewUntil > 0) {
+      // 用真实时钟而非累加 delta：低帧率 / 卡顿时冻结也能按现实 1 秒结束
+      if (this.time.now < this.treasurePreviewUntil) {
+        this.physics.pause();
+        return;
+      }
+      this.treasurePreviewUntil = 0;
+      if (!this.paused && !this.gameOver) this.physics.resume();
+      return;
+    }
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;
