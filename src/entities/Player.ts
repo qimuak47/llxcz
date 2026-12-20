@@ -1533,7 +1533,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    * 不并进 `stats.attackSpeed`（那是升级卡累积乘算出来的值，并进去会重复累乘）。
    */
   public treasureBasicAttackSpeedMul = 1;
-  /** 太虚交翦：普通雷弹是否带斩杀（秒杀非 BOSS / BOSS 额外 1% 最大生命） */
+  /** 太虚交翦：普通雷弹是否带斩杀（50% 几率秒杀非 BOSS / BOSS 额外 1% 最大生命） */
   public boltExecute = false;
   /** 磁场转动剩余时间 */
   public magneticBoostTimer = 0;

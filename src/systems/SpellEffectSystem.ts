@@ -37,7 +37,7 @@ import { XPGem } from '../entities/XPGem';
 import { FrostPatch } from './FrostPatch';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { Element, elementMultiplier, ELEMENT_COLORS } from './ElementSystem';
-import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED } from './SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED, POJIA_DEBUFF } from './SpellConstants';
 import { WorldSpellEffect, planVolleyShots } from './SpellRuntime';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import { damageStats } from './DamageStats';
@@ -237,7 +237,7 @@ export class SpellEffectSystem {
           ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
           : undefined;
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: effect.slow, knockback: effect.knockback, rust: effect.rust,
+          slow: effect.slow, knockback: effect.knockback, pojia: effect.pojia,
           grievous: effect.grievous,
           // 进化（罡气反震）：主伤害后追加「目标当前生命 ×10%」的金行伤害
           afterDamage: effect.counterEvolved
@@ -958,8 +958,8 @@ export class SpellEffectSystem {
       knockback?: number;
       /** 施加减速（mul=0 即完全定身） */
       slow?: { mul: number; duration: number };
-      /** 施加锈蚀削防（水行），层数与数值见 applyRust */
-      rust?: boolean;
+      /** 施加「劣甲」减防（玄冰寒流专属），层数与数值见 applyPojia */
+      pojia?: boolean;
       /** 施加重伤（秒）：压制目标回血，同缚苍龙。同类取更长的那个 */
       grievous?: number;
       /** 已单独结算过的目标，避免二次入伤 */
@@ -1021,7 +1021,7 @@ export class SpellEffectSystem {
       }
       const extraDead = opts.afterDamage?.(e) ?? false;
       const dead = mainDead || bonusDead || extraDead;
-      if (opts.rust) this.applyRust(e);
+      if (opts.pojia) this.applyPojia(e);
       if (opts.grievous) applyGrievousTo(e, opts.grievous);
       if (opts.slow) (e as unknown as { applySlow?: (m: number, d: number) => void }).applySlow?.(opts.slow.mul, opts.slow.duration);
       if (opts.knockback) {
@@ -1273,7 +1273,17 @@ export class SpellEffectSystem {
 
   // ==================== 派生伤害 ====================
 
-  /** 水行削防（锈蚀）：命中叠 1 层、上限 10 层，每层 -4 防御，持续 10 秒。 */
+  /** 按「基础防御 − 锈蚀削防 − 劣甲削防」重算目标当前防御（两类 debuff 可同时在身）。 */
+  private refreshArmorDebuffDefense(e: unknown): void {
+    const c = e as any;
+    if (typeof c.armorDebuffBase !== 'number' || !c.defense) return;
+    const rustCut = (c.rustStacks ?? 0) * 4;
+    const pojiaStacks = Array.isArray(c.pojiaTimers) ? c.pojiaTimers.length : 0;
+    const pojiaCut = pojiaStacks * POJIA_DEBUFF.defensePerStack;
+    c.defense.defense = Math.max(0, c.armorDebuffBase - rustCut - pojiaCut);
+  }
+
+  /** 熔金反应的削防（沿用旧「锈蚀」口径：上限 10 层、每层 -4 防御、整体刷新 10 秒）。 */
   applyRust(e: SpiritTarget): void {
     const def = (e as unknown as { defense?: { defense: number } }).defense;
     if (!def) return;
@@ -1281,16 +1291,46 @@ export class SpellEffectSystem {
       rustStacks?: number;
       rustBaseDefense?: number;
       rustTimer?: number;
+      armorDebuffBase?: number;
     };
-    if (carrier.rustStacks === undefined) {
-      carrier.rustStacks = 0;
-      carrier.rustBaseDefense = def.defense;
+    if (carrier.armorDebuffBase === undefined) {
+      carrier.armorDebuffBase = def.defense;
     }
-    if (carrier.rustStacks < 10) {
-      carrier.rustStacks++;
-      def.defense = Math.max(0, (carrier.rustBaseDefense ?? 0) - carrier.rustStacks * 4);
-    }
+    if (carrier.rustStacks === undefined) carrier.rustStacks = 0;
+    if (carrier.rustStacks < 10) carrier.rustStacks++;
     carrier.rustTimer = 10;
+    this.refreshArmorDebuffDefense(e);
+  }
+
+  /**
+   * 玄冰寒流专属减防「劣甲」：命中叠 1 层，上限 10 层，
+   * 每层 -8 防御，每层各自持续 10 秒（独立计时，逐层到期）。
+   * 满层时新的一层替换最早到期的那层。
+   */
+  applyPojia(e: SpiritTarget): void {
+    const def = (e as unknown as { defense?: { defense: number } }).defense;
+    if (!def) return;
+    const carrier = e as unknown as {
+      pojiaTimers?: number[];
+      pojiaStacks?: number;
+      armorDebuffBase?: number;
+    };
+    if (carrier.armorDebuffBase === undefined) {
+      carrier.armorDebuffBase = def.defense;
+    }
+    const timers = carrier.pojiaTimers ?? [];
+    if (timers.length < POJIA_DEBUFF.maxStacks) {
+      timers.push(POJIA_DEBUFF.duration);
+    } else {
+      let oldestIdx = 0;
+      for (let i = 1; i < timers.length; i++) {
+        if (timers[i] < timers[oldestIdx]) oldestIdx = i;
+      }
+      timers[oldestIdx] = POJIA_DEBUFF.duration;
+    }
+    carrier.pojiaTimers = timers;
+    carrier.pojiaStacks = timers.length;
+    this.refreshArmorDebuffDefense(e);
   }
   /**
    * 磁暴冲击波。

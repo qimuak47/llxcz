@@ -12,7 +12,7 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile } from '../entities/SpellProjectile';
-import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED } from '../systems/SpellConstants';
+import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED, POJIA_DEBUFF, AURA_DAMAGE_INTERVAL } from '../systems/SpellConstants';
 import { GODHAND_SCYTHE, GODHAND_WATER_VORTEX, godHandVortexDps } from '../systems/GodHandTuning';
 import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
@@ -32,7 +32,7 @@ import { createVictoryRecord } from '../systems/VictoryRecord';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
@@ -395,6 +395,8 @@ export class GameScene extends Phaser.Scene {
   private kills = 0;
   private gemsCollected = 0;
   private spawnTimer = 0;
+  /** 磁场光环累计计时：每 AURA_DAMAGE_INTERVAL 秒结算一次伤害 */
+  private auraTickTimer = 0;
   private bossTimer = 0;
   private bossSpawned = false;
   private currentBoss: Enemy | null = null;
@@ -1312,7 +1314,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 太虚交翦：普通雷弹命中后的追加结算。
-   * 非 BOSS：直接斩杀（走原有受伤链，护盾 / 减伤一概无视，统计按剩余生命结算）；
+   * 非 BOSS：50% 几率斩杀（走原有受伤链，护盾 / 减伤一概无视，统计按剩余生命结算）；
    * BOSS：额外造成其最大生命 1% 的伤害（穿透防御与减伤；神之手的不屈上限照旧生效）。
    * 返回目标是否因此死亡，由各碰撞分支照常走自己的死亡分派。
    */
@@ -1337,6 +1339,8 @@ export class GameScene extends Phaser.Scene {
       }
       return !!dead;
     }
+    // 非 BOSS：50% 几率触发斩杀，未触发时不产生额外伤害
+    if (Math.random() >= TAIXU_BOLT_EXEC_NONBOSS_CHANCE) return false;
     const prevTag = damageStats.setTag('treasure', 't11', '太虚交翦');
     try {
       if (target instanceof WoodDragon) {
@@ -1956,9 +1960,9 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case 'earth': {
-          // 土行符箓：增加自身10防御，持续10秒
+          // 土行符箓：增加自身【10 + 玩家等级】的防御，持续10秒
           if (caster && caster.defense) {
-            DefenseSystem.applyTempDefense(caster.defense, 10, 10);
+            DefenseSystem.applyTempDefense(caster.defense, 10 + this.level, 10);
             const ring = this.add.circle(x, y, 25, COLORS.ELEMENT_EARTH, 0.3).setStrokeStyle(3, COLORS.ELEMENT_EARTH, 0.8);
             ring.setDepth(WORLD_DEPTH.FX_LOW);
             this.tweens.add({ targets: ring, alpha: 0, duration: 10000, onComplete: () => ring.destroy() });
@@ -2808,8 +2812,8 @@ export class GameScene extends Phaser.Scene {
       knockback?: number;
       /** 施加减速（mul=0 即完全定身） */
       slow?: { mul: number; duration: number };
-      /** 施加锈蚀削防（水行），层数与数值见 applyRust */
-      rust?: boolean;
+      /** 施加「劣甲」减防（玄冰寒流），层数与数值见 applyPojia */
+      pojia?: boolean;
       /** 已单独结算过的目标，避免二次入伤 */
       exclude?: SpiritTarget[];
       onHit?: (e: SpiritTarget) => void;
@@ -4666,17 +4670,40 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 推进单个实体的生锈（rust）debuff 计时，到期后恢复防御与层数。
+   * 推进单个实体的削防 debuff 计时：
+   * - 熔金削防（rust*）：整体刷新 10 秒，到期清空层数；
+   * - 玄冰寒流「劣甲」（pojiaTimers）：每层独立计时 10 秒，逐层到期。
+   * 两者可同时在身，统一按「基础防御 − 各自削防」重算当前防御。
    * 各实体类未正式声明这些字段，故按约定以 any 访问。
    */
   private tickRustDebuff(entity: unknown, dt: number): void {
     const e = entity as any;
-    if (e.rustTimer === undefined) return;
-    e.rustTimer -= dt;
-    if (e.rustTimer <= 0) {
-      e.rustStacks = 0;
-      e.defense.defense = e.rustBaseDefense;
-      e.rustTimer = undefined;
+    let changed = false;
+    if (e.rustTimer !== undefined) {
+      e.rustTimer -= dt;
+      if (e.rustTimer <= 0) {
+        e.rustStacks = 0;
+        e.rustTimer = undefined;
+        changed = true;
+      }
+    }
+    if (Array.isArray(e.pojiaTimers) && e.pojiaTimers.length > 0) {
+      e.pojiaTimers = (e.pojiaTimers as number[])
+        .map((t: number) => t - dt)
+        .filter((t: number) => t > 0);
+      e.pojiaStacks = e.pojiaTimers.length;
+      if (e.pojiaTimers.length === 0) e.pojiaTimers = undefined;
+      changed = true;
+    }
+    if (!changed || typeof e.armorDebuffBase !== 'number') return;
+    const rustCut = (e.rustTimer !== undefined ? (e.rustStacks ?? 0) : 0) * 4;
+    const pojiaCut = (e.pojiaStacks ?? 0) * POJIA_DEBUFF.defensePerStack;
+    if (rustCut <= 0 && pojiaCut <= 0) {
+      e.defense.defense = e.armorDebuffBase;
+      e.armorDebuffBase = undefined;
+      e.rustBaseDefense = undefined;
+    } else {
+      e.defense.defense = Math.max(0, e.armorDebuffBase - rustCut - pojiaCut);
     }
   }
 
@@ -5933,8 +5960,12 @@ export class GameScene extends Phaser.Scene {
    * 磁场领域持续伤害（对妖兽、弟子、老祖、神使都生效；伤害随境界等级成长）。
    */
   private updateAuraDamage(dt: number, enemies: Enemy[], disciples: Disciple[], envoys: Envoy[], ancestors: Ancestor[]): void {
-    // 磁场领域持续伤害（对妖兽、弟子、老祖、神使都生效；伤害随境界等级成长）
-    const auraDmg = this.stats.auraDamage * levelAuraScale(this.level) * dt;
+    // 磁场领域持续伤害：每 AURA_DAMAGE_INTERVAL 秒结算一次，单次伤害按该间隔折算
+    this.auraTickTimer += dt;
+    if (this.auraTickTimer < AURA_DAMAGE_INTERVAL) return;
+    const ticks = Math.floor(this.auraTickTimer / AURA_DAMAGE_INTERVAL);
+    this.auraTickTimer -= ticks * AURA_DAMAGE_INTERVAL;
+    const auraDmg = this.stats.auraDamage * levelAuraScale(this.level) * AURA_DAMAGE_INTERVAL * ticks;
     if (auraDmg > 0) {
       /**
        * 对一组实体施加磁场范围伤害。
@@ -5958,7 +5989,7 @@ export class GameScene extends Phaser.Scene {
           if (dead) onDeath(item as never);
         }
       };
-      // 口径：磁场领域光环是每帧的被动光环，归「其他·派生」（不是普攻弹体，
+      // 口径：磁场领域光环是每 0.5 秒一次的被动光环，归「其他·派生」（不是普攻弹体，
       // 也不是雷链）。整段一次 set/restore，上界 200 敌 × 60Hz 也不产生额外闭包。
       const prevTag = damageStats.setTag('other', 'aura', '磁场光环');
       try {

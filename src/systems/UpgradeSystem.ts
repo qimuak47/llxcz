@@ -323,14 +323,14 @@ export const UPGRADE_POOL: Upgrade[] = [
   },
   // 水行：减速敌人
   {
-    id: 'spell_water', name: '玄冰寒流', desc: '解锁水行：周期寒流，范围减速并削防',
+    id: 'spell_water', name: '玄冰寒流', desc: '解锁水行：周期寒流，范围减速并施加「劣甲」',
     rarity: 'epic', maxStacks: 4,
     effect: { unlockSpell: {
       id: 'water', element: 'water', name: '玄冰寒流',
       trigger: 'auto', interval: 1.7, type: 'aoe',
       range: 162, value: 0.4, valueScale: 'down', duration: 3, damageMul: 0.8,
       valueLabel: '减速（移速降至）', valuePercent: true,
-      desc: '对周围敌人造成低伤害，施加减速和可叠加减防',
+      desc: '对周围敌人造成低伤害，施加减速和「劣甲」（上限 10 层，每层 -8 防御，每层持续 10 秒）',
     } },
   },
   // 火行：AOE + 击退

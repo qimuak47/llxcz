@@ -306,7 +306,7 @@ export const EVOLVED = {
    */
   vortexCritBonus: 0.30,
   /** 坚震甲胄：护盾存在期间每法术等级的额外防御 */
-  shieldDefensePerLevel: 3,
+  shieldDefensePerLevel: 8,
   /**
    * 坚震甲胄：护盾存在期间额外获得的五行减伤。
    * 与其他来源**乘算**叠加（`1-(1-A)(1-B)`），不是相加 ——
@@ -431,3 +431,18 @@ export const SHIELD_REFLECT = {
    */
   fxCooldown: 0.45,
 } as const;
+
+/**
+ * 玄冰寒流的专属减防 debuff「劣甲」。
+ *
+ * 与玩家侧的「锈蚀」、五行反应「熔金」的削防是彼此独立的 debuff：
+ * 层数上限 10 层，每层 -8 防御，每层带各自的 10 秒计时（逐层独立到期）。
+ */
+export const POJIA_DEBUFF = {
+  maxStacks: 10,
+  defensePerStack: 8,
+  duration: 10,
+} as const;
+
+/** 磁场光环伤害结算间隔（秒）：每 0.5 秒对范围内目标结算一次伤害 */
+export const AURA_DAMAGE_INTERVAL = 0.5;

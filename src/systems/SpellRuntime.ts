@@ -120,7 +120,7 @@ export type SelfSpellEffect =
       kind: 'shield'; ratio: number; duration: number;
       /**
        * 进化（坚震甲胄）后的额外防御：护盾存在期间生效。
-       * 数值在 `planSpell` 里按「法术等级 × 3」算好再下发 ——
+       * 数值在 `planSpell` 里按「法术等级 × `EVOLVED.shieldDefensePerLevel`」算好再下发 ——
        * 施法者只负责「有没有护盾」，不该自己反查 UpgradeSystem 的等级表。
        */
       defenseBonus?: number;
@@ -169,7 +169,8 @@ type SpellEffectBody =
       damage: number; element: Element;
       slow?: { mul: number; duration: number };
       knockback?: number;
-      rust?: boolean;
+      /** 施加「劣甲」减防（玄冰寒流） */
+      pojia?: boolean;
       /**
        * 进化（罡气反震）：命中时追加一次「目标当前生命 × EVOLVED.counterEvolvedHpRatio」
        * 的金行伤害。逐目标读当前血量，所以由场景走一条专用结算，
@@ -545,7 +546,7 @@ export function planSpell(
       break;
     }
     case 'aoe': {
-      // 水行：减速 + 削防；火行：击退。附加状态由元素决定，不再由 id 决定
+      // 水行：减速 + 劣甲（玄冰寒流专属减防）；火行：击退。附加状态由元素决定，不再由 id 决定
       world.push({
         kind: 'aoe',
         x: ctx.x, y: ctx.y, radius: range,
@@ -554,7 +555,7 @@ export function planSpell(
           ? { mul: spell.value ?? 0.4, duration: spell.duration ?? 3 }
           : undefined,
         knockback: element === 'fire' ? (spell.value ?? 200) : undefined,
-        rust: element === 'water',
+        pojia: element === 'water',
       });
       break;
     }
@@ -662,7 +663,7 @@ export function planSpell(
     }
     case 'shield': {
       const ratio = (spell.value ?? 0.2) * (tuning.shieldScalesWithBonus ? bonus.damageMul : 1);
-      // 进化（坚震甲胄）：护盾存在期间额外防御 = 法术等级 × 3。
+      // 进化（坚震甲胄）：护盾存在期间额外防御 = 法术等级 × EVOLVED.shieldDefensePerLevel。
       // 等级取 `spellStacks[spell.id]`（进化时至少 5，最高 8），在这里算好随效果下发。
       const level = stats.spellStacks[spell.id] ?? 1;
       self.push({

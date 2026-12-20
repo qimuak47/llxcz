@@ -66,7 +66,7 @@ export interface TreasureEffect {
   /** 稀有特效 ID */
   special?: string;
   /**
-   * 太虚交翦：普通雷弹附带斩杀 —— 秒杀非 BOSS 单位，
+   * 太虚交翦：普通雷弹附带斩杀 —— 有 50% 几率秒杀非 BOSS 单位，
    * 对 BOSS 额外造成其最大生命 1% 的伤害（见 TAIXU_BOLT_EXEC_BOSS_RATIO）。
    */
   boltExecute?: boolean;
@@ -138,6 +138,8 @@ export const VOID_SHIELD_VALUE = 150;
 
 /** 太虚交翦：普通雷弹对 BOSS 额外造成其最大生命 1% 的伤害 */
 export const TAIXU_BOLT_EXEC_BOSS_RATIO = 0.01;
+/** 太虚交翦：普通雷弹秒杀非 BOSS 单位的触发几率 */
+export const TAIXU_BOLT_EXEC_NONBOSS_CHANCE = 0.5;
 
 /** 法宝池 */
 export const TREASURE_POOL: Treasure[] = [
@@ -334,7 +336,7 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't11', name: '太虚交翦', grade: 'heaven', element: 'none',
-    desc: '普攻攻速 +70%，所有法术频率 +15%；普通雷弹可以秒杀非 BOSS 单位，并对 BOSS 额外造成其最大生命 1% 的伤害；',
+    desc: '普攻攻速 +70%，所有法术频率 +15%；普通雷弹有 50% 几率秒杀非 BOSS 单位，并对 BOSS 额外造成其最大生命 1% 的伤害；',
     effect: { basicAttackSpeedMul: 1.7, spellSpeedMul: 1.15, boltExecute: true, synthesizeOnly: true },
   },
   // 天品稀有特效
