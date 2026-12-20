@@ -122,6 +122,29 @@ export class ShopSystem {
   }
 
   /**
+   * 红色坊市「一键熔铸」：把装备栏与背包里**除天品外**的法宝全部熔为业值，天品保留。
+   * 与单件熔铸走同一个 `meltTreasure` 出口（清槽 / splice / 价目 / 计业一致）。
+   */
+  private meltAllBelowHeaven(): { count: number; karma: number } {
+    const stats = this.host.getStats();
+    let count = 0;
+    let karma = 0;
+    for (let i = 0; i < stats.equippedTreasures.length; i++) {
+      const t: any = stats.equippedTreasures[i];
+      if (!t || t.grade === 'heaven') continue;
+      const v = this.meltTreasure('equip', i);
+      if (v > 0) { count++; karma += v; }
+    }
+    for (let i = stats.treasures.length - 1; i >= 0; i--) {
+      const t: any = stats.treasures[i];
+      if (!t || t.grade === 'heaven') continue;
+      const v = this.meltTreasure('bag', i);
+      if (v > 0) { count++; karma += v; }
+    }
+    return { count, karma };
+  }
+
+  /**
    * 打开特殊坊市（熔铸灵宝）。
    *
    * **残留 UI 的成因**（本次修复）：本方法原先没有任何「已经在弹窗中」的守卫，
@@ -211,13 +234,33 @@ export class ShopSystem {
     });
 
     // ===== 页脚 =====
-    const bw = portrait ? (contentW - 12) / 2 : 200;
-    const gapB = 12;
-    const meltBtn = createShopButton(this.host.scene, cx - (bw + gapB) / 2, panel.footerY, {
-      label: '熔铸选中', width: bw, color: COLORS.DANGER, primary: true,
+    // 红色坊市三个按钮：熔铸选中 / 一键熔铸 / 离开坊市。
+    // 竖屏一行三列（内容区宽 - 两侧留白），桌面仍每枚 200 宽；不再像两按钮版那样居中留空。
+    const gapB = portrait ? 8 : 12;
+    const bw = portrait ? (contentW - gapB * 2 - 8) / 3 : 200;
+    const step = bw + gapB;
+    const btnFont = portrait ? 13 : 16;
+    const meltBtn = createShopButton(this.host.scene, cx - step, panel.footerY, {
+      label: '熔铸选中', width: bw, fontSize: btnFont, color: COLORS.DANGER, primary: true,
       onClick: () => { melt.meltSelected(); },
     });
     panel.add(meltBtn.container);
+
+    const meltAllBtn = createShopButton(this.host.scene, cx, panel.footerY, {
+      label: '一键熔铸', width: bw, fontSize: btnFont, color: COLORS.TEXT_GOLD,
+      onClick: () => {
+        // 战利品里除天品外全部熔成业值（装备栏 + 背包都参与，天品保留）。
+        const r = this.meltAllBelowHeaven();
+        if (r.count <= 0) {
+          panel.tip(this.host.scene, '没有可熔铸的非天品法宝（天品保留）');
+          return;
+        }
+        panel.setCurrency(`业值 ${this.host.getStats().karma}`);
+        panel.tip(this.host.scene, `已熔铸 ${r.count} 件非天品 · 获得 ${r.karma} 业（天品保留）`);
+        melt.refresh();
+      },
+    });
+    panel.add(meltAllBtn.container);
 
     let closed = false;
     const closeShop = (): void => {
@@ -226,8 +269,8 @@ export class ShopSystem {
       this.host.input.keyboard?.off('keydown-ESC', closeShop);
       this.closeSpecialShop(shop);
     };
-    const leaveBtn = createShopButton(this.host.scene, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '✕ 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
+    const leaveBtn = createShopButton(this.host.scene, cx + step, panel.footerY, {
+      label: '✕ 离开坊市', width: bw, fontSize: btnFont, color: COLORS.ENEMY_WOLF,
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);

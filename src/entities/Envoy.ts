@@ -767,6 +767,24 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     const trace = envoyTraceOn();
     const rawAmount = amount;
     const hpBefore = this.hp;
+
+    // 同生共死：这具身体的血条已经空了，伤害全部转嫁给同门与神之手。
+    // 转嫁按**原始伤害**等分，受让方各自走一遍完整减伤（末法魔化 / 五行减伤与吸收 / 防御），
+    // 只在各自结算时吃一次；不能先在本体减完再转嫁，否则同一份伤害会被减两遍。
+    // 因此必须在末法魔化 / 同属性吸收 / 五行减伤 / 防御之前分流：本体已经空血，
+    // 不该再按它的属性把伤害吞掉或打折。
+    if (this.sharedFate) {
+      this.lastAttackElement = 'none';
+      this.lastHitDamage = 0;   // 自己不掉血，不飘字
+      if (!skipFlash && this.flashCooldown <= 0) {
+        this.hitFlash = HIT_FLASH_TIME;
+        this.flashCooldown = HIT_FLASH_COOLDOWN;
+      }
+      if (trace) envoyTrace('shared-fate-transfer', { el: this.element, raw: Math.round(rawAmount), net: Math.round(rawAmount), hp: 0 });
+      this.onSharedDamage?.(rawAmount);
+      return false;
+    }
+
     // 末法魔化减伤；护盾反弹连这一层一起无视
     if (this.magicDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
     // 同属性吸收：不掉血（不再回血）
@@ -785,19 +803,6 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     // 防御减免（进化飞刃直接跳过这一步）
     if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     this.lastAttackElement = 'none';
-
-    // 同生共死：这具身体的血条已经空了，伤害全部转嫁给同门与神之手。
-    // 走的是「已经过末法魔化 / 五行减伤 / 防御」之后的净值，和正常掉血同口径。
-    if (this.sharedFate) {
-      this.lastHitDamage = 0;   // 自己不掉血，不飘字
-      if (!skipFlash && this.flashCooldown <= 0) {
-        this.hitFlash = HIT_FLASH_TIME;
-        this.flashCooldown = HIT_FLASH_COOLDOWN;
-      }
-      if (trace) envoyTrace('shared-fate-transfer', { el: this.element, raw: Math.round(rawAmount), net: Math.round(amount), hp: 0 });
-      this.onSharedDamage?.(amount);
-      return false;
-    }
 
     // 伤害统计：同生共死分支已在上面返回，本体不掉血时不会记录；
     // 转嫁由受让方自己的 takeDamage 记录，不需要在这里补记。

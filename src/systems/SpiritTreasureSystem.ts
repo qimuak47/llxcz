@@ -29,6 +29,16 @@ export interface SpiritTreasure {
 
 /** 不顾破法之责的自动驱散间隔（秒） */
 export const BU_GU_PO_FA_CLEANSE_INTERVAL = 3;
+/** 斩阎罗的劈砍间隔（秒）。就绪后范围内没有可命中目标时保持就绪，不空劈、不重置冷却 */
+export const ZHAN_YAN_LUO_INTERVAL = 4;
+/**
+ * 斩阎罗的攻击半径（像素）。
+ * 待敌判定、实际命中与刀光动画共用这一个值：改半径时月牙刀光、残影、火星按同比例放大，
+ * 不会出现「打得远但刀光只到一半」的错位。
+ */
+export const ZHAN_YAN_LUO_RANGE = 400;
+/** 刀光美术的标定半径（刀光素材按 300 半径标定），用于换算放大倍数 */
+export const ZHAN_YAN_LUO_ART_BASE_RANGE = 300;
 /**
  * 缚苍龙金索扫击的伤害系数（× 玩家基础伤害）。
  * v1.1.3：45 → 31.5（-30%）；v1.1.4 再压到 20 —— 它是「抵消投射物 + 减疗」

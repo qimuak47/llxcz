@@ -61,7 +61,7 @@ import { BASE_CRIT_CHANCE } from '../systems/CritSystem';
 import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
-import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL } from '../systems/SpiritTreasureSystem';
+import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL, ZHAN_YAN_LUO_RANGE, ZHAN_YAN_LUO_ART_BASE_RANGE } from '../systems/SpiritTreasureSystem';
 import { envoyTrace } from '../utils/envoyTrace';
 import { wrapByChars } from '../utils/format';
 import { showEventBanner } from '../ui/EventBanner';
@@ -126,14 +126,6 @@ const PROJECTILE_CULL_MARGIN = 300;
  * 注意它削的是**上限**，不是当前血量 —— 只有「当前血量被上限压下来」那段才计入伤害统计。
  */
 const ZHAN_YAN_LUO_MAXHP_CUT = 0.1;
-/**
- * 先天灵宝「斩阎罗」的攻击半径（像素）。
- * 判定与刀光动画共用这一个值：改半径时月牙刀光、残影、火星按同比例放大，
- * 不会出现「打得远但刀光只到一半」的错位。
- */
-const ZHAN_YAN_LUO_RANGE = 400;
-/** 刀光美术的标定半径（刀光素材按 300 半径标定），用于换算放大倍数 */
-const ZHAN_YAN_LUO_ART_BASE_RANGE = 300;
 /**
  * 红色坊市旁边那个普通坊市的中心距。
  * 两个坊市都是贴身体触发（物理体半径 24），130px 时判定圈既不重叠、
@@ -3400,8 +3392,10 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 同生共死：把打在「已空血」神使身上的伤害，等分转嫁给还没空血的同门与神之手。
+   * 同生共死：把打在「已空血」神使身上的**原始伤害**等分转嫁给还没空血的同门与神之手。
    *
+   * - 传入的是受击前的原始伤害，不是源神使减伤后的净值：每个受让方各自调用 `takeDamage`
+   *   并只结算一次自己的末法魔化 / 五行减伤 / 防御，不会再被减第二遍。
    * - 每个目标各自走自己的 `takeDamage`，所以神之手的「不屈」照常生效
    *   （单次 300 / 每秒 15% 两道上限都会正确地削掉分摊过来的那部分）。
    * - 5 个神使全部空血后，目标列表只剩神之手，伤害就全部由它承担。
@@ -4243,24 +4237,20 @@ export class GameScene extends Phaser.Scene {
   /**
    * 更新先天灵宝。
    *
-   * @param nearest 本帧的最近目标，由 update() 的扫描统一算出后传入。
-   *   这里原先自己又扫了一遍 enemies/disciples/ancestors/envoys（还额外
-   *   把四组 push 进临时缓冲再遍历），与 update() 的扫描输入完全相同、
-   *   结果也完全相同，属于每帧白做的重复工作。现在改为复用调用方结果。
-   * @param allEnemies 本帧全部目标（敌人/弟子/老祖/神使）的复用缓冲，
-   *   供战炎罗扇形与缚苍龙螺旋线做范围判定。同样由 update() 填好传入，
-   *   避免本方法再收集一次。
+   * @param allEnemies 本帧全部可命中目标（敌人/弟子/老祖/神使）的复用缓冲，
+   *   供斩阎罗待敌与扇形判定、缚苍龙螺旋线做范围判定。由 update() 填好传入，
+   *   避免本方法再收集一次。神之手不在此列表里：灵宝的范围判定原本就不含它，
+   *   斩阎罗的待敌目标也只从这份列表里选，避免「对着神之手空劈」和永远劈不到。
    */
   private updateSpiritTreasures(
     dt: number,
-    nearest: { x: number; y: number } | null,
     allEnemies: SpiritTarget[],
   ): void {
     // 先天灵宝的伤害单独一类（口径 1：只算「能直接造成伤害」的灵宝本体）。
     // 缚苍龙扫击与斩阎罗刀光都在本帧的 update 里结算，整段一次 set/restore。
     const prevTag = damageStats.setTag('spirit');
     try {
-      this.runSpiritTreasures(dt, nearest, allEnemies);
+      this.runSpiritTreasures(dt, allEnemies);
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -4269,9 +4259,21 @@ export class GameScene extends Phaser.Scene {
   /** 灵宝逐帧落地的实现；调用方已把来源标签设为 `spirit`。 */
   private runSpiritTreasures(
     dt: number,
-    nearest: { x: number; y: number } | null,
     allEnemies: SpiritTarget[],
   ): void {
+    // 斩阎罗的待敌目标：从本帧可命中列表里找最近的一个（不含神之手）。
+    // 与杀伐之斧一致：就绪后目标不进半径就一直待敌，进半径当帧立刻斩击。
+    let zhanNearest: { x: number; y: number } | null = null;
+    let zhanBest = Infinity;
+    for (const t of allEnemies) {
+      const dx = t.x - this.player.x;
+      const dy = t.y - this.player.y;
+      const d = dx * dx + dy * dy;
+      if (d < zhanBest) {
+        zhanBest = d;
+        zhanNearest = t;
+      }
+    }
 
     for (const entity of this.spiritTreasureEntities) {
       // 缚苍龙：螺旋线碰撞检测抵消投射物
@@ -4289,7 +4291,7 @@ export class GameScene extends Phaser.Scene {
           }
         }
       }
-      const result = entity.update(dt, this.player.x, this.player.y, nearest);
+      const result = entity.update(dt, this.player.x, this.player.y, zhanNearest);
 
       // 缚苍龙：金索扫击。**每帧**检测，同一目标 1 秒内只吃一次（dpsHitSet 每秒清空）。
       // 原先只在每秒那一帧采样：金索 2 秒转一圈，采样点一旦错过，整秒就白扫
@@ -4313,7 +4315,7 @@ export class GameScene extends Phaser.Scene {
       }
 
       if (!result) continue;
-      if (result.action === 'zhan_yan_luo_slash' && nearest) {
+      if (result.action === 'zhan_yan_luo_slash') {
         const tx = result.targetX!, ty = result.targetY!;
         const slashAngle = Phaser.Math.Angle.Between(entity.x, entity.y, tx, ty);
         const halfAngle = Math.PI / 3;
@@ -5651,8 +5653,8 @@ export class GameScene extends Phaser.Scene {
       this.player.refreshVoidShield();
     }
 
-    // 先天灵宝更新（复用本帧已算好的最近目标与目标列表，不再重复扫描）
-    this.updateSpiritTreasures(dt, this.frameNearest, this.spiritTargetBuf);
+    // 先天灵宝更新（复用本帧已算好的目标列表，不再重复扫描）
+    this.updateSpiritTreasures(dt, this.spiritTargetBuf);
   }
 
   /**

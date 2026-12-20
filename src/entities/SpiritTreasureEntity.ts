@@ -4,7 +4,10 @@
  * 所有灵宝严格锁定在玩家坐标附近，不漂移
  */
 import Phaser from 'phaser';
-import { SpiritTreasureId, BU_GU_PO_FA_CLEANSE_INTERVAL, SPIRIT_TREASURE_POOL } from '../systems/SpiritTreasureSystem';
+import {
+  SpiritTreasureId, BU_GU_PO_FA_CLEANSE_INTERVAL, SPIRIT_TREASURE_POOL,
+  ZHAN_YAN_LUO_INTERVAL, ZHAN_YAN_LUO_RANGE,
+} from '../systems/SpiritTreasureSystem';
 
 import { COLORS } from '../utils/colors';
 import { bakeArt } from '../utils/artCache';
@@ -96,7 +99,7 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
       this.ringSprite = scene.add.image(x, y, bakeBuGuRing(scene)).setDepth(WORLD_DEPTH.SPIRIT_TREASURE);
     }
 
-    if (id === 'zhan_yan_luo') this.actionTimer = 4;
+    if (id === 'zhan_yan_luo') this.actionTimer = ZHAN_YAN_LUO_INTERVAL;
     else if (id === 'bu_gu_po_fa') this.actionTimer = BU_GU_PO_FA_CLEANSE_INTERVAL;
 
     scene.add.existing(this);
@@ -118,11 +121,18 @@ export class SpiritTreasureEntity extends Phaser.GameObjects.Container {
     // 行动触发
     if (this.actionTimer <= 0) {
       if (this.id === 'zhan_yan_luo') {
-        this.actionTimer = 4;
-        this.slashAnimTimer = 0.3;
-        if (nearestEnemy) {
-          this.slashAngle = Math.atan2(nearestEnemy.y - playerY, nearestEnemy.x - playerX);
-          return { action: 'zhan_yan_luo_slash', targetX: nearestEnemy.x, targetY: nearestEnemy.y };
+        // 与杀伐之斧同一条「待敌」规则：攻击就绪后，范围内没有可命中目标就不空劈，
+        // 而是保持就绪（计时器停在 0、不重置也不播刀光）；目标进入攻击半径的这一帧立刻斩击。
+        const dx = nearestEnemy ? nearestEnemy.x - playerX : 0;
+        const dy = nearestEnemy ? nearestEnemy.y - playerY : 0;
+        const inRange = !!nearestEnemy && dx * dx + dy * dy <= ZHAN_YAN_LUO_RANGE * ZHAN_YAN_LUO_RANGE;
+        if (!inRange) {
+          this.actionTimer = 0;
+        } else {
+          this.actionTimer = ZHAN_YAN_LUO_INTERVAL;
+          this.slashAnimTimer = 0.3;
+          this.slashAngle = Math.atan2(dy, dx);
+          return { action: 'zhan_yan_luo_slash', targetX: nearestEnemy!.x, targetY: nearestEnemy!.y };
         }
       } else if (this.id === 'bu_gu_po_fa') {
         this.actionTimer = BU_GU_PO_FA_CLEANSE_INTERVAL;
