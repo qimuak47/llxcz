@@ -63,8 +63,8 @@ import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
 import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL, ZHAN_YAN_LUO_RANGE, ZHAN_YAN_LUO_ART_BASE_RANGE } from '../systems/SpiritTreasureSystem';
 import { envoyTrace } from '../utils/envoyTrace';
-import { wrapByChars } from '../utils/format';
 import { showEventBanner } from '../ui/EventBanner';
+import { showAcquireBanner, showSynthesisBanner } from '../ui/AcquireBanner';
 import { CINE, cineRule } from '../ui/CinematicCard';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
@@ -314,6 +314,10 @@ interface ShopArrow {
   t: number;
 }
 
+/** v1.2.39 条目3：战场压暗与天劫色罩强度 */
+const BATTLE_DIM_ALPHA = 0.10;
+const TRIB_TINT_ALPHA = 0.11;
+
 export class GameScene extends Phaser.Scene {
   // ===== 实体 =====
   private player!: Player;
@@ -365,6 +369,13 @@ export class GameScene extends Phaser.Scene {
   private shopArrows: ShopArrow[] = [];
   private fxGfx!: Phaser.GameObjects.Graphics;
   private desolationOverlay!: Phaser.GameObjects.Rectangle;
+  /** v1.2.39 条目3：战场底调压暗（只压地表，不压实体与 HUD） */
+  private battleDim!: Phaser.GameObjects.Rectangle;
+  /** v1.2.39 条目3：屏幕边缘暗角（压在世界之上、HUD 之下） */
+  private screenVignette!: Phaser.GameObjects.Image;
+  /** v1.2.39 条目3：天劫期间朱红色罩（0~1 平滑过渡） */
+  private tribTint!: Phaser.GameObjects.Rectangle;
+  private tribVisual = 0;
 
   // ===== 输入 =====
   private joystick!: VirtualJoystick;
@@ -380,6 +391,12 @@ export class GameScene extends Phaser.Scene {
     setFollowBounds(this, 0, 0, WORLD_W, WORLD_H);
     snapFollowCamera(this, this.player.x, this.player.y);
     this.joystick?.relayout();
+    // v1.2.39：全屏氛围层跟随新视口尺寸
+    const vw = viewW(this);
+    const vh = viewH(this);
+    this.battleDim?.setPosition(vw / 2, vh / 2).setDisplaySize(vw, vh);
+    this.tribTint?.setPosition(vw / 2, vh / 2).setDisplaySize(vw, vh);
+    this.screenVignette?.setPosition(vw / 2, vh / 2).setDisplaySize(vw, vh);
   };
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: Record<string, Phaser.Input.Keyboard.Key>;
@@ -749,6 +766,33 @@ export class GameScene extends Phaser.Scene {
     this.desolationOverlay.setAlpha(0);  // 初始透明
     this.desolationOverlay.setDepth(WORLD_DEPTH.DESOLATION);
     this.desolationOverlay.setScrollFactor(0);
+
+    // v1.2.39 条目3：统一战场氛围
+    //   1) 地表明度略降一档（depth 0.05，压在地表之上、实体之下，角色/弹体保持鲜亮）
+    //   2) 天劫期间一层很淡的朱红色罩（depth 0.08，与天劫牌呼应，随时间检查平滑过渡）
+    //   3) 屏幕四周暗角（depth 45，压在世界特效之上、HUD 场景之下，把视线收向中心）
+    this.tribVisual = 0;
+    this.battleDim = this.add.rectangle(vpW / 2, vpH / 2, vpW, vpH, 0x14110d, 1)
+      .setAlpha(BATTLE_DIM_ALPHA)
+      .setDepth(0.05)
+      .setScrollFactor(0);
+    this.tribTint = this.add.rectangle(vpW / 2, vpH / 2, vpW, vpH, 0x7a1a12, 1)
+      .setAlpha(0)
+      .setDepth(0.08)
+      .setScrollFactor(0);
+    const vignetteKey = bakeCanvasTexture(this, 'bg/screen-vignette', 512, 512, (ctx) => {
+      const vg = ctx.createRadialGradient(256, 256, 96, 256, 256, 372);
+      vg.addColorStop(0, 'rgba(6,8,9,0)');
+      vg.addColorStop(0.58, 'rgba(6,8,9,0.10)');
+      vg.addColorStop(0.84, 'rgba(6,8,9,0.24)');
+      vg.addColorStop(1, 'rgba(6,8,9,0.40)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, 512, 512);
+    });
+    this.screenVignette = this.add.image(vpW / 2, vpH / 2, vignetteKey)
+      .setDisplaySize(vpW, vpH)
+      .setDepth(45)
+      .setScrollFactor(0);
 
     // 特效层
     this.fxGfx = this.add.graphics();
@@ -3797,40 +3841,16 @@ export class GameScene extends Phaser.Scene {
     if (showTip) this.showTreasureTip(treasure);
   }
 
-  /** 「获得【X品法宝】+ 名称 + 描述」三行提示 */
+  /** 获得法宝提示：玄墨金漆横幅（眉题=品阶 · 主名号=法宝名 · 说明=效果） */
   private showTreasureTip(treasure: Treasure): void {
-    const { cx, cy } = this.getCameraCenter();
-    const gradeColor = '#' + GRADE_COLORS[treasure.grade].toString(16).padStart(6, '0');
-    const text1 = this.add.text(cx, cy - 60,
-      `获得【${GRADE_NAMES[treasure.grade]}法宝】`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '22px',
-        color: gradeColor,
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const text2 = this.add.text(cx, cy - 20,
-      treasure.name, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '28px',
-        color: '#ffffff',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    // 描述：Phaser 的 wordWrap 只在空格处断行，纯中文长句会一路顶出屏幕（v1.2.34 改走按字折行）
-    const text3 = this.add.text(cx, cy + 20,
-      wrapByChars(treasure.desc, 34), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '14px',
-        color: '#b0bec5',
-        // 描边：描述底色是浅灰，落在浅色地面上会糊成一片（v0.9.6）
-        stroke: '#000',
-        strokeThickness: 3,
-        align: 'center',
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.tweens.add({ targets: [text1, text2, text3], alpha: 1, duration: 400, yoyo: true, hold: 2500, onComplete: () => { text1.destroy(); text2.destroy(); text3.destroy(); } });
+    const gradeColor = GRADE_COLORS[treasure.grade];
+    showAcquireBanner(this, {
+      eyebrow: `获得 · ${GRADE_NAMES[treasure.grade]}法宝`,
+      title: treasure.name,
+      desc: treasure.desc,
+      accent: gradeColor,
+      holdMs: 2500,
+    });
   }
 
   /** 尝试合成法宝（背包里3个相同→高品级） */
@@ -3851,18 +3871,13 @@ export class GameScene extends Phaser.Scene {
     });
     // 添加高品级法宝到背包
     this.stats.treasures.push({ ...upgraded });
-    // 提示
-    const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy + 60,
-      `★ 法宝合成 ★ ${upgraded.name}（${GRADE_NAMES[upgraded.grade]}）`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '20px',
-        color: '#ffd54f',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    this.tweens.add({ targets: text, alpha: 1, duration: 400, yoyo: true, hold: 2000, onComplete: () => text.destroy() });
+    // 提示：同款玄墨金漆横幅
+    showSynthesisBanner(
+      this,
+      upgraded.name,
+      `${GRADE_NAMES[upgraded.grade]}法宝 · 已收入背包`,
+      GRADE_COLORS[upgraded.grade],
+    );
     // 递归检查是否还能合成
     this.trySynthesize();
   }
@@ -5291,7 +5306,22 @@ export class GameScene extends Phaser.Scene {
     this.updateAuraDamage(dt, enemies, disciples, envoys, ancestors);
     this.updateSpawning(dt);
     this.updateTribulation(dt);
+    this.updateAtmosphere(dt);
     this.pushHudUpdate(dt);
+  }
+
+  /** 天劫色罩平滑过渡（0.35s 左右到位；地面压暗与暗角为静态层，不花每帧成本） */
+  private updateAtmosphere(dt: number): void {
+    const target = this.tribulationActive ? TRIB_TINT_ALPHA : 0;
+    if (Math.abs(this.tribVisual - target) < 0.002) {
+      if (this.tribVisual !== target) {
+        this.tribVisual = target;
+        this.tribTint?.setAlpha(target);
+      }
+      return;
+    }
+    this.tribVisual = Phaser.Math.Linear(this.tribVisual, target, Math.min(1, dt * 3.2));
+    this.tribTint?.setAlpha(this.tribVisual);
   }
 
   /**

@@ -14,9 +14,11 @@
  */
 import Phaser from 'phaser';
 import { bakeCanvasTexture } from '../utils/artCache';
+import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
-export const CINE_FONT = 'Microsoft YaHei, PingFang SC, sans-serif';
-export const CINE_DISPLAY_FONT = 'STKaiti, KaiTi, Noto Serif CJK SC, serif';
+export const CINE_FONT = FONT_SANS;
+/** 标题 / 名号统一为宋体栈（与 HUD 名牌、坊市、弹窗同一谱系） */
+export const CINE_DISPLAY_FONT = FONT_SERIF;
 export const CINE_EN_FONT = 'Georgia, serif';
 
 export const CINE_IVORY = '#e8e0cf';

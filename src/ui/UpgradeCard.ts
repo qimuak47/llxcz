@@ -20,6 +20,7 @@ import { rarityColor, rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
 import { CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from './CinematicStyle';
 import { createSteleBackdrop, cineRarityColor, STELE_TEXT_SHADOW } from './CinematicCard';
+import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
 /** 行卡雾区：行间距只有 10~12px，雾区收到 18 才不会压到上下邻居的石面 */
 const ROW_MIST_PAD = 18;
@@ -115,7 +116,7 @@ export function createUpgradeCard(
   const stackY = h / 2 - (isSmall ? 16 : 24);
 
   const rarityText = scene.add.text(0, rarityY, `[ ${rarityLabel(upg)} ]`, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize,
     color: '#' + color.toString(16).padStart(6, '0'),
   }).setOrigin(0.5);
@@ -127,7 +128,7 @@ export function createUpgradeCard(
   if (iconRef.tint !== undefined) iconImg.setTint(iconRef.tint);
 
   const nameText = scene.add.text(0, nameY, upg.name, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SERIF,
     fontSize: nameFontSize,
     color: COLOR_STR.WHITE,
     fontStyle: 'bold',
@@ -139,14 +140,14 @@ export function createUpgradeCard(
     ? Math.max(6, Math.floor((w - 14) / 11))
     : Math.max(6, Math.floor((w - 26) / 15));
   const descText = scene.add.text(0, descY, wrapByChars(upg.desc, descCharsPerLine), {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: descFontSize,
     color: COLOR_STR.CYAN,
     align: 'center',
   }).setOrigin(0.5);
 
   const stackTxt = taken > 0 ? scene.add.text(0, stackY, stackText(upg, taken), {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '12px',
     color: COLOR_STR.DIM,
   }).setOrigin(0.5) : null;
@@ -262,7 +263,7 @@ export function createUpgradeRow(
   const blockTop = -blockH / 2;
 
   const nameText = scene.add.text(textLeft, blockTop + 9, upg.name, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SERIF,
     fontSize: '16px',
     color: CINE_IVORY,
     fontStyle: 'bold',
@@ -270,13 +271,13 @@ export function createUpgradeRow(
   }).setOrigin(0, 0.5);
 
   const rareText = scene.add.text(nameText.x + nameText.width + 8, blockTop + 10, rarityLabel(upg), {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '10px',
     color: '#' + color.toString(16).padStart(6, '0'),
   }).setOrigin(0, 0.5);
 
   const descText = scene.add.text(textLeft, blockTop + 22, descBody, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '12px',
     color: CINE_MUTED,
     lineSpacing: 3,
@@ -285,13 +286,13 @@ export function createUpgradeRow(
 
   // 右端：已修习次数 + 指示箭头
   const stackLabel = taken > 0 ? scene.add.text(w / 2 - 30, h / 2 - 15, stackText(upg, taken), {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '10px',
     color: COLOR_STR.DIM,
   }).setOrigin(1, 0.5) : null;
 
   const chevron = scene.add.text(w / 2 - 16, 0, '›', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '24px',
     color: '#' + color.toString(16).padStart(6, '0'),
     fontStyle: 'bold',

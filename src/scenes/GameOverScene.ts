@@ -1,4 +1,5 @@
 import { viewW, viewH, applyRenderScale } from '../utils/render';
+import { FONT_SERIF } from '../ui/LacquerStyle';
 /**
  * GameOverScene - 死亡 / 通关结算
  *
@@ -326,7 +327,7 @@ export class GameOverScene extends Phaser.Scene {
   private buildTitle(W: number, H: number, isVictory: boolean): void {
     const big = Math.min(isVictory ? 80 : 72, W * 0.16);
     const title = this.add.text(W / 2, H * 0.16, isVictory ? '胜  利' : '陨  落', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SERIF,
       fontSize: `${big}px`,
       color: isVictory ? '#ffd54f' : '#ef5350',
       fontStyle: 'bold',
@@ -446,7 +447,7 @@ export class GameOverScene extends Phaser.Scene {
     const root = this.add.container(x, y - 30).setAlpha(0).setDepth(UI_DEPTH.OVERLAY);
     root.add(this.add.image(0, 0, key));
     root.add(this.add.text(0, -1, '✦ 新纪录 ✦', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SERIF,
       fontSize: '16px',
       color: COLOR_STR.GOLD,
       fontStyle: 'bold',

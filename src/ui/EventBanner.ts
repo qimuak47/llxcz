@@ -36,6 +36,7 @@ import { cssColor, roundRectPath } from '../utils/canvas';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { viewW, viewH } from '../utils/render';
+import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
 export interface EventBannerOptions {
   /** 主标题（去掉调用方原先自带的 ⚡ 字符） */
@@ -196,7 +197,7 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   const titleSize = Math.max(16, Math.round(30 * scale));
   const subSize = Math.max(11, Math.round(14 * scale));
   const title = scene.add.text(0, opts.subtitle ? -10 : 0, opts.title, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SERIF,
     fontSize: `${titleSize}px`,
     color: '#' + color.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
@@ -207,7 +208,7 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
 
   if (opts.subtitle) {
     root.add(scene.add.text(0, 20, opts.subtitle, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: `${subSize}px`,
       color: '#d7c9a8',
       stroke: '#000000',

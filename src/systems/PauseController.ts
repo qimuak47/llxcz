@@ -8,6 +8,7 @@
 import Phaser from 'phaser';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
+import { FONT_SANS, FONT_SERIF } from '../ui/LacquerStyle';
 
 export interface PauseHost {
   scene: Phaser.Scenes.ScenePlugin;
@@ -84,18 +85,32 @@ export class PauseController {
     const { cx, cy, w, h } = this.host.getCameraCenter();
     const add = this.host.add;
     const mask = add.rectangle(cx, cy, w, h, COLORS.BLACK, 0.6);
-    const text = add.text(cx, cy, '暂  停', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+    const text = add.text(cx, cy - 4, '暂  停', {
+      fontFamily: FONT_SERIF,
       fontSize: '48px',
-      color: COLOR_STR.WHITE,
+      color: '#f0d49a',
       fontStyle: 'bold',
+      stroke: '#1a1209',
+      strokeThickness: 4,
     }).setOrigin(0.5);
-    const hint = add.text(cx, cy + 50, '按 ESC 继续', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '16px',
-      color: COLOR_STR.DIM,
+    // 标题下金线 + 小菱形（与弹窗 / 主菜单标题同一套收口）
+    const rule = add.graphics();
+    for (const sx of [-1, 1]) {
+      rule.lineStyle(1, 0xc9a86a, 0.55);
+      rule.lineBetween(cx + sx * 18, cy + 38, cx + sx * 92, cy + 38);
+      rule.fillStyle(0xc9a86a, 0.75);
+      rule.fillTriangle(
+        cx + sx * 96, cy + 38,
+        cx + sx * 102, cy + 34.6,
+        cx + sx * 102, cy + 41.4,
+      );
+    }
+    const hint = add.text(cx, cy + 60, '按 ESC 继续', {
+      fontFamily: FONT_SANS,
+      fontSize: '15px',
+      color: '#b3aa98',
     }).setOrigin(0.5);
-    this.pauseOverlay = add.container(0, 0, [mask, text, hint]);
+    this.pauseOverlay = add.container(0, 0, [mask, text, rule, hint]);
     this.pauseOverlay.setDepth(UI_DEPTH.TOP);
     // 暂停遮罩在 GameScene 里，必须关掉上层 UIScene 的输入，否则暂停中还能点爆种
     this.applyUiInput();

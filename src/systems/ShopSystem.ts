@@ -23,6 +23,7 @@ import {
 } from '../ui/ShopPanel';
 import { createShopGoodsCard } from '../ui/ShopGoodsCard';
 import { createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
+import { FONT_SANS, FONT_SERIF, traceChamfer } from '../ui/LacquerStyle';
 import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
 import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
 import { showEventBanner } from '../ui/EventBanner';
@@ -220,7 +221,7 @@ export class ShopSystem {
     });
     if (available.length === 0) {
       panel.add(this.host.add.text(cx, panel.contentTop + 34 + 12, '本期先天灵宝已售罄', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '12px',
         color: '#546e7a',
       }).setOrigin(0.5));
@@ -388,7 +389,7 @@ export class ShopSystem {
 
       if (upgradable.length === 0) {
         spellContainer.add(this.host.add.text(cx, listTop + listH / 2, '身上没有可升阶的五行法术', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '12px',
           color: '#546e7a',
         }).setOrigin(0.5));
@@ -420,10 +421,11 @@ export class ShopSystem {
         const paint = (hovered: boolean): void => {
           g.clear();
           rowBackdrop.setHover(hovered);
-          // 悬停：石板边缘压一圈亮金细线（材质本身不重绘）
+          // 悬停：漆板切角边缘压一圈亮金细线（材质本身不重绘）
           if (hovered) {
             g.lineStyle(1.4, CINE_BRIGHT_GOLD_HEX, 0.7);
-            g.strokeRect(left + 2, y - rowH / 2 + 2, contentW - 4, rowH - 8);
+            traceChamfer(g, contentW - 6, rowH - 8, 8, left + contentW / 2, y);
+            g.strokePath();
           }
           // 五行色左条：一眼分清这条是哪个属性的法术
           g.fillStyle(elemColor, hovered ? 1 : 0.8);
@@ -442,27 +444,27 @@ export class ShopSystem {
         paint(false);
 
         const name = this.host.add.text(left + 16, y, it.spell.name, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
-          fontSize: portrait ? '13px' : '14px',
+          fontFamily: FONT_SERIF,
+          fontSize: portrait ? '14px' : '15px',
           color: CINE_IVORY,
           fontStyle: 'bold',
         }).setOrigin(0, 0.5);
         const parts: Phaser.GameObjects.GameObject[] = [...rowBackdrop.parts, g, name];
         if (isEvolve) {
           parts.push(this.host.add.text(left + 16 + name.width + 8, y, '进化', {
-            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontFamily: FONT_SANS,
             fontSize: '10px',
             color: '#b388ff',
             fontStyle: 'bold',
           }).setOrigin(0, 0.5));
         }
         parts.push(this.host.add.text(chipX - 10, y, `Lv.${it.stacks}/${it.cap}`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '11px',
           color: '#90a4ae',
         }).setOrigin(1, 0.5));
         parts.push(this.host.add.text(chipX + chipW / 2, y, `${cost} 业`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '12px',
           color: affordable ? '#ffd54f' : '#ff8a80',
           fontStyle: 'bold',
@@ -579,7 +581,7 @@ export class ShopSystem {
       }
       if (allT.length === 0) {
         container.add(this.host.add.text(cx, areaTop + areaH / 2, '暂无可熔铸的法宝', {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '12px',
           color: '#546e7a',
         }).setOrigin(0.5));
@@ -626,12 +628,12 @@ export class ShopSystem {
         };
         paint(false);
         const name = this.host.add.text(mx, my - cellH * 0.14, t.treasure.name.slice(0, 4), {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '10px',
           color: CINE_IVORY,
         }).setOrigin(0.5);
         const val = this.host.add.text(mx, my + cellH * 0.26, `${mv}业`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '9px',
           color: CINE_BRIGHT_GOLD,
         }).setOrigin(0.5);
@@ -700,14 +702,14 @@ export class ShopSystem {
 
       const textLeft = iconX + iconR + 12;
       const name = this.host.add.text(textLeft, -h / 2 + 21, t.name, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
-        fontSize: '14px',
+        fontFamily: FONT_SERIF,
+        fontSize: '15px',
         color: CINE_IVORY,
         fontStyle: 'bold',
         shadow: STELE_TEXT_SHADOW,
       }).setOrigin(0, 0.5);
       const price = this.host.add.text(w / 2 - 14, -h / 2 + 21, `${t.price} 业`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '12px',
         color: CINE_BRIGHT_GOLD,
         fontStyle: 'bold',
@@ -715,7 +717,7 @@ export class ShopSystem {
       const descCols = Math.max(8, Math.floor((w / 2 - 14 - textLeft) / 11));
       const lines = wrapByChars(t.desc, descCols).split('\n');
       const desc = this.host.add.text(textLeft, -h / 2 + 36, lines.slice(0, 2).join('\n') + (lines.length > 2 ? '…' : ''), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CINE_MUTED,
         lineSpacing: 2,
@@ -747,14 +749,14 @@ export class ShopSystem {
     const icon = this.host.add.image(0, -h / 2 + 16, spiritTreasureIconTexture(this.host.scene, t.id as SpiritTreasureId))
       .setDisplaySize(24, 24);
     const name = this.host.add.text(0, -h / 2 + 33, t.name, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '12px',
+      fontFamily: FONT_SERIF,
+      fontSize: '13px',
       color: CINE_IVORY,
       fontStyle: 'bold',
       shadow: STELE_TEXT_SHADOW,
     }).setOrigin(0.5);
     const price = this.host.add.text(0, -h / 2 + 50, `${t.price} 业`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '11px',
       color: CINE_BRIGHT_GOLD,
       fontStyle: 'bold',
@@ -762,7 +764,7 @@ export class ShopSystem {
     const descCols = Math.max(5, Math.floor((w - 14) / 9.5));
     const descLines = wrapByChars(t.desc, descCols).split('\n');
     const desc = this.host.add.text(0, h / 2 - 22, descLines.slice(0, 2).join('\n') + (descLines.length > 2 ? '…' : ''), {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '9px',
       color: CINE_MUTED,
       align: 'center',
@@ -920,7 +922,7 @@ export class ShopSystem {
     // 商店出现提示（用相机中心）
     const { cx, cy } = this.host.getCameraCenter();
     const text = this.host.add.text(cx, cy - 100, '坊市现世', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '24px',
       color: '#ffd54f',
       fontStyle: 'bold',
@@ -954,7 +956,7 @@ export class ShopSystem {
 
     const { cx, cy } = this.host.getCameraCenter();
     const text = this.host.add.text(cx, cy - 100, '自选坊市现世', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '24px',
       color: '#4fc3f7',
       fontStyle: 'bold',
@@ -962,7 +964,7 @@ export class ShopSystem {
       strokeThickness: 4,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
     const sub = this.host.add.text(cx, cy - 72, '熔铸法宝得业 · 业值升阶法术', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '14px',
       color: '#b3e5fc',
       stroke: '#000',
@@ -1025,7 +1027,7 @@ export class ShopSystem {
     if (this.host.coin < this.host.shopCost) {
       this.host.shopTipCooldown = 3;
       const tip = this.host.add.text(cx, cy, `${COIN_NAME}不足！需要 ${this.host.shopCost}，当前 ${this.host.coin}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '20px',
         color: '#ff5252',
         fontStyle: 'bold',

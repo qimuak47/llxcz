@@ -19,123 +19,22 @@ import { RENDER_SCALE } from '../utils/render';
 import { UI_DEPTH } from '../utils/depth';
 import { coinTexture } from './ShopPanel';
 
-const SANS = 'Microsoft YaHei, sans-serif';
-/** 与主菜单标题同谱系的宋体 / 楷体回退栈（设备缺字时逐级退回系统衬线） */
-export const HUD_SERIF = '"Noto Serif CJK SC", "Noto Serif SC", "Songti SC", SimSun, STSong, serif';
+import {
+  FONT_SANS, FONT_SERIF, PLATE_PAD,
+  PLATE_INK, PLATE_RED, PLATE_RED_ACTIVE as PLATE_RED_URGENT,
+  chamferPath, bakePlate,
+} from './LacquerStyle';
+
+const SANS = FONT_SANS;
+/** 与主菜单标题同谱系的宋体回退栈（设备缺字时逐级退回系统衬线） */
+export const HUD_SERIF = FONT_SERIF;
 
 const GOLD = 0xc9a86a;
 const GOLD_BRIGHT = 0xf0d49a;
 const GOLD_STR = '#f0d49a';
 const IVORY_STR = '#f5ecd6';
 
-/** 纹理外扩：投影 / 柔光需要的留白 */
-const PLATE_PAD = 10;
 const SEAL_PAD = 4;
-
-/* ------------------------------------------------------------------ */
-/* 基础烘焙                                                            */
-/* ------------------------------------------------------------------ */
-
-/** 切角矩形路径：左上、右下各切一刀（与主菜单按钮同款） */
-function chamferPath(
-  ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, cut: number,
-): void {
-  ctx.beginPath();
-  ctx.moveTo(x + cut, y);
-  ctx.lineTo(x + w, y);
-  ctx.lineTo(x + w, y + h - cut);
-  ctx.lineTo(x + w - cut, y + h);
-  ctx.lineTo(x, y + h);
-  ctx.lineTo(x, y + cut);
-  ctx.closePath();
-}
-
-export interface PlateStyle {
-  /** 金边渐变：亮 → 暗 → 亮 → 暗 */
-  border: [string, string, string, string];
-  /** 板面纵向渐变：上 / 中 / 下 */
-  fill: [string, string, string];
-  /** 顶部斜向高光强度（0~1） */
-  sheen?: number;
-}
-
-const PLATE_INK: PlateStyle = {
-  border: ['#f2dca8', '#a98648', '#e2c384', '#7d6435'],
-  fill: ['#2f3638', '#1d2325', '#121618'],
-  sheen: 0.075,
-};
-
-const PLATE_RED: PlateStyle = {
-  border: ['#ffd9a8', '#b4442a', '#ffb27a', '#7e2a17'],
-  fill: ['#4d1711', '#330e0a', '#200705'],
-  sheen: 0.09,
-};
-
-const PLATE_RED_URGENT: PlateStyle = {
-  border: ['#ffe1bd', '#e5492e', '#ff9a6b', '#a02313'],
-  fill: ['#6a1a10', '#420c08', '#260604'],
-  sheen: 0.12,
-};
-
-/** 烘焙一块切角漆板（带投影 / 金边 / 渐变板面 / 顶部斜高光 / 内金线） */
-function bakePlate(
-  scene: Phaser.Scene, key: string, w: number, h: number, cut: number, style: PlateStyle,
-): string {
-  const ss = RENDER_SCALE >= 2 ? 2 : 1;
-  const pad = PLATE_PAD;
-  return bakeCanvasTexture(
-    scene, `${key}/${ss}`,
-    Math.round((w + pad * 2) * ss), Math.round((h + pad * 2) * ss),
-    (ctx) => {
-      ctx.scale(ss, ss);
-      ctx.translate(pad, pad);
-
-      // 外框（金边）+ 投影
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,0.55)';
-      ctx.shadowBlur = 7;
-      ctx.shadowOffsetY = 3;
-      const gb = ctx.createLinearGradient(0, 0, w, h);
-      gb.addColorStop(0, style.border[0]);
-      gb.addColorStop(0.36, style.border[1]);
-      gb.addColorStop(0.68, style.border[2]);
-      gb.addColorStop(1, style.border[3]);
-      chamferPath(ctx, 0.75, 0.75, w - 1.5, h - 1.5, cut);
-      ctx.fillStyle = gb;
-      ctx.fill();
-      ctx.restore();
-
-      // 板面
-      const inset = 1.6;
-      ctx.save();
-      chamferPath(ctx, inset, inset, w - inset * 2, h - inset * 2, Math.max(2, cut - 1.1));
-      const gf = ctx.createLinearGradient(0, 0, 0, h);
-      gf.addColorStop(0, style.fill[0]);
-      gf.addColorStop(0.52, style.fill[1]);
-      gf.addColorStop(1, style.fill[2]);
-      ctx.fillStyle = gf;
-      ctx.fill();
-      ctx.clip();
-
-      // 顶部斜高光（左上最亮，向右下淡出）
-      const sheen = style.sheen ?? 0.07;
-      const gs = ctx.createLinearGradient(0, 0, w * 0.7, h * 0.9);
-      gs.addColorStop(0, `rgba(255,255,255,${sheen})`);
-      gs.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = gs;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-
-      // 内沿金细线
-      ctx.save();
-      chamferPath(ctx, 3.2, 3.2, w - 6.4, h - 6.4, Math.max(2, cut - 2.1));
-      ctx.strokeStyle = 'rgba(240,212,154,0.13)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.restore();
-    },
-  );
-}
 
 /** 朱漆「雷」字名章底板 */
 function bakeSeal(scene: Phaser.Scene, size: number): string {

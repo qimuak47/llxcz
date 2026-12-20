@@ -19,6 +19,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { bakeArt, bakeShapes } from '../utils/artCache';
 import { UI_DEPTH } from '../utils/depth';
+import { PLATE_INK, PLATE_INK_HOVER, PLATE_PAD, lacquerPlateKey } from './LacquerStyle';
 
 export type IconKind = 'spirit' | 'treasure' | 'stats' | 'chart' | 'bolt' | 'clock' | 'talisman';
 
@@ -209,7 +210,11 @@ export interface IconButtonHandle {
 }
 
 /**
- * 创建一个图标按钮（圆角矩形，图标左置 + 文字右置）。
+ * 创建一个图标按钮。
+ *
+ * - 圆形态（round=true）：v1.2.39 起改成「玄墨金漆」切角令牌 —— 墨漆底 + 金边 +
+ *   顶部主题色发丝，图标按主题色染色，和 HUD 名牌 / 坊市 / 弹窗同一套材质；
+ * - 常规态：保留原有圆角矩形（图标左置 + 文字右置）。
  *
  * 命中区使用独立透明矩形，避免容器内文字/图形各自注册交互导致的事件穿透问题。
  */
@@ -222,36 +227,64 @@ export function createIconButton(
   const round = cfg.round === true;
   const W = cfg.width ?? (round ? 46 : 76);
   const H = round ? W : (cfg.height ?? 30);
-  const r = round ? W / 2 : 8;
   const hw = W / 2;
   const hh = H / 2;
   const color = cfg.color ?? COLORS.PLAYER;
 
   const container = scene.add.container(x, y).setDepth(cfg.depth ?? UI_DEPTH.WIDGET);
 
+  // ==================== 圆形位：玄墨金漆切角令牌 ====================
+  if (round) {
+    const cut = W >= 44 ? 8 : 6;
+    const keyNormal = lacquerPlateKey(scene, `iconbtn-${W}`, W, H, cut, PLATE_INK);
+    const keyHover = lacquerPlateKey(scene, `iconbtn-${W}`, W, H, cut, PLATE_INK_HOVER);
+    const plateImg = scene.add.image(0, 0, keyNormal)
+      .setDisplaySize(W + PLATE_PAD * 2, H + PLATE_PAD * 2);
+    container.add(plateImg);
+
+    // 顶部一道主题色发丝：四颗按钮靠颜色区分（统计紫 / 灵宝红 / 法宝金 / 属性青）
+    const accent = scene.add.graphics();
+    accent.fillStyle(color, 0.78);
+    accent.fillRect(-hw + cut + 2, -hh + 2.2, W - (cut + 2) * 2, 1.6);
+    container.add(accent);
+
+    const icon = scene.add.image(0, 0, iconTexture(scene, cfg.icon))
+      .setDisplaySize(Math.round(W * 0.5), Math.round(W * 0.5))
+      .setTint(color);
+    container.add(icon);
+
+    const hit = scene.add.rectangle(0, 0, W, H, COLORS.BLACK, 0)
+      .setInteractive({ useHandCursor: true });
+    container.add(hit);
+
+    hit.on('pointerover', () => {
+      plateImg.setTexture(keyHover);
+      icon.setTint(0xf5ecd6);
+    });
+    hit.on('pointerout', () => {
+      plateImg.setTexture(keyNormal);
+      icon.setTint(color);
+    });
+    hit.on('pointerdown', () => {
+      container.setScale(0.94);
+      scene.tweens.add({ targets: container, scale: 1, duration: 120, ease: 'Back.easeOut' });
+      cfg.onClick();
+    });
+
+    return {
+      container,
+      setPosition: (px: number, py: number) => container.setPosition(px, py),
+      destroy: () => container.destroy(true),
+    };
+  }
+
+  // ==================== 常规态：沿用原圆角矩形按钮 ====================
+  const r = 8;
   // 底板烘焙：投影向下溢 3px，描边 ±2，留 PAD 余量
   const PAD = 4;
   const texW = W + PAD * 2;
   const texH = H + 8;
   const paint = (g: Phaser.GameObjects.Graphics, hover: boolean): void => {
-    if (round) {
-      // 圆钮：投影 → 玻璃底 → 主题薄染 → 顶部高光弧 → 双环描边
-      g.fillStyle(COLORS.BLACK, 0.38);
-      g.fillCircle(0, 3, hw);
-      g.fillStyle(COLORS.BG_DARK, 0.78);
-      g.fillCircle(0, 0, hw);
-      g.fillStyle(color, hover ? 0.28 : 0.15);
-      g.fillCircle(0, 0, hw);
-      g.fillStyle(COLORS.WHITE, hover ? 0.13 : 0.08);
-      g.fillCircle(0, -hh * 0.34, hw * 0.72);
-      g.fillStyle(COLORS.BG_DARK, hover ? 0.18 : 0.28);
-      g.fillCircle(0, hh * 0.36, hw * 0.8);
-      g.lineStyle(hover ? 2.4 : 1.8, color, hover ? 1 : 0.8);
-      g.strokeCircle(0, 0, hw - 1.2);
-      g.lineStyle(1, color, hover ? 0.55 : 0.32);
-      g.strokeCircle(0, 0, hw - 5.2);
-      return;
-    }
     // 投影
     g.fillStyle(COLORS.BLACK, 0.42);
     g.fillRoundedRect(-hw, -hh + 3, W, H, r);
@@ -280,18 +313,17 @@ export function createIconButton(
       g.strokePath();
     }
   };
-  // key 必须带上所有影响外观的参数：宽高 + 主题色 + 悬停态
   const bakePlate = (hover: boolean): string => bakeShapes(
     scene,
-    `ui/iconbtn/${round ? 'r' : 'q'}${W}x${H}/${color.toString(16)}/${hover ? 1 : 0}`,
+    `ui/iconbtn/q${W}x${H}/${color.toString(16)}/${hover ? 1 : 0}`,
     texW, texH, hw + PAD, hh + PAD,
     g => paint(g, hover),
   );
   const plate = scene.add.image(-hw - PAD, -hh - PAD, bakePlate(false)).setOrigin(0, 0);
   container.add(plate);
 
-  const icon = scene.add.image(round ? 0 : -15, 0, iconTexture(scene, cfg.icon))
-    .setDisplaySize(round ? Math.round(W * 0.5) : 17, round ? Math.round(W * 0.5) : 17)
+  const icon = scene.add.image(-15, 0, iconTexture(scene, cfg.icon))
+    .setDisplaySize(17, 17)
     .setTint(color);
   container.add(icon);
 
@@ -321,7 +353,6 @@ export function createIconButton(
     label?.setColor('#e8eef5');
   });
   hit.on('pointerdown', () => {
-    // 按压反馈：轻缩再回弹（tween 由场景管理，随场景销毁自动清理）
     container.setScale(0.94);
     scene.tweens.add({
       targets: container,

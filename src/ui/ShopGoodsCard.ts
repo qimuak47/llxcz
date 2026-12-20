@@ -25,6 +25,7 @@ import {
   createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW, CINE, cineRarityColor,
 } from './CinematicCard';
 import { coinTexture } from './ShopPanel';
+import { FONT_SERIF } from './LacquerStyle';
 
 const SANS = 'Microsoft YaHei, sans-serif';
 const GOLD = 0xc9a86a;
@@ -342,8 +343,8 @@ export function createShopGoodsCard(
       nameX += badgeSize + 6;
     }
     nameText = scene.add.text(nameX, topY, upg.name, {
-      fontFamily: SANS,
-      fontSize: h < 100 ? '14px' : '15px',
+      fontFamily: FONT_SERIF,
+      fontSize: h < 100 ? '15px' : '17px',
       color: CINE.ivory,
       fontStyle: 'bold',
       shadow: STELE_TEXT_SHADOW,
@@ -413,8 +414,8 @@ export function createShopGoodsCard(
     // 名称
     const nameY = h * 0.10;
     nameText = scene.add.text(0, nameY, upg.name, {
-      fontFamily: SANS,
-      fontSize: '20px',
+      fontFamily: FONT_SERIF,
+      fontSize: '21px',
       color: CINE.ivory,
       fontStyle: 'bold',
       shadow: STELE_TEXT_SHADOW,
