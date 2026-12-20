@@ -347,8 +347,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't8', name: '万剑游匣', grade: 'heaven', element: 'metal',
-    desc: '每6秒全屏发射彩色飞剑造成高额伤害。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+30，状态抗性+18%，暴击率+20%，普攻雷弹伤害+35%',
-    effect: { special: 'sword_circle', specialValue: 25, specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 30, statusResistance: 0.18, critChance: 0.20, basicAttackDamageMul: 1.35 },
+    desc: '每6秒全屏发射彩色飞剑，伤害系数 = 玩家等级/2。所有法术伤害+25%，每秒生命恢复+15，防御+12，移速+30，状态抗性+18%，暴击率+20%，普攻雷弹伤害+35%',
+    effect: { special: 'sword_circle', specialCooldown: 6, spellDamageMul: 1.25, hpRegenAdd: 15, defenseAdd: 12, moveSpeedAdd: 30, statusResistance: 0.18, critChance: 0.20, basicAttackDamageMul: 1.35 },
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',

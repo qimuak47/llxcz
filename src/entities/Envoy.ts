@@ -593,7 +593,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   /**
    * 受击响应：**唯一入口**（只有 takeDamage 会调）。
    * - 火：按累计伤害每满 5% 最大生命打一发**大火焰弹**（独立事件，不同于普通攻击的扇形）
-   * - 水：召唤一只水行蛟龙（2 秒冷却）
+   * - 水：召唤一只水行蛟龙（1 秒冷却）
    * 其余元素没有受击行为。
    */
   private handleHitReactions(amount: number): void {

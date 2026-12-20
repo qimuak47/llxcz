@@ -63,7 +63,8 @@ export const ENVOY_CONFIGS: Record<Exclude<Element, 'none'>, EnvoyConfig> = {
     element: 'water', name: '玄冰霜神', hp: 1000, damage: 50, speed: 65, radius: 30,
     // 伤害 65 → 50、间隔 1.44 → 1.6（2026-12-01）：水行是霰弹多弹丸，单发数字看着不高，
     // 实际一轮贴脸能糊掉半管血；压低单发 + 放宽节奏，给玩家一次拉开的窗口。
-    attackType: 'shotgun', attackInterval: 1.6,
+    // 间隔 1.6 → 1.2（v1.2.42）。
+    attackType: 'shotgun', attackInterval: 1.2,
   },
   fire: {
     // 生命 1600 → 1300（2026-12-02）：火焰弹是持续贴身压制，1600 血让它成为
@@ -156,7 +157,7 @@ export const ENVOY_FIRE_COUNTER = {
  */
 export const ENVOY_WATER_SUMMON = {
   /** 召唤冷却（秒），期间受击不重复召唤 */
-  cooldown: 1.5,
+  cooldown: 1.0,
   /**
    * 场上同时存在的蛟龙上限。
    * 冷却只是节流：持续挨打（DoT / 高频命中）时没有上限，一条神使能刷出几十条龙，
@@ -255,10 +256,10 @@ export const METAL_SPEAR_HALF_GAP =
 
 /**
  * 水行神使散弹的锈蚀概率：**每发独立判定**。
- * 5 发全中时至少挂 1 层约 92%，单发贴脸 40% ——
+ * 5 发全中时至少挂 1 层约 83%，单发贴脸 30%（v1.2.42 由 40% 下调）——
  * 与玄水蟹「钳击必中」形成对比，两种水行敌人的压迫感由此分开。
  */
-export const ENVOY_WATER_RUST_CHANCE = 0.4;
+export const ENVOY_WATER_RUST_CHANCE = 0.3;
 
 /**
  * 最终决战「死战」压力递增（死战 BUFF）。

@@ -9,6 +9,7 @@ import Phaser from 'phaser';
 import { UI_DEPTH } from '../utils/depth';
 import { wrapByChars } from '../utils/format';
 import { viewW, viewH } from '../utils/render';
+import { getSafeViewport } from '../utils/safeArea';
 import { Element } from '../systems/ElementSystem';
 import { emblemTexture } from '../entities/ElementEmblem';
 import {
@@ -31,6 +32,11 @@ export interface AcquireBannerOptions {
   yOffset?: number;
   /** 法宝五行：传入时在眉题左侧挂统一五行纹章 */
   element?: Element | 'none';
+  /**
+   * 摆放位置：`center`（默认，屏幕中央）或 `topLeft`（左上角 HUD 名牌正下方左对齐）。
+   * 获得法宝提示走 `topLeft`，避免挡住战场中心；合成提示保留居中。
+   */
+  placement?: 'center' | 'topLeft';
 }
 
 const ACCENT_GOLD = 0xd8b574;
@@ -59,7 +65,21 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
 
   // 高度：上下留白 + 眉题 14 + 间距 7 + 名号 28 + 说明
   const h = Math.round(24 + 14 + 7 + 30 + descH + 22);
-  const root = scene.add.container(W / 2, H / 2 + (opts.yOffset ?? -10))
+
+  // 位置：默认屏幕中央；topLeft 时贴着左上角 HUD 名牌下沿、与名牌左缘对齐。
+  // 尺寸与 UIScene.relayoutForViewport 的 HUD 常量保持一致（横屏 360×69 / 竖屏 222×56）。
+  let rootX = W / 2;
+  let rootY = H / 2 + (opts.yOffset ?? -10);
+  if (opts.placement === 'topLeft') {
+    const view = getSafeViewport(scene.scale);
+    const portrait = view.width < 520;
+    const hudX = view.x + (portrait ? 10 : 14);
+    const hudY = view.y + (portrait ? 10 : 12);
+    const hudH = portrait ? 56 : 69;
+    rootX = hudX + w / 2;
+    rootY = hudY + hudH + 12 + h / 2;
+  }
+  const root = scene.add.container(rootX, rootY)
     .setDepth(UI_DEPTH.ANNOUNCE)
     .setAlpha(0)
     .setScale(0.94)

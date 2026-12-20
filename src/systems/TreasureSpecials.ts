@@ -272,8 +272,10 @@ export class TreasureSpecials {
         break;
       }
       case 'sword_circle': {
-        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑，28倍伤害
-        const dmgMul = t.effect.specialValue ?? 50;
+        // 万剑游匣：对全屏敌人（含神使/游龙/神之手）发射彩色飞剑。
+        // v1.2.42：伤害系数 = 玩家等级 / 2（跟等级成长，不再使用固定 specialValue）。
+        const level = Math.max(1, h.getPlayer().level);
+        const dmgMul = level / 2;
         const dmg = h.getStats().damage * dmgMul;
         const colors = [COLORS.DANGER, COLORS.LIGHTNING, COLORS.GREEN, COLORS.INFO, COLORS.MAGNETIC_GLOW, 0xff80ab, COLORS.PLAYER, COLORS.TEXT_GOLD];
         const allTargets = h.combat.collectTargets();

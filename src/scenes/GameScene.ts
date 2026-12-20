@@ -3855,9 +3855,9 @@ export class GameScene extends Phaser.Scene {
     this.trySynthesize();
 
     if (showTip) {
-      // v1.2.41：凡 / 人 / 地品获得时冻结 1 秒，留出空隙看清获得提示；
-      // 天品已有 2 秒开袋演出（playHeavenBag），不重复叠加。
-      if (treasure.grade !== 'heaven') this.startTreasurePreviewPause(1);
+      // v1.2.42：仅地品法宝获得时冻结 1 秒；凡 / 人品不暂停（避免频繁打断节奏），
+      // 天品已有 2 秒开袋演出（playHeavenBag）。
+      if (treasure.grade === 'earth') this.startTreasurePreviewPause(1);
       this.showTreasureTip(treasure);
     }
   }
@@ -3880,6 +3880,7 @@ export class GameScene extends Phaser.Scene {
       accent: gradeColor,
       holdMs: 2500,
       element: treasure.element,
+      placement: 'topLeft',
     });
   }
 
