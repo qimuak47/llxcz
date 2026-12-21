@@ -41,9 +41,43 @@ function installTextResolution(): void {
 }
 installTextResolution();
 
+/**
+ * 微信小游戏薄适配层（scripts/minigame/adapter.js）在业务 bundle 之前创建的上屏主画布。
+ * 桌面浏览器下为 undefined，入口走原来的 AUTO + parent 路径。
+ */
+const wxMainCanvas = (globalThis as unknown as { __wxMainCanvas?: HTMLCanvasElement }).__wxMainCanvas;
+
+/**
+ * 渲染器与画布来源。
+ * - 桌面：Phaser.AUTO + parent，由 Phaser 自己建 canvas 并探测 WebGL；
+ * - 小游戏：必须显式注入主画布并显式指定渲染器（Phaser 3.90 规定 config.canvas 与 AUTO 同用会抛
+ *   「Must set explicit renderType in custom environment」）；拿不到 WebGL 上下文时退回 Canvas 2D。
+ */
+function buildRendererConfig(): Pick<Phaser.Types.Core.GameConfig, 'type' | 'parent' | 'canvas' | 'context'> {
+  if (!wxMainCanvas) {
+    return { type: Phaser.AUTO, parent: 'game-container' };
+  }
+  try {
+    const gl = wxMainCanvas.getContext('webgl', {
+      alpha: false,
+      depth: true,
+      stencil: true,
+      antialias: true,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    });
+    if (gl) {
+      // Phaser 类型声明把 context 窄写成 CanvasRenderingContext2D，运行时 WebGLRenderer 直接用它当 gl
+      return { type: Phaser.WEBGL, canvas: wxMainCanvas, context: gl as unknown as CanvasRenderingContext2D };
+    }
+  } catch {
+    /* 拿不到 WebGL 就退回 Canvas 2D */
+  }
+  return { type: Phaser.CANVAS, canvas: wxMainCanvas };
+}
+
 const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO,
-  parent: 'game-container',
+  ...buildRendererConfig(),
   width: VIEW_W,
   height: VIEW_H,
   backgroundColor: '#0a0e1a',
