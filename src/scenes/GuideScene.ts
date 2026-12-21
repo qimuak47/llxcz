@@ -455,7 +455,7 @@ export class GuideScene extends Phaser.Scene {
       {
         kind: 'entry', accent: 'danger', title: '锈蚀',
         body: `每层移速 -${pct(RUST_DEBUFF.slowPerStack)}、防御 -${pct(RUST_DEBUFF.defensePerStack)}`
-          + `（按中锈蚀前的固定防御算）、生命恢复 -${pct(RUST_DEBUFF.regenPerStack)}，`
+          + `（按当前全部防御来源合计算）、生命恢复 -${pct(RUST_DEBUFF.regenPerStack)}，`
           + `持续 ${RUST_DEBUFF.duration} 秒，上限 ${RUST_DEBUFF.maxStacks} 层。`,
       },
       {

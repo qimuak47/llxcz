@@ -72,14 +72,6 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   /** 锈蚀层数（≤10）；undefined 表示当前未中锈蚀 */
   public rustStacks?: number;
-  /**
-   * 锈蚀基准防御：**只记「基础 + 境界成长」**那一份（不含法宝 / 升级卡 / 护盾）。
-   *
-   * 旧实现记的是「基础 + extraDefense」总量，恢复时再用「总量 − 当前 extra」反算基础 ——
-   * 中途选了超厚脸皮（`stats.defenseAdd` 变大）就会反算出负数，防御被写成 0。
-   * 现在扣减改为派生值（见 rustDefenseCut），基准不再参与任何写回。
-   */
-  public rustBaseDefense = 0;
   /** 锈蚀剩余时间（秒）；undefined 表示未中锈蚀 */
   public rustTimer?: number;
   /** 锈蚀造成的移速乘子（每层 -8%）。必须与 rustTimer 同步复位 */
@@ -525,16 +517,28 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.magicImmune) return;
     if (this.rustStacks === undefined) {
       this.rustStacks = 0;
-      // 基准取**此刻的基础防御**（含境界成长），不含法宝 / 升级卡 / 临时 / 护盾。
-      // 之后哪怕再选超厚脸皮，基准也不会漂移。
-      this.rustBaseDefense = this.defense.defense;
     }
     const next = Math.min(RUST_DEBUFF.maxStacks, this.rustStacks + Math.max(1, Math.floor(stacks)));
     this.rustStacks = next;
-    // 扣减是**派生值**，不再改写 defense.defense：
-    // 旧写法把扣减写回基础防御，再靠「基准 − 当前 extra」反算，选卡后 extra 变大就崩。
+    // 扣减是**派生值**，不改写任何防御字段，也不需要记录基准快照：
+    // getDefenseTotal 会按当前全部防御来源实时计算削减（见 rustDefenseCut）。
     this.rustTimer = this.debuffDuration(RUST_DEBUFF.duration);
     this.rustSlowMul = 1 - RUST_DEBUFF.slowPerStack * next;
+  }
+
+  /**
+   * 锈蚀当前削减的防御量（派生值，不改写任何字段）。
+   *
+   * 以**当前全部防御来源的合计**为基数（基础 + 临时 + 法宝 + 升级卡 + 护盾加成），
+   * 乘以 每层比例 × 层数，且不超过该合计本身；魔免期间整段不生效。
+   *
+   * 必须实时按当前合计计算、不记基准快照、不写回字段：
+   * 锈蚀期间新获得或失效的额外防御（三选一 / 法宝 / 法术临时防御 / 护盾）都要同步参与削防，
+   * 同时避免旧版「写回基础防御再反算」导致的负数 / 防御归零问题。
+   */
+  private rustDefenseCut(rawTotal: number): number {
+    if (this.rustStacks === undefined || this.magicImmune) return 0;
+    return Math.min(rawTotal, rawTotal * RUST_DEBUFF.defensePerStack * this.rustStacks);
   }
 
   /**
@@ -547,34 +551,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
    *
    * 幂等：无论当前是否处于锈蚀态都可安全调用。
    */
-  /**
-   * 锈蚀当前削减的防御量（派生值，不改写任何字段）。
-   *
-   * 基准 × 每层比例 × 层数，且不超过当前基础防御本身；魔免期间整段不生效
-   * （旧实现是「先把基础防御扣掉、魔免时再加回来」，现在只是不扣）。
-   */
-  private rustDefenseCut(): number {
-    if (this.rustStacks === undefined || this.magicImmune) return 0;
-    const cut = this.rustBaseDefense * RUST_DEBUFF.defensePerStack * this.rustStacks;
-    return Math.min(this.defense.defense, cut);
-  }
-
   public clearRust(): void {
-    // 置回 undefined，使下一次中锈蚀时重新记录基准防御。
     // 防御不需要「恢复」：扣减一直是派生的（见 rustDefenseCut），清除状态即自动复原，
-    // 所以锈蚀期间境界升级 +1 的防御也不会被旧基准抹掉。
+    // 所以锈蚀期间境界升级 / 选卡 / 换装带来的防御变化都不会被旧基准抹掉。
     this.rustStacks = undefined;
     this.rustTimer = undefined;
     this.rustSlowMul = 1.0;
-    this.rustBaseDefense = 0;
   }
 
   /**
    * 减一层锈蚀（沧溟引潮的净化）。
    *
    * 与 `clearRust` 的分工：`clearRust` 是「驱散全部」，这里是「拿走一层」。
-   * 层数归零时必须回落到 `clearRust` —— 它负责把防御写回基准、
-   * 并把 `rustStacks/rustTimer` 置回 `undefined`，下次中锈蚀才会重新记录基准。
+   * 层数归零时必须回落到 `clearRust`，把 `rustStacks/rustTimer/rustSlowMul` 一并复位。
    */
   private removeRustStacks(count = 1): void {
     const cur = this.rustStacks ?? 0;
@@ -1402,8 +1391,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 选超厚脸皮只改 `stats.defenseAdd`，旧实现要等下一次 applyTreasurePassiveStats
     // 才把这个变化写进 extraDefense —— 表现就是「选了两层，只有一层生效」。
     const extra = this._treasureDefense + this.stats.defenseAdd;
-    const base = this.defense.defense + this.defense.tempDefense + extra + shieldBonus;
-    return Math.max(0, base - this.rustDefenseCut());
+    const rawTotal = this.defense.defense + this.defense.tempDefense + extra + shieldBonus;
+    // 锈蚀按「当前全部防御来源合计」实时削减，额外防御同样参与，不依赖快照、不写回字段。
+    return Math.max(0, rawTotal - this.rustDefenseCut(rawTotal));
   }
 
   /**
