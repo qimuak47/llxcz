@@ -1,44 +1,45 @@
 /**
- * 五行神使（天劫降临的五位天将）的矢量美术。
+ * 五行神使（天劫降临的五位天将）的矢量美术 —— 神像 / 佛像风重设计。
  *
- * 改造前是「八边形铠甲 + 肤色圆头 + 头顶一颗五行点 + 每帧重绘」：
- *   1. **边缘糊**：内层铠甲用 `elemColor @0.7` 压在深灰底上，两层半透明叠出来的边
- *      是软的；外面再套一圈 `alpha 0.15` 的大圆和 6 个 `alpha 0.5` 的描边小圆，
- *      纸面上等于给每个神使糊了一圈毛边；
- *   2. **不够精细**：铠甲就是一个正八边形，没有甲片、护心镜、肩甲、战裙，
- *      和弟子是同一档的绘制量，却是天劫 BOSS；
- *   3. **每帧重绘**：`gfx.clear()` + 20 多个图元，同屏 1 个不卡，但形态永远定不下来。
+ * 造型语汇取自中国传统神像与佛像：
+ *   - **莲台**：仰覆莲瓣托起全身，底部压一条与五行同色的地面光环；
+ *   - **头光 + 身光**：头光是不转的静态圆光（画在本体贴图里），
+ *     身光是单独一张、局内持续 `setRotation` 的圆环背光；
+ *   - **天衣飘带**：从两肩绕臂垂落，填最亮的一档色，是剪影最外沿；
+ *   - **长耳垂 + 白毫 + 低眉**：一眼是「像」不是「兵」；
+ *   - **胸前宝珠**：沿用 `ElementEmblem` 的五行纹章（形状 + 颜色双区分）。
  *
- * 现在按「三层烘焙」重做：
- *   - `drawEnvoyHalo` → 背后法相轮（放射 16 道 + 双环 + 径向渐变），单独一张，`setRotation` 转；
- *   - `drawEnvoyArt`  → 本体（披风 / 胸甲 / 护心镜 / 肩甲 / 战裙 / 面甲 / 五行兵器），
- *                       全部**不透明填充** + 墨线勾边（`addInkOutline` 按 alpha>205 二值化）；
- *   - 血条 → 只在掉血时重画。
+ * 五行差异落在四处：**身色**（沿用改造前的甲色，老玩家不用重新认）、
+ * **法器剪影**（智慧剑 / 杨柳枝 / 净瓶+摩尼珠 / 火焰宝珠 / 须弥宝印）、
+ * **背光纹样**（连珠锐芒 / 缠枝叶环 / 水波圆月 / 火焰舌 / 回纹方块）、
+ * **面相**（怒目 / 慈悲 / 寂静 / 忿怒 / 沉稳）。
  *
- * 五行差异落在三处：**甲色**（银白 / 青绿 / 深蓝 / 赤红 / 土黄）、
- * **兵器剪影**（长剑 / 木杖+符 / 冰矛 / 火焰刀 / 巨盾）、**法相轮色**。
+ * 硬约束（改这份文件前先读）：
+ *   1. 神使在局内只有约 87 世界像素高（r=30），所以**大色块 + 强剪影 + 少细节**，
+ *      细节只放在背光纹样里；
+ *   2. 背光层持续旋转，**必须径向对称** —— 椭圆身光、山岳纹这类不对称形状不能放进去；
+ *   3. 本体过 `addInkOutline(…, 1.4)`，它按 `alpha > 205` 二值化取剪影再外扩描墨边，
+ *      所以柔光（头光、地面光环）一律半透明画，不会被描成一圈脏环；
+ *   4. 运行时只有 `art.setPosition`（呼吸浮动）和 `halo.setRotation`，不缩放、不做帧动画，
+ *      全身所有形状都必须在同一张贴图里。
  */
 import { ELEMENT_COLORS, Element } from '../systems/ElementSystem';
 import { drawElementEmblem } from './ElementEmblem';
 import {
-  GOLD, PAPER, TAU,
-  fillPoly, groundAura, hexOf, inkPoly, line, rgba, type Pt,
+  GOLD, HAIR, INK_RGB, SKIN, SKIN_SHADOW, TAU,
+  fillPoly, hexOf, inkPoly, line, rgba, type Pt,
 } from './Art2D';
 
-const INK_RGB = 0x1a1208;
-
-interface ArmorSkin {
+interface RobeSkin {
   base: number;
   light: number;
   dark: number;
-  /** 甲缘 / 甲钉的金色 */
+  /** 袈裟 / 腰带 / 冠 / 莲瓣尖的金色 */
   trim: number;
 }
 
-/** 五套甲色：都压在中低明度，纸面上靠墨线与金饰立住 */
-const ARMOR: Record<Exclude<Element, 'none'>, ArmorSkin> = {
-  // 金：钢青而不是银白 —— 原 0xc4ced6 对纸面只有 1.13:1（和妖兔同一个坑），
-  // 压到钢青后是 1.57:1，形主要靠墨线与金饰立住
+/** 五套身色：沿用改造前的甲色，压在中低明度，纸面上靠墨线与金饰立住 */
+const ROBE: Record<Exclude<Element, 'none'>, RobeSkin> = {
   metal: { base: 0x9fadb8, light: 0xd8e0e6, dark: 0x6c7a86, trim: 0xc9a227 },
   wood: { base: 0x3d7d55, light: 0x63a878, dark: 0x234a33, trim: 0xd9c56a },
   water: { base: 0x2f5d8c, light: 0x4d84b8, dark: 0x1b3757, trim: 0xc9a227 },
@@ -54,13 +55,56 @@ export function envoyHaloSize(radius: number): number {
   return Math.ceil((radius * 2.4 + 24) * 2);
 }
 
-// ==================== 法相轮 ====================
+// ==================== 小工具 ====================
+
+function ring(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, rad: number,
+  style: string, lw: number,
+): void {
+  ctx.beginPath();
+  ctx.arc(x, y, rad, 0, TAU);
+  ctx.strokeStyle = style;
+  ctx.lineWidth = lw;
+  ctx.stroke();
+}
+
+/** 给当前路径描一条墨线（默认 0.92 不透明，压住形体的边） */
+function strokeInk(ctx: CanvasRenderingContext2D, lw: number, alpha = 0.92): void {
+  ctx.strokeStyle = rgba(INK_RGB, alpha);
+  ctx.lineWidth = lw;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+}
+
+/** 莲瓣：up=true 仰莲（尖朝上），false 覆莲（尖朝下） */
+function petal(
+  ctx: CanvasRenderingContext2D,
+  x: number, y: number, w: number, h: number,
+  up: boolean, fill: string, lw: number,
+): void {
+  const d = up ? -1 : 1;
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2, y);
+  ctx.quadraticCurveTo(x - w / 2, y + d * h * 0.85, x, y + d * h);
+  ctx.quadraticCurveTo(x + w / 2, y + d * h * 0.85, x + w / 2, y);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  strokeInk(ctx, lw * 0.75);
+  ctx.beginPath();
+  ctx.arc(x, y + d * h * 0.7, Math.max(0.8, w * 0.06), 0, TAU);
+  ctx.fillStyle = rgba(GOLD, 0.85);
+  ctx.fill();
+}
+
+// ==================== 身光（旋转层） ====================
 
 /**
- * 背后的法相轮：16 道放射 + 双环 + 一层径向渐变底。
+ * 背后的身光：径向渐变底 + 双环 + 16 道放射 + 元素纹样环。
  *
- * 只画静态形态，旋转交给 `Image.setRotation` —— 这样边缘永远是纹理的硬边，
- * 不会像原来那样每帧用 `strokeCircle` 在 alpha 0.5 上叠出一圈毛边。
+ * 整层**径向对称**，因为局内靠 `halo.setRotation(phase * 0.5)` 持续旋转；
+ * 只画静态形态，边缘永远是纹理的硬边。
  */
 export function drawEnvoyHalo(
   ctx: CanvasRenderingContext2D,
@@ -69,69 +113,168 @@ export function drawEnvoyHalo(
   el: Element,
 ): void {
   const c = ELEMENT_COLORS[el];
+  const lw = Math.max(1, r * 0.045);
 
-  // 底：径向渐变（中心亮、边缘归零），比"一个大 alpha 圆"干净得多
+  // 底：径向渐变（中心亮、边缘归零）
   const grd = ctx.createRadialGradient(cx, cy, r * 0.25, cx, cy, r * 1.95);
-  // 中心 0.17 就够：再高整层渐变会盖过放射线，读成"一个蓝色圆饼"而不是法相轮
-  grd.addColorStop(0, rgba(c, 0.17));
-  grd.addColorStop(0.45, rgba(c, 0.085));
-  grd.addColorStop(0.78, rgba(c, 0.03));
+  grd.addColorStop(0, rgba(c, 0.22));
+  grd.addColorStop(0.55, rgba(c, 0.1));
+  grd.addColorStop(0.85, rgba(c, 0.03));
   grd.addColorStop(1, rgba(c, 0));
   ctx.fillStyle = grd;
   ctx.beginPath();
   ctx.arc(cx, cy, r * 1.95, 0, TAU);
   ctx.fill();
 
-  // 16 道放射（长短交替）
+  // 身光双环
+  ring(ctx, cx, cy, r * 1.62, rgba(c, 0.5), Math.max(1.4, r * 0.05));
+  ring(ctx, cx, cy, r * 1.74, rgba(GOLD, 0.38), Math.max(1, r * 0.03));
+
+  // 放射（16 道，长短交替）
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * TAU;
     const long = i % 2 === 0;
     const r0 = r * 0.92;
-    const r1 = r * (long ? 1.58 : 1.34);
-    const w0 = long ? r * 0.055 : r * 0.038;
-    const nx = Math.cos(a + Math.PI / 2);
-    const ny = Math.sin(a + Math.PI / 2);
-    const ax = cx + Math.cos(a) * r0;
-    const ay = cy + Math.sin(a) * r0;
-    const bx = cx + Math.cos(a) * r1;
-    const by = cy + Math.sin(a) * r1;
-    fillPoly(ctx, [
-      [ax + nx * w0, ay + ny * w0],
-      [bx, by],
-      [ax - nx * w0, ay - ny * w0],
-    ], rgba(c, long ? 0.52 : 0.32));
+    const r1 = r * (long ? 1.58 : 1.3);
+    const w = r * (long ? 0.085 : 0.06);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+    ctx.lineTo(cx + Math.cos(a - w) * (r0 + r * 0.2), cy + Math.sin(a - w) * (r0 + r * 0.2));
+    ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+    ctx.lineTo(cx + Math.cos(a + w) * (r0 + r * 0.2), cy + Math.sin(a + w) * (r0 + r * 0.2));
+    ctx.closePath();
+    ctx.fillStyle = rgba(c, long ? 0.3 : 0.18);
+    ctx.fill();
   }
 
-  // 双环
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 1.62, 0, TAU);
-  ctx.strokeStyle = rgba(c, 0.42);
-  ctx.lineWidth = Math.max(1.4, r * 0.05);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 1.74, 0, TAU);
-  ctx.strokeStyle = rgba(GOLD, 0.34);
-  ctx.lineWidth = Math.max(1, r * 0.03);
-  ctx.stroke();
-
-  // 环上 8 枚金点（法相轮上的刻度）
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU + Math.PI / 16;
+  // 元素纹样环
+  if (el === 'metal') {
+    // 金：24 颗连珠 + 8 道锐利金芒
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * r * 1.68, cy + Math.sin(a) * r * 1.68, Math.max(1, r * 0.045), 0, TAU);
+      ctx.fillStyle = rgba(GOLD, 0.85);
+      ctx.fill();
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + TAU / 16;
+      const r0 = r * 1.0;
+      const r1 = r * 1.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a - 0.1) * (r0 + r * 0.14), cy + Math.sin(a - 0.1) * (r0 + r * 0.14));
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a + 0.1) * (r0 + r * 0.14), cy + Math.sin(a + 0.1) * (r0 + r * 0.14));
+      ctx.closePath();
+      ctx.fillStyle = rgba(0xfff3c4, 0.42);
+      ctx.fill();
+    }
+  } else if (el === 'wood') {
+    // 木：12 片缠枝叶
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU;
+      const rr = r * 1.28;
+      const len = r * 0.34;
+      const wid = r * 0.15;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(-len * 0.5, 0);
+      ctx.quadraticCurveTo(0, -wid, len * 0.5, 0);
+      ctx.quadraticCurveTo(0, wid, -len * 0.5, 0);
+      ctx.fillStyle = rgba(0x9be08a, 0.42);
+      ctx.fill();
+      ctx.strokeStyle = rgba(0x2e6b3d, 0.6);
+      ctx.lineWidth = lw * 0.7;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ring(ctx, cx, cy, r * 1.06, rgba(0x9be08a, 0.4), lw * 0.9);
+  } else if (el === 'water') {
+    // 水：双层水波纹环 + 圆月内环
+    const waves: Array<[number, number, number, number]> = [
+      [r * 1.24, r * 0.05, 20, 0.55],
+      [r * 1.44, r * 0.045, 26, 0.4],
+    ];
+    for (const [rr, amp, n, al] of waves) {
+      ctx.beginPath();
+      for (let i = 0; i <= 180; i++) {
+        const a = (i / 180) * TAU;
+        const rad = rr + Math.sin(a * n) * amp;
+        const x = cx + Math.cos(a) * rad;
+        const y = cy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = rgba(0x9fd8ff, al);
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
     ctx.beginPath();
-    ctx.arc(cx + Math.cos(a) * r * 1.68, cy + Math.sin(a) * r * 1.68, Math.max(1.2, r * 0.042), 0, TAU);
-    ctx.fillStyle = rgba(GOLD, 0.72);
+    ctx.arc(cx, cy, r * 1.06, 0, TAU);
+    ctx.fillStyle = rgba(0xdff1ff, 0.22);
     ctx.fill();
+    ring(ctx, cx, cy, r * 1.06, rgba(0xdff1ff, 0.5), lw);
+  } else if (el === 'fire') {
+    // 火：12 簇火焰舌
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU;
+      const rr = r * 1.14;
+      const len = r * 0.44;
+      const wid = r * 0.16;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(0, -wid);
+      ctx.bezierCurveTo(len * 0.45, -wid * 0.9, len * 0.7, -wid * 0.2, len, 0);
+      ctx.bezierCurveTo(len * 0.6, wid * 0.5, len * 0.35, wid * 0.9, 0, wid);
+      ctx.closePath();
+      ctx.fillStyle = rgba(i % 2 ? 0xff9d4d : 0xffd166, 0.42);
+      ctx.fill();
+      ctx.restore();
+    }
+    ring(ctx, cx, cy, r * 1.06, rgba(0xffb04d, 0.5), lw * 1.1);
+  } else {
+    // 土：16 块回纹方 + 8 道山岳齿
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * r * 1.46, cy + Math.sin(a) * r * 1.46);
+      ctx.rotate(a);
+      const s = r * 0.085;
+      ctx.fillStyle = rgba(0xd8b96a, 0.5);
+      ctx.fillRect(-s, -s, s * 2, s * 2);
+      ctx.restore();
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + TAU / 16;
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * r * 1.16, cy + Math.sin(a) * r * 1.16);
+      ctx.rotate(a);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.13, r * 0.1);
+      ctx.lineTo(0, -r * 0.14);
+      ctx.lineTo(r * 0.13, r * 0.1);
+      ctx.closePath();
+      ctx.fillStyle = rgba(0xc9a227, 0.34);
+      ctx.fill();
+      ctx.restore();
+    }
+    ring(ctx, cx, cy, r * 1.06, rgba(0xd8b96a, 0.45), lw * 1.1);
   }
 }
 
-// ==================== 本体 ====================
+// ==================== 本体（静态层） ====================
 
 /**
- * 神使本体：天将造型。比例按「高 ≈ 2.9r、宽 ≈ 1.3r」定，比第一版收窄一档 ——
- * 第一版肩甲顶到 ±0.9r、身高只有 2.5r，五个摆一排像五个铁皮罐头。
+ * 神使本体：莲台 + 天衣飘带 + 头光 + 下裳 / 躯干 / 袈裟 + 手臂 + 法器 + 面相。
  *
- * 画序：披风 → 靴 → 甲裙 → 胸甲 → 甲臂 → 肩甲 → 头面盔 → 兵器 → 握拳。
- * 手臂与握拳必须画在肩甲**之后**，否则手和兵器会浮在身侧、没有"握着"的关系。
+ * 全部**不透明填充** + 墨线勾边（`addInkOutline` 按 alpha>205 二值化）；
+ * 头光与地面光环按半透明画，不会被描成一圈脏环。
  */
 export function drawEnvoyArt(
   ctx: CanvasRenderingContext2D,
@@ -139,464 +282,486 @@ export function drawEnvoyArt(
   r: number,
   el: Element,
 ): void {
-  const skin = ARMOR[el as Exclude<Element, 'none'>];
+  const skin = ROBE[el as Exclude<Element, 'none'>];
   const elC = ELEMENT_COLORS[el];
-  const lw = Math.max(1.2, r * 0.058);
+  const lw = Math.max(1.15, r * 0.056);
 
-  groundAura(ctx, cx, cy, r, elC, 1.16, 0.32);
+  const headCY = cy - r * 1.0;
+  const headR = r * 0.27;
+  const shoulderY = cy - r * 0.56;
+  const chestTop = cy - r * 0.6;
+  const waistY = cy + r * 0.04;
+  const robeBottom = cy + r * 0.9;
+  const lotusCY = cy + r * 1.06;
 
-  const hemY = cy + r * 1.16;
-  const waistY = cy + r * 0.02;
-  const chestTop = cy - r * 0.72;
-  const shoulderY = cy - r * 0.58;
-
-  // ---- 披风（比本体窄，只在两侧露一条边，避免和甲裙糊成一块）----
-  ctx.beginPath();
-  ctx.moveTo(cx - r * 0.52, cy - r * 0.56);
-  ctx.quadraticCurveTo(cx - r * 0.78, cy + r * 0.36, cx - r * 0.86, hemY + r * 0.02);
-  ctx.quadraticCurveTo(cx, hemY + r * 0.18, cx + r * 0.86, hemY + r * 0.02);
-  ctx.quadraticCurveTo(cx + r * 0.78, cy + r * 0.36, cx + r * 0.52, cy - r * 0.56);
-  ctx.closePath();
-  ctx.fillStyle = hexOf(skin.dark);
-  ctx.fill();
-  ctx.strokeStyle = rgba(INK_RGB, 0.9);
-  ctx.lineWidth = lw;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-  for (const t of [-0.55, 0.55]) {
-    line(ctx, cx + r * t * 0.9, cy - r * 0.36, cx + r * t * 1.4, hemY, rgba(INK_RGB, 0.22), Math.max(0.9, lw * 0.55));
+  // ---- 0. 地面光环（半透明，不进描边） ----
+  {
+    const gy = cy + r * 1.1;
+    const gg = ctx.createRadialGradient(cx, gy, r * 0.15, cx, gy, r * 1.25);
+    gg.addColorStop(0, rgba(elC, 0.34));
+    gg.addColorStop(1, rgba(elC, 0));
+    ctx.save();
+    ctx.translate(cx, gy);
+    ctx.scale(1, 0.34);
+    ctx.translate(-cx, -gy);
+    ctx.fillStyle = gg;
+    ctx.beginPath();
+    ctx.arc(cx, gy, r * 1.25, 0, TAU);
+    ctx.fill();
+    ctx.restore();
   }
 
-  // ---- 靴 ----
+  // ---- 1. 头光（静态，不旋转） ----
+  {
+    const hg = ctx.createRadialGradient(cx, headCY, headR * 0.5, cx, headCY, r * 0.62);
+    hg.addColorStop(0, rgba(elC, 0.4));
+    hg.addColorStop(0.7, rgba(elC, 0.15));
+    hg.addColorStop(1, rgba(elC, 0));
+    ctx.fillStyle = hg;
+    ctx.beginPath();
+    ctx.arc(cx, headCY, r * 0.62, 0, TAU);
+    ctx.fill();
+    ring(ctx, cx, headCY, r * 0.47, rgba(GOLD, 0.62), Math.max(1, r * 0.04));
+    ring(ctx, cx, headCY, r * 0.54, rgba(elC, 0.45), Math.max(0.8, r * 0.025));
+  }
+
+  // ---- 2. 天衣飘带（最外沿的剪影） ----
   for (const s of [-1, 1]) {
-    const pts: Pt[] = [
-      [cx + s * r * 0.06, hemY - r * 0.14],
-      [cx + s * r * 0.32, hemY - r * 0.14],
-      [cx + s * r * 0.30, hemY + r * 0.06],
-      [cx + s * r * 0.08, hemY + r * 0.06],
-    ];
-    fillPoly(ctx, pts, hexOf(skin.dark));
-    inkPoly(ctx, pts, Math.max(0.9, lw * 0.7));
+    ctx.beginPath();
+    ctx.moveTo(cx + s * r * 0.4, shoulderY + r * 0.02);
+    ctx.bezierCurveTo(cx + s * r * 1.04, shoulderY - r * 0.32, cx + s * r * 1.2, cy + r * 0.28, cx + s * r * 0.82, cy + r * 0.84);
+    ctx.bezierCurveTo(cx + s * r * 1.0, cy + r * 0.28, cx + s * r * 0.88, shoulderY + r * 0.06, cx + s * r * 0.4, shoulderY + r * 0.26);
+    ctx.closePath();
+    ctx.fillStyle = hexOf(skin.light);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.85);
   }
 
-  // ---- 甲裙两片（下缘收尖，比第一版三条横板像甲）----
-  for (let i = 0; i < 2; i++) {
-    const yTop = waistY + r * (0.10 + i * 0.34);
-    const yBot = yTop + r * 0.42;
-    const hw = r * (0.34 + i * 0.10);
-    const pts: Pt[] = [
-      [cx - hw, yTop],
-      [cx + hw, yTop],
-      [cx + hw * 0.92, yBot - r * 0.10],
-      [cx, yBot],
-      [cx - hw * 0.92, yBot - r * 0.10],
-    ];
-    fillPoly(ctx, pts, hexOf(i === 0 ? skin.base : skin.dark));
-    inkPoly(ctx, pts, lw * 0.8);
-    line(ctx, cx - hw * 0.45, yTop + r * 0.10, cx + hw * 0.45, yTop + r * 0.10, rgba(skin.trim, 0.6), Math.max(0.9, lw * 0.55));
-  }
-
-  // ---- 胸甲 ----
-  ctx.beginPath();
-  ctx.moveTo(cx - r * 0.52, shoulderY + r * 0.04);
-  ctx.quadraticCurveTo(cx - r * 0.56, chestTop - r * 0.04, cx - r * 0.34, chestTop);
-  ctx.lineTo(cx + r * 0.34, chestTop);
-  ctx.quadraticCurveTo(cx + r * 0.56, chestTop - r * 0.04, cx + r * 0.52, shoulderY + r * 0.04);
-  ctx.lineTo(cx + r * 0.38, waistY);
-  ctx.lineTo(cx - r * 0.38, waistY);
-  ctx.closePath();
-  ctx.fillStyle = hexOf(skin.base);
-  ctx.fill();
-  ctx.strokeStyle = rgba(INK_RGB, 0.92);
-  ctx.lineWidth = lw;
-  ctx.stroke();
-
-  // 左受光 / 右压暗
-  fillPoly(ctx, [
-    [cx - r * 0.52, shoulderY + r * 0.04],
-    [cx - r * 0.34, chestTop],
-    [cx - r * 0.12, chestTop],
-    [cx - r * 0.10, waistY],
-    [cx - r * 0.38, waistY],
-  ], rgba(skin.light, 0.5));
-  fillPoly(ctx, [
-    [cx + r * 0.52, shoulderY + r * 0.04],
-    [cx + r * 0.34, chestTop],
-    [cx + r * 0.16, chestTop],
-    [cx + r * 0.16, waistY],
-    [cx + r * 0.38, waistY],
-  ], rgba(skin.dark, 0.45));
-
-  // 甲片横线
-  for (const t of [0.16, 0.42]) {
-    line(ctx, cx - r * 0.42, chestTop + r * t * 1.4, cx + r * 0.42, chestTop + r * t * 1.4, rgba(skin.trim, 0.45), Math.max(0.9, lw * 0.55));
-  }
-
-  // 护心：金色菱形托座 + 统一五行纹章（形状 + 颜色双区分，与坊市 / 图鉴 / 伤害明细同源）
-  const gem: Pt[] = [
-    [cx, chestTop + r * 0.02],
-    [cx + r * 0.20, chestTop + r * 0.26],
-    [cx, chestTop + r * 0.50],
-    [cx - r * 0.20, chestTop + r * 0.26],
-  ];
-  fillPoly(ctx, gem, hexOf(skin.trim));
-  inkPoly(ctx, gem, Math.max(1, lw * 0.8));
-  drawElementEmblem(ctx, cx, chestTop + r * 0.26, r * 0.205, el === 'none' ? 'none' : el);
-
-  // ---- 腰带 + 前垂绶带 ----
-  fillPoly(ctx, [
-    [cx - r * 0.40, waistY - r * 0.05],
-    [cx + r * 0.40, waistY - r * 0.05],
-    [cx + r * 0.40, waistY + r * 0.09],
-    [cx - r * 0.40, waistY + r * 0.09],
-  ], hexOf(skin.trim));
-  inkPoly(ctx, [
-    [cx - r * 0.40, waistY - r * 0.05],
-    [cx + r * 0.40, waistY - r * 0.05],
-    [cx + r * 0.40, waistY + r * 0.09],
-    [cx - r * 0.40, waistY + r * 0.09],
-  ], Math.max(0.9, lw * 0.75));
-  for (const s of [-1, 1]) {
-    fillPoly(ctx, [
-      [cx + s * r * 0.06, waistY + r * 0.08],
-      [cx + s * r * 0.20, waistY + r * 0.08],
-      [cx + s * r * 0.17, waistY + r * 0.52],
-      [cx + s * r * 0.09, waistY + r * 0.52],
-    ], rgba(elC, 0.9));
-  }
-
-  // ---- 甲臂（画在胸甲之上，让"手臂存在"可读）----
-  for (const s of [-1, 1]) {
-    const upper: Pt[] = [
-      [cx + s * r * 0.44, shoulderY + r * 0.02],
-      [cx + s * r * 0.58, shoulderY + r * 0.22],
-      [cx + s * r * 0.56, cy + r * 0.18],
-      [cx + s * r * 0.38, cy + r * 0.10],
-    ];
-    fillPoly(ctx, upper, hexOf(skin.light));
-    inkPoly(ctx, upper, lw * 0.8);
-    const fore: Pt[] = [
-      [cx + s * r * 0.56, cy + r * 0.10],
-      [cx + s * r * 0.64, cy + r * 0.18],
-      [cx + s * r * 0.62, cy + r * 0.46],
-      [cx + s * r * 0.48, cy + r * 0.44],
-    ];
-    fillPoly(ctx, fore, hexOf(skin.base));
-    inkPoly(ctx, fore, lw * 0.8);
-    // 护腕金环
-    line(ctx, cx + s * r * 0.485, cy + r * 0.38, cx + s * r * 0.635, cy + r * 0.40, rgba(skin.trim, 0.9), Math.max(1.1, r * 0.05));
-  }
-
-  // ---- 肩甲（两片，压在臂根上）----
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 2; i++) {
-      const px = cx + s * (r * 0.50 + i * r * 0.02);
-      const py = shoulderY - r * 0.06 + i * r * 0.13;
-      ctx.beginPath();
-      ctx.ellipse(px, py, r * (0.25 - i * 0.02), r * (0.16 - i * 0.015), s * 0.16, 0, TAU);
-      ctx.fillStyle = hexOf(i === 0 ? skin.light : skin.base);
-      ctx.fill();
-      ctx.strokeStyle = rgba(INK_RGB, 0.9);
-      ctx.lineWidth = Math.max(0.9, lw * 0.8);
-      ctx.stroke();
+  // ---- 3. 莲台 ----
+  {
+    ctx.beginPath();
+    ctx.ellipse(cx, lotusCY + r * 0.12, r * 0.8, r * 0.17, 0, 0, TAU);
+    ctx.fillStyle = hexOf(skin.dark);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.85);
+    // 下层覆莲
+    for (const dx of [-0.54, -0.18, 0.18, 0.54]) {
+      petal(ctx, cx + r * dx, lotusCY + r * 0.13, r * 0.34, r * 0.24, false, hexOf(skin.base), lw);
     }
-    ctx.beginPath();
-    ctx.arc(cx + s * r * 0.50, shoulderY - r * 0.09, r * 0.042, 0, TAU);
-    ctx.fillStyle = rgba(skin.trim, 0.95);
-    ctx.fill();
+    // 上层仰莲
+    for (const dx of [-0.63, -0.32, 0, 0.32, 0.63]) {
+      petal(ctx, cx + r * dx, lotusCY + r * 0.06, r * 0.3, r * 0.3, true, hexOf(skin.light), lw);
+    }
   }
 
-  // ---- 颈 + 头 ----
-  fillPoly(ctx, [
-    [cx - r * 0.09, chestTop - r * 0.02],
-    [cx + r * 0.09, chestTop - r * 0.02],
-    [cx + r * 0.09, chestTop - r * 0.14],
-    [cx - r * 0.09, chestTop - r * 0.14],
-  ], hexOf(0xd9b795));
+  // ---- 4. 下裳 ----
+  {
+    const robe: Pt[] = [
+      [cx - r * 0.36, waistY],
+      [cx + r * 0.36, waistY],
+      [cx + r * 0.66, robeBottom],
+      [cx - r * 0.66, robeBottom],
+    ];
+    fillPoly(ctx, robe, hexOf(skin.base));
+    inkPoly(ctx, robe, lw);
+    for (const t of [-0.34, 0, 0.34]) {
+      line(ctx, cx + r * t * 0.86, waistY + r * 0.14, cx + r * t * 1.5, robeBottom - r * 0.07, rgba(INK_RGB, 0.26), Math.max(0.9, lw * 0.5));
+    }
+    const apron: Pt[] = [
+      [cx - r * 0.2, waistY + r * 0.08],
+      [cx + r * 0.2, waistY + r * 0.08],
+      [cx + r * 0.27, robeBottom - r * 0.04],
+      [cx - r * 0.27, robeBottom - r * 0.04],
+    ];
+    fillPoly(ctx, apron, hexOf(skin.trim));
+    inkPoly(ctx, apron, lw * 0.75);
+  }
 
-  const headCY = cy - r * 1.04;
-  const headR = r * 0.25;
-  // 脸
-  ctx.beginPath();
-  ctx.ellipse(cx, headCY, headR * 0.94, headR * 1.06, 0, 0, TAU);
-  ctx.fillStyle = hexOf(0xf2d6b8);
-  ctx.fill();
-  ctx.strokeStyle = rgba(INK_RGB, 0.9);
-  ctx.lineWidth = Math.max(0.9, lw * 0.8);
-  ctx.stroke();
-  // 怒眉 + 发光眼 + 短须
-  for (const s of [-1, 1]) {
-    line(ctx, cx + s * headR * 0.24, headCY - headR * 0.34, cx + s * headR * 0.82, headCY - headR * 0.10, rgba(INK_RGB, 0.95), Math.max(1.1, r * 0.038));
+  // ---- 5. 躯干 + 袈裟 + 腰带 ----
+  {
+    const torso: Pt[] = [
+      [cx - r * 0.42, shoulderY],
+      [cx + r * 0.42, shoulderY],
+      [cx + r * 0.34, waistY],
+      [cx - r * 0.34, waistY],
+    ];
+    fillPoly(ctx, torso, hexOf(skin.dark));
+    fillPoly(ctx, [
+      [cx - r * 0.42, shoulderY],
+      [cx - r * 0.1, shoulderY],
+      [cx - r * 0.08, waistY],
+      [cx - r * 0.34, waistY],
+    ], rgba(skin.base, 0.8));
+    inkPoly(ctx, torso, lw);
+    const sash: Pt[] = [
+      [cx - r * 0.42, shoulderY],
+      [cx - r * 0.15, shoulderY],
+      [cx + r * 0.34, waistY - r * 0.1],
+      [cx + r * 0.34, waistY],
+      [cx + r * 0.08, waistY],
+    ];
+    fillPoly(ctx, sash, hexOf(skin.trim));
+    inkPoly(ctx, sash, lw * 0.75);
+    const belt: Pt[] = [
+      [cx - r * 0.37, waistY - r * 0.05],
+      [cx + r * 0.37, waistY - r * 0.05],
+      [cx + r * 0.37, waistY + r * 0.08],
+      [cx - r * 0.37, waistY + r * 0.08],
+    ];
+    fillPoly(ctx, belt, hexOf(skin.light));
+    inkPoly(ctx, belt, lw * 0.7);
+  }
+
+  // ---- 6. 璎珞 + 胸前宝珠 ----
+  {
     ctx.beginPath();
-    ctx.arc(cx + s * headR * 0.50, headCY + headR * 0.04, Math.max(1.2, r * 0.045), 0, TAU);
-    ctx.fillStyle = rgba(elC, 1);
-    ctx.fill();
-    ctx.strokeStyle = rgba(INK_RGB, 0.85);
-    ctx.lineWidth = Math.max(0.7, lw * 0.45);
+    ctx.arc(cx, chestTop + r * 0.02, r * 0.27, Math.PI * 0.16, Math.PI * 0.84);
+    ctx.strokeStyle = rgba(GOLD, 0.95);
+    ctx.lineWidth = Math.max(1, r * 0.035);
     ctx.stroke();
-  }
-  line(ctx, cx - headR * 0.22, headCY + headR * 0.58, cx + headR * 0.22, headCY + headR * 0.58, rgba(INK_RGB, 0.7), Math.max(0.9, r * 0.028));
-  fillPoly(ctx, [
-    [cx - headR * 0.26, headCY + headR * 0.56],
-    [cx + headR * 0.26, headCY + headR * 0.56],
-    [cx, headCY + headR * 1.05],
-  ], rgba(0x2a2230, 0.5));
-
-  // 盔（顶盖 + 眉带 + 护耳 + 顶珠）
-  ctx.beginPath();
-  ctx.moveTo(cx - headR * 1.10, headCY - headR * 0.30);
-  ctx.quadraticCurveTo(cx - headR * 1.06, headCY - headR * 1.55, cx, headCY - headR * 1.55);
-  ctx.quadraticCurveTo(cx + headR * 1.06, headCY - headR * 1.55, cx + headR * 1.10, headCY - headR * 0.30);
-  ctx.lineTo(cx + headR * 0.96, headCY - headR * 0.18);
-  ctx.lineTo(cx - headR * 0.96, headCY - headR * 0.18);
-  ctx.closePath();
-  ctx.fillStyle = hexOf(skin.base);
-  ctx.fill();
-  ctx.strokeStyle = rgba(INK_RGB, 0.92);
-  ctx.lineWidth = lw;
-  ctx.stroke();
-  // 眉带（金）
-  line(ctx, cx - headR * 1.02, headCY - headR * 0.36, cx + headR * 1.02, headCY - headR * 0.36, rgba(skin.trim, 0.95), Math.max(1.4, r * 0.06));
-  // 护耳
-  for (const s of [-1, 1]) {
-    fillPoly(ctx, [
-      [cx + s * headR * 1.02, headCY - headR * 0.26],
-      [cx + s * headR * 1.30, headCY - headR * 0.10],
-      [cx + s * headR * 1.22, headCY + headR * 0.42],
-      [cx + s * headR * 0.96, headCY + headR * 0.34],
-    ], hexOf(skin.dark));
-    inkPoly(ctx, [
-      [cx + s * headR * 1.02, headCY - headR * 0.26],
-      [cx + s * headR * 1.30, headCY - headR * 0.10],
-      [cx + s * headR * 1.22, headCY + headR * 0.42],
-      [cx + s * headR * 0.96, headCY + headR * 0.34],
-    ], Math.max(0.8, lw * 0.7));
-  }
-  // 顶珠
-  ctx.beginPath();
-  ctx.arc(cx, headCY - headR * 1.62, r * 0.045, 0, TAU);
-  ctx.fillStyle = rgba(skin.trim, 1);
-  ctx.fill();
-  // 盔缨：从盔顶散开的五根短缨，别用"双翎" ——
-  // 两根对称的细长三角形在 110px 下会被读成兔耳朵（和妖兔撞剪影）。
-  for (let k = -2; k <= 2; k++) {
-    const a = -Math.PI / 2 + k * 0.22;
-    const baseX = cx + Math.cos(a) * headR * 1.05;
-    const baseY = headCY - headR * 1.42 + Math.sin(a) * headR * 0.10;
-    const len = headR * (1.55 - Math.abs(k) * 0.22);
-    const tipX = cx + Math.cos(a) * (headR * 1.05 + len);
-    const tipY = baseY - len;
-    const nx = -Math.sin(a) * headR * 0.16;
-    const pts: Pt[] = [
-      [baseX + nx, baseY],
-      [tipX, tipY],
-      [baseX - nx, baseY],
-    ];
-    fillPoly(ctx, pts, rgba(elC, k === 0 ? 0.95 : 0.8));
-    inkPoly(ctx, pts, Math.max(0.7, lw * 0.5), 0.75);
-  }
-
-  // ---- 兵器（右手中，先画兵器再画握拳）----
-  drawWeapon(ctx, cx, cy, r, el, skin, elC, lw);
-
-  // ---- 握拳（盖住兵器柄，形成"握住"的读法）----
-  ctx.beginPath();
-  ctx.arc(cx + r * 0.62, cy + r * 0.46, r * 0.10, 0, TAU);
-  ctx.fillStyle = hexOf(skin.dark);
-  ctx.fill();
-  ctx.strokeStyle = rgba(INK_RGB, 0.9);
-  ctx.lineWidth = Math.max(0.9, lw * 0.75);
-  ctx.stroke();
-}
-
-/** 沿轴线展开的锥形杆件（法器杆 / 剑身）：按法线算四个角，根粗尖细 */
-function pole(
-  ctx: CanvasRenderingContext2D,
-  x1: number, y1: number, x2: number, y2: number,
-  w0: number, w1: number,
-  fill: string, inkW: number,
-): void {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-  const pts: Pt[] = [
-    [x1 + nx * w0, y1 + ny * w0],
-    [x2 + nx * w1, y2 + ny * w1],
-    [x2 - nx * w1, y2 - ny * w1],
-    [x1 - nx * w0, y1 - ny * w0],
-  ];
-  fillPoly(ctx, pts, fill);
-  inkPoly(ctx, pts, inkW);
-}
-
-/**
- * 五行兵器：长剑 / 木杖 + 符 / 冰矛 / 火焰刀 / 巨盾。
- *
- * 握点固定在右手（`0.62r, 0.46r`），杆件一律从握点向外上方斜出 ——
- * 第一版的核心问题是兵器"浮"在身侧：手被肩甲盖住，剑和身体没有任何连接。
- */
-function drawWeapon(
-  ctx: CanvasRenderingContext2D,
-  cx: number, cy: number,
-  r: number,
-  el: Element,
-  skin: ArmorSkin,
-  elC: number,
-  lw: number,
-): void {
-  const hx = cx + r * 0.62;
-  const hy = cy + r * 0.46;
-
-  switch (el) {
-    case 'metal': {
-      // 长剑：柄 → 格 → 剑身（略向外倾），三道剑气
-      pole(ctx, hx, hy + r * 0.10, hx + r * 0.06, hy - r * 0.16, r * 0.05, r * 0.05, rgba(0x3a2b1c, 1), Math.max(0.9, lw * 0.7));
-      const gx = hx + r * 0.06;
-      const gy = hy - r * 0.16;
-      fillPoly(ctx, [
-        [gx - r * 0.16, gy - r * 0.03],
-        [gx + r * 0.18, gy - r * 0.07],
-        [gx + r * 0.18, gy + r * 0.03],
-        [gx - r * 0.16, gy + r * 0.07],
-      ], hexOf(skin.trim));
-      inkPoly(ctx, [
-        [gx - r * 0.16, gy - r * 0.03],
-        [gx + r * 0.18, gy - r * 0.07],
-        [gx + r * 0.18, gy + r * 0.03],
-        [gx - r * 0.16, gy + r * 0.07],
-      ], Math.max(0.8, lw * 0.6));
-      pole(ctx, gx + r * 0.01, gy, gx + r * 0.30, cy - r * 1.62, r * 0.075, r * 0.025, hexOf(0xdfe7ec), Math.max(0.9, lw * 0.75));
-      for (let k = 0; k < 3; k++) {
-        line(
-          ctx,
-          gx + r * (0.40 + k * 0.06), cy - r * (1.30 - k * 0.34),
-          gx + r * (0.52 + k * 0.06), cy - r * (0.96 - k * 0.34),
-          rgba(skin.trim, 0.32), Math.max(0.8, r * 0.018),
-        );
-      }
-      break;
+    for (const t of [-0.55, 0, 0.55]) {
+      ctx.beginPath();
+      ctx.arc(cx + r * 0.27 * Math.sin(t), chestTop + r * 0.02 + r * 0.27 * Math.cos(t) * 0.98, Math.max(0.9, r * 0.035), 0, TAU);
+      ctx.fillStyle = hexOf(GOLD);
+      ctx.fill();
     }
-    case 'wood': {
-      // 木杖（上端三叶）+ 两枚符
-      pole(ctx, hx, hy + r * 0.28, hx + r * 0.16, cy - r * 1.34, r * 0.045, r * 0.035, 'rgba(74,54,34,1)', Math.max(1, lw * 0.75));
-      for (let k = -1; k <= 1; k++) {
-        ctx.beginPath();
-        ctx.ellipse(
-          hx + r * 0.16 + k * r * 0.12, cy - r * (1.46 + Math.abs(k) * 0.06),
-          r * 0.085, r * 0.16, k * 0.55, 0, TAU,
-        );
-        ctx.fillStyle = hexOf(skin.light);
-        ctx.fill();
-        ctx.strokeStyle = rgba(INK_RGB, 0.85);
-        ctx.lineWidth = Math.max(0.8, lw * 0.55);
-        ctx.stroke();
-      }
-      for (const [tx, ty, rot] of [
-        [hx + r * 0.46, cy - r * 0.60, 0.2],
-        [hx + r * 0.34, cy - r * 0.06, -0.16],
-      ] as const) {
+    const jx = cx;
+    const jy = chestTop + r * 0.36;
+    ctx.beginPath();
+    ctx.arc(jx, jy, r * 0.2, 0, TAU);
+    ctx.fillStyle = hexOf(skin.trim);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.7);
+    // 统一五行纹章（与坊市 / 图鉴 / 伤害明细同源）
+    drawElementEmblem(ctx, jx, jy, r * 0.165, el);
+  }
+
+  // ---- 7. 手臂 ----
+  const handL: Pt = [cx - r * 0.72, shoulderY - r * 0.04]; // 左手：持法器
+  const handR: Pt = [cx + r * 0.62, shoulderY + r * 0.08]; // 右手：施无畏印
+  {
+    // 左臂：上臂外展 + 前臂上扬
+    const upL: Pt[] = [
+      [cx - r * 0.4, shoulderY + r * 0.02],
+      [cx - r * 0.58, shoulderY + r * 0.12],
+      [cx - r * 0.66, cy + r * 0.08],
+      [cx - r * 0.5, cy + r * 0.1],
+    ];
+    fillPoly(ctx, upL, hexOf(skin.base));
+    inkPoly(ctx, upL, lw * 0.75);
+    const foreL: Pt[] = [
+      [cx - r * 0.63, cy + r * 0.04],
+      [cx - r * 0.76, cy + r * 0.06],
+      [cx - r * 0.77, shoulderY - r * 0.02],
+      [cx - r * 0.64, shoulderY],
+    ];
+    fillPoly(ctx, foreL, hexOf(skin.light));
+    inkPoly(ctx, foreL, lw * 0.75);
+    // 右臂：上臂下垂 + 前臂竖起，掌心朝外
+    const upR: Pt[] = [
+      [cx + r * 0.4, shoulderY + r * 0.02],
+      [cx + r * 0.56, shoulderY + r * 0.14],
+      [cx + r * 0.56, cy + r * 0.14],
+      [cx + r * 0.4, cy + r * 0.1],
+    ];
+    fillPoly(ctx, upR, hexOf(skin.base));
+    inkPoly(ctx, upR, lw * 0.75);
+    const foreR: Pt[] = [
+      [cx + r * 0.56, cy + r * 0.1],
+      [cx + r * 0.68, cy + r * 0.12],
+      [cx + r * 0.68, shoulderY + r * 0.16],
+      [cx + r * 0.56, shoulderY + r * 0.16],
+    ];
+    fillPoly(ctx, foreR, hexOf(skin.light));
+    inkPoly(ctx, foreR, lw * 0.75);
+  }
+
+  // ---- 8. 法器（先画法器，再压手） ----
+  {
+    const wx = handL[0];
+    const wy = handL[1];
+    if (el === 'metal') {
+      // 智慧剑：剑尖朝上
+      const guard = wy - r * 0.2;
+      const tip = wy - r * 1.08;
+      const blade: Pt[] = [
+        [wx - r * 0.075, guard],
+        [wx + r * 0.075, guard],
+        [wx + r * 0.055, tip + r * 0.16],
+        [wx, tip],
+        [wx - r * 0.055, tip + r * 0.16],
+      ];
+      fillPoly(ctx, blade, '#f6f2e6');
+      inkPoly(ctx, blade, lw * 0.6, 0.8);
+      line(ctx, wx, guard - r * 0.04, wx, tip + r * 0.18, rgba(INK_RGB, 0.32), Math.max(0.8, lw * 0.4));
+      const gd: Pt[] = [
+        [wx - r * 0.17, guard - r * 0.03],
+        [wx + r * 0.17, guard - r * 0.03],
+        [wx + r * 0.13, guard + r * 0.05],
+        [wx - r * 0.13, guard + r * 0.05],
+      ];
+      fillPoly(ctx, gd, hexOf(skin.trim));
+      inkPoly(ctx, gd, lw * 0.65);
+      line(ctx, wx, guard + r * 0.05, wx, wy + r * 0.14, hexOf(skin.dark), Math.max(1.4, r * 0.07));
+    } else if (el === 'wood') {
+      // 杨柳枝
+      ctx.beginPath();
+      ctx.moveTo(wx, wy + r * 0.16);
+      ctx.bezierCurveTo(wx - r * 0.06, wy - r * 0.4, wx - r * 0.34, wy - r * 0.72, wx - r * 0.16, wy - r * 1.06);
+      ctx.strokeStyle = rgba(INK_RGB, 0.9);
+      ctx.lineWidth = Math.max(1.4, r * 0.07);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.strokeStyle = '#5b4a2a';
+      ctx.lineWidth = Math.max(1, r * 0.04);
+      ctx.stroke();
+      const leaves: Array<[number, number, number]> = [
+        [-0.16, -0.36, -0.5],
+        [0.1, -0.52, 0.5],
+        [-0.28, -0.68, -0.7],
+        [-0.02, -0.84, 0.4],
+        [-0.2, -1.0, -0.2],
+      ];
+      for (const [dx, dy, rot] of leaves) {
         ctx.save();
-        ctx.translate(tx, ty);
+        ctx.translate(wx + r * dx, wy + r * dy);
         ctx.rotate(rot);
-        const w = r * 0.11;
-        const h = r * 0.24;
-        fillPoly(ctx, [[-w, -h], [w, -h], [w, h], [-w, h]], rgba(PAPER, 0.96));
-        inkPoly(ctx, [[-w, -h], [w, -h], [w, h], [-w, h]], Math.max(0.8, lw * 0.55));
-        line(ctx, -w * 0.6, -h * 0.42, w * 0.6, -h * 0.12, rgba(elC, 0.95), Math.max(0.9, r * 0.028));
-        line(ctx, w * 0.6, h * 0.12, -w * 0.6, h * 0.42, rgba(elC, 0.95), Math.max(0.9, r * 0.028));
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(r * 0.09, -r * 0.1, 0, -r * 0.24);
+        ctx.quadraticCurveTo(-r * 0.09, -r * 0.1, 0, 0);
+        ctx.fillStyle = '#7fd08a';
+        ctx.fill();
+        strokeInk(ctx, lw * 0.5, 0.85);
         ctx.restore();
       }
-      break;
-    }
-    case 'water': {
-      // 冰矛：杆 + 菱形冰晶 + 三片碎冰
-      pole(ctx, hx, hy + r * 0.30, hx + r * 0.18, cy - r * 1.10, r * 0.045, r * 0.035, rgba(0x9fd8ff, 0.95), Math.max(1, lw * 0.7));
-      const tipX = hx + r * 0.20;
-      const tip: Pt[] = [
-        [tipX - r * 0.02, cy - r * 1.78],
-        [tipX + r * 0.15, cy - r * 1.38],
-        [tipX - r * 0.02, cy - r * 1.06],
-        [tipX - r * 0.19, cy - r * 1.38],
-      ];
-      fillPoly(ctx, tip, rgba(0xbfe6ff, 0.92));
-      inkPoly(ctx, tip, Math.max(0.9, lw * 0.7));
-      line(ctx, tipX - r * 0.02, cy - r * 1.70, tipX - r * 0.02, cy - r * 1.16, rgba(0xffffff, 0.75), Math.max(0.9, r * 0.026));
-      for (let k = 0; k < 3; k++) {
-        const a = -0.5 + k * 0.85;
-        const bx = hx + Math.cos(a) * r * 0.40;
-        const by = cy - r * 0.56 + Math.sin(a) * r * 0.40;
-        const shard: Pt[] = [[bx, by - r * 0.14], [bx + r * 0.07, by], [bx, by + r * 0.14], [bx - r * 0.07, by]];
-        fillPoly(ctx, shard, rgba(0xbfe6ff, 0.72));
-        inkPoly(ctx, shard, Math.max(0.7, lw * 0.45), 0.55);
-      }
-      break;
-    }
-    case 'fire': {
-      // 火焰刀：弯刃 + 火心亮线 + 火舌
+    } else if (el === 'water') {
+      // 净瓶 + 摩尼珠
+      const bx = wx;
+      const by = wy - r * 0.3;
       ctx.beginPath();
-      ctx.moveTo(hx - r * 0.06, hy + r * 0.06);
-      ctx.quadraticCurveTo(hx + r * 0.48, cy - r * 0.62, hx + r * 0.20, cy - r * 1.58);
-      ctx.quadraticCurveTo(hx + r * 0.08, cy - r * 0.66, hx - r * 0.18, hy + r * 0.04);
+      ctx.moveTo(bx - r * 0.05, by - r * 0.3);
+      ctx.lineTo(bx + r * 0.05, by - r * 0.3);
+      ctx.lineTo(bx + r * 0.07, by - r * 0.18);
+      ctx.bezierCurveTo(bx + r * 0.3, by - r * 0.06, bx + r * 0.26, by + r * 0.24, bx, by + r * 0.26);
+      ctx.bezierCurveTo(bx - r * 0.26, by + r * 0.24, bx - r * 0.3, by - r * 0.06, bx - r * 0.07, by - r * 0.18);
       ctx.closePath();
-      ctx.fillStyle = rgba(elC, 0.95);
+      ctx.fillStyle = '#e7f4ff';
       ctx.fill();
-      ctx.strokeStyle = rgba(INK_RGB, 0.9);
-      ctx.lineWidth = Math.max(1, lw * 0.8);
-      ctx.stroke();
+      strokeInk(ctx, lw * 0.7);
       ctx.beginPath();
-      ctx.moveTo(hx - r * 0.04, cy - r * 0.16);
-      ctx.quadraticCurveTo(hx + r * 0.26, cy - r * 0.72, hx + r * 0.16, cy - r * 1.44);
-      ctx.strokeStyle = rgba(0xffe082, 0.9);
-      ctx.lineWidth = Math.max(1, r * 0.035);
-      ctx.stroke();
-      for (let k = 0; k < 3; k++) {
-        const fx = hx + r * (0.18 + k * 0.09);
-        const fy = cy - r * (1.22 - k * 0.30);
-        fillPoly(ctx, [
-          [fx, fy - r * 0.20],
-          [fx + r * 0.09, fy],
-          [fx, fy + r * 0.09],
-          [fx - r * 0.09, fy],
-        ], rgba(k === 0 ? 0xffe082 : elC, 0.75));
-      }
-      break;
+      ctx.arc(bx, by + r * 0.02, r * 0.11, 0, TAU);
+      ctx.fillStyle = rgba(ELEMENT_COLORS.water, 0.85);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(bx, by - r * 0.44, r * 0.1, 0, TAU);
+      ctx.fillStyle = '#dff1ff';
+      ctx.fill();
+      strokeInk(ctx, lw * 0.5);
+    } else if (el === 'fire') {
+      // 火焰宝珠
+      const bx = wx;
+      const by = wy - r * 0.32;
+      ctx.beginPath();
+      ctx.moveTo(bx, by - r * 0.46);
+      ctx.bezierCurveTo(bx + r * 0.3, by - r * 0.14, bx + r * 0.24, by + r * 0.24, bx, by + r * 0.24);
+      ctx.bezierCurveTo(bx - r * 0.24, by + r * 0.24, bx - r * 0.28, by - r * 0.06, bx - r * 0.08, by - r * 0.14);
+      ctx.bezierCurveTo(bx - r * 0.04, by - r * 0.28, bx, by - r * 0.36, bx, by - r * 0.46);
+      ctx.closePath();
+      ctx.fillStyle = '#ff8a3c';
+      ctx.fill();
+      strokeInk(ctx, lw * 0.7);
+      ctx.beginPath();
+      ctx.arc(bx, by + r * 0.04, r * 0.13, 0, TAU);
+      ctx.fillStyle = '#ffe08a';
+      ctx.fill();
+    } else {
+      // 须弥宝印
+      const bx = wx;
+      const by = wy - r * 0.24;
+      const sq: Pt[] = [
+        [bx - r * 0.2, by - r * 0.1],
+        [bx + r * 0.2, by - r * 0.1],
+        [bx + r * 0.2, by + r * 0.2],
+        [bx - r * 0.2, by + r * 0.2],
+      ];
+      fillPoly(ctx, sq, hexOf(skin.trim));
+      inkPoly(ctx, sq, lw * 0.7);
+      const top: Pt[] = [
+        [bx - r * 0.2, by - r * 0.1],
+        [bx + r * 0.2, by - r * 0.1],
+        [bx + r * 0.15, by - r * 0.2],
+        [bx - r * 0.15, by - r * 0.2],
+      ];
+      fillPoly(ctx, top, hexOf(skin.light));
+      inkPoly(ctx, top, lw * 0.6);
+      ctx.beginPath();
+      ctx.arc(bx, by - r * 0.3, r * 0.11, 0, TAU);
+      ctx.fillStyle = hexOf(skin.base);
+      ctx.fill();
+      strokeInk(ctx, lw * 0.6);
+      line(ctx, bx - r * 0.09, by + r * 0.05, bx + r * 0.09, by + r * 0.05, rgba(INK_RGB, 0.45), Math.max(0.9, lw * 0.45));
     }
-    case 'earth': {
-      // 巨盾（左侧）+ 石锤（右手）
-      const sx = cx - r * 0.94;
-      const sw = r * 0.40;
-      const shield: Pt[] = [
-        [sx - sw, cy - r * 0.56],
-        [sx + sw, cy - r * 0.50],
-        [sx + sw * 0.9, cy + r * 0.44],
-        [sx, cy + r * 0.62],
-        [sx - sw * 0.9, cy + r * 0.44],
-      ];
-      fillPoly(ctx, shield, hexOf(skin.base));
-      inkPoly(ctx, shield, lw);
-      const inner: Pt[] = shield.map(([x, y]) => [sx + (x - sx) * 0.6, cy + (y - cy) * 0.6] as Pt);
-      inkPoly(ctx, inner, Math.max(0.9, lw * 0.65), 0.5);
+  }
+
+  // ---- 9. 手 ----
+  {
+    // 左手：握拳
+    ctx.beginPath();
+    ctx.ellipse(handL[0], handL[1], r * 0.1, r * 0.12, 0, 0, TAU);
+    ctx.fillStyle = hexOf(SKIN);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.6);
+    // 右手：施无畏印，掌心朝外 + 两道指缝
+    const hx = handR[0];
+    const hy = handR[1];
+    ctx.beginPath();
+    ctx.moveTo(hx - r * 0.085, hy + r * 0.12);
+    ctx.lineTo(hx - r * 0.085, hy - r * 0.08);
+    ctx.quadraticCurveTo(hx - r * 0.085, hy - r * 0.2, hx, hy - r * 0.2);
+    ctx.quadraticCurveTo(hx + r * 0.085, hy - r * 0.2, hx + r * 0.085, hy - r * 0.08);
+    ctx.lineTo(hx + r * 0.085, hy + r * 0.12);
+    ctx.closePath();
+    ctx.fillStyle = hexOf(SKIN);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.6);
+    for (const t of [-0.03, 0.03]) {
+      line(ctx, hx + r * t, hy - r * 0.17, hx + r * t, hy - r * 0.04, rgba(INK_RGB, 0.35), Math.max(0.7, lw * 0.35));
+    }
+  }
+
+  // ---- 10. 颈 + 头 + 耳 + 发 + 肉髻 + 金冠 + 面相 ----
+  {
+    fillPoly(ctx, [
+      [cx - r * 0.09, chestTop - r * 0.02],
+      [cx + r * 0.09, chestTop - r * 0.02],
+      [cx + r * 0.09, chestTop - r * 0.14],
+      [cx - r * 0.09, chestTop - r * 0.14],
+    ], hexOf(SKIN_SHADOW));
+
+    // 长耳垂
+    for (const s of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(sx, cy, r * 0.09, 0, TAU);
-      ctx.fillStyle = rgba(elC, 0.95);
+      ctx.ellipse(cx + s * headR * 0.98, headCY + headR * 0.2, headR * 0.17, headR * 0.48, 0, 0, TAU);
+      ctx.fillStyle = hexOf(SKIN);
       ctx.fill();
-      ctx.strokeStyle = rgba(skin.trim, 0.9);
-      ctx.lineWidth = Math.max(1, r * 0.035);
+      strokeInk(ctx, lw * 0.55);
+    }
+
+    // 脸
+    ctx.beginPath();
+    ctx.ellipse(cx, headCY, headR * 0.94, headR * 1.06, 0, 0, TAU);
+    ctx.fillStyle = hexOf(SKIN);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.65);
+
+    // 发（火神用赤发）
+    const hair = el === 'fire' ? 0x7a1c14 : HAIR;
+    ctx.beginPath();
+    ctx.ellipse(cx, headCY - headR * 0.5, headR * 0.98, headR * 0.62, 0, Math.PI, TAU);
+    ctx.fillStyle = hexOf(hair);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.55);
+
+    // 肉髻
+    ctx.beginPath();
+    ctx.ellipse(cx, headCY - headR * 1.2, headR * 0.44, headR * 0.36, 0, 0, TAU);
+    ctx.fillStyle = hexOf(hair);
+    ctx.fill();
+    strokeInk(ctx, lw * 0.55);
+
+    // 金冠
+    const crown: Pt[] = [
+      [cx - headR * 0.95, headCY - headR * 0.56],
+      [cx + headR * 0.95, headCY - headR * 0.56],
+      [cx + headR * 0.8, headCY - headR * 0.86],
+      [cx, headCY - headR * 1.04],
+      [cx - headR * 0.8, headCY - headR * 0.86],
+    ];
+    fillPoly(ctx, crown, hexOf(skin.trim));
+    inkPoly(ctx, crown, lw * 0.55);
+    ctx.beginPath();
+    ctx.arc(cx, headCY - headR * 0.76, Math.max(0.8, headR * 0.11), 0, TAU);
+    ctx.fillStyle = hexOf(elC);
+    ctx.fill();
+
+    // 白毫
+    ctx.beginPath();
+    ctx.arc(cx, headCY - headR * 0.16, Math.max(0.8, headR * 0.09), 0, TAU);
+    ctx.fillStyle = hexOf(GOLD);
+    ctx.fill();
+
+    for (const s of [-1, 1]) {
+      // 眉
+      ctx.beginPath();
+      if (el === 'metal' || el === 'fire') {
+        // 怒目：内高外低
+        ctx.moveTo(cx + s * headR * 0.16, headCY - headR * 0.3);
+        ctx.lineTo(cx + s * headR * 0.74, headCY - headR * 0.06);
+        ctx.strokeStyle = rgba(INK_RGB, 0.95);
+        ctx.lineWidth = Math.max(0.9, headR * 0.14);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      } else if (el === 'earth') {
+        // 沉稳：粗平眉
+        ctx.moveTo(cx + s * headR * 0.16, headCY - headR * 0.16);
+        ctx.lineTo(cx + s * headR * 0.74, headCY - headR * 0.2);
+        ctx.strokeStyle = rgba(INK_RGB, 0.95);
+        ctx.lineWidth = Math.max(1.1, headR * 0.2);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      } else {
+        // 慈悲 / 寂静：弯眉
+        ctx.moveTo(cx + s * headR * 0.16, headCY - headR * 0.14);
+        ctx.quadraticCurveTo(cx + s * headR * 0.45, headCY - headR * 0.34, cx + s * headR * 0.74, headCY - headR * 0.14);
+        ctx.strokeStyle = rgba(INK_RGB, 0.9);
+        ctx.lineWidth = Math.max(0.8, headR * 0.11);
+        ctx.stroke();
+      }
+
+      // 眼
+      if (el === 'metal' || el === 'fire' || el === 'earth') {
+        // 圆睁
+        ctx.beginPath();
+        ctx.ellipse(cx + s * headR * 0.44, headCY + headR * 0.12, headR * 0.15, headR * 0.13, 0, 0, TAU);
+        ctx.fillStyle = rgba(INK_RGB, 0.95);
+        ctx.fill();
+      } else if (el === 'wood') {
+        // 垂目
+        ctx.beginPath();
+        ctx.moveTo(cx + s * headR * 0.26, headCY + headR * 0.1);
+        ctx.quadraticCurveTo(cx + s * headR * 0.44, headCY + headR * 0.22, cx + s * headR * 0.62, headCY + headR * 0.1);
+        ctx.strokeStyle = rgba(INK_RGB, 0.9);
+        ctx.lineWidth = Math.max(0.8, headR * 0.11);
+        ctx.stroke();
+      } else {
+        // 闭目
+        ctx.beginPath();
+        ctx.moveTo(cx + s * headR * 0.26, headCY + headR * 0.14);
+        ctx.lineTo(cx + s * headR * 0.62, headCY + headR * 0.14);
+        ctx.strokeStyle = rgba(INK_RGB, 0.85);
+        ctx.lineWidth = Math.max(0.8, headR * 0.1);
+        ctx.stroke();
+      }
+    }
+
+    // 唇
+    if (el === 'fire') {
+      // 忿怒：张口
+      ctx.beginPath();
+      ctx.ellipse(cx, headCY + headR * 0.56, headR * 0.26, headR * 0.15, 0, 0, TAU);
+      ctx.fillStyle = '#7a1c14';
+      ctx.fill();
+    } else if (el === 'wood') {
+      // 含笑
+      ctx.beginPath();
+      ctx.moveTo(cx - headR * 0.26, headCY + headR * 0.5);
+      ctx.quadraticCurveTo(cx, headCY + headR * 0.68, cx + headR * 0.26, headCY + headR * 0.5);
+      ctx.strokeStyle = '#a23b2c';
+      ctx.lineWidth = Math.max(0.8, headR * 0.11);
       ctx.stroke();
-      // 石锤
-      pole(ctx, hx, hy + r * 0.24, hx + r * 0.12, cy - r * 0.72, r * 0.045, r * 0.04, 'rgba(74,54,34,1)', Math.max(1, lw * 0.7));
-      const headPts: Pt[] = [
-        [hx - r * 0.10, cy - r * 1.00],
-        [hx + r * 0.36, cy - r * 0.96],
-        [hx + r * 0.30, cy - r * 0.62],
-        [hx - r * 0.06, cy - r * 0.64],
-      ];
-      fillPoly(ctx, headPts, hexOf(skin.dark));
-      inkPoly(ctx, headPts, lw);
-      line(ctx, hx + r * 0.02, cy - r * 0.88, hx + r * 0.24, cy - r * 0.86, rgba(skin.trim, 0.7), Math.max(0.9, r * 0.028));
-      break;
+    } else {
+      line(ctx, cx - headR * 0.22, headCY + headR * 0.56, cx + headR * 0.22, headCY + headR * 0.56, '#a23b2c', Math.max(0.8, headR * 0.1));
     }
   }
 }
