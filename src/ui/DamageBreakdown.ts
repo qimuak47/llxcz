@@ -11,6 +11,7 @@ import { fmtNum } from '../utils/format';
 import { colorToStr, PanelFrame } from './PanelFrame';
 import { spellElementOf } from '../systems/UpgradeSystem';
 import { ELEMENT_COLOR_STR } from '../systems/ElementSystem';
+import { emblemTexture } from '../entities/ElementEmblem';
 import {
   DAMAGE_SOURCE_LABELS, DamageSnapshot, DamageSource, DamageDetailSnapshot,
   DamageTargetClass,
@@ -393,13 +394,21 @@ export function drawDamageDetailList(
     const pct = clsTotal > 0 ? (item.value / clsTotal) * 100 : 0;
     const itemBossPct = item.value > 0 ? item.boss / item.value * 100 : 0;
     const itemNonBossPct = item.value > 0 ? item.nonBoss / item.value * 100 : 0;
-    list.add(scene.add.circle(left + 12, y + (compact ? 7 : 9), 2.5, row.color, 0.9));
+    const itemEl = source === 'spell' ? spellElementOf(item.key) : 'none';
+    const emblemTex = itemEl !== 'none' ? emblemTexture(scene, itemEl) : null;
+    if (emblemTex) {
+      // v1.2.41：五行法术用统一五行纹章替代色点，形状 + 颜色双区分
+      list.add(scene.add.image(left + 12, y + (compact ? 7 : 9), emblemTex)
+        .setDisplaySize(compact ? 13 : 15, compact ? 13 : 15));
+    } else {
+      list.add(scene.add.circle(left + 12, y + (compact ? 7 : 9), 2.5, row.color, 0.9));
+    }
     const levelText = source === 'spell' && item.level ? ` Lv.${item.level}` : '';
     // 五行法术明细的条目名用对应五行主色，一眼能看出是哪一系的伤害
     const labelColor = source === 'spell'
-      ? (ELEMENT_COLOR_STR[spellElementOf(item.key)] ?? '#e8eef5')
+      ? (ELEMENT_COLOR_STR[itemEl] ?? '#e8eef5')
       : '#e8eef5';
-    list.add(scene.add.text(left + 22, y + (compact ? 0 : 2), item.label + levelText, {
+    list.add(scene.add.text(left + (emblemTex ? 24 : 22), y + (compact ? 0 : 2), item.label + levelText, {
       fontFamily: FONT, fontSize: `${nameFont}px`, color: labelColor,
     }));
     list.add(scene.add.text(left + rowW - (compact ? 38 : 46), y + (compact ? 0 : 3),

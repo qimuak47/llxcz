@@ -15,6 +15,7 @@ import Phaser from 'phaser';
 import { UI_DEPTH } from '../utils/depth';
 import { Treasure, GRADE_COLORS, GRADE_NAMES } from '../systems/TreasureSystem';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from '../systems/ElementSystem';
+import { emblemTexture } from '../entities/ElementEmblem';
 import { wrapByChars } from '../utils/format';
 import { treasureIconTexture } from '../entities/TreasureArt';
 import {
@@ -22,6 +23,7 @@ import {
   CINE_MUTED_HEX, paintChamfer,
 } from './CinematicStyle';
 import { createSteleBackdrop, STELE_TEXT_SHADOW } from './CinematicCard';
+import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
 export interface HeavenlyGiftConfig {
   /** 视口中心与尺寸（设计像素，取自 GameScene.getCameraCenter） */
@@ -68,7 +70,7 @@ function buildCard(
   const rarityY = -cardH * 0.39;
   const ruleY = -cardH * 0.345;
   const gradeText = scene.add.text(cardW / 2 - 14, rarityY, GRADE_NAMES[t.grade], {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '11px',
     color: '#' + tint.toString(16).padStart(6, '0'),
     shadow: STELE_TEXT_SHADOW,
@@ -103,8 +105,8 @@ function buildCard(
   // 名称 + 五行
   const nameY = cardH * 0.11;
   const nameText = scene.add.text(0, nameY, t.name, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
-    fontSize: isSmall ? '16px' : '21px',
+    fontFamily: FONT_SERIF,
+    fontSize: isSmall ? '16px' : '22px',
     color: CINE_IVORY,
     fontStyle: 'bold',
     shadow: STELE_TEXT_SHADOW,
@@ -116,11 +118,21 @@ function buildCard(
   const elemColor = t.element === 'none'
     ? CINE_MUTED
     : '#' + (ELEMENT_COLORS[elemKey] ?? CINE_MUTED_HEX).toString(16).padStart(6, '0');
-  children.push(scene.add.text(0, nameY + (isSmall ? 17 : 21), elemLabel, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+  const elemY = nameY + (isSmall ? 17 : 21);
+  const elemText = scene.add.text(0, elemY, elemLabel, {
+    fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '12px',
     color: elemColor,
-  }).setOrigin(0.5).setAlpha(0.85));
+  }).setOrigin(0.5).setAlpha(0.85);
+  const elemSealTex = t.element !== 'none' ? emblemTexture(scene, t.element) : null;
+  if (elemSealTex) {
+    // v1.2.41：五行标签前挂统一纹章
+    const sz = isSmall ? 12 : 14;
+    const total = sz + 4 + elemText.width;
+    elemText.setPosition(total / 2 - elemText.width / 2, elemY);
+    children.push(scene.add.image(-total / 2 + sz / 2, elemY, elemSealTex).setDisplaySize(sz, sz));
+  }
+  children.push(elemText);
 
   // 描述：按卡内剩余高度截断（同升级卡，避免溢出卡底被硬切）
   const descFont = isSmall ? 10 : 13;
@@ -136,7 +148,7 @@ function buildCard(
   let body = allLines.slice(0, maxLines).join('\n');
   if (allLines.length > maxLines) body = body.replace(/[，。、；：,.]$/, '') + '…';
   children.push(scene.add.text(0, descTop, body, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: `${descFont}px`,
     color: CINE_MUTED,
     align: 'center',
@@ -148,7 +160,7 @@ function buildCard(
   }).setOrigin(0.5, 0));
 
   children.push(scene.add.text(0, cardH * 0.455, '点击选取', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '11px',
     color: CINE_DIM,
   }).setOrigin(0.5));
@@ -209,8 +221,8 @@ function buildRow(
   const descLinesAll = wrapByChars(t.desc, Math.max(8, Math.floor(Math.max(80, descW) / 12))).split('\n');
   const twoLines = descLinesAll.length > 1;
   const nameText = scene.add.text(textLeft, twoLines ? -15 : -12, t.name, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
-    fontSize: '17px',
+    fontFamily: FONT_SERIF,
+    fontSize: '18px',
     color: CINE_IVORY,
     fontStyle: 'bold',
     shadow: STELE_TEXT_SHADOW,
@@ -221,8 +233,14 @@ function buildRow(
   const elemColor = t.element === 'none'
     ? CINE_MUTED
     : '#' + (ELEMENT_COLORS[elemKey] ?? CINE_MUTED_HEX).toString(16).padStart(6, '0');
-  const elemText = scene.add.text(nameText.x + nameText.width + 8, twoLines ? -14 : -11, elemLabel, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+  const elemX = nameText.x + nameText.width + 8;
+  const elemYRow = twoLines ? -14 : -11;
+  const elemSealTex = t.element !== 'none' ? emblemTexture(scene, t.element) : null;
+  if (elemSealTex) {
+    children.push(scene.add.image(elemX + 6, elemYRow, elemSealTex).setDisplaySize(12, 12));
+  }
+  const elemText = scene.add.text(elemX + (elemSealTex ? 16 : 0), elemYRow, elemLabel, {
+    fontFamily: FONT_SANS,
     fontSize: '11px',
     color: elemColor,
     shadow: STELE_TEXT_SHADOW,
@@ -232,7 +250,7 @@ function buildRow(
   // 再长就加 … 收尾，两行仍放得下：行高 80，名称 -15 / 描述 2 → 底边 2+26=28 < 40。
   const descBody = descLinesAll.slice(0, 2).join('\n') + (descLinesAll.length > 2 ? '…' : '');
   const descText = scene.add.text(textLeft, twoLines ? 2 : 10, descBody, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '11px',
     color: CINE_MUTED,
     lineSpacing: 2,
@@ -240,7 +258,7 @@ function buildRow(
   }).setOrigin(0, 0);
 
   const chevron = scene.add.text(rowW / 2 - 16, 0, '›', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '22px',
     color: '#' + tint.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
@@ -286,7 +304,7 @@ export function showHeavenlyGift(
   mask.setInteractive();
 
   const title = scene.add.text(cx, titleY, '天意馈赠', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SERIF,
     fontSize: '34px',
     color: CINE_IVORY,
     fontStyle: 'bold',
@@ -310,7 +328,7 @@ export function showHeavenlyGift(
   ], true);
 
   const subtitle = scene.add.text(cx, titleY + 66, '初入江湖，天意择一器相赠', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '14px',
     color: CINE_MUTED,
   }).setOrigin(0.5);

@@ -24,6 +24,7 @@ import {
   CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop } from './StelePanel';
+import { FONT_SANS } from './LacquerStyle';
 import { HUD_SERIF } from './HudBeautify';
 
 /** 切角尺寸：与 PanelFrame / 主菜单一致 */
@@ -91,7 +92,7 @@ export function createSectionTitle(
   g.fillStyle(accent, 0.85);
   g.fillRect(0, -7, 2, 14);
   const label = scene.add.text(9, 0, text, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '12px',
     color: CINE_IVORY,
     fontStyle: 'bold',
@@ -116,7 +117,7 @@ export function createPager(
   const container = scene.add.container(0, 0);
   const addBtn = (x: number, label: string, on: boolean, fn: () => void): void => {
     const txt = scene.add.text(x, y, label, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '17px',
       color: on ? '#8fd6ff' : '#455a64',
       fontStyle: 'bold',
@@ -130,7 +131,7 @@ export function createPager(
   };
   addBtn(rx - 76, '‹', page > 0, onPrev);
   container.add(scene.add.text(rx - 44, y, `${page + 1}/${pageCount}`, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '12px',
     color: '#90a4ae',
   }).setOrigin(0.5));
@@ -213,7 +214,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   // 64：保持与旧版一致 —— 下游各坊市的「内容区从 subY+24 起」是硬编码的，动它会顶到页脚
   const subY = top + 64;
   const subtitle = scene.add.text(left + 18, subY, cfg.subtitle ?? '', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '12px',
     color: CINE_MUTED,
   }).setOrigin(0, 0.5);
@@ -221,7 +222,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
 
   const coin = scene.add.image(0, subY, coinTexture(scene)).setDisplaySize(16, 16).setTint(accent);
   const currencyText = scene.add.text(0, subY, cfg.currency ?? '', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: '14px',
     color: '#' + accent.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
@@ -291,7 +292,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
    */
   const tipY = contentBottom - 26;
   const tipText = scene.add.text(cx, tipY, '', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontStyle: 'bold',
     fontSize: '13px',
     color: '#ff8a80',
@@ -399,7 +400,7 @@ export function createShopButton(
   paint();
 
   const label = scene.add.text(2, 0, cfg.label, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: `${cfg.fontSize ?? 16}px`,
     color: CINE_IVORY,
     fontStyle: 'normal',

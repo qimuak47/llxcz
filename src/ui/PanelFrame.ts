@@ -25,6 +25,7 @@ import {
   CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop, StelePanelBackdrop } from './StelePanel';
+import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
 export interface PanelFrameOptions {
   title: string;
@@ -146,8 +147,8 @@ export class PanelFrame {
     // 但取消圆角底板 —— 电影风里标题是「压在一条金细线上的字」，不是一块招牌。
     const titleY = -this.halfH + 26;
     const titleText = scene.add.text(0, titleY, opts.title, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '21px',
+      fontFamily: FONT_SERIF,
+      fontSize: '22px',
       color: colorToStr(this.color),
       fontStyle: 'bold',
     }).setOrigin(0.5);
@@ -173,7 +174,7 @@ export class PanelFrame {
 
     if (opts.subtitle) {
       this.subtitleText = scene.add.text(0, -this.halfH + TITLE_BAND + 8, opts.subtitle, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '12px',
         color: '#9b9b94',
       }).setOrigin(0.5);
@@ -216,7 +217,7 @@ export class PanelFrame {
     const hint = opts.hint === undefined ? '点击空白处或按 ESC 关闭' : opts.hint;
     if (hint) {
       this.root.add(scene.add.text(0, this.halfH - 16, hint, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '11px',
         color: CINE_DIM,
       }).setOrigin(0.5));

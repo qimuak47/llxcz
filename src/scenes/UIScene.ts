@@ -64,6 +64,7 @@ import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
 import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
+import { FONT_SERIF, FONT_SANS, PLATE_RED, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer } from '../ui/LacquerStyle';
 
 /**
  * 竖屏断点：小于此宽度改用竖屏 HUD（玄墨金漆名牌窄版 + 紧凑天劫牌）。
@@ -76,6 +77,10 @@ const HUD_PORTRAIT_W = 520;
  * 竖屏 390 宽下，横排 4 个带字长条要 350 宽，正好压在摇杆上 —— 这是改宫格的原因。
  */
 const PANEL_BTN = 46;
+/** 爆种令牌（玄墨金漆 2A）：58×68 切角朱漆令牌 */
+const MAG_W = 58;
+const MAG_H = 68;
+const MAG_CUT = 9;
 const PANEL_GAP = 10;
 const PANEL_MARGIN = 16;
 /**
@@ -210,6 +215,9 @@ export class UIScene extends Phaser.Scene {
 
   // 磁场转动按钮
   private magneticBtn!: Phaser.GameObjects.Container;
+  private magneticPlate!: Phaser.GameObjects.Image;
+  private magneticKeyNormal = '';
+  private magneticKeyActive = '';
   private magneticBtnGfx!: Phaser.GameObjects.Graphics;
   private magneticBtnText!: Phaser.GameObjects.Text;
   private magneticIcon!: Phaser.GameObjects.Image;
@@ -454,74 +462,83 @@ export class UIScene extends Phaser.Scene {
    * 绘制磁场按钮外观（以按钮中心为原点，坐标相对中心），
    * 这样按钮只需移动 container 即可完成 resize 重排，无需重绘。
    */
-  private drawMagneticButtonGfx(gfx: Phaser.GameObjects.Graphics, color: number, scale: number): void {
+  /**
+   * 爆种令牌（v1.2.39 · 玄墨金漆 2A）：右上/右中竖令牌。
+   * 普通态 = 朱漆金边；激活态 = 赤金亮边 + 外圈金线；`gfx` 只画外圈补光，不再画圆形渐变。
+   */
+  private drawMagneticButtonGfx(gfx: Phaser.GameObjects.Graphics, color: number, _scale: number): void {
+    const active = color === COLORS.TEXT_GOLD;
+    if (this.magneticPlate) {
+      this.magneticPlate
+        .setTexture(active ? this.magneticKeyActive : this.magneticKeyNormal)
+        .setDisplaySize(MAG_W + PLATE_PAD * 2, MAG_H + PLATE_PAD * 2);
+    }
     gfx.clear();
-    // 外圈光晕
-    gfx.fillStyle(color, 0.15);
-    gfx.fillCircle(0, 0, 35 * scale);
-    // 按钮主体
-    gfx.fillStyle(color, 0.8);
-    gfx.fillCircle(0, 0, 28 * scale);
-    // 高光
-    gfx.fillStyle(COLORS.WHITE, 0.25);
-    gfx.fillCircle(-8 * scale, -8 * scale, 12 * scale);
-    // 边框
-    gfx.lineStyle(3, COLORS.WHITE, 0.6);
-    gfx.strokeCircle(0, 0, 28 * scale);
-    // 内圈装饰
-    gfx.lineStyle(1, COLORS.WHITE, 0.3);
-    gfx.strokeCircle(0, 0, 22 * scale);
+    if (active) {
+      // 外圈金线补光 + 顶部一道亮金发丝
+      traceChamfer(gfx, MAG_W + 4, MAG_H + 4, MAG_CUT + 1);
+      gfx.lineStyle(1.6, 0xffe9b0, 0.85);
+      gfx.strokePath();
+      gfx.fillStyle(0xffe9b0, 0.9);
+      gfx.fillRect(-MAG_W / 2 + MAG_CUT + 2, -MAG_H / 2 + 2.2, MAG_W - (MAG_CUT + 2) * 2, 2);
+    } else {
+      gfx.fillStyle(0xffd6a8, 0.55);
+      gfx.fillRect(-MAG_W / 2 + MAG_CUT + 2, -MAG_H / 2 + 2.2, MAG_W - (MAG_CUT + 2) * 2, 1.6);
+    }
   }
 
-  /** 创建氪命爆种按钮（右侧正中，仿真按钮样式 + 冷却扇形） */
+  /** 创建氪命爆种按钮（右侧正中，玄墨金漆竖令牌 + 底部恢复进度条） */
   private createMagneticButton(): void {
     const view = getSafeViewport(this.scale);
-    const btnX = view.x + view.width - 55;
+    const btnX = view.x + view.width - 52;
     const btnY = view.y + view.height / 2;
 
-    // 仿真按钮：圆形渐变+高光+边框（相对中心绘制，便于 resize 重排）
+    // 令牌底板：朱漆金边（普通）/ 赤金亮边（激活）；烘焙纹理按 DPR 超采样
+    this.magneticKeyNormal = lacquerPlateKey(this, 'magnetic', MAG_W, MAG_H, MAG_CUT, PLATE_RED);
+    this.magneticKeyActive = lacquerPlateKey(this, 'magnetic-active', MAG_W, MAG_H, MAG_CUT, PLATE_RED_ACTIVE);
+    this.magneticPlate = this.add.image(0, 0, this.magneticKeyNormal)
+      .setDisplaySize(MAG_W + PLATE_PAD * 2, MAG_H + PLATE_PAD * 2);
+
+    // 外圈补光 / 顶部发丝（状态切换时重绘）
     this.magneticBtnGfx = this.add.graphics();
     this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
 
-    // 闪电图标替代「氪命爆种」四字（圆形内塞四字太挤，图标更快识别）
-    this.magneticIcon = this.add.image(0, -8, iconTexture(this, 'bolt'))
-      .setDisplaySize(24, 24)
-      .setTint(COLORS.WHITE);
+    // 闪电图标 + 令牌名（宋体，和 HUD 名号同谱系）
+    this.magneticIcon = this.add.image(0, -11, iconTexture(this, 'bolt'))
+      .setDisplaySize(25, 25)
+      .setTint(0xfff0d6);
 
-    this.magneticBtnText = this.add.text(0, 13, '爆种', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '11px',
-      color: '#ffffff',
+    this.magneticBtnText = this.add.text(0, 16, '爆种', {
+      fontFamily: FONT_SERIF,
+      fontSize: '13px',
+      color: '#f5ecd6',
       fontStyle: 'bold',
       align: 'center',
-      // 显式给 2px 描边：create() 末尾的统一描边只处理 <2 的文字，
-      // 否则 11px 字被套 3px 描边会糊成一团
-      stroke: '#1a1a2e',
-      strokeThickness: 2,
+      stroke: '#1c0a06',
+      strokeThickness: 2.5,
     }).setOrigin(0.5);
 
-    // 冷却扇形遮罩 + 进度环（压在按钮之上、命中区之下）
+    // 冷却遮罩 + 底部恢复进度条（压在令牌之上、图标文字之下）
     this.magneticCdGfx = this.add.graphics();
 
-    const hitArea = this.add.rectangle(0, 0, 70, 70, COLORS.BLACK, 0)
+    const hitArea = this.add.rectangle(0, 0, MAG_W, MAG_H, COLORS.BLACK, 0)
       .setInteractive({ useHandCursor: true });
 
     this.magneticBtn = this.add.container(btnX, btnY, [
-      // 顺序：底 → 冷却遮罩 → 图标 → 文字 → 命中区
-      // 遮罩只压暗底盘，闪电与剩余秒数保持可读
-      this.magneticBtnGfx, this.magneticCdGfx, this.magneticIcon, this.magneticBtnText, hitArea,
+      // 顺序：令牌底 → 外圈补光 → 冷却遮罩 → 图标 → 文字 → 命中区
+      this.magneticPlate, this.magneticBtnGfx, this.magneticCdGfx,
+      this.magneticIcon, this.magneticBtnText, hitArea,
     ]);
     this.magneticBtn.setDepth(UI_DEPTH.WIDGET);
 
     hitArea.on('pointerdown', () => {
       if (this.magneticCooldown > 0) {
-        // 提示挂在容器内（原实现用绝对坐标 -80,0，实际飘在屏幕左上角外）
-        const tip = this.add.text(0, -52, `经脉尚未平复 · 还需 ${Math.ceil(this.magneticCooldown)} 秒`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+        const tip = this.add.text(0, -54, `经脉尚未平复 · 还需 ${Math.ceil(this.magneticCooldown)} 秒`, {
+          fontFamily: FONT_SANS,
           fontSize: '13px',
-          color: '#ff8a80',
+          color: '#ffb3a3',
           fontStyle: 'bold',
-          backgroundColor: '#0a0e1a',
+          backgroundColor: '#14191b',
           padding: { x: 8, y: 4 },
         }).setOrigin(0.5).setAlpha(0);
         this.magneticBtn.add(tip);
@@ -541,12 +558,14 @@ export class UIScene extends Phaser.Scene {
       this.magneticActive = true;
       this.magneticActiveTimer = MAGNETIC_BURST_DURATION;
       this.magneticCooldown = MAGNETIC_BURST_COOLDOWN;
-      // 按钮变金色
+      // 令牌切换为赤金亮边激活态
       this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.TEXT_GOLD, 1.15);
       this.magneticBtnText.setText('爆发中');
-      this.magneticBtnText.setPosition(0, 13);
-      this.magneticIcon.setTint(COLORS.TEXT_GOLD);
-      // 立即画出满量程冷却环，避免点了之后 100ms 内没有任何反馈
+      this.magneticBtnText.setFontSize(11.5);
+      this.magneticBtnText.setPosition(0, 16);
+      this.magneticIcon.setTint(0xffe9b0);
+      this.tweens.add({ targets: this.magneticBtn, scale: 1.06, duration: 110, yoyo: true });
+      // 立即画出满量程冷却条，避免点了之后 100ms 内没有任何反馈
       this.drawMagneticCooldown();
       this.magneticCdTimer = 0.1;
     });
@@ -561,21 +580,22 @@ export class UIScene extends Phaser.Scene {
     g.clear();
     if (this.magneticCooldown <= 0) return;
     const remain = Phaser.Math.Clamp(this.magneticCooldown / MAGNETIC_BURST_COOLDOWN, 0, 1);
-    const start = -Math.PI / 2;
-    const end = start + Math.PI * 2 * remain;
-    // 剩余时间扇形（顺时针收缩，像表盘在倒走）
+    // 令牌整体轻压暗（剩余越多越暗），底部恢复进度条从左向右长出来
     if (remain > 0.005) {
-      g.fillStyle(0x000000, 0.58);
-      g.slice(0, 0, 29, start, end, false);
+      g.fillStyle(0x000000, 0.28 + 0.3 * remain);
+      traceChamfer(g, MAG_W - 3, MAG_H - 3, MAG_CUT);
       g.fillPath();
     }
-    // 快好时进度环转成金色，给「马上能用」的正反馈
-    const ringColor = remain < 0.25 ? COLORS.TEXT_GOLD : COLORS.WHITE;
-    if (remain < 0.999) {
-      g.lineStyle(2.5, ringColor, 0.8);
-      g.beginPath();
-      g.arc(0, 0, 31.5, end, start + Math.PI * 2, false);
-      g.strokePath();
+    const barW = MAG_W - 20;
+    const bx = -barW / 2;
+    const by = MAG_H / 2 - 7.5;
+    g.fillStyle(0x000000, 0.62);
+    g.fillRect(bx, by, barW, 3.2);
+    const recovered = barW * (1 - remain);
+    const barColor = remain < 0.25 ? 0xffe9b0 : 0xf0d49a;
+    if (recovered > 0.5) {
+      g.fillStyle(barColor, 0.95);
+      g.fillRect(bx, by, recovered, 3.2);
     }
   }
 
@@ -583,8 +603,9 @@ export class UIScene extends Phaser.Scene {
   private resetMagneticButtonAppearance(): void {
     this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
     this.magneticBtnText.setText('爆种');
-    this.magneticBtnText.setPosition(0, 13);
-    this.magneticIcon.setTint(COLORS.WHITE);
+    this.magneticBtnText.setFontSize(13);
+    this.magneticBtnText.setPosition(0, 16);
+    this.magneticIcon.setTint(0xfff0d6);
     this.magneticCdGfx.clear();
     this.magneticCdLabel = -1;
   }
@@ -2668,7 +2689,7 @@ export class UIScene extends Phaser.Scene {
     this.panelHint?.setPosition((slots[0].x + slots[1].x) / 2, slots[1].y - PANEL_BTN / 2 - 20);
 
     // 右侧正中：磁场转动按钮
-    this.magneticBtn.setPosition(right - 55, (top + bottom) / 2);
+    this.magneticBtn.setPosition(right - 52, (top + bottom) / 2);
 
     // 顶部中央：boss 血条 / 神使血条（容器整体移动，子对象用局部坐标）
     // 名牌比旧血条高约 20px，Boss / 神使条随之下移，避免压住名牌下沿

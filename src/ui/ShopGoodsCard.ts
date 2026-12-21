@@ -13,7 +13,7 @@
  */
 import Phaser from 'phaser';
 import { Upgrade } from '../systems/UpgradeSystem';
-import { Element, ELEMENT_COLORS, ELEMENT_COLOR_STR, ELEMENT_NAMES } from '../systems/ElementSystem';
+import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { upgradeIcon } from './UpgradeIcon';
 import { rarityLabel } from './UpgradeTier';
 import { wrapByChars, COIN_NAME } from '../utils/format';
@@ -25,6 +25,8 @@ import {
   createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW, CINE, cineRarityColor,
 } from './CinematicCard';
 import { coinTexture } from './ShopPanel';
+import { FONT_SERIF } from './LacquerStyle';
+import { emblemTexture } from '../entities/ElementEmblem';
 
 const SANS = 'Microsoft YaHei, sans-serif';
 const GOLD = 0xc9a86a;
@@ -126,24 +128,11 @@ function createElementBadge(
   scene: Phaser.Scene, element: Element | null, tint: number, size: number,
 ): Phaser.GameObjects.Container | null {
   if (!element) return null;
-  const color = ELEMENT_COLORS[element];
+  // v1.2.41：统一五行纹章（形状 + 颜色双区分），与升级卡角标 / 图鉴 / 伤害明细 / 掉落提示同源
+  const tex = emblemTexture(scene, element);
+  if (!tex) return null;
   const badge = scene.add.container(0, 0);
-  const g = scene.add.graphics();
-  const cut = Math.max(3, Math.round(size * 0.2));
-  const h = size / 2;
-  const pts = chamferPoints(-h, -h, size, size, cut);
-  g.fillStyle(color, 0.16);
-  g.fillPoints(pts, true);
-  g.lineStyle(1.2, color, 0.78);
-  g.strokePoints(pts, true, true);
-  badge.add(g);
-  const t = scene.add.text(0, 0.5, ELEMENT_NAMES[element], {
-    fontFamily: SANS,
-    fontSize: `${Math.round(size * 0.56)}px`,
-    color: ELEMENT_COLOR_STR[element],
-    fontStyle: 'bold',
-  }).setOrigin(0.5);
-  badge.add(t);
+  badge.add(scene.add.image(0, 0, tex).setDisplaySize(size * 1.12, size * 1.12));
   badge.setData('tint', tint);
   return badge;
 }
@@ -342,8 +331,8 @@ export function createShopGoodsCard(
       nameX += badgeSize + 6;
     }
     nameText = scene.add.text(nameX, topY, upg.name, {
-      fontFamily: SANS,
-      fontSize: h < 100 ? '14px' : '15px',
+      fontFamily: FONT_SERIF,
+      fontSize: h < 100 ? '15px' : '17px',
       color: CINE.ivory,
       fontStyle: 'bold',
       shadow: STELE_TEXT_SHADOW,
@@ -413,8 +402,8 @@ export function createShopGoodsCard(
     // 名称
     const nameY = h * 0.10;
     nameText = scene.add.text(0, nameY, upg.name, {
-      fontFamily: SANS,
-      fontSize: '20px',
+      fontFamily: FONT_SERIF,
+      fontSize: '21px',
       color: CINE.ivory,
       fontStyle: 'bold',
       shadow: STELE_TEXT_SHADOW,

@@ -10,10 +10,13 @@
  */
 import Phaser from 'phaser';
 import { Upgrade } from '../systems/UpgradeSystem';
+import { Element } from '../systems/ElementSystem';
+import { emblemTexture } from '../entities/ElementEmblem';
 import { upgradeIcon } from './UpgradeIcon';
 import { rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
+import { FONT_SERIF } from './LacquerStyle';
 import { RENDER_SCALE } from '../utils/render';
 import {
   STELE_TUNING, STELE_PANEL_TUNING, STELE_ART_VERSION, STELE_SHADOW_PAD,
@@ -325,10 +328,26 @@ export function createCineCard(
   const rarityY = -h * 0.39;
   const ruleY = -h * 0.345;
 
+  // v1.2.41：五行法术卡左上角统一五行纹章角标（形状 + 颜色双区分），
+  // 只给带五行的法术卡；通用 / 悟性等卡片保持原样。有纹章时细线让出左侧位置。
+  const spellEl: Element | null =
+    (upg.effect?.unlockSpell?.element as Element | undefined)
+    ?? ((upg.id.match(/^(?:spell|shop)_(metal|wood|water|fire|earth)/)?.[1] as Element | undefined) ?? null);
+  const sealSize = isSmall ? 18 : 21;
+  if (spellEl && spellEl !== 'none') {
+    const tex = emblemTexture(scene, spellEl);
+    if (tex) {
+      const seal = scene.add.image(-w / 2 + 22, rarityY, tex).setDisplaySize(sealSize, sealSize);
+      if (stele) seal.setAlpha(0.96);
+      children.push(seal);
+    }
+  }
+
   const dexRule = scene.add.graphics();
   dexRule.lineStyle(1, 0xc9a86a, 0.16);
-  dexRule.lineBetween(-w / 2 + 26, ruleY, w / 2 - 14, ruleY);
-  diamond(dexRule, -w / 2 + 18, ruleY, 2.4, tint, 0.85);
+  const ruleLeft = spellEl && spellEl !== 'none' ? -w / 2 + 37 : -w / 2 + 26;
+  dexRule.lineBetween(ruleLeft, ruleY, w / 2 - 14, ruleY);
+  diamond(dexRule, ruleLeft - 8, ruleY, 2.4, tint, 0.85);
   children.push(dexRule);
 
   const rarityText = scene.add.text(w / 2 - 14, rarityY, rarityLabel(upg), {
@@ -358,7 +377,7 @@ export function createCineCard(
   // 名称
   const nameY = h * 0.16;
   const nameText = scene.add.text(0, nameY, upg.name, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SERIF,
     fontSize: isSmall ? '16px' : '21px',
     color: CINE.ivory,
     fontStyle: 'bold',
