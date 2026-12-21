@@ -346,6 +346,8 @@
     getElementsByTagName: function () { return []; },
     querySelector: function () { return null; },
     querySelectorAll: function () { return []; },
+    // Phaser 3.90 InputManager.onTouchMove 会调用它判断指针是否在画布上；主画布铺满窗口，恒返回主画布
+    elementFromPoint: function (x, y) { return mainCanvas; },
     addEventListener: function (type, fn) { documentEvents.add(type, fn); },
     removeEventListener: function (type, fn) { documentEvents.remove(type, fn); },
     hasFocus: function () { return true; }

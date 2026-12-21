@@ -7,7 +7,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `game.json` | 运行配置：锁定横屏（`deviceOrientation: landscape`）。不写默认是竖屏 |
+| `game.json` | 运行配置：锁定竖屏（`deviceOrientation: portrait`，也是官方默认值；不写即竖屏） |
 | `project.config.json` | 项目配置：`compileType: game`、`appid`、关闭 ES6 转译（产物已按 es2017 构建） |
 | `game.js` | 构建生成：`scripts/minigame/adapter.js`（薄适配层）+ 现有业务 bundle |
 | `project.private.config.json` | 开发者工具自动生成的本机配置（已 gitignore） |
