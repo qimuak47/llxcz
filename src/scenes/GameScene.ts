@@ -422,8 +422,7 @@ export class GameScene extends Phaser.Scene {
   private pauseCtl!: PauseController;
   /** 天品法宝「开袋」演出进行中（2 秒，期间游戏暂停，见 ui/TreasureBagFx.ts） */
   private bagFxActive = false;
-  /** 获得凡 / 人 / 地品法宝时的 1 秒「看提示」冻结截止时刻（scene.time.now，v1.2.41，不接管 ESC / 弹窗暂停） */
-  private treasurePreviewUntil = 0;
+  
   private get paused(): boolean { return this.pauseCtl.paused; }
   private set paused(v: boolean) { this.pauseCtl.paused = v; }
 
@@ -985,7 +984,6 @@ export class GameScene extends Phaser.Scene {
     this.currentBoss = null;
     this.paused = false;
     this.bagFxActive = false;
-    this.treasurePreviewUntil = 0;
     // 上一局的暂停遮罩随场景销毁，这里只清引用，避免 resumeGame 操作已销毁对象
     this.pauseOverlay = undefined;
     this.hudVisible = true;
@@ -3855,19 +3853,9 @@ export class GameScene extends Phaser.Scene {
     this.trySynthesize();
 
     if (showTip) {
-      // v1.2.42：仅地品法宝获得时冻结 1 秒；凡 / 人品不暂停（避免频繁打断节奏），
-      // 天品已有 2 秒开袋演出（playHeavenBag）。
-      if (treasure.grade === 'earth') this.startTreasurePreviewPause(1);
+      // 凡 / 人 / 地品法宝获得不暂停，保持战斗节奏；天品已有 2 秒开袋演出（playHeavenBag）。
       this.showTreasureTip(treasure);
     }
-  }
-
-  /** 法宝获得提示期的短冻结（不接管 ESC / 弹窗暂停，见 update 顶部） */
-  private startTreasurePreviewPause(seconds: number): void {
-    if (this.gameOver) return;
-    const until = this.time.now + seconds * 1000;
-    this.treasurePreviewUntil = Math.max(this.treasurePreviewUntil, until);
-    this.physics.pause();
   }
 
   /** 获得法宝提示：玄墨金漆横幅（眉题=品阶 · 主名号=法宝名 · 说明=效果） */
@@ -4790,8 +4778,6 @@ export class GameScene extends Phaser.Scene {
   private resumeGame(): void {
     this.cameras.main.setLerp(CAMERA_FOLLOW_LERP, CAMERA_FOLLOW_LERP);
     this.pauseCtl.resumeGame();
-    // 法宝提示冻结期未结束时，弹窗关闭也不能提前放行物理
-    if (this.treasurePreviewUntil > this.time.now) this.physics.pause();
   }
 
   /** 切换暂停 */
@@ -5315,18 +5301,6 @@ export class GameScene extends Phaser.Scene {
    *   · 磁场光环最后结算，避免与各实体自身的 update 抢同一帧的血量。
    */
   update(time: number, delta: number): void {
-    // 获得法宝的「看提示」冻结：只停模拟与物理，不压 HUD、不抢暂停遮罩；
-    // 横幅 tween 照常播完，1 秒后自动恢复（若期间被三选一 / ESC 接管则保持暂停）。
-    if (this.treasurePreviewUntil > 0) {
-      // 用真实时钟而非累加 delta：低帧率 / 卡顿时冻结也能按现实 1 秒结束
-      if (this.time.now < this.treasurePreviewUntil) {
-        this.physics.pause();
-        return;
-      }
-      this.treasurePreviewUntil = 0;
-      if (!this.paused && !this.gameOver) this.physics.resume();
-      return;
-    }
     if (this.paused || this.gameOver) return;
     const dt = delta / 1000;
     this.elapsed += dt;

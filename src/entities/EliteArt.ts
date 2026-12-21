@@ -323,14 +323,6 @@ export function drawDiscipleArt(
     }
     // 金簪横贯双髻
     line(ctx, cx - r * 0.3, headY - r * 0.44, cx + r * 0.3, headY - r * 0.44, hexOf(GOLD), Math.max(1, lw * 0.9));
-    // v1.2.41 精英金饰：云肩金线 + 眉心金印，与老祖 / 神使同一套「金饰代表高阶」语言
-    for (const s2 of [-1, 1]) {
-      line(ctx, cx + s2 * r * 0.46, shoulderY + r * 0.14, cx + s2 * r * 0.24, shoulderY - r * 0.02, hexOf(GOLD), Math.max(1.2, lw * 0.9));
-    }
-    fillPoly(ctx, [
-      [cx, headY - r * 0.10], [cx + r * 0.055, headY - r * 0.04],
-      [cx, headY + r * 0.02], [cx - r * 0.055, headY - r * 0.04],
-    ], hexOf(GOLD));
   } else {
     discipleTopknot(ctx, cx, headY, r, hexOf(robe.dark), lw);
   }
@@ -536,18 +528,6 @@ export function drawAncestorArt(
     ctx.strokeStyle = rgba(0x1a1208, 0.5);
     ctx.lineWidth = Math.max(0.8, lw * 0.45);
     ctx.stroke();
-  }
-
-  // v1.2.41 老祖金饰：眉心金印 + 双肩云肩金弧（高冠金顶之外再补两处金边）
-  fillPoly(ctx, [
-    [cx, headY - r * 0.05], [cx + r * 0.06, headY + r * 0.02],
-    [cx, headY + r * 0.09], [cx - r * 0.06, headY + r * 0.02],
-  ], hexOf(GOLD));
-  for (const s of [-1, 1]) {
-    line(ctx, cx + s * r * 0.50, shoulderY + r * 0.16, cx + s * r * 0.27, shoulderY - r * 0.02,
-      hexOf(GOLD), Math.max(1.2, lw * 0.85));
-    line(ctx, cx + s * r * 0.44, shoulderY + r * 0.28, cx + s * r * 0.24, shoulderY + r * 0.12,
-      rgba(GOLD, 0.72), Math.max(0.9, lw * 0.6));
   }
 
   patriarchCrown(ctx, cx, headY, r, hexOf(robe.dark), lw);

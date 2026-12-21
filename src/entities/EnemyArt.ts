@@ -40,18 +40,24 @@ interface Skin {
 }
 
 const SKIN: Record<EnemyKind, Skin> = {
-  // ===== v1.2.41 墨影剪影 =====
-  // 妖兽统一压成「宣纸上的浓墨块」：躯体只保留低明度墨色（略带各自色相），
-  // 在米色纸面上先靠轮廓立住；红眼 / 白绒尾 / 冰蓝高光等现有细节作为点睛色。
-  // 各品种之间仍按色相与明度错开（暖炭 / 冷蓝 / 墨绿 / 暗紫 / 墨青 / 赭墨 / 苔墨）。
-  rabbit: { base: 0x403730, light: 0x66584d, dark: 0x211b17, eye: 0xff4a3d },
-  wolf: { base: 0x2c3b48, light: 0x4e6579, dark: 0x131c24, eye: 0x8fd6ff },
-  snake: { base: 0x27493a, light: 0x43755b, dark: 0x10231a, eye: 0xffd54f },
-  bat: { base: 0x402b56, light: 0x684882, dark: 0x1c1129, eye: 0xffd54f },
-  crab: { base: 0x264b59, light: 0x417588, dark: 0x10242d, eye: 0xfff176 },
-  owl: { base: 0x513c1f, light: 0x7a5d2e, dark: 0x26190a, eye: 0xff6a3d },
-  toad: { base: 0x374321, light: 0x576a37, dark: 0x1a220f, eye: 0xd8e85a },
-  boss: { base: 0x1d1524, light: 0x3b2d47, dark: 0x08050a, eye: 0xffd54f },
+  // 暖白：比纸面再亮一档，靠墨线与红眼抓住视线
+  rabbit: { base: 0xe8e4dc, light: 0xf8f5ee, dark: 0xc4bbaa, eye: 0xb3261e },
+  // 冷灰蓝：比原 0x90a4ae 压暗 25%，与纸面拉开明度差
+  wolf: { base: 0x6b7c8a, light: 0x8ba0b0, dark: 0x3f4a54, eye: 0xff5252 },
+  // 深绿：降一档，避免与「木行」的翠绿语义混淆。
+  // 0x4e8f4a 的 Y=0.218 与灵狼 0x6b7c8a 的 Y=0.194 只差 10.9%，灰度下会塌成同一个灰，
+  // 整体再压一档到 Y=0.153 才够 12%（顺带把「深色妖兽压在纸面上」的对比提到 3.5:1）。
+  snake: { base: 0x3f7a3c, light: 0x5c9c57, dark: 0x223f21, eye: 0xffd54f },
+  // 深紫：近黑紫，翼膜压得更暗才读得出「膜」
+  bat: { base: 0x8e3f9e, light: 0xb06ec0, dark: 0x4a1e57, eye: 0xffd54f },
+  // 水青：明度 Y≈0.287，卡在妖兔(0.778)与灵狼(0.194)之间，
+  // 与两侧都拉开 30%+，四个近色妖兽不再是"一片中等灰"。
+  crab: { base: 0x5f9ab0, light: 0x8fc2d4, dark: 0x35657a, eye: 0xfff176 },
+  // 赭金：Y≈0.479，是全套里第二亮的，只有妖兔比它亮 —— 远距先看到"金色一团"。
+  owl: { base: 0xd9b44a, light: 0xf0d488, dark: 0x8f6f22, eye: 0xff5252 },
+  // 苔绿：Y≈0.229，比石蟒(0.153)亮一档，且体型是蹲坐的宽三角，剪影不会混。
+  toad: { base: 0x7d8a3f, light: 0xa3ad63, dark: 0x4a541f, eye: 0xffd54f },
+  boss: { base: 0x1f1a1f, light: 0x3a3040, dark: 0x0d0a0e, eye: 0xffd54f },
 };
 
 // ==================== 颜色 / 路径小工具 ====================
@@ -987,28 +993,4 @@ function drawBoss(
   }
 
   rim(ctx, cx, cy - 1, r * 0.88, r * 0.88, 'rgba(226,180,182,0.4)');
-
-  // 点睛：两道金环弧（随相位缓慢反向旋转）+ 四方金钉，让 Boss 在所有墨色妖兽里
-  // 一眼是「带金饰的那只」。弧线留出正面缺口，不盖住眼与胸甲。
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (const dir of [-1, 1]) {
-    const rot = phase * TAU * 0.35 * dir;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.16, rot + Math.PI * 0.12, rot + Math.PI * 0.42);
-    ctx.strokeStyle = 'rgba(226,192,122,0.9)';
-    ctx.lineWidth = Math.max(1.5, r * 0.055);
-    ctx.stroke();
-  }
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU + Math.PI / 4 + phase * TAU * 0.18;
-    const px = cx + Math.cos(a) * r * 1.16;
-    const py = cy + Math.sin(a) * r * 1.16;
-    const d = Math.max(1.6, r * 0.075);
-    fillPts(ctx, [
-      { x: px, y: py - d }, { x: px + d, y: py },
-      { x: px, y: py + d }, { x: px - d, y: py },
-    ], '#e2c07a');
-  }
-  ctx.restore();
 }

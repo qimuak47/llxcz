@@ -43,6 +43,7 @@ import { getTreasureSpellBonus } from './TreasureSystem';
 import { damageStats } from './DamageStats';
 import type { DamageOrigin } from './DeathRecord';
 import { CombatResolver, SpiritTarget } from './CombatResolver';
+import type { DamageOptions } from './DefenseSystem';
 import { playElementCast } from './SpellFx';
 import { playDarkDoor, burstDark, type DarkDoorHost } from './DarkDoorFx';
 import { spawnAxeSwing } from './AxeSwing';
@@ -153,12 +154,14 @@ export class SpellEffectSystem {
     }
     const prevTag = damageStats.setTag('spell', effect.spellId, effect.spellName);
     try {
+      // 巨门化暗：层数固定伤害无视末法魔化（五行 / 防御等其余减伤照常结算）
       this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+        ignoreDesolation: true,
         onKill: () => { darkKills++; },
         onHit: (e) => { if (e instanceof Envoy) darkEliteHit = true; },
       });
-      this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
-      this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
+      this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, { ignoreDesolation: true });
+      this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, { ignoreDesolation: true });
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -984,6 +987,8 @@ export class SpellEffectSystem {
        * 三个伤害落点因此可以共用同一份算法，不会出现两套「附加多少」的规则。
        */
       bonusDamage?: (e: SpiritTarget, hpBefore: number) => number;
+      /** 无视末法魔化（巨门化暗）：只跳过 92% 魔化减伤，五行 / 防御照旧 */
+      ignoreDesolation?: boolean;
     } = {},
   ): number {
     const h = this.h;
@@ -1001,7 +1006,9 @@ export class SpellEffectSystem {
       // 命中前血量快照：附加伤害按「当前缺失血量」算，不能把这一发主伤害
       // 刚打掉的血也算进去，否则附加伤害会跟着主伤害一起变大（隐含二次加成）。
       const hpBefore = (e as unknown as { hp?: number }).hp ?? 0;
-      const mainDead = e.takeDamage(damage * mul);
+      const mainDead = opts.ignoreDesolation
+        ? this.forceDamageTarget(e, damage * mul)
+        : e.takeDamage(damage * mul);
       h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
       if (opts.onDamage) {
         const dealt = (e as unknown as { lastHitDamage?: number }).lastHitDamage ?? 0;
@@ -1016,7 +1023,9 @@ export class SpellEffectSystem {
         // 否则水行神使会把「残影寒潭追伤」当成无属性白吃
         if (bonus > 0) {
           if (e instanceof Envoy) e.setAttackElement(element);
-          bonusDead = e.takeDamage(bonus);
+          bonusDead = opts.ignoreDesolation
+            ? this.forceDamageTarget(e, bonus)
+            : e.takeDamage(bonus);
         }
       }
       const extraDead = opts.afterDamage?.(e) ?? false;
@@ -1038,6 +1047,15 @@ export class SpellEffectSystem {
     return hits;
   }
 
+  /** 对可攻击目标结算无视末法魔化的伤害（Enemy / Disciple / Ancestor / Envoy 参数形态不同） */
+  private forceDamageTarget(e: SpiritTarget, amount: number): boolean {
+    const opts: DamageOptions = { ignoreDesolation: true };
+    if (e instanceof Envoy) return e.takeDamage(amount, false, opts);
+    return (e as unknown as {
+      takeDamage: (a: number, b?: boolean, c?: boolean, d?: DamageOptions) => boolean;
+    }).takeDamage(amount, false, false, opts);
+  }
+
   /** 神之手单独吃一发范围伤害（它不在 SpiritTarget 联合里，也不吃击退/减速） */
   /**
    * 打神之手：**先记五行，再结算**。
@@ -1050,9 +1068,9 @@ export class SpellEffectSystem {
    * 所有对神之手的伤害都必须走这里，不要再直接 `gh.takeDamage(...)`。
    * 返回实际扣血（`lastHitDamage`），供需要累加总伤害的调用方使用。
    */
-  damageGodHand(gh: GodHand, amount: number, element: Element): number {
+  damageGodHand(gh: GodHand, amount: number, element: Element, opts?: DamageOptions): number {
     gh.setAttackElement(element);
-    gh.takeDamage(amount);
+    gh.takeDamage(amount, false, opts);
     return gh.lastHitDamage ?? 0;
   }
 
@@ -1062,6 +1080,8 @@ export class SpellEffectSystem {
       slow?: { mul: number; duration: number };
       bonusDamage?: (e: unknown, hpBefore: number) => number;
       grievous?: number;
+      /** 无视末法魔化（巨门化暗） */
+      ignoreDesolation?: boolean;
     } = {},
   ): number {
     const h = this.h;
@@ -1069,11 +1089,12 @@ export class SpellEffectSystem {
     if (!gh || !gh.active || gh.isDead) return 0;
     if (Phaser.Math.Distance.Between(x, y, gh.x, gh.y) >= radius) return 0;
     const hpBefore = (gh as unknown as { hp?: number }).hp ?? 0;
-    let dealt = this.damageGodHand(gh, damage * elementMultiplier(element, 'none'), element);
+    const dmgOpts = opts.ignoreDesolation ? { ignoreDesolation: true } : undefined;
+    let dealt = this.damageGodHand(gh, damage * elementMultiplier(element, 'none'), element, dmgOpts);
     if (opts.bonusDamage && !gh.isDead) {
       const bonus = opts.bonusDamage(gh, hpBefore);
       // 附加伤害同样是五行伤害：主伤害结算已把 lastAttackElement 复位，这里要重新记一次
-      if (bonus > 0) dealt += this.damageGodHand(gh, bonus, element);
+      if (bonus > 0) dealt += this.damageGodHand(gh, bonus, element, dmgOpts);
     }
     // 控制类法术对 Boss 也生效（神之手自身会每 3 秒驱散，见 GodHand.cleanseSelf）。
     // 减速幅度在 GodHand.applySlow 里夹到 50%，定身不会把 Boss 钉死。
@@ -1089,6 +1110,8 @@ export class SpellEffectSystem {
     opts: {
       slow?: { mul: number; duration: number }; knockback?: number;
       bonusDamage?: (e: unknown, hpBefore: number) => number;
+      /** 无视末法魔化（巨门化暗） */
+      ignoreDesolation?: boolean;
     } = {},
   ): number {
     const h = this.h;
@@ -1099,7 +1122,8 @@ export class SpellEffectSystem {
       if (!d.active) continue;
       if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
       const hpBefore = d.hp;
-      d.takeDamage(damage, element);
+      const dmgOpts = opts.ignoreDesolation ? { ignoreDesolation: true } : undefined;
+      d.takeDamage(damage, element, false, dmgOpts);
       // WoodDragon 没有 lastHitDamage：用血量差取实际伤害。
       // 免疫本行 / 土行时 takeDamage 直接返回，差值为 0，与「没打中」同义。
       dealt += Math.max(0, hpBefore - d.hp);
@@ -1108,7 +1132,7 @@ export class SpellEffectSystem {
         if (bonus > 0) {
           const hp2 = d.hp;
           // 附加伤害是水行：水行蛟龙免疫水行，这里会和主伤害一样被正确挡下
-          d.takeDamage(bonus, 'water');
+          d.takeDamage(bonus, 'water', false, dmgOpts);
           dealt += Math.max(0, hp2 - d.hp);
         }
       }

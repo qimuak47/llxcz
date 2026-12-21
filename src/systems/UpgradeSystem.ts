@@ -479,13 +479,13 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // damageMul 必须显式为 0：getSpellDamage 的缺省倍率是 1，删字段会误带回一份面板伤害。
   // 固定项写在 `flatDamagePerStack` 上，公式里不再按 id 判。
   {
-    id: 'shop_earth2', name: '巨门化暗', desc: `土行：${DARK_DOOR_FLAT_PER_STACK}×层数伤害`,
+    id: 'shop_earth2', name: '巨门化暗', desc: `土行：${DARK_DOOR_FLAT_PER_STACK}×层数伤害，无视末法魔化`,
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
       range: 300, damageMul: 0, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
-      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数伤害；进化后击杀非首领单位、击中首领时获得魔免`,
+      desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数伤害（无视末法魔化）；进化后击杀非首领单位、击中首领时获得魔免`,
     } },
   },
   // ===== 差异化机制批次（设计文档第一期 B3 / A2 / A4）=====
