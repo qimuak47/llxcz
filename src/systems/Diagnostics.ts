@@ -22,6 +22,7 @@ import { RENDER_SCALE } from '../utils/render';
 import { getSafeAreaInsets } from '../utils/safeArea';
 
 declare const wx: any;
+declare const GameGlobal: any;
 
 type RendererName = 'WEBGL' | 'CANVAS' | 'HEADLESS' | 'UNKNOWN';
 type StorageOp = 'load' | 'save' | 'remove';
@@ -54,6 +55,26 @@ interface SafeAreaDiag {
   computed: { top: number; right: number; bottom: number; left: number };
 }
 
+/** 取全局宿主：小游戏优先 GameGlobal（与真机 Console 同一个全局对象），其次 globalThis / window */
+function getHostGlobal(): any {
+  try {
+    if (typeof GameGlobal !== 'undefined' && GameGlobal) return GameGlobal;
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis) return globalThis;
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (typeof window !== 'undefined' && window) return window;
+  } catch {
+    /* ignore */
+  }
+  return {};
+}
+
 function getWx(): any {
   try {
     if (typeof wx !== 'undefined' && wx) return wx;
@@ -61,7 +82,7 @@ function getWx(): any {
     /* ignore */
   }
   try {
-    const g = globalThis as unknown as Record<string, unknown>;
+    const g = getHostGlobal();
     if (g.__wxMainCanvas && g.wx) return g.wx;
   } catch {
     /* ignore */
@@ -95,7 +116,7 @@ class GameDiagnostics {
   /** 适配层启动时间（scripts/minigame/adapter.js 写在 GameGlobal.__wxAdapterStart） */
   private readonly adapterStart: number | null = (() => {
     try {
-      const v = (globalThis as unknown as Record<string, unknown>).__wxAdapterStart;
+      const v = getHostGlobal().__wxAdapterStart;
       return typeof v === 'number' ? v : null;
     } catch {
       return null;
@@ -611,8 +632,8 @@ class GameDiagnostics {
   // ==================== FPS 采样 ====================
 
   private startLoop(): void {
-    const raf: unknown = (globalThis as unknown as { requestAnimationFrame?: (cb: (ts: number) => void) => number })
-      .requestAnimationFrame;
+    const host = getHostGlobal();
+    const raf: unknown = host.requestAnimationFrame;
     if (typeof raf !== 'function') return;
     const tick = (ts: number): void => {
       this.rafId = (raf as (cb: (ts: number) => void) => number)(tick);

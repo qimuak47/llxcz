@@ -14,6 +14,43 @@ import { GuideScene } from './scenes/GuideScene';
 import { RENDER_SCALE } from './utils/render';
 import { diagnostics } from './systems/Diagnostics';
 
+declare const GameGlobal: unknown;
+
+/**
+ * 读取全局对象上的属性：小游戏优先 GameGlobal（游戏运行时与 Console 的全局对象），
+ * 其次 globalThis / window（旧 JSC 上 globalThis 可能不存在，逐层兜底）。
+ */
+function readHostGlobal(key: string): unknown {
+  const hosts: unknown[] = [];
+  try { if (typeof GameGlobal !== 'undefined' && GameGlobal) hosts.push(GameGlobal); } catch { /* ignore */ }
+  try { if (typeof globalThis !== 'undefined' && globalThis) hosts.push(globalThis); } catch { /* ignore */ }
+  try { if (typeof window !== 'undefined' && window) hosts.push(window); } catch { /* ignore */ }
+  for (const host of hosts) {
+    try {
+      const v = (host as Record<string, unknown>)[key];
+      if (v !== undefined) return v;
+    } catch {
+      /* ignore */
+    }
+  }
+  return undefined;
+}
+
+/** 把调试对象挂到所有可能的全局宿主（GameGlobal / globalThis / window），真机 Console 里才一定能读到 */
+function exposeDebugGlobal(key: string, value: unknown): void {
+  const hosts: unknown[] = [];
+  try { if (typeof GameGlobal !== 'undefined' && GameGlobal) hosts.push(GameGlobal); } catch { /* ignore */ }
+  try { if (typeof globalThis !== 'undefined' && globalThis) hosts.push(globalThis); } catch { /* ignore */ }
+  try { if (typeof window !== 'undefined' && window) hosts.push(window); } catch { /* ignore */ }
+  for (const host of hosts) {
+    try {
+      (host as Record<string, unknown>)[key] = value;
+    } catch {
+      /* 某些宿主对象只读，跳过 */
+    }
+  }
+}
+
 /** 视口尺寸（横屏基准；主线地图常量在 GameScene 内） */
 export const VIEW_W = 960;
 export const VIEW_H = 540;
@@ -46,7 +83,7 @@ installTextResolution();
  * 微信小游戏薄适配层（scripts/minigame/adapter.js）在业务 bundle 之前创建的上屏主画布。
  * 桌面浏览器下为 undefined，入口走原来的 AUTO + parent 路径。
  */
-const wxMainCanvas = (globalThis as unknown as { __wxMainCanvas?: HTMLCanvasElement }).__wxMainCanvas;
+const wxMainCanvas = readHostGlobal('__wxMainCanvas') as HTMLCanvasElement | undefined;
 
 /**
  * 渲染器与画布来源。
@@ -117,21 +154,9 @@ diagnostics.attach(game);
 
 // 暴露 game 与诊断实例到全局，供测试与真机 Console 使用：
 //   PhaserGame.renderer.type（2=WebGL，1=Canvas）、__llxczDiag.report()
-// 小游戏里 GameGlobal 与 window 可能不是同一个对象（开发者工具原生 window 不可重定义），两边都挂
-const debugHost = globalThis as unknown as Record<string, unknown>;
-debugHost.PhaserGame = game;
-debugHost.__llxczDiag = diagnostics;
-try {
-  if (typeof window !== 'undefined') {
-    const winHost = window as unknown as Record<string, unknown>;
-    if (winHost !== debugHost) {
-      winHost.PhaserGame = game;
-      winHost.__llxczDiag = diagnostics;
-    }
-  }
-} catch {
-  /* ignore */
-}
+// 小游戏里 GameGlobal / globalThis / window 可能不是同一个对象（开发者工具原生 window 不可重定义），逐个宿主都挂
+exposeDebugGlobal('PhaserGame', game);
+exposeDebugGlobal('__llxczDiag', diagnostics);
 
 /** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
 function handleResize(): void {

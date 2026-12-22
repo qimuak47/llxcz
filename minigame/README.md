@@ -34,9 +34,12 @@
 游戏启动后自动开启诊断埋点（仅小游戏环境；桌面端只记录不采样）。真机调试 Console 里执行：
 
 ```js
-__llxczDiag.report()        // 打印完整中文诊断报告（渲染器/启动时间线/FPS/内存/安全区/触控/存储/错误）
-__llxczDiag.summaryObject() // 结构化对象，便于复制留档
+__llxczDiag.report()            // 打印完整中文诊断报告（渲染器/启动时间线/FPS/内存/安全区/触控/存储/错误）
+GameGlobal.__llxczDiag.report() // 若真机 Console 里直接写变量名提示未定义，用这个等价写法
+__llxczDiag.summaryObject()     // 结构化对象，便于复制留档
 ```
+
+> 前提：本地已执行 `npm run pack:minigame` 重新生成 `minigame/game.js`（旧产物里没有诊断埋点）。
 
 自动日志（Console 中 `[diag]` 开头）：
 
