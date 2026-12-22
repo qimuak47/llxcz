@@ -16,7 +16,7 @@ import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/Dama
 import { envoyTrace, envoyTraceOn, traceStack } from '../utils/envoyTrace';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
-import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize } from './EnvoyArt';
+import { drawEnvoyArt, drawEnvoyHalo, envoyArtSize, envoyHaloSize, ENVOY_BAKE_SS } from './EnvoyArt';
 
 import { WORLD_DEPTH } from '../utils/depth';
 import {
@@ -76,9 +76,9 @@ export function envoyPreviewTexture(scene: Phaser.Scene, element: Element): stri
   const size = envoyArtSize(r);
   return addInkOutline(
     scene,
-    bakeCanvasTexture(scene, `elite/envoy/${element}`, size, size,
+    bakeCanvasTexture(scene, `elite/envoy-mw/${element}`, size, size,
       (ctx, w, h) => drawEnvoyArt(ctx, w / 2, h / 2, r, element)),
-    1.4,
+    1.4 * ENVOY_BAKE_SS,
   );
 }
 
@@ -91,17 +91,15 @@ export function envoyPreviewTexture(scene: Phaser.Scene, element: Element): stri
 export function envoyCodexTexture(scene: Phaser.Scene, element: Element): string {
   const r = ENVOY_CONFIGS[element as Exclude<Element, 'none'>].radius;
   const bodyKey = envoyPreviewTexture(scene, element);
-  const haloKey = bakeCanvasTexture(scene, `elite/envoy-halo/${element}`, envoyHaloSize(r), envoyHaloSize(r),
+  const hsSize = envoyHaloSize(r);
+  const haloKey = bakeCanvasTexture(scene, `elite/envoy-halo-mw/${element}`, hsSize, hsSize,
     (ctx, w, h) => drawEnvoyHalo(ctx, w / 2, h / 2, r, element));
   const body = scene.textures.get(bodyKey).getSourceImage() as HTMLCanvasElement;
   const halo = scene.textures.get(haloKey).getSourceImage() as HTMLCanvasElement;
-  // 法相轮缩到 0.85 再合：原尺寸合成后包围盒被轮子撑满，图鉴里本体只剩六成
-  const hs = 0.85;
-  const hw = halo.width * hs;
-  const hh = halo.height * hs;
-  const size = Math.max(body.width, hw) + 8;
-  return bakeCanvasTexture(scene, `elite/envoy-codex/${element}`, size, size, (ctx) => {
-    ctx.drawImage(halo, (size - hw) / 2, (size - hh) / 2, hw, hh);
+  // 明王本体与法轮按同一尺度烘焙，1:1 同心合成即可让外焰环绕在舟形背光外侧
+  const size = Math.max(body.width, halo.width) + 8 * ENVOY_BAKE_SS;
+  return bakeCanvasTexture(scene, `elite/envoy-codex-mw/${element}`, size, size, (ctx) => {
+    ctx.drawImage(halo, (size - halo.width) / 2, (size - halo.height) / 2);
     ctx.drawImage(body, (size - body.width) / 2, (size - body.height) / 2);
   });
 }
@@ -219,13 +217,14 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     this.setCollideWorldBounds(true);
     this.setDepth(WORLD_DEPTH.ENEMY_UI);
 
-    // 法相轮在下、本体在上；两枚都是烘焙纹理，运行时只有 setPosition / setRotation /
-    // setTintFill 三种操作（原来这里每帧 clear() 重画二十多个图元）。
+    // 法相轮在下、本体在上；两枚都是 2 倍超采样烘焙纹理，按 1/2 缩放显示提升锐度。
+    // 注意：art / halo 是独立叠加的 Image，Sprite 物理体本身仍用 'enemy_body' 贴图与
+    // setCircle(this.radius) 碰撞圆 —— 这里的缩放绝不触碰碰撞体积与判定。
     const haloSize = envoyHaloSize(this.radius);
-    const haloKey = bakeCanvasTexture(scene, `elite/envoy-halo/${element}`, haloSize, haloSize,
+    const haloKey = bakeCanvasTexture(scene, `elite/envoy-halo-mw/${element}`, haloSize, haloSize,
       (ctx, w, h) => drawEnvoyHalo(ctx, w / 2, h / 2, this.radius, element));
-    this.halo = scene.add.image(x, y, haloKey).setDepth(WORLD_DEPTH.ENEMY_BODY);
-    this.art = scene.add.image(x, y, envoyPreviewTexture(scene, element)).setDepth(WORLD_DEPTH.ENEMY_UI);
+    this.halo = scene.add.image(x, y, haloKey).setScale(1 / ENVOY_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.art = scene.add.image(x, y, envoyPreviewTexture(scene, element)).setScale(1 / ENVOY_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_UI);
     this.hpBar = scene.add.graphics();
     this.hpBar.setDepth(WORLD_DEPTH.WORLD_TOP);
     this.hpBar.setPosition(x, y);
