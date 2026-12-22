@@ -22,6 +22,8 @@
 
   if (G.__wxAdapterInstalled) return;
   G.__wxAdapterInstalled = true;
+  // 供业务侧 Diagnostics 计算启动时间线（adapter → bundle → ready → first-render → first-scene）
+  G.__wxAdapterStart = Date.now();
 
   // ==================== 基础环境信息 ====================
 
@@ -104,6 +106,29 @@
 
   function existsOn(obj, key) {
     try { return typeof obj[key] !== 'undefined'; } catch (e) { return false; }
+  }
+
+  function existsAnywhere(key) {
+    if (existsOn(G, key)) return true;
+    if (W !== G && existsOn(W, key)) return true;
+    return false;
+  }
+
+  /**
+   * 保证 GameGlobal 与已有 window 两端都有同一个实现（缺哪边补哪边）。
+   * 开发者工具里 Phaser 读的是 window.performance.now()，若只在 GameGlobal 有、window 没有就会炸。
+   */
+  function ensureBoth(key, factory) {
+    var existing;
+    try {
+      existing = (typeof G[key] !== 'undefined') ? G[key] : (W !== G ? W[key] : undefined);
+    } catch (e) {
+      existing = undefined;
+    }
+    var value = (existing !== undefined && existing !== null) ? existing : factory();
+    defineSafe(G, key, value);
+    if (W !== G) defineSafe(W, key, value);
+    return value;
   }
 
   // ==================== 事件派发器 ====================
@@ -195,7 +220,7 @@
   defineGlobalGetter('outerHeight', function () { return winH; });
   defineGlobalGetter('devicePixelRatio', function () { return dpr; });
   // 若上面的 getter 因原生只读属性没装上，至少尝试静态赋值一次
-  if (!existsOn(G, 'devicePixelRatio')) defineGlobal('devicePixelRatio', dpr);
+  if (!existsAnywhere('devicePixelRatio')) defineGlobal('devicePixelRatio', dpr);
 
   defineGlobal('pageXOffset', 0);
   defineGlobal('pageYOffset', 0);
@@ -206,20 +231,20 @@
   defineGlobal('addEventListener', function (type, fn) { windowEvents.add(type, fn); });
   defineGlobal('removeEventListener', function (type, fn) { windowEvents.remove(type, fn); });
   defineGlobal('dispatchEvent', function (ev) { if (ev && ev.type) windowEvents.emit(ev.type, ev); });
-  if (typeof G.focus !== 'function') defineGlobal('focus', function () {});
-  if (typeof G.blur !== 'function') defineGlobal('blur', function () {});
+  ensureBoth('focus', function () { return function () {}; });
+  ensureBoth('blur', function () { return function () {}; });
 
-  if (typeof G.requestAnimationFrame !== 'function') {
-    defineGlobal('requestAnimationFrame', function (cb) {
+  ensureBoth('requestAnimationFrame', function () {
+    return function (cb) {
       return setTimeout(function () { cb(Date.now()); }, 16);
-    });
-  }
-  if (typeof G.cancelAnimationFrame !== 'function') {
-    defineGlobal('cancelAnimationFrame', function (id) { clearTimeout(id); });
-  }
+    };
+  });
+  ensureBoth('cancelAnimationFrame', function () {
+    return function (id) { clearTimeout(id); };
+  });
 
-  if (typeof G.matchMedia !== 'function') {
-    defineGlobal('matchMedia', function (query) {
+  ensureBoth('matchMedia', function () {
+    return function (query) {
       var q = String(query || '');
       var landscape = winW >= winH;
       var matches = (/landscape/.test(q) && landscape) || (/portrait/.test(q) && !landscape);
@@ -228,26 +253,26 @@
         addListener: function () {}, removeListener: function () {},
         addEventListener: function () {}, removeEventListener: function () {}, dispatchEvent: function () { return false; }
       };
-    });
-  }
+    };
+  });
 
-  if (!existsOn(G, 'location')) {
-    defineGlobal('location', {
+  ensureBoth('location', function () {
+    return {
       href: 'https://game.local/', protocol: 'https:', host: 'game.local', hostname: 'game.local',
       port: '', pathname: '/', search: '', hash: '', origin: 'https://game.local'
-    });
-  }
-  if (!existsOn(G, 'performance')) {
-    defineGlobal('performance', { now: function () { return Date.now(); } });
-  }
+    };
+  });
+  ensureBoth('performance', function () {
+    return { now: function () { return Date.now(); } };
+  });
   // Vite 产物顶部的 modulepreload polyfill 会用到（实际已在 relList.supports 处短路）
-  if (typeof G.MutationObserver === 'undefined') {
-    defineGlobal('MutationObserver', function MutationObserver() {
+  ensureBoth('MutationObserver', function () {
+    return function MutationObserver() {
       this.observe = function () {};
       this.disconnect = function () {};
       this.takeRecords = function () { return []; };
-    });
-  }
+    };
+  });
 
   // ==================== navigator ====================
 

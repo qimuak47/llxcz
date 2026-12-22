@@ -35,6 +35,10 @@
       {
         "value": "README.md",
         "type": "file"
+      },
+      {
+        "value": "真机验收清单.md",
+        "type": "file"
       }
     ],
     "include": []

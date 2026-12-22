@@ -12,6 +12,7 @@ import { GameOverScene } from './scenes/GameOverScene';
 import { CodexScene } from './scenes/CodexScene';
 import { GuideScene } from './scenes/GuideScene';
 import { RENDER_SCALE } from './utils/render';
+import { diagnostics } from './systems/Diagnostics';
 
 /** 视口尺寸（横屏基准；主线地图常量在 GameScene 内） */
 export const VIEW_W = 960;
@@ -111,8 +112,26 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 const game = new Phaser.Game(config);
-// 暴露game对象到window用于测试
-(window as any).PhaserGame = game;
+// 真机诊断埋点：渲染器 / 启动时间线 / 帧率 / 内存告警 / 触控 / 存储 / 错误
+diagnostics.attach(game);
+
+// 暴露 game 与诊断实例到全局，供测试与真机 Console 使用：
+//   PhaserGame.renderer.type（2=WebGL，1=Canvas）、__llxczDiag.report()
+// 小游戏里 GameGlobal 与 window 可能不是同一个对象（开发者工具原生 window 不可重定义），两边都挂
+const debugHost = globalThis as unknown as Record<string, unknown>;
+debugHost.PhaserGame = game;
+debugHost.__llxczDiag = diagnostics;
+try {
+  if (typeof window !== 'undefined') {
+    const winHost = window as unknown as Record<string, unknown>;
+    if (winHost !== debugHost) {
+      winHost.PhaserGame = game;
+      winHost.__llxczDiag = diagnostics;
+    }
+  }
+} catch {
+  /* ignore */
+}
 
 /** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
 function handleResize(): void {
