@@ -5,6 +5,9 @@ dist/
 # 微信小游戏构建产物与个人配置（minigame/game.js 由 npm run pack:minigame 生成）
 dist-minigame/
 minigame/game.js
+minigame/app.js
+minigame/phaser.js
+minigame/vendor.js
 minigame/project.private.config.json
 
 # 临时验证脚本 / 产物（A 道 esbuild、playwright 基准与截图）

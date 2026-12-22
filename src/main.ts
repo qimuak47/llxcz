@@ -15,6 +15,7 @@ import { RENDER_SCALE } from './utils/render';
 import { diagnostics } from './systems/Diagnostics';
 
 declare const GameGlobal: unknown;
+declare const wx: unknown;
 
 /**
  * 读取全局对象上的属性：小游戏优先 GameGlobal（游戏运行时与 Console 的全局对象），
@@ -42,6 +43,8 @@ function exposeDebugGlobal(key: string, value: unknown): void {
   try { if (typeof GameGlobal !== 'undefined' && GameGlobal) hosts.push(GameGlobal); } catch { /* ignore */ }
   try { if (typeof globalThis !== 'undefined' && globalThis) hosts.push(globalThis); } catch { /* ignore */ }
   try { if (typeof window !== 'undefined' && window) hosts.push(window); } catch { /* ignore */ }
+  // 真机远程调试 Console 的 wx 与运行期同一个对象；GameGlobal 在不同调试上下文可能不是同一个，额外挂一份
+  try { if (typeof wx !== 'undefined' && wx) hosts.push(wx); } catch { /* ignore */ }
   for (const host of hosts) {
     try {
       (host as Record<string, unknown>)[key] = value;
@@ -149,14 +152,20 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 const game = new Phaser.Game(config);
-// 真机诊断埋点：渲染器 / 启动时间线 / 帧率 / 内存告警 / 触控 / 存储 / 错误
-diagnostics.attach(game);
 
 // 暴露 game 与诊断实例到全局，供测试与真机 Console 使用：
 //   PhaserGame.renderer.type（2=WebGL，1=Canvas）、__llxczDiag.report()
-// 小游戏里 GameGlobal / globalThis / window 可能不是同一个对象（开发者工具原生 window 不可重定义），逐个宿主都挂
+// 小游戏里 GameGlobal / globalThis / window / wx 可能不是同一个对象，逐个宿主都挂；
+// 先暴露再 attach，避免 attach 在真机环境抛错时连调试句柄都不存在
 exposeDebugGlobal('PhaserGame', game);
 exposeDebugGlobal('__llxczDiag', diagnostics);
+
+// 真机诊断埋点：渲染器 / 启动时间线 / 帧率 / 内存告警 / 触控 / 存储 / 错误
+try {
+  diagnostics.attach(game);
+} catch (err) {
+  console.error('[diag] attach failed:', err);
+}
 
 /** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
 function handleResize(): void {

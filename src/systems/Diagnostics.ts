@@ -635,11 +635,19 @@ class GameDiagnostics {
     const host = getHostGlobal();
     const raf: unknown = host.requestAnimationFrame;
     if (typeof raf !== 'function') return;
+    const invoke = (cb: (ts: number) => void): number => {
+      try {
+        // 真机原生 rAF 可能依赖接收者，丢失 this 时会抛错；失败则退回定时器
+        return (raf as (this: unknown, cb: (ts: number) => void) => number).call(host, cb);
+      } catch {
+        return setTimeout(() => cb(Date.now()), 16) as unknown as number;
+      }
+    };
     const tick = (ts: number): void => {
-      this.rafId = (raf as (cb: (ts: number) => void) => number)(tick);
+      this.rafId = invoke(tick);
       this.onFrame(ts);
     };
-    this.rafId = (raf as (cb: (ts: number) => void) => number)(tick);
+    this.rafId = invoke(tick);
   }
 
   private isHidden(): boolean {

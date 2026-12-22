@@ -1,7 +1,8 @@
 # minigame —— 微信小游戏产物目录（阶段一：最小可运行验证）
 
 本目录是微信开发者工具导入的「小游戏项目根目录」，只放小游戏运行需要的文件。
-入口 `game.js` 是**构建产物**（已 gitignore），不手改。
+入口 `game.js` 及拆分后的 `app.js`、`phaser.js` 都是**构建产物**（已 gitignore），不手改。
+> 微信开发者工具对单个 JS 文件超过 **2000KB** 会提示「编译进程不处理」，因此业务 bundle 拆成多个文件，每个都低于上限。
 
 ## 文件
 
@@ -9,7 +10,9 @@
 | --- | --- |
 | `game.json` | 运行配置：锁定竖屏（`deviceOrientation: portrait`） |
 | `project.config.json` | 项目配置：`compileType: game`、`appid`、关闭 ES6 转译（产物已按 es2017 构建） |
-| `game.js` | 构建生成：`scripts/minigame/adapter.js`（薄适配层）+ 现有业务 bundle |
+| `game.js` | 构建生成：`scripts/minigame/adapter.js`（薄适配层）+ `require('./app.js')` 启动器（约 23KB） |
+| `app.js` | 构建生成：业务逻辑入口（CommonJS，约 740KB） |
+| `phaser.js` | 构建生成：Phaser 引擎库（CommonJS，约 1.5MB） |
 | `真机验收清单.md` | 真机逐项验收表 + 诊断报告说明 + 问题反馈模板 |
 | `project.private.config.json` | 开发者工具自动生成的本机配置（已 gitignore） |
 
@@ -21,7 +24,7 @@
    npm run pack:minigame
    ```
 
-   生成 `minigame/game.js`（同时产出中间目录 `dist-minigame/`，已 gitignore）。
+   生成 `minigame/game.js`、`app.js`、`phaser.js`（同时产出中间目录 `dist-minigame/`，已 gitignore；构建脚本会校验每个 JS 文件小于 2000KB）。
    桌面 HTML 打包链路（`npm run pack` / `npm run release:web`）不受影响。
 
 2. `minigame/project.config.json` 已配置小游戏 AppID（`wxa6e62e7540f1511b`）；如需换号，改 `appid` 或在导入时选择对应测试号。
@@ -31,15 +34,17 @@
 
 ## 诊断埋点与真机验收
 
-游戏启动后自动开启诊断埋点（仅小游戏环境；桌面端只记录不采样）。真机调试 Console 里执行：
+游戏启动后自动开启诊断埋点（仅小游戏环境；桌面端只记录不采样）。
+
+> **真机远程调试必须先切换 Console 上下文**：Console 左上角默认是 `WAGame.js` 所在上下文，里面的 `GameGlobal / wx` 与游戏运行的不是同一个对象，会读到 `undefined`。切到游戏逻辑上下文（实测为 `sub_context_2`，不同会话可能编号不同，能读到 `__llxczDiag` 的那个）后执行：
 
 ```js
 __llxczDiag.report()            // 打印完整中文诊断报告（渲染器/启动时间线/FPS/内存/安全区/触控/存储/错误）
-GameGlobal.__llxczDiag.report() // 若真机 Console 里直接写变量名提示未定义，用这个等价写法
+GameGlobal.__llxczDiag.report() // 等价写法；也可用 wx.__llxczDiag.report()
 __llxczDiag.summaryObject()     // 结构化对象，便于复制留档
 ```
 
-> 前提：本地已执行 `npm run pack:minigame` 重新生成 `minigame/game.js`（旧产物里没有诊断埋点）。
+> 前提：本地已执行 `npm run pack:minigame` 重新生成 `minigame/game.js`、`app.js`、`phaser.js`（旧产物里没有诊断埋点）。
 
 自动日志（Console 中 `[diag]` 开头）：
 
