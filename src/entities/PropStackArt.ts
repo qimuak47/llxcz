@@ -5,7 +5,7 @@
  * - 模型坐标：x 向右，y 为地面纵深（+y 朝镜头/南），z 为离地高度（向上为正）；
  * - 每层横截面画在图集格里（正交、未压扁），下方多画一段 `wall` 高度的侧壁厚度带；
  * - 运行时按 `uy = (x*sinA + y*cosA)*sinP - z*cosP` 把层四边形底→顶叠放，并绕 z 轴 yaw 转向；
- * - 侧壁厚度 `wall` 与切片间距 dz 满足 `wall*sinP = dz*cosP*1.22`，因此旋转 yaw 或整体缩放 pitch 倍率时都不会露缝。
+ * - 侧壁厚度 `wall` 与切片间距 dz 满足 `wall*sinP = dz*cosP*WALL_MUL`，因此旋转 yaw 或整体缩放 pitch 倍率时都不会露缝。
  *
  * 防「等高线条纹」：普通塔身/碑身切片只画极淡的侧壁接缝线，墨线集中在台基与密檐挑檐的上下沿。
  */
@@ -15,7 +15,7 @@ const PHI = (STACK_PITCH_DEG * Math.PI) / 180;
 const SIN_P = Math.sin(PHI);
 const COS_P = Math.cos(PHI);
 
-export const STACK_SCENERY_ART_VERSION = 'v1';
+export const STACK_SCENERY_ART_VERSION = 'v2';
 
 type Pt = [number, number];
 
@@ -234,6 +234,7 @@ export interface StackAtlasSpec {
 }
 
 const PAD_PX = 2; // 图集纹理像素内缩，防串格
+const WALL_MUL = 1.55; // 侧壁厚度余量系数（随最大 yaw 转角上调）
 
 function buildAtlasSpec(
   cellW: number, cellH: number, cols: number,
@@ -383,7 +384,8 @@ function drawInscribeDecal(ctx: CanvasRenderingContext2D, broken: boolean): void
 export function drawPagodaStackAtlas(ctx: CanvasRenderingContext2D): void {
   const spec = getPagodaStackAtlas();
   const dz = PAGODA_Z_MAX / PAGODA_LAYERS;
-  const wall = dz * (COS_P / SIN_P) * 1.22;
+  // 侧壁倍率 1.55：在最大视差转角（|yaw|≤46°）下纵向投影壁厚仍 ≥ 切片间距，不露缝
+  const wall = dz * (COS_P / SIN_P) * WALL_MUL;
   for (let k = 0; k < PAGODA_LAYERS; k++) {
     const cell = spec.variantLayers[0][k];
     const uMid = ((cell.u0 + cell.u1) * 0.5) * spec.width;
@@ -401,7 +403,8 @@ export function drawSteleStackAtlas(ctx: CanvasRenderingContext2D): void {
   for (let v = 0; v < 4; v++) {
     const stSpec = STELE_VARIANTS[v as SteleVariant];
     const dz = stSpec.zMax / stSpec.layers;
-    const wall = dz * (COS_P / SIN_P) * 1.22;
+    // 侧壁倍率 1.55：在最大视差转角（|yaw|≤46°）下纵向投影壁厚仍 ≥ 切片间距，不露缝
+  const wall = dz * (COS_P / SIN_P) * WALL_MUL;
     for (const cell of spec.variantLayers[v]) {
       const uMid = ((cell.u0 + cell.u1) * 0.5) * spec.width;
       const vMid = ((cell.v0 + cell.v1) * 0.5) * spec.height;

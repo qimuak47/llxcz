@@ -5,7 +5,7 @@
  * - 每种构件一张 `bakeCanvasTexture` 图集（全局只烘一次）；
  * - 每个立碑一个 `Mesh`（同变体共享 UV 表），直接写 `vertex.vx/vy` 局部坐标，
  *   移出 `updateList` 不走 Phaser 自带矩阵重算与 depthSort，`hideCCW=false`；
- * - 相机视差：按构件相对 `camera.worldView` 中心的偏移映射 yaw（±22°）与纵向倍率（±10%），
+ * - 相机视差：按构件相对 `camera.worldView` 中心的偏移映射 yaw（±36°）与纵向倍率（±15%），
  *   角度收敛后（玩家站定）不再写顶点；视野外构件 `setVisible(false)`，不产生 draw call；
  * - Canvas 渲染器回退：不创建任何 Mesh（地面 `bg/world` 已烘好平面版本）。
  *
@@ -25,8 +25,8 @@ import {
   type StackAtlasSpec,
 } from './PropStackArt';
 
-const YAW_RANGE_DEG = 22;
-const PITCH_MUL_RANGE = 0.1;
+const YAW_RANGE_DEG = 36;
+const PITCH_MUL_RANGE = 0.15;
 const VIEW_REF_X = 460;
 const VIEW_REF_Y = 360;
 const CULL_MARGIN = 240;
