@@ -34,6 +34,7 @@ import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
 import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
+import { paintSceneryProps } from '../systems/SceneryArt';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
 import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
@@ -1328,6 +1329,9 @@ export class GameScene extends Phaser.Scene {
       ctx.fill();
       ctx.restore();
     }
+
+    // ===== 7.5 无碰撞石塔 / 碑林装饰（直接烘进地面纹理，0 draw call、自动吃压暗与氛围罩） =====
+    paintSceneryProps(ctx, W, H);
 
     // ===== 8. 地图四边压暗 =====
     // 注意这是**地图边界**的暗角，不是相机暗角：相机在大地图里移动，
