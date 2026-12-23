@@ -81,6 +81,8 @@ const PANEL_BTN = 46;
 const MAG_W = 58;
 const MAG_H = 68;
 const MAG_CUT = 9;
+/** 爆种（爆发）按钮整体不透明度：半透明不挡战场，文字与冷却反馈仍清晰可读 */
+const MAG_BTN_ALPHA = 0.6;
 const PANEL_GAP = 10;
 const PANEL_MARGIN = 16;
 /**
@@ -529,7 +531,7 @@ export class UIScene extends Phaser.Scene {
       this.magneticPlate, this.magneticBtnGfx, this.magneticCdGfx,
       this.magneticIcon, this.magneticBtnText, hitArea,
     ]);
-    this.magneticBtn.setDepth(UI_DEPTH.WIDGET);
+    this.magneticBtn.setDepth(UI_DEPTH.WIDGET).setAlpha(MAG_BTN_ALPHA);
 
     hitArea.on('pointerdown', () => {
       if (this.magneticCooldown > 0) {

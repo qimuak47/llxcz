@@ -189,6 +189,7 @@ interface UpgradeChoice {
 
 /** 升级表现的参数 */
 const LEVEL_UP_RING_R = 72;        // 地面冲击环半径
+const LEVEL_UP_FREEZE_MS = 600;    // 升级仪式「停住世界」时长（1 秒 → 0.6 秒）
 const LEVEL_UP_TEXT_RISE = 50;     // 「Lv.N」上浮距离
 const LEVEL_UP_FX_MIN_GAP = 250;   // 两次升级表现的最小间隔（毫秒），防连升时多根光柱叠加
 
@@ -4487,7 +4488,7 @@ export class GameScene extends Phaser.Scene {
     // 注意：拿卡 / 买法术 / 神使馈赠**不走这里**，只调 player.onUpgrade() 做血量同步。
     for (let lv = levelBefore; lv < this.level; lv++) this.player.onLevelUp();
 
-    // 境界升级仪式：先停住世界 1 秒（给喘息与蓄力感），再播升级动画与音效，最后弹三选一。
+    // 境界升级仪式：先停住世界 0.6 秒（给喘息与蓄力感），再播升级动画与音效，最后弹三选一。
     // 只有实战进行中（未暂停、未结束）才走仪式；已在弹窗里加经验则退回原先即时表现。
     const leveledUp = this.level > levelBefore;
     if (leveledUp && !this.paused && !this.gameOver && !this.levelUpCeremony) {
@@ -4503,9 +4504,9 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 升级仪式流程：
-   *   1) 暂停世界 1 秒（pauseForOverlay 只停 physics + GameScene.update，场景时钟与补间照常跑），
+   *   1) 暂停世界 0.6 秒（pauseForOverlay 只停 physics + GameScene.update，场景时钟与补间照常跑），
    *      期间 3 道地面金环向玩家收拢做「蓄力中」提示，避免静止被误读为卡顿；
-   *   2) 第 1 秒末：清除蓄力环，播原升级光柱 + 冲击环 + 金光爆闪 + Lv.N 浮字 + 悦耳玉磬音效；
+   *   2) 第 0.6 秒末：清除蓄力环，播原升级光柱 + 冲击环 + 金光爆闪 + Lv.N 浮字 + 悦耳玉磬音效；
    *   3) 动画无遮罩展示约 0.72 秒（若立刻弹三选一，0.82 的黑遮罩会把光柱全盖住）；
    *   4) 弹升级三选一（LevelUpSystem 自行维持暂停），无剩余次数则恢复游戏。
    */
@@ -4527,13 +4528,13 @@ export class GameScene extends Phaser.Scene {
         targets: ring,
         scale: 0.12,
         alpha: { from: 0, to: 0.85 },
-        duration: 840,
-        delay: i * 75,
+        duration: 500,
+        delay: i * 45,
         ease: 'Cubic.easeIn',
       });
     }
 
-    this.time.delayedCall(1000, () => {
+    this.time.delayedCall(LEVEL_UP_FREEZE_MS, () => {
       for (const r of this.levelUpCeremonyRings) {
         this.tweens.killTweensOf(r);
         r.destroy();

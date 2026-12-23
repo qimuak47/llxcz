@@ -18,9 +18,10 @@ import { COLORS } from '../utils/colors';
 const TAU = Math.PI * 2;
 
 /** 图集版本：截面形状、俯角或超采样倍数变化时递增 */
-export const STACK_ART_VERSION = 'v3';
+export const STACK_ART_VERSION = 'v4';
 export const STACK_ATLAS_KEY = `godhand/stack-atlas-${STACK_ART_VERSION}`;
 export const STACK_HALO_KEY = `godhand/stack-halo-${STACK_ART_VERSION}`;
+export const STACK_SLAP_RING_KEY = `godhand/stack-slap-ring-${STACK_ART_VERSION}`;
 
 export const STACK_LAYERS = 28;
 export const STACK_Z_MAX = 96;
@@ -44,23 +45,28 @@ export const HAND_STACK_TUNING = {
   /** 常态呼吸浮动幅度（设计像素）与周期（秒） */
   bobAmp: 1.6,
   bobSeconds: 2.6,
-  /** 出手动作总时长（秒） */
-  durationNormal: 0.72,
-  durationEnraged: 0.46,
-  /** 冲顶 / 定势时长（秒，秒） */
-  snapSeconds: 0.055,
-  holdSeconds: 0.075,
+  /** 出手动作总时长（秒）：倾斜蓄势 → 顺势拍击 → 收势回正 */
+  durationNormal: 0.86,
+  durationEnraged: 0.56,
+  /** 拍击阶段分界（占 duration 比例）：0~0.2 倾斜蓄势，0.2~0.33 拍下，0.33 落掌命中 */
+  slapTiltRatio: 0.2,
+  slapHitRatio: 0.33,
   /** 随机倾斜幅度范围（度） */
-  yawMinDeg: 20,
-  yawMaxDeg: 38,
-  rollMinDeg: 14,
-  rollMaxDeg: 30,
-  /** 随机前探距离范围（设计像素） */
-  lungeMin: 10,
-  lungeMax: 16,
-  /** 出手瞬间放大 / 压扁幅度 */
-  scaleBoost: 0.055,
-  heightSquash: 0.06,
+  yawMinDeg: 22,
+  yawMaxDeg: 40,
+  rollMinDeg: 15,
+  rollMaxDeg: 32,
+  /** 倾斜蓄势时向后收腕的距离（像素）与前倾抬手高度 */
+  windupPullBack: 7,
+  windupLift: 5,
+  /** 拍击落点：沿目标方向的推出倍率（乘基准距离）与向下砸的位移（像素） */
+  slapPushMul: 2.4,
+  slapDropY: 16,
+  /** 倾斜与拍击冲击的缩放表现 */
+  scaleBoost: 0.045,
+  heightSquash: 0.04,
+  slapScaleBoost: 0.08,
+  slapSquash: 0.14,
   /** 整周腕花概率与角度 */
   spinChance: 0.22,
   spinSecondsRatio: 0.85,
@@ -284,18 +290,66 @@ export function drawStackAtlas(ctx: CanvasRenderingContext2D, _width: number, _h
   ctx.restore();
 }
 
-/** 神性光晕（替代原立绘里的两圈半透明圆，画在切片层之下） */
+const HALO_COLORS = ['#ffd54f', '#4dd0e1', '#64b5f6', '#ce93d8', '#ff8a65', '#81c784'];
+
+/**
+ * 五彩神光：六团五行/虹彩色柔光绕中心排布，`lighter` 叠加交融成斑斓光雾。
+ * 烘成一张静态纹理，运行时靠 `halo.rotation` 缓慢旋转实现流转，拍击时放大提亮。
+ */
 export function drawStackHalo(ctx: CanvasRenderingContext2D, width: number, height: number): void {
   const cx = width / 2, cy = height / 2;
-  const r = Math.min(width, height) * 0.48;
-  const g = ctx.createRadialGradient(cx, cy, r * 0.18, cx, cy, r);
-  g.addColorStop(0, 'rgba(255, 213, 79, 0.13)');
-  g.addColorStop(0.55, 'rgba(255, 213, 79, 0.06)');
-  g.addColorStop(1, 'rgba(255, 213, 79, 0)');
-  ctx.fillStyle = g;
+  const rMax = Math.min(width, height) * 0.5;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < HALO_COLORS.length; i++) {
+    const a = (i / HALO_COLORS.length) * TAU;
+    const bx = cx + Math.cos(a) * rMax * 0.36;
+    const by = cy + Math.sin(a) * rMax * 0.36;
+    const br = rMax * 0.62;
+    const g = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+    g.addColorStop(0, hexToRgba(HALO_COLORS[i], 0.34));
+    g.addColorStop(0.45, hexToRgba(HALO_COLORS[i], 0.16));
+    g.addColorStop(1, hexToRgba(HALO_COLORS[i], 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, TAU);
+    ctx.fill();
+  }
+  // 中心留一点柔和暖白，避免掌底颜色太杂
+  const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, rMax * 0.55);
+  core.addColorStop(0, 'rgba(255, 246, 214, 0.12)');
+  core.addColorStop(1, 'rgba(255, 246, 214, 0)');
+  ctx.fillStyle = core;
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.arc(cx, cy, rMax * 0.55, 0, TAU);
   ctx.fill();
+  ctx.restore();
+}
+
+/** 拍击冲击环：一圈柔边彩色光带（落掌瞬间向外扩散淡出） */
+export function drawSlapRing(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  const cx = width / 2, cy = height / 2;
+  const r = Math.min(width, height) * 0.36;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const n = 12;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * TAU;
+    const col = HALO_COLORS[i % HALO_COLORS.length];
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, a0 - 0.02, a0 + (TAU / n) + 0.03);
+    ctx.strokeStyle = hexToRgba(col, 0.9);
+    ctx.lineWidth = 11;
+    ctx.shadowColor = col;
+    ctx.shadowBlur = 12;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const v = parseInt(hex.slice(1), 16);
+  return `rgba(${(v >> 16) & 255},${(v >> 8) & 255},${v & 255},${alpha})`;
 }
 
 /**
@@ -332,8 +386,12 @@ export interface HandGesture {
   rollPeakDeg: number;
   /** 整周旋转总角度（0 表示不做整周腕花，±360 表示一圈） */
   spinTotalDeg: number;
-  lungeX: number;
-  lungeY: number;
+  /** 拍击命中时的位移（沿目标方向推出 + 向下砸） */
+  slapX: number;
+  slapY: number;
+  /** 拍击方向单位向量（倾斜蓄势阶段向后收腕用） */
+  dirX: number;
+  dirY: number;
 }
 
 function easeOutCubic(u: number): number {
@@ -341,21 +399,42 @@ function easeOutCubic(u: number): number {
   return 1 - v * v * v;
 }
 
+function lerp01(u: number): number { return Math.max(0, Math.min(1, u)); }
+
 /**
- * 倾斜包络：0 → 1（冲顶）→ 保持（定势）→ 1 → 0（带回弹的收势，末端严格 0）。
- * u = t 在 [0, duration] 内的秒数。
+ * 拍击冲击包络（0 → 1 → 0）：0~tTilt 为 0，tTilt~tSlap 加速升到 1（正在拍下），
+ * 命中后快速衰减回 0。驱动光晕暴涨与挤压感。
  */
-export function attackEnvelope(t: number, duration: number, snapT: number, holdT: number): number {
+export function attackSlapImpulse(t: number, duration: number, tiltEndRatio: number, slapEndRatio: number): number {
   if (t <= 0 || t >= duration) return 0;
-  if (t < snapT) return easeOutCubic(t / snapT);
-  if (t < snapT + holdT) return 1;
-  const u = clamp01((t - snapT - holdT) / Math.max(0.05, duration - snapT - holdT));
-  // (1-u)^2 保证末端导数为 0；cos(2.2πu) 在中后段产生约 -6% 的轻微回弹
-  const e = (1 - u) * (1 - u) * Math.cos(u * Math.PI * 2.2);
-  return Math.max(-0.12, e);
+  const tTilt = duration * tiltEndRatio;
+  const tSlap = duration * slapEndRatio;
+  if (t < tTilt) return 0;
+  if (t < tSlap) {
+    const u = lerp01((t - tTilt) / Math.max(1e-4, tSlap - tTilt));
+    return u * u;
+  }
+  const v = lerp01((t - tSlap) / Math.max(1e-4, duration * 0.32));
+  return (1 - v) * (1 - v);
 }
 
-/** 出手姿态瞬时状态 */
+/**
+ * 倾斜角包络：蓄势升到 1 → 拍下瞬间手腕回正到 0.18（掌拍下去时是摊开的，不歪着拍）
+ * → 收势回到 0（带轻微回弹，末端严格 0）。
+ */
+export function attackTiltEnvelope(t: number, duration: number, tiltEndRatio: number, slapEndRatio: number): number {
+  if (t <= 0 || t >= duration) return 0;
+  const tTilt = duration * tiltEndRatio;
+  const tSlap = duration * slapEndRatio;
+  if (t < tTilt) return easeOutCubic(lerp01(t / tTilt));
+  if (t < tSlap) {
+    const u = lerp01((t - tTilt) / Math.max(1e-4, tSlap - tTilt));
+    return lerp(1, 0.18, u * u);
+  }
+  const v = lerp01((t - tSlap) / Math.max(1e-4, duration - tSlap));
+  return 0.18 * (1 - v) * (1 - v) * Math.cos(v * Math.PI * 2);
+}
+
 export interface HandPoseState {
   yawDeg: number;
   rollDeg: number;
@@ -363,11 +442,13 @@ export interface HandPoseState {
   lungeY: number;
   scaleMul: number;
   heightMul: number;
+  /** 拍击冲击强度 0~1（驱动五彩光晕与挤压） */
+  slap: number;
 }
 
 /**
- * 求 t 秒时的瞬时姿态（纯函数，不写状态，方便 A 道逐帧验证）。
- * 返回的 rollDeg 可能跨过 ±180°（整周腕花），调用方直接用于旋转矩阵即可，不要归一化。
+ * 求 t 秒时的瞬时姿态（纯函数，不写状态）。
+ * 三段节奏：倾斜蓄势（收腕后仰）→ 加速拍下（手腕转正 + 向目标推砸 + 下坠）→ 短暂压住 → 浮回正面。
  */
 export function sampleHandPose(g: HandGesture | null, t: number, out: HandPoseState): HandPoseState {
   const T = HAND_STACK_TUNING;
@@ -377,23 +458,51 @@ export function sampleHandPose(g: HandGesture | null, t: number, out: HandPoseSt
   out.lungeY = 0;
   out.scaleMul = 1;
   out.heightMul = 1;
+  out.slap = 0;
   if (!g || t <= 0 || t >= g.duration) return out;
 
-  const e = attackEnvelope(t, g.duration, T.snapSeconds, T.holdSeconds);
-  // 定势阶段再往前多推 18%：有「按下去」的劲；其余阶段直接复用 e（回弹段 e < 0 自然往回带一点）
-  const lungeEnv = (t >= T.snapSeconds && t < T.snapSeconds + T.holdSeconds)
-    ? 1 + 0.18 * ((t - T.snapSeconds) / T.holdSeconds)
-    : e;
+  const tTilt = g.duration * T.slapTiltRatio;
+  const tSlap = g.duration * T.slapHitRatio;
+  const eTilt = attackTiltEnvelope(t, g.duration, T.slapTiltRatio, T.slapHitRatio);
+  const slap = attackSlapImpulse(t, g.duration, T.slapTiltRatio, T.slapHitRatio);
 
-  out.yawDeg = g.yawPeakDeg * e;
-  out.rollDeg = g.rollPeakDeg * e;
-  out.lungeX = g.lungeX * lungeEnv;
-  out.lungeY = g.lungeY * lungeEnv;
-  out.scaleMul = 1 + T.scaleBoost * Math.max(0, e);
-  out.heightMul = 1 - T.heightSquash * Math.max(0, e);
+  // 蓄势姿态位置（向后收腕 + 略抬起）与拍击落点位置
+  const wx = -g.dirX * T.windupPullBack;
+  const wy = -g.dirY * T.windupPullBack - T.windupLift;
+
+  let px = 0, py = 0;
+  if (t < tTilt) {
+    const u = easeOutCubic(lerp01(t / tTilt));
+    px = wx * u; py = wy * u;
+  } else if (t < tSlap) {
+    const u = lerp01((t - tTilt) / Math.max(1e-4, tSlap - tTilt));
+    const k = u * u; // 加速拍下，末段最快
+    px = lerp(wx, g.slapX, k);
+    py = lerp(wy, g.slapY, k);
+  } else {
+    // 命中后压住一小段（总时长 8%），再平滑收回原点
+    const holdEnd = tSlap + g.duration * 0.08;
+    if (t < holdEnd) {
+      px = g.slapX; py = g.slapY;
+    } else {
+      const v = lerp01((t - holdEnd) / Math.max(1e-4, g.duration - holdEnd));
+      const rem = 1 - easeOutCubic(v);
+      px = g.slapX * rem;
+      py = g.slapY * rem;
+    }
+  }
+
+  out.yawDeg = g.yawPeakDeg * eTilt;
+  out.rollDeg = g.rollPeakDeg * eTilt;
+  out.lungeX = px;
+  out.lungeY = py;
+  out.scaleMul = 1 + T.scaleBoost * Math.max(0, eTilt) + T.slapScaleBoost * slap;
+  out.heightMul = 1 - T.heightSquash * Math.max(0, eTilt) - T.slapSquash * slap;
+  out.slap = slap;
 
   if (g.spinTotalDeg !== 0) {
-    const su = clamp01(t / (g.duration * T.spinSecondsRatio));
+    // 整周腕花在下拍前转完一圈（模 360° 等于 0），接着顺势拍下
+    const su = clamp01(t / Math.max(1e-4, tSlap));
     out.rollDeg += g.spinTotalDeg * easeOutCubic(su);
   }
   return out;
@@ -420,15 +529,19 @@ export function createHandGesture(
   const len = Math.hypot(targetDx, targetDy);
   const ux = len > 1 ? targetDx / len : 0;
   const uy = len > 1 ? targetDy / len : 1;
-  const dist = lerp(T.lungeMin, T.lungeMax, rng()) * (enraged ? 1.15 : 1);
+  const baseDist = lerp(T.windupPullBack, T.windupPullBack + 9, rng()) * (enraged ? 1.12 : 1);
+  const slapDist = T.slapPushMul * baseDist;
+  const dropMul = enraged ? 1.15 : 1;
 
   return {
     duration: enraged ? T.durationEnraged : T.durationNormal,
-    yawPeakDeg: isSpin ? yawPeakDeg * 0.6 : yawPeakDeg,
-    rollPeakDeg: isSpin ? rollPeakDeg * 0.4 : rollPeakDeg,
+    yawPeakDeg: isSpin ? yawPeakDeg * 0.7 : yawPeakDeg,
+    rollPeakDeg: isSpin ? rollPeakDeg * 0.5 : rollPeakDeg,
     spinTotalDeg,
-    lungeX: ux * dist,
-    lungeY: uy * dist,
+    dirX: ux,
+    dirY: uy,
+    slapX: ux * slapDist,
+    slapY: uy * slapDist + T.slapDropY * dropMul,
   };
 }
 

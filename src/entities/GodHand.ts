@@ -13,8 +13,8 @@ import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import {
-  HAND_STACK_TUNING, STACK_ATLAS_KEY, STACK_HALO_KEY, STACK_LAYERS, STACK_PITCH_DEG,
-  STACK_CELL_W, STACK_CELL_H, createHandGesture, drawStackAtlas, drawStackHalo,
+  HAND_STACK_TUNING, STACK_ATLAS_KEY, STACK_HALO_KEY, STACK_SLAP_RING_KEY, STACK_LAYERS, STACK_PITCH_DEG,
+  STACK_CELL_W, STACK_CELL_H, createHandGesture, drawStackAtlas, drawStackHalo, drawSlapRing,
   getStackAtlasSize, getStackCells, getSigilUvRect, sampleHandPose,
   type HandGesture, type HandPoseState,
 } from './GodHandStackArt';
@@ -143,7 +143,8 @@ export function prewarmGodHandArt(scene: Phaser.Scene): void {
   bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt);
   const size = getStackAtlasSize();
   bakeCanvasTexture(scene, STACK_ATLAS_KEY, size.w, size.h, (ctx, w, h) => drawStackAtlas(ctx, w, h));
-  bakeCanvasTexture(scene, STACK_HALO_KEY, 160, 160, (ctx, w, h) => drawStackHalo(ctx, w, h));
+  bakeCanvasTexture(scene, STACK_HALO_KEY, 200, 200, (ctx, w, h) => drawStackHalo(ctx, w, h));
+  bakeCanvasTexture(scene, STACK_SLAP_RING_KEY, 200, 200, (ctx, w, h) => drawSlapRing(ctx, w, h));
 }
 
 export class GodHand extends Phaser.Physics.Arcade.Sprite {
@@ -183,7 +184,9 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   /** 当前出手动作（null = 常态正面朝上） */
   private gesture: HandGesture | null = null;
   private gestureTime = 0;
-  private poseState: HandPoseState = { yawDeg: 0, rollDeg: 0, lungeX: 0, lungeY: 0, scaleMul: 1, heightMul: 1 };
+  private slapWaveFired = false;
+  private slapWave: Phaser.GameObjects.Image | null = null;
+  private poseState: HandPoseState = { yawDeg: 0, rollDeg: 0, lungeX: 0, lungeY: 0, scaleMul: 1, heightMul: 1, slap: 0 };
   private restCenter: { cx: number; cy: number } | null = null;
   private palm: Phaser.GameObjects.Image | null = null;
   private palmNormalKey = '';
@@ -465,6 +468,10 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.sigilPhase = this.phase * 0.3;
     if (this.gesture) {
       this.gestureTime += dt;
+      if (!this.slapWaveFired && this.gestureTime >= this.gesture.duration * HAND_STACK_TUNING.slapHitRatio) {
+        this.slapWaveFired = true;
+        this.spawnSlapWave(this.poseState);
+      }
       if (this.gestureTime >= this.gesture.duration) this.gesture = null;
     }
     this.draw();
@@ -542,10 +549,12 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     const atlasSize = getStackAtlasSize();
     const atlasKey = bakeCanvasTexture(scene, STACK_ATLAS_KEY, atlasSize.w, atlasSize.h,
       (ctx, w, h) => drawStackAtlas(ctx, w, h));
-    const haloKey = bakeCanvasTexture(scene, STACK_HALO_KEY, 160, 160,
+    const haloKey = bakeCanvasTexture(scene, STACK_HALO_KEY, 200, 200,
       (ctx, w, h) => drawStackHalo(ctx, w, h));
+    bakeCanvasTexture(scene, STACK_SLAP_RING_KEY, 200, 200, (ctx, w, h) => drawSlapRing(ctx, w, h));
 
-    this.halo = scene.add.image(x, y, haloKey).setDisplaySize(164, 164).setDepth(WORLD_DEPTH.PLAYER);
+    // 五彩神光：比手掌略大一圈，画在切片层之下；运行时慢速旋转让颜色流转
+    this.halo = scene.add.image(x, y, haloKey).setDisplaySize(196, 196).setDepth(WORLD_DEPTH.PLAYER);
     const mesh = scene.add.mesh(x, y, atlasKey).setDepth(WORLD_DEPTH.PLAYER);
     mesh.hideCCW = false;
     scene.sys.updateList.remove(mesh);
@@ -607,6 +616,32 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     if (!this.useStackMesh) return;
     this.gesture = createHandGesture(Math.random, targetX - this.x, targetY - this.y, this.enraged, element);
     this.gestureTime = 0;
+    this.slapWaveFired = false;
+  }
+
+  /** 拍击落掌：放一圈向外扩散的五彩冲击环（一次性补间，不走每帧重绘） */
+  private spawnSlapWave(pose: HandPoseState): void {
+    if (!this.useStackMesh) return;
+    this.slapWave?.destroy();
+    const key = bakeCanvasTexture(this.scene, STACK_SLAP_RING_KEY, 200, 200, (ctx, w, h) => drawSlapRing(ctx, w, h));
+    const wx = this.x + pose.lungeX * 0.55;
+    const wy = this.y + pose.lungeY * 0.55;
+    const wave = this.scene.add.image(wx, wy, key)
+      .setDepth(WORLD_DEPTH.FX_LOW)
+      .setDisplaySize(180, 180)
+      .setAlpha(0.9);
+    this.slapWave = wave;
+    this.scene.tweens.add({
+      targets: wave,
+      scale: { from: 0.45, to: 1.85 },
+      alpha: { from: 0.9, to: 0 },
+      duration: 380,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        if (this.slapWave === wave) this.slapWave = null;
+        wave.destroy();
+      },
+    });
   }
 
   /** 诊断 / 探针读取：当前手掌姿态与渲染模式 */
@@ -685,19 +720,21 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     const bob = Math.sin(this.phase * (Math.PI * 2 / (T.bobSeconds * 1.5))) * T.bobAmp;
     const zoom = Math.max(1, this.scene.cameras.main?.zoom || 1);
     const snap = (val: number): number => Math.round(val * zoom) / zoom;
+    // 拍击时手掌再往前压出一点余势（包含在 lungeX/Y 里），光晕跟随比例略小显得更有纵深
     const ax = snap(this.x);
     const ay = snap(this.y + T.centerOffsetY + bob);
     mesh.setPosition(ax, ay);
 
     const flashNow = this.hitFlash > 0;
     (mesh as unknown as { tintFill: number }).tintFill = flashNow ? 1 : 0;
-    // tintFill=0 时顶点色是白色（乘算原色），切 tintFill 无需改顶点缓冲颜色
 
     if (this.halo) {
-      this.halo.setPosition(ax + pose.lungeX * 0.3, ay + pose.lungeY * 0.3);
-      const haloScale = (1 + (pose.scaleMul - 1) * 2.2) * (1 + Math.sin(this.phase * 2) * 0.02);
+      this.halo.setPosition(ax + pose.lungeX * 0.4, ay + pose.lungeY * 0.4);
+      // 五彩神光慢速流转；拍击命中瞬间神光暴涨（slap 包络从 1 快速衰减）
+      this.halo.setRotation(this.phase * 0.42);
+      const haloScale = (1 + Math.sin(this.phase * 2) * 0.04 + (pose.scaleMul - 1) * 2.2 + pose.slap * 0.42);
       this.halo.setScale(haloScale);
-      this.halo.setAlpha(flashNow ? 0.5 : 1);
+      this.halo.setAlpha(flashNow ? 0.6 : 0.95);
     }
   }
 
@@ -934,6 +971,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.palm?.destroy();
     this.sigil?.destroy();
     this.halo?.destroy();
+    this.slapWave?.destroy();
+    this.slapWave = null;
     this.stackMesh?.destroy();
     this.stackVerts = [];
     this.ring.destroy();
