@@ -11,7 +11,13 @@ import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/Dama
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
-import { bakeArt } from '../utils/artCache';
+import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
+import {
+  HAND_STACK_TUNING, STACK_ATLAS_KEY, STACK_HALO_KEY, STACK_LAYERS, STACK_PITCH_DEG,
+  STACK_CELL_W, STACK_CELL_H, createHandGesture, drawStackAtlas, drawStackHalo,
+  getStackAtlasSize, getStackCells, getSigilUvRect, sampleHandPose,
+  type HandGesture, type HandPoseState,
+} from './GodHandStackArt';
 import { envoyTrace, envoyTraceOn } from '../utils/envoyTrace';
 import { ROOT_SLOW_THRESHOLD } from '../utils/statusTuning';
 
@@ -126,7 +132,7 @@ function drawSigilArt(g: Phaser.GameObjects.Graphics, cx: number, cy: number): v
 }
 
 /**
- * 预烘神之手的三张纹理（BootScene 调用）。
+ * 预烘神之手的切片图集、光晕与兜底立绘纹理（BootScene 调用）。
  *
  * 懒烘的代价出现在「神之手降临」那一刻：横幅 + 震屏的同时还要建两张 160² 画布。
  * 虽然只有几毫秒，但那是整局最该稳的一帧，提前付掉更划算。
@@ -135,6 +141,9 @@ export function prewarmGodHandArt(scene: Phaser.Scene): void {
   bakeArt(scene, palmTextureKey(false), PALM_ART_SIZE, (g, cx, cy) => drawPalmArt(g, cx, cy, false));
   bakeArt(scene, palmTextureKey(true), PALM_ART_SIZE, (g, cx, cy) => drawPalmArt(g, cx, cy, true));
   bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt);
+  const size = getStackAtlasSize();
+  bakeCanvasTexture(scene, STACK_ATLAS_KEY, size.w, size.h, (ctx, w, h) => drawStackAtlas(ctx, w, h));
+  bakeCanvasTexture(scene, STACK_HALO_KEY, 160, 160, (ctx, w, h) => drawStackHalo(ctx, w, h));
 }
 
 export class GodHand extends Phaser.Physics.Arcade.Sprite {
@@ -160,13 +169,26 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   public element: Element = 'none';
   public name = '神之手';
   public radius = PALM_RADIUS;
-  /** 手掌 + 光晕：常态 / 受击闪白两张烘焙纹理，闪白 = 切贴图 */
-  private palm: Phaser.GameObjects.Image;
-  /** 两张手掌纹理的 key（闪白时只换 key，不重画） */
-  private palmNormalKey: string;
-  private palmFlashKey: string;
-  /** 法印：单张纹理，靠 setRotation(phase * 0.3) 转 */
-  private sigil: Phaser.GameObjects.Image;
+  /**
+   * 手掌渲染有两种模式：
+   *   · WebGL（默认）：切片堆叠 Mesh，28 层四边形 + 1 个法印四边形共用一个 draw call；
+   *   · Canvas 回退：原来的两张烘焙立绘（Mesh 无 Canvas 渲染器）。
+   */
+  private useStackMesh = false;
+  private stackMesh: Phaser.GameObjects.Mesh | null = null;
+  private stackVerts: Phaser.Geom.Mesh.Vertex[] = [];
+  private halo: Phaser.GameObjects.Image | null = null;
+  /** 法印相位（弧度）：在手掌平面内旋转，切片模式下映射为四边形顶点坐标 */
+  private sigilPhase = 0;
+  /** 当前出手动作（null = 常态正面朝上） */
+  private gesture: HandGesture | null = null;
+  private gestureTime = 0;
+  private poseState: HandPoseState = { yawDeg: 0, rollDeg: 0, lungeX: 0, lungeY: 0, scaleMul: 1, heightMul: 1 };
+  private restCenter: { cx: number; cy: number } | null = null;
+  private palm: Phaser.GameObjects.Image | null = null;
+  private palmNormalKey = '';
+  private palmFlashKey = '';
+  private sigil: Phaser.GameObjects.Image | null = null;
   /** 狂暴红环：单个 Arc，只改 alpha，不重建几何 */
   private ring: Phaser.GameObjects.Arc;
   /** 巨石：形状随机 + 自转，无法烘焙；没有巨石时保持清空且不再 clear */
@@ -231,14 +253,18 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     // 分层：手掌 / 法印 / 狂暴环 / 巨石 / 血条各自独立。
     // 同一 depth 下按创建顺序叠放，顺序必须与原先单张 Graphics 的绘制顺序一致。
     // 两张手掌纹理一起烘：闪白是最高频的反馈，不能等到第一次挨打才建纹理
-    this.palmNormalKey = bakeArt(scene, palmTextureKey(false), PALM_ART_SIZE,
-      (g, cx, cy) => drawPalmArt(g, cx, cy, false));
-    this.palmFlashKey = bakeArt(scene, palmTextureKey(true), PALM_ART_SIZE,
-      (g, cx, cy) => drawPalmArt(g, cx, cy, true));
-    this.palm = scene.add.image(x, y, this.palmNormalKey)
-      .setDepth(WORLD_DEPTH.PLAYER);
-    this.sigil = scene.add.image(x, y + 5, bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt))
-      .setDepth(WORLD_DEPTH.PLAYER);
+    const canUseMesh = scene.sys.renderer.type === Phaser.WEBGL && !!scene.add.mesh;
+    if (canUseMesh) {
+      this.buildStackMesh(scene, x, y);
+    } else {
+      this.palmNormalKey = bakeArt(scene, palmTextureKey(false), PALM_ART_SIZE,
+        (g, cx, cy) => drawPalmArt(g, cx, cy, false));
+      this.palmFlashKey = bakeArt(scene, palmTextureKey(true), PALM_ART_SIZE,
+        (g, cx, cy) => drawPalmArt(g, cx, cy, true));
+      this.palm = scene.add.image(x, y, this.palmNormalKey).setDepth(WORLD_DEPTH.PLAYER);
+      this.sigil = scene.add.image(x, y + 5, bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt))
+        .setDepth(WORLD_DEPTH.PLAYER);
+    }
     // 只描边不填充：alpha 直接作用在描边上，不必每帧重建 strokeStyle
     this.ring = scene.add.circle(x, y, this.radius + 20)
       .setFillStyle()
@@ -436,11 +462,17 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     }
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
+    this.sigilPhase = this.phase * 0.3;
+    if (this.gesture) {
+      this.gestureTime += dt;
+      if (this.gestureTime >= this.gesture.duration) this.gesture = null;
+    }
     this.draw();
   }
 
   /** 巨石结束后变成投射物 */
   private launchRocks(tx: number, ty: number): void {
+    this.triggerAttackGesture(tx, ty, 'earth');
     for (const r of this.rocks) {
       const rx = this.x + Math.cos(r.angle) * r.dist;
       const ry = this.y + Math.sin(r.angle) * r.dist;
@@ -462,6 +494,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   }
 
   private fireAttack(element: Element, tx: number, ty: number): void {
+    this.triggerAttackGesture(tx, ty, element);
     switch (element) {
       case 'metal':
         this.scene.events.emit('godhand-metal', this.x, this.y, tx, ty, this.attackDamage, this);
@@ -498,20 +531,198 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
+   * 构建 28 层切片 + 1 个法印的 Mesh。
+   *
+   * 为什么直接写 `vertex.vx / vy` 而不走 `Mesh.preUpdate`：
+   * `preUpdate` 会用 `modelPosition / viewMatrix / projectionMatrix` 重算顶点并 `depthSort()`，
+   * 切片需要的是「每层独立剪切矩阵 + 固定底→顶绘制顺序」。写 `vx/vy` 后，渲染器里
+   * `Face.update → Vertex.update` 仍会正确应用相机矩阵与 GameObject 的 `x/y` 变换。
+   */
+  private buildStackMesh(scene: Phaser.Scene, x: number, y: number): void {
+    const atlasSize = getStackAtlasSize();
+    const atlasKey = bakeCanvasTexture(scene, STACK_ATLAS_KEY, atlasSize.w, atlasSize.h,
+      (ctx, w, h) => drawStackAtlas(ctx, w, h));
+    const haloKey = bakeCanvasTexture(scene, STACK_HALO_KEY, 160, 160,
+      (ctx, w, h) => drawStackHalo(ctx, w, h));
+
+    this.halo = scene.add.image(x, y, haloKey).setDisplaySize(164, 164).setDepth(WORLD_DEPTH.PLAYER);
+    const mesh = scene.add.mesh(x, y, atlasKey).setDepth(WORLD_DEPTH.PLAYER);
+    mesh.hideCCW = false;
+    scene.sys.updateList.remove(mesh);
+
+    const cells = getStackCells();
+    const sigUv = getSigilUvRect();
+    const hw = STACK_CELL_W / 2, hh = STACK_CELL_H / 2;
+    const verts: number[] = [];
+    const uvs: number[] = [];
+    // 单个四边形拆两个三角形：TL,TR,BL + TR,BR,BL（hideCCW=false，不挑绕序）
+    const pushQuad = (halfX: number, halfY: number, u0: number, v0: number, u1: number, v1: number): void => {
+      verts.push(
+        -halfX, -halfY, halfX, -halfY, -halfX, halfY,
+        halfX, -halfY, halfX, halfY, -halfX, halfY,
+      );
+      uvs.push(u0, v0, u1, v0, u0, v1, u1, v0, u1, v1, u0, v1);
+    };
+    for (let k = 0; k < STACK_LAYERS; k++) {
+      const c = cells[k];
+      pushQuad(hw, hh, c.u0, c.v0, c.u1, c.v1);
+    }
+    // 法印四边形的初始顶点尺寸无所谓（每帧 syncStackArt 都会按 sigilRadius 覆写 vx/vy）
+    pushQuad(hw, hh, sigUv.u0, sigUv.v0, sigUv.u1, sigUv.v1);
+    mesh.addVertices(verts, uvs, undefined, false);
+
+    this.stackVerts = mesh.vertices.slice() as Phaser.Geom.Mesh.Vertex[];
+    this.stackMesh = mesh;
+    this.useStackMesh = true;
+    this.restCenter = this.computeRestQuadCenter();
+
+    // 开局先摆一次顶点，避免第一帧显示未定位的三角形
+    this.syncStackArt();
+  }
+
+  /** 常态（yaw=0、roll=0、缩放 1）下所有切片四边形的包围盒中心（未减中心偏移的投影坐标） */
+  private computeRestQuadCenter(): { cx: number; cy: number } {
+    const phi = (STACK_PITCH_DEG * Math.PI) / 180;
+    const sinP = Math.sin(phi), cosP = Math.cos(phi);
+    const cells = getStackCells();
+    const hw = STACK_CELL_W / 2, hh = STACK_CELL_H / 2;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (let k = 0; k < STACK_LAYERS; k++) {
+      const z = cells[k].z;
+      for (const [ox, oy] of [[-hw, -hh], [hw, -hh], [-hw, hh], [hw, hh]]) {
+        const px = ox, py = oy;
+        const ux = px;
+        const uy = py * sinP - (z - 38) * cosP;
+        if (ux < minX) minX = ux;
+        if (ux > maxX) maxX = ux;
+        if (uy < minY) minY = uy;
+        if (uy > maxY) maxY = uy;
+      }
+    }
+    return { cx: (minX + maxX) * 0.5, cy: (minY + maxY) * 0.5 };
+  }
+
+  /** 每次攻击触发随机倾斜 / 旋转（只在视觉层，不改攻击时序与碰撞） */
+  private triggerAttackGesture(targetX: number, targetY: number, element: Element | string): void {
+    if (!this.useStackMesh) return;
+    this.gesture = createHandGesture(Math.random, targetX - this.x, targetY - this.y, this.enraged, element);
+    this.gestureTime = 0;
+  }
+
+  /** 诊断 / 探针读取：当前手掌姿态与渲染模式 */
+  public getStackPoseDebug(): { mode: 'mesh' | 'flat'; yawDeg: number; rollDeg: number; layers: number; activeGesture: boolean; meshVertices: number } {
+    return {
+      mode: this.useStackMesh ? 'mesh' : 'flat',
+      yawDeg: this.poseState.yawDeg,
+      rollDeg: this.poseState.rollDeg,
+      layers: STACK_LAYERS,
+      activeGesture: this.gesture !== null && this.gestureTime < this.gesture.duration,
+      meshVertices: this.stackVerts.length,
+    };
+  }
+
+  /** 切片模式逐帧同步：只算顶点坐标与 alpha，不重绘 Canvas、不重建纹理 */
+  private syncStackArt(): void {
+    const mesh = this.stackMesh;
+    if (!mesh || this.stackVerts.length < (STACK_LAYERS + 1) * 6) return;
+    const T = HAND_STACK_TUNING;
+    const pose = sampleHandPose(this.gesture, this.gestureTime, this.poseState);
+    const phi = (STACK_PITCH_DEG * Math.PI) / 180;
+    const sinP = Math.sin(phi), cosP = Math.cos(phi);
+    const alpha = (pose.yawDeg * Math.PI) / 180;
+    const cosA = Math.cos(alpha), sinA = Math.sin(alpha);
+    const roll = (pose.rollDeg * Math.PI) / 180;
+    const cosR = Math.cos(roll), sinR = Math.sin(roll);
+    const scale = T.baseScale * pose.scaleMul;
+    const zAnchor = 38;
+    const rc = this.restCenter ?? { cx: 0, cy: 0 };
+    const cells = getStackCells();
+    const hw = STACK_CELL_W / 2, hh = STACK_CELL_H / 2;
+    const lxArr = [-hw, hw, -hw, hw, hw, -hw];
+    const lyArr = [-hh, -hh, hh, -hh, hh, hh];
+    const s = scale;
+    const hMul = pose.heightMul;
+
+    for (let k = 0; k < STACK_LAYERS; k++) {
+      const zOff = (cells[k].z - zAnchor) * cosP * hMul;
+      const base = k * 6;
+      for (let j = 0; j < 6; j++) {
+        const px = lxArr[j], py = lyArr[j];
+        const ux = px * cosA - py * sinA - rc.cx;
+        const uy = (px * sinA + py * cosA) * sinP - zOff - rc.cy;
+        const sx = ux * s, sy = uy * s;
+        const v = this.stackVerts[base + j];
+        v.vx = sx * cosR - sy * sinR + pose.lungeX;
+        v.vy = sx * sinR + sy * cosR + pose.lungeY;
+      }
+    }
+
+    // 法印：在手掌平面（X 宽 × Z 指高）内旋转相位，再投到屏幕上
+    const psi = this.sigilPhase;
+    const cosPsi = Math.cos(psi), sinPsi = Math.sin(psi);
+    const rSig = T.sigilRadius;
+    const sigLocal = [-rSig, -rSig, rSig, -rSig, -rSig, rSig, rSig, -rSig, rSig, rSig, -rSig, rSig];
+    const facing = Math.cos(alpha);
+    const sigAlpha = facing > 0.12 ? Math.min(0.95, (facing - 0.12) * 1.5) : 0;
+    const sigBase = STACK_LAYERS * 6;
+    for (let j = 0; j < 6; j++) {
+      const su = sigLocal[j * 2], sv = sigLocal[j * 2 + 1];
+      const ru = su * cosPsi - sv * sinPsi;
+      const rv = su * sinPsi + sv * cosPsi;
+      const px = T.sigilX + ru;
+      const py = T.sigilSurfaceY;
+      const pz = T.sigilZ - rv;
+      const ux = px * cosA - py * sinA - rc.cx;
+      const uy = (px * sinA + py * cosA) * sinP - (pz - zAnchor) * cosP * hMul - rc.cy;
+      const sx = ux * s, sy = uy * s;
+      const v = this.stackVerts[sigBase + j];
+      v.vx = sx * cosR - sy * sinR + pose.lungeX;
+      v.vy = sx * sinR + sy * cosR + pose.lungeY;
+      v.alpha = sigAlpha;
+    }
+
+    // 呼吸浮动：出手时额外跟着前探方向沉一下；坐标对齐屏幕物理像素，减少层间抖动
+    const bob = Math.sin(this.phase * (Math.PI * 2 / (T.bobSeconds * 1.5))) * T.bobAmp;
+    const zoom = Math.max(1, this.scene.cameras.main?.zoom || 1);
+    const snap = (val: number): number => Math.round(val * zoom) / zoom;
+    const ax = snap(this.x);
+    const ay = snap(this.y + T.centerOffsetY + bob);
+    mesh.setPosition(ax, ay);
+
+    const flashNow = this.hitFlash > 0;
+    (mesh as unknown as { tintFill: number }).tintFill = flashNow ? 1 : 0;
+    // tintFill=0 时顶点色是白色（乘算原色），切 tintFill 无需改顶点缓冲颜色
+
+    if (this.halo) {
+      this.halo.setPosition(ax + pose.lungeX * 0.3, ay + pose.lungeY * 0.3);
+      const haloScale = (1 + (pose.scaleMul - 1) * 2.2) * (1 + Math.sin(this.phase * 2) * 0.02);
+      this.halo.setScale(haloScale);
+      this.halo.setAlpha(flashNow ? 0.5 : 1);
+    }
+  }
+
+  /**
    * 每帧只做「同步」：位置 / 旋转 / 贴图切换，不做任何重绘。
    * 手掌本体与光晕、法印、狂暴红环原先都是每帧 clear 后重画的固定内容，
    * 其中真正在变的只有「闪白与否 / 法印角度 / 红环透明度」。
    */
   private syncArt(): void {
+    if (this.useStackMesh) {
+      this.syncStackArt();
+      this.ring.setPosition(this.x, this.y);
+      this.ring.setVisible(this.enraged);
+      if (this.enraged) this.ring.setAlpha(0.6 + Math.sin(this.phase * 3) * 0.2);
+      return;
+    }
     const flashing = this.hitFlash > 0;
     if (flashing !== this.flashing) {
       this.flashing = flashing;
-      this.palm.setTexture(flashing ? this.palmFlashKey : this.palmNormalKey);
+      this.palm?.setTexture(flashing ? this.palmFlashKey : this.palmNormalKey);
     }
-    this.palm.setPosition(this.x, this.y);
+    this.palm?.setPosition(this.x, this.y);
 
-    this.sigil.setPosition(this.x, this.y + 5);
-    this.sigil.setRotation(this.phase * 0.3);
+    this.sigil?.setPosition(this.x, this.y + 5);
+    this.sigil?.setRotation(this.phase * 0.3);
 
     this.ring.setPosition(this.x, this.y);
     this.ring.setVisible(this.enraged);
@@ -720,8 +931,11 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     envoyTrace('godhand-destroy', {
       hp: Math.round(this.hp), maxHp: Math.round(this.maxHp), isDead: this.isDead,
     });
-    this.palm.destroy();
-    this.sigil.destroy();
+    this.palm?.destroy();
+    this.sigil?.destroy();
+    this.halo?.destroy();
+    this.stackMesh?.destroy();
+    this.stackVerts = [];
     this.ring.destroy();
     this.rocksGfx.destroy();
     this.hpBar.destroy();
