@@ -547,6 +547,142 @@ export function playerMagicBellTexture(scene: Phaser.Scene): string {
 }
 
 /**
+ * 化镜为刃：透明八卦镜贴图（挂在玩家背后，低透明度显示）。
+ *
+ * 画法要点：
+ *   - 琉璃镜面用低 alpha 径向渐变 + 对角弧光反光条，有「铜镜透光」感而不挡视野；
+ *   - 外圈先天八卦三爻按正统卦形绘制（乾☰ 兑☱ 离☲ 震☳ 坤☷ 艮☶ 坎☵ 巽☴），
+ *     用 `shadowBlur` 做一层克制的金色辉光；
+ *   - 中心太极阴阳鱼一金一墨半透叠合，八卦镜整体在游戏内缓转。
+ */
+export function playerBaguaMirrorTexture(scene: Phaser.Scene): string {
+  return bakeCanvasTexture(scene, 'player/bagua-mirror', 160, 160, (ctx, w, h) => {
+    const cx = w / 2, cy = h / 2;
+    const TAU = Math.PI * 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    // 外圈柔光晕
+    const aura = ctx.createRadialGradient(0, 0, 48, 0, 0, 76);
+    aura.addColorStop(0, 'rgba(120,232,224,0.00)');
+    aura.addColorStop(0.55, 'rgba(120,232,224,0.16)');
+    aura.addColorStop(0.82, 'rgba(244,212,132,0.22)');
+    aura.addColorStop(1, 'rgba(244,212,132,0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(0, 0, 76, 0, TAU); ctx.fill();
+
+    // 琉璃镜面底盘（通透、微泛青金）
+    const glass = ctx.createRadialGradient(-12, -14, 6, 0, 0, 62);
+    glass.addColorStop(0, 'rgba(220,252,248,0.10)');
+    glass.addColorStop(0.55, 'rgba(128,214,214,0.08)');
+    glass.addColorStop(1, 'rgba(238,206,126,0.14)');
+    ctx.fillStyle = glass;
+    ctx.beginPath(); ctx.arc(0, 0, 62, 0, TAU); ctx.fill();
+
+    // 内外青铜金环 + 24 道刻纹
+    ctx.shadowColor = 'rgba(255,214,118,0.75)';
+    ctx.shadowBlur = 6;
+    for (const [r, lw, a] of [[62, 2.2, 0.92], [56, 1.0, 0.72], [33.5, 1.1, 0.78], [29, 0.8, 0.55]] as Array<[number, number, number]>) {
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU);
+      ctx.strokeStyle = `rgba(248,222,150,${a})`;
+      ctx.lineWidth = lw;
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(248,222,150,0.48)';
+    ctx.lineWidth = 0.9;
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      const r0 = i % 3 === 0 ? 57.5 : 59;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
+      ctx.lineTo(Math.cos(a) * 61.2, Math.sin(a) * 61.2);
+      ctx.stroke();
+    }
+
+    // 八卦三爻（数组第 0 项为下爻，1=阳爻实线，0=阴爻断线）
+    const trigrams: number[][] = [
+      [1, 1, 1], // 乾 ☰（上）
+      [1, 1, 0], // 兑 ☱（上缺）
+      [1, 0, 1], // 离 ☲（中虚）
+      [1, 0, 0], // 震 ☳（仰盂）
+      [0, 0, 0], // 坤 ☷（下）
+      [0, 0, 1], // 艮 ☶（覆碗）
+      [0, 1, 0], // 坎 ☵（中满）
+      [0, 1, 1], // 巽 ☴（下断）
+    ];
+    ctx.save();
+    ctx.shadowColor = 'rgba(255,216,120,0.9)';
+    ctx.shadowBlur = 4;
+    trigrams.forEach((lines, i) => {
+      ctx.save();
+      // 每卦外朝上（远离圆心为正上方），三爻由下往上排
+      const angle = (i / 8) * TAU;
+      ctx.rotate(angle);
+      ctx.translate(0, -44.5);
+      ctx.fillStyle = 'rgba(255,232,166,0.96)';
+      lines.forEach((solid, li) => {
+        const y = 3.4 - li * 3.2; // 下爻 y=+3.4，中爻 y=+0.2，上爻 y=-3.0
+        if (solid) {
+          ctx.fillRect(-5.8, y - 0.95, 11.6, 1.9);
+        } else {
+          ctx.fillRect(-5.8, y - 0.95, 4.5, 1.9);
+          ctx.fillRect(1.3, y - 0.95, 4.5, 1.9);
+        }
+      });
+      ctx.restore();
+    });
+    ctx.restore();
+
+    // 太极阴阳鱼（金白 + 水墨半透明）
+    ctx.save();
+    ctx.rotate(-0.45);
+    ctx.beginPath(); ctx.arc(0, 0, 27.5, 0, TAU);
+    ctx.fillStyle = 'rgba(255,243,208,0.78)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 27.5, -Math.PI / 2, Math.PI / 2, false);
+    // S 形分界：下右 → 上右 → 左上 → 左下
+    ctx.arc(0, 13.75, 13.75, Math.PI / 2, -Math.PI / 2, true);
+    ctx.arc(0, -13.75, 13.75, Math.PI / 2, (Math.PI * 3) / 2, false);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(18,40,48,0.62)';
+    ctx.fill();
+
+    ctx.beginPath(); ctx.arc(0, -13.75, 4.1, 0, TAU);
+    ctx.fillStyle = 'rgba(18,40,48,0.62)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 13.75, 4.1, 0, TAU);
+    ctx.fillStyle = 'rgba(255,243,208,0.82)'; ctx.fill();
+
+    ctx.beginPath(); ctx.arc(0, 0, 27.5, 0, TAU);
+    ctx.strokeStyle = 'rgba(250,224,156,0.88)'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.restore();
+
+    // 镜面琉璃反光：左上弯月形高光带 + 右下弱反光，叠在卦纹上才有玻璃镜面感
+    ctx.save();
+    ctx.beginPath(); ctx.arc(0, 0, 61, 0, TAU); ctx.clip();
+    ctx.beginPath();
+    ctx.arc(0, 0, 54, Math.PI * 1.08, Math.PI * 1.46, false);
+    ctx.arc(0, 0, 42, Math.PI * 1.46, Math.PI * 1.08, true);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(240,255,252,0.11)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 61, Math.PI * 1.05, Math.PI * 1.55, false);
+    ctx.strokeStyle = 'rgba(255,252,228,0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  });
+}
+
+/**
  * 预热全部主角帧纹理。
  * 首帧烘焙要建 8 张画布 + 一次 GPU 上传，放在开局第一帧会掉帧；
  * 在 BootScene 里提前烘掉，进场就只剩 setTexture。
@@ -556,4 +692,5 @@ export function prewarmPlayerArt(scene: Phaser.Scene): void {
   for (let i = 0; i < PLAYER_WALK_FRAMES; i++) playerFrameTexture(scene, i);
   playerShadowTexture(scene);
   playerMagicBellTexture(scene);
+  playerBaguaMirrorTexture(scene);
 }

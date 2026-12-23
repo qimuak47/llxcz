@@ -32,6 +32,7 @@ import {
   playerFrameTexture,
   playerShadowTexture,
   playerMagicBellTexture,
+  playerBaguaMirrorTexture,
 } from './PlayerArt';
 
 const TAU = Math.PI * 2;
@@ -232,6 +233,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private shieldGfx: Phaser.GameObjects.Arc;
   /** 魔免期间的淡金色金钟罩（透明底烘焙贴图，随本体呼吸） */
   private magicBellArt: Phaser.GameObjects.Image;
+  /** 化镜为刃冷却就绪时悬浮在玩家背后的半透明八卦镜 */
+  private baguaMirrorArt: Phaser.GameObjects.Image;
+  private baguaMirrorAlpha = 0;
+  private baguaMirrorTime = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number, stats: PlayerStats) {
     // 使用一个隐藏的 1x1 纹理作为 sprite 基底，实际用 Graphics 绘制
@@ -274,6 +279,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 魔免金钟罩：罩在本体之上（半透明不会遮挡人物），默认隐藏
     this.magicBellArt = scene.add.image(x, y, playerMagicBellTexture(scene))
       .setDepth(WORLD_DEPTH.PLAYER + 0.5)
+      .setVisible(false);
+
+    // 化镜为刃八卦镜：层级在角色本体（bodyArt 位于 PLAYER）之下、地面光环之上，真正「在玩家背后」
+    this.baguaMirrorArt = scene.add.image(x, y, playerBaguaMirrorTexture(scene))
+      .setDepth(WORLD_DEPTH.PLAYER - 0.15)
+      .setAlpha(0)
       .setVisible(false);
 
     this.setDepth(WORLD_DEPTH.PLAYER);
@@ -976,6 +987,23 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.shieldGfx.setStrokeStyle(2, COLORS.MAGNETIC_GLOW, 0);
     }
 
+    // 化镜为刃：冷却就绪时展开透明八卦镜，触发偏转进入冷却后淡出（只读状态不消费冷却）
+    const mirrorReady = this.canDeflect();
+    this.baguaMirrorAlpha = Phaser.Math.Clamp(
+      this.baguaMirrorAlpha + (mirrorReady ? dt * 5.5 : -dt * 4.5), 0, 1,
+    );
+    this.baguaMirrorTime += dt;
+    if (this.baguaMirrorAlpha <= 0.005) {
+      if (this.baguaMirrorArt.visible) this.baguaMirrorArt.setVisible(false);
+    } else {
+      this.baguaMirrorArt
+        .setVisible(true)
+        .setPosition(this.x, this.y - 5)
+        .setRotation(this.baguaMirrorTime * 0.28)
+        .setScale(0.92 + Math.sin(this.baguaMirrorTime * 2.6) * 0.025)
+        .setAlpha(this.baguaMirrorAlpha * 0.85);
+    }
+
     // 土行护盾（商店法术）：棕色光环 + 内圈「反弹冷却」
     this.glowGfx.clear();
     if (this.earthShield > 0) {
@@ -1641,6 +1669,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.glowGfx.destroy();
     this.shieldGfx.destroy();
     this.magicBellArt.destroy();
+    this.baguaMirrorArt.destroy();
     super.destroy(fromScene);
   }
 }

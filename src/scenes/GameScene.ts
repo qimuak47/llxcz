@@ -43,7 +43,8 @@ import { LevelUpSystem } from '../systems/LevelUpSystem';
 import { ShopSystem, SHOP_SPAWN_INTERVAL, SHOP_SPAWN_INTERVAL_MAX, SHOP_BUY_INTERVAL_PENALTY } from '../systems/ShopSystem';
 import { SpellEffectSystem, applyGrievousTo } from '../systems/SpellEffectSystem';
 import { TreasureSpecials } from '../systems/TreasureSpecials';
-import { playElementCast, playLevelUpBurst } from '../systems/SpellFx';
+import { playElementCast, playLevelUpBurst, levelUpBeamTexture } from '../systems/SpellFx';
+import { playLevelUpSound } from '../utils/SoundFx';
 import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem';
 import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
@@ -458,6 +459,10 @@ export class GameScene extends Phaser.Scene {
   };
   /** 上一次播放升级表现的时间（毫秒），用于连升节流 */
   private lastLevelUpFxAt = -1e9;
+  /** 升级 1 秒蓄力暂停 → 升级动画/音效 → 三选一 的仪式是否正在进行中 */
+  private levelUpCeremony = false;
+  /** 蓄力 1 秒期间收拢提示用的地面金环（仪式开始时临时创建） */
+  private levelUpCeremonyRings: Phaser.GameObjects.Arc[] = [];
   /** 上一次已应用的法宝生命上限加成（差值法记账，避免重复叠加） */
   private lastTreasureMaxHpBonus = 0;
   /** 上一次已应用的法宝基础伤害加成（差值法记账，避免重复叠加） */
@@ -983,6 +988,8 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = false;
     this.currentBoss = null;
     this.paused = false;
+    this.levelUpCeremony = false;
+    this.levelUpCeremonyRings = [];
     this.bagFxActive = false;
     // 上一局的暂停遮罩随场景销毁，这里只清引用，避免 resumeGame 操作已销毁对象
     this.pauseOverlay = undefined;
@@ -2023,23 +2030,14 @@ export class GameScene extends Phaser.Scene {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       switch (type) {
         case 'sword': {
-          // 金：单把高伤飞剑（体积+200%，速度+100%），击中施加衰弱5秒
+          // 金：主攻击投射物 = 中国古剑（如意卷云剑格 + 八面汉剑身 + 缠柄圆首红穗），速度不变
           const speed = 840;
           const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'metal', 0, 0);
           (proj as any).fromEnemy = true;
           proj.ownerEnemy = caster ?? null;
           proj.enemyAttackLabel = ATTACK.envoySword;
-          // 半血以下换成方天画戟造型（复用神之手那把戟的纹理）。
-          // **只换外观**：伤害、无视五行减伤、衰弱、弹速与判定半径（24）全部照旧 ——
-          // 戟在 `SpellProjectile` 里只影响 `auraScale / resolveArtKind / artBaseScale`。
-          // 阈值复用金行残血狂暴的 `halfHpRatio`，与「半血进入狂暴」同一个口径。
-          const casterHp = caster as { hp?: number; maxHp?: number } | undefined;
-          const isHalfBlood = typeof casterHp?.hp === 'number'
-            && typeof casterHp?.maxHp === 'number'
-            && casterHp.maxHp > 0
-            && casterHp.hp / casterHp.maxHp < ENVOY_METAL_BERSERK.halfHpRatio;
-          (proj as any).isBigSword = !isHalfBlood;
-          (proj as any).isHalberd = isHalfBlood;
+          // 专属中国古剑外观：只改外观，伤害、弹速、衰弱与判定半径（24）全部照旧。
+          (proj as any).isAncientJian = true;
           // 金行神使主攻击：无视玩家的五行减伤（金 = 破防）
           (proj as any).ignoreElementReduction = true;
           (proj as any).applyWeaken = true;
@@ -4482,18 +4480,116 @@ export class GameScene extends Phaser.Scene {
       this.xpToNext = xpNeededAtLevel(this.level);
       this.pendingLevelUps++;
     }
-    // 升级表现：必须在 showUpgradeChoices 之前创建，
-    // 三选一只做 paused + physics.pause，不暂停场景时钟，所以补间仍会播完
-    if (this.level > levelBefore) this.playLevelUpFx(levelBefore, this.level);
     // 等级影响基础输出（放电 / 磁场领域），见 systems/PlayerGrowth.ts
     this.player.level = this.level;
     // 境界成长：每涨一级 +15 生命 / +0.5 防御 / +1 伤害 / +10 拾取范围。
     // 连升多级时逐级结算（血量按每级各补一次），与单级升级的口径完全一致。
     // 注意：拿卡 / 买法术 / 神使馈赠**不走这里**，只调 player.onUpgrade() 做血量同步。
     for (let lv = levelBefore; lv < this.level; lv++) this.player.onLevelUp();
-    if (this.pendingLevelUps > 0 && !this.paused) {
-      this.showUpgradeChoices();
+
+    // 境界升级仪式：先停住世界 1 秒（给喘息与蓄力感），再播升级动画与音效，最后弹三选一。
+    // 只有实战进行中（未暂停、未结束）才走仪式；已在弹窗里加经验则退回原先即时表现。
+    const leveledUp = this.level > levelBefore;
+    if (leveledUp && !this.paused && !this.gameOver && !this.levelUpCeremony) {
+      this.startLevelUpCeremony(levelBefore, this.level);
+    } else {
+      if (leveledUp && !this.levelUpCeremony) this.playLevelUpFx(levelBefore, this.level);
+      // 仪式进行中若意外再入账经验，不另起仪式，pendingLevelUps 已由仪式收尾统一结算
+      if (this.pendingLevelUps > 0 && !this.paused && !this.levelUpCeremony) {
+        this.showUpgradeChoices();
+      }
     }
+  }
+
+  /**
+   * 升级仪式流程：
+   *   1) 暂停世界 1 秒（pauseForOverlay 只停 physics + GameScene.update，场景时钟与补间照常跑），
+   *      期间 3 道地面金环向玩家收拢做「蓄力中」提示，避免静止被误读为卡顿；
+   *   2) 第 1 秒末：清除蓄力环，播原升级光柱 + 冲击环 + 金光爆闪 + Lv.N 浮字 + 悦耳玉磬音效；
+   *   3) 动画无遮罩展示约 0.72 秒（若立刻弹三选一，0.82 的黑遮罩会把光柱全盖住）；
+   *   4) 弹升级三选一（LevelUpSystem 自行维持暂停），无剩余次数则恢复游戏。
+   */
+  private startLevelUpCeremony(fromLevel: number, toLevel: number): void {
+    this.levelUpCeremony = true;
+    this.pauseForOverlay();
+    this.clearPauseOverlay();
+    // 隐藏 HUD：暂停期间左上角等级与倒计时会定格在旧数值，遮去后画面只聚焦角色与蓄力/光柱
+    this.setHudVisible(false);
+
+    const x = this.player.x, y = this.player.y;
+    for (let i = 0; i < 3; i++) {
+      const ring = this.add.circle(x, y, LEVEL_UP_RING_R * (1.35 + i * 0.5), 0xffd54f, 0)
+        .setStrokeStyle(2.5, 0xffe08a, 0.9)
+        .setDepth(WORLD_DEPTH.FX_LOW + i * 0.1)
+        .setAlpha(0);
+      this.levelUpCeremonyRings.push(ring);
+      this.tweens.add({
+        targets: ring,
+        scale: 0.12,
+        alpha: { from: 0, to: 0.85 },
+        duration: 840,
+        delay: i * 75,
+        ease: 'Cubic.easeIn',
+      });
+    }
+
+    this.time.delayedCall(1000, () => {
+      for (const r of this.levelUpCeremonyRings) {
+        this.tweens.killTweensOf(r);
+        r.destroy();
+      }
+      this.levelUpCeremonyRings = [];
+
+      if (this.gameOver || !this.player?.active) {
+        this.levelUpCeremony = false;
+        return;
+      }
+
+      this.lastLevelUpFxAt = 0;
+      this.playLevelUpFx(fromLevel, toLevel);
+      playLevelUpSound();
+
+      // 浅色纸土地上黄色光柱对比度低：展示窗内垫一层柔和暗场，并将光柱切为叠加发光混合，
+      // 暗场在展示末段自动淡出销毁，与随后三选一的黑遮罩平滑衔接。
+      const vw = this.scale.width, vh = this.scale.height;
+      const dim = this.add.rectangle(vw / 2, vh / 2, vw * 2, vh * 2, 0x070b12, 1)
+        .setScrollFactor(0).setDepth(WORLD_DEPTH.FX_LOW - 0.5).setAlpha(0);
+      this.tweens.add({ targets: dim, alpha: 0.42, duration: 180, ease: 'Quad.easeOut' });
+      this.tweens.add({
+        targets: dim, alpha: 0, delay: 520, duration: 200, ease: 'Quad.easeIn',
+        onComplete: () => dim.destroy(),
+      });
+      const beamKey = levelUpBeamTexture(this);
+      const beam = this.children.list.find(
+        o => o instanceof Phaser.GameObjects.Image && o.texture.key === beamKey,
+      ) as Phaser.GameObjects.Image | undefined;
+      beam?.setBlendMode(Phaser.BlendModes.ADD);
+
+      // 光柱/冲击环/浮字走补间，暂停下照常播放；但 16 颗金光粒子由 FxSystem 在 GameScene.update 里积分，
+      // 暂停时会被跳过——这里用不受暂停影响的场景时钟补驱动约 1.3s，让金光在展示窗内自然飞散消退。
+      let lastParticleTick = this.time.now;
+      this.time.addEvent({
+        delay: 16,
+        repeat: 80,
+        callback: () => {
+          const now = this.time.now;
+          const pdt = Math.min(0.05, Math.max(0.001, (now - lastParticleTick) / 1000));
+          lastParticleTick = now;
+          this.fx.updateHitParticles(pdt);
+        },
+      });
+
+      this.time.delayedCall(720, () => {
+        this.levelUpCeremony = false;
+        if (this.gameOver || !this.player?.active) return;
+        if (this.pendingLevelUps > 0) {
+          this.showUpgradeChoices();
+        } else {
+          this.resumeGame();
+          this.setHudVisible(true);
+        }
+      });
+    });
   }
 
   /**

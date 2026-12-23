@@ -8,7 +8,7 @@
 import Phaser from 'phaser';
 import { applyRenderScale, viewH, viewW } from '../utils/render';
 import { bakeCanvasTexture } from '../utils/artCache';
-import { paintBirds, paintCliff, paintHero, paintPagoda } from '../ui/CinematicKeyArt';
+import { paintSwordTombKeyArt } from '../ui/CinematicSwordTombArt';
 import { SaveSystem } from '../systems/SaveSystem';
 import { formatDeathLine } from '../systems/DeathRecord';
 import { formatVictoryDate, VictoryRecord } from '../systems/VictoryRecord';
@@ -168,158 +168,16 @@ export class CinematicMenuScene extends Phaser.Scene {
   // ---------------------------------------------------------------------------
 
   private buildBackdrop(W: number, H: number): void {
-    const bakeScale = Math.min(1.5, 1600 / W, 1000 / H);
+    // 右侧主视觉烘焙上限提升到 1920×1200，高分屏下剑格浮雕与山体棱线更锐利
+    const bakeScale = Math.min(2, 1920 / W, 1200 / H);
     const bw = Math.max(2, Math.round(W * bakeScale));
     const bh = Math.max(2, Math.round(H * bakeScale));
-    const key = bakeCanvasTexture(this, `cinematic-menu/storm-v2-${bw}x${bh}`, bw, bh, (ctx, w, h) => {
-      const random = rng(7419 + bw * 3 + bh);
-      const portrait = h > w * 1.12;
-
-      const sky = ctx.createLinearGradient(0, 0, 0, h);
-      sky.addColorStop(0, '#03070c');
-      sky.addColorStop(0.46, '#111a20');
-      sky.addColorStop(1, '#171914');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h);
-
-      // 雷云后的冷色光域。
-      const stormX = w * (portrait ? 0.66 : 0.73);
-      const stormY = h * 0.25;
-      const stormR = Math.min(w, h) * 0.56;
-      const coldGlow = ctx.createRadialGradient(stormX, stormY, 0, stormX, stormY, stormR);
-      coldGlow.addColorStop(0, 'rgba(153,183,190,0.30)');
-      coldGlow.addColorStop(0.35, 'rgba(83,111,122,0.14)');
-      coldGlow.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = coldGlow;
-      ctx.fillRect(0, 0, w, h);
-
-      // 蚀月：明亮外圈、暗核和横向云带。
-      const moonR = Math.min(w, h) * (portrait ? 0.19 : 0.205);
-      const halo = ctx.createRadialGradient(stormX, stormY, moonR * 0.4, stormX, stormY, moonR * 1.8);
-      halo.addColorStop(0, 'rgba(226,218,184,0.30)');
-      halo.addColorStop(0.55, 'rgba(185,179,149,0.12)');
-      halo.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = halo;
-      ctx.fillRect(stormX - moonR * 2, stormY - moonR * 2, moonR * 4, moonR * 4);
-      const moon = ctx.createRadialGradient(
-        stormX - moonR * 0.25, stormY - moonR * 0.28, moonR * 0.08,
-        stormX, stormY, moonR,
-      );
-      moon.addColorStop(0, '#e4dfca');
-      moon.addColorStop(0.68, '#a9aa9c');
-      moon.addColorStop(1, '#5f6c6c');
-      ctx.fillStyle = moon;
-      ctx.beginPath();
-      ctx.arc(stormX, stormY, moonR, 0, TAU);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(5,11,15,0.70)';
-      ctx.beginPath();
-      ctx.arc(stormX + moonR * 0.32, stormY - moonR * 0.12, moonR * 0.91, 0, TAU);
-      ctx.fill();
-
-      for (let i = 0; i < 9; i++) {
-        const y = stormY - moonR * 0.8 + i * moonR * 0.22;
-        const cloud = ctx.createLinearGradient(stormX - moonR * 1.6, y, stormX + moonR * 1.6, y);
-        cloud.addColorStop(0, 'rgba(5,10,14,0)');
-        cloud.addColorStop(0.45, `rgba(6,12,16,${0.10 + random() * 0.16})`);
-        cloud.addColorStop(1, 'rgba(5,10,14,0)');
-        ctx.fillStyle = cloud;
-        ctx.fillRect(stormX - moonR * 1.7, y, moonR * 3.4, moonR * (0.10 + random() * 0.08));
-      }
-
-      // 远处天光穿透云层。
-      ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      for (let i = 0; i < 4; i++) {
-        const x = stormX + (i - 1.5) * moonR * 0.42;
-        const ray = ctx.createLinearGradient(x, stormY, x - w * 0.12, h * 0.82);
-        ray.addColorStop(0, 'rgba(184,194,178,0.09)');
-        ray.addColorStop(1, 'rgba(184,194,178,0)');
-        ctx.fillStyle = ray;
-        ctx.beginPath();
-        ctx.moveTo(x - moonR * 0.10, stormY + moonR * 0.2);
-        ctx.lineTo(x + moonR * 0.10, stormY + moonR * 0.2);
-        ctx.lineTo(x - w * 0.02, h * 0.82);
-        ctx.lineTo(x - w * 0.22, h * 0.82);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-
-      this.paintMountainLayer(ctx, w, h, h * 0.50, h * 0.15, 15, random, '#1b292d');
-      this.paintMountainLayer(ctx, w, h, h * 0.59, h * 0.19, 13, random, '#142023');
-      this.paintMountainLayer(ctx, w, h, h * 0.70, h * 0.20, 11, random, '#0d1719');
-
-      // 月前几只飞鸟：纯尺度参照，让月亮显得更大。
-      paintBirds(ctx, stormX - moonR * 0.5, stormY + moonR * 0.9, moonR * 1.2, random);
-
-      // 孤峰上的殿宇，作为远处尺度参照。
-      const templeX = w * (portrait ? 0.22 : 0.60);
-      const templeY = h * 0.565;
-      paintPagoda(ctx, templeX, templeY, Math.min(w, h) * 0.052);
-
-      // 前景岩壁与人物。
-      const figureX = w * (portrait ? 0.70 : 0.76);
-      const figureY = h * 0.79;
-      const figureScale = Math.min(w, h) * (portrait ? 0.0030 : 0.0032);
-      paintCliff(ctx, { x: figureX, y: figureY, w, h, random });
-      paintHero(ctx, figureX, figureY, figureScale);
-
-      this.paintMountainLayer(ctx, w, h, h * 0.92, h * 0.15, 9, random, '#060b0c');
-
-      // 左侧阅读区压暗，保留右侧关键美术的明暗层次。
-      const readability = ctx.createLinearGradient(0, 0, w, 0);
-      readability.addColorStop(0, 'rgba(2,5,7,0.88)');
-      readability.addColorStop(portrait ? 0.72 : 0.42, 'rgba(2,5,7,0.30)');
-      readability.addColorStop(1, 'rgba(2,5,7,0.04)');
-      ctx.fillStyle = readability;
-      ctx.fillRect(0, 0, w, h);
-
-      const vignette = ctx.createRadialGradient(w * 0.54, h * 0.46, Math.min(w, h) * 0.2, w * 0.54, h * 0.46, Math.max(w, h) * 0.72);
-      vignette.addColorStop(0, 'rgba(0,0,0,0)');
-      vignette.addColorStop(0.72, 'rgba(0,0,0,0.16)');
-      vignette.addColorStop(1, 'rgba(0,0,0,0.72)');
-      ctx.fillStyle = vignette;
-      ctx.fillRect(0, 0, w, h);
-
-      // 静态胶片颗粒，避免平滑渐变的塑料感。
-      ctx.fillStyle = 'rgba(225,220,198,0.055)';
-      const grains = Math.min(5200, Math.floor(w * h / 390));
-      for (let i = 0; i < grains; i++) {
-        const s = random() > 0.94 ? 1.4 : 0.65;
-        ctx.fillRect(random() * w, random() * h, s, s);
-      }
+    const key = bakeCanvasTexture(this, `cinematic-menu/swordtomb-v5-${bw}x${bh}`, bw, bh, (ctx, w, h) => {
+      paintSwordTombKeyArt(ctx, w, h, rng(20261223 + bw * 3 + bh));
     });
 
     const image = this.add.image(W / 2, H / 2, key).setDisplaySize(W, H);
     this.backgroundRoot.add(image);
-  }
-
-  private paintMountainLayer(
-    ctx: CanvasRenderingContext2D,
-    w: number,
-    h: number,
-    baseY: number,
-    amplitude: number,
-    segments: number,
-    random: () => number,
-    color: string,
-  ): void {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(0, h);
-    ctx.lineTo(0, baseY);
-    for (let i = 0; i <= segments; i++) {
-      const x = (i / segments) * w;
-      const peak = Math.sin(i * 1.73) * amplitude * 0.24 + random() * amplitude;
-      ctx.lineTo(x, baseY - peak);
-      if (i < segments) {
-        ctx.lineTo(x + w / segments * 0.46, baseY - random() * amplitude * 0.36);
-      }
-    }
-    ctx.lineTo(w, h);
-    ctx.closePath();
-    ctx.fill();
   }
 
   // ---------------------------------------------------------------------------

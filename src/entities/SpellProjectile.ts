@@ -38,7 +38,8 @@ export { ICE_NEEDLE_HIT_RADIUS };
 type BoltArtKind =
   | 'sword' | 'spike' | 'earthblade' | 'fan' | 'feather' | 'needle' | 'jade' | 'crossbow'
   | 'flame' | 'bigice' | 'bubble' | 'enemywater'
-  | 'fireball' | 'pillar' | 'bouncesword' | 'volley' | 'scythe' | 'halberd';
+  | 'fireball' | 'pillar' | 'bouncesword' | 'volley' | 'scythe' | 'halberd'
+  | 'ancientJian' | 'cyanTalisman';
 
 /**
  * 弹体纹理画布边长（单帧造型）。
@@ -811,9 +812,261 @@ function drawJadeCanvas(ctx: Ctx2D, cx: number, cy: number): void {
   glint(ctx, tipX - 1.5, cy, 4, 0xffffff, 0.45);
 }
 
+/**
+ * 金行神使主攻击专属：中国古剑（参考古剑实物照片器型）。
+ *
+ * 与玩家法术的「中式宝剑」和副攻击的「弩镞/双枪」刻意分开，抓住参考器型的四个特征：
+ *   1. **如意卷云剑格（剑镡）**：向两侧大幅张开并回勾云头的宽格，不是小横条；
+ *   2. **八面汉剑宽身**：上下分面钢材渐变 + 中脊亮线 + 根部错金云雷蚀刻；
+ *   3. **交叉缠绳剑茎 + 圆剑首**：深褐丝绳菱形编纹包柄，尾端金环圆首；
+ *   4. **朱红剑穗**：朝飞行反方向飘出，飞剑高速移动时动态感强。
+ *
+ * 局部朝向 +x，128×128 画布中心在 (cx, cy)，美术全长（含穗）约 84 单位。
+ */
+function drawAncientJianCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const tipX = cx + 42;
+  const guardX = cx - 2;
+  const pommelX = cx - 27;
+  const inkCol = 'rgba(24,18,10,0.96)';
+
+  // ---- 1. 剑穗（最底层，压在柄后）----
+  ctx.save();
+  ctx.lineCap = 'round';
+  const tasselPaths: Array<[number, number, string]> = [
+    [4.5, 14, 'rgba(212,52,38,0.88)'],
+    [1.5, 16, 'rgba(232,82,56,0.72)'],
+    [-2.8, 12, 'rgba(166,30,24,0.62)'],
+  ];
+  for (const [dy, len, col] of tasselPaths) {
+    ctx.beginPath();
+    ctx.moveTo(pommelX - 2, cy + dy * 0.2);
+    ctx.bezierCurveTo(pommelX - len * 0.4, cy + dy * 1.2, pommelX - len * 0.75, cy - dy * 0.4, pommelX - len, cy + dy * 1.4);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // ---- 2. 圆剑首（金铜环首 + 内孔 + 高光点）----
+  ctx.beginPath(); ctx.arc(pommelX, cy, 3.7, 0, Math.PI * 2);
+  const pg = ctx.createRadialGradient(pommelX - 1.2, cy - 1.4, 0.4, pommelX, cy, 3.9);
+  pg.addColorStop(0, 'rgba(250,232,176,1)');
+  pg.addColorStop(0.6, 'rgba(184,146,74,1)');
+  pg.addColorStop(1, 'rgba(104,76,32,1)');
+  ctx.fillStyle = pg; ctx.fill();
+  ctx.strokeStyle = inkCol; ctx.lineWidth = 1.0; ctx.stroke();
+  ctx.beginPath(); ctx.arc(pommelX, cy, 1.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(38,28,18,1)'; ctx.fill();
+  // 穗根珠
+  ctx.beginPath(); ctx.arc(pommelX - 2.4, cy, 1.4, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(214,174,96,1)'; ctx.fill();
+
+  // ---- 3. 缠绳剑茎：菱形交叉编绳纹 ----
+  const gripStart = guardX - 4.5;
+  const gripEnd = pommelX + 2.2;
+  const gripGrad = ctx.createLinearGradient(0, cy - 2.8, 0, cy + 2.8);
+  gripGrad.addColorStop(0, '#6f5138');
+  gripGrad.addColorStop(0.45, '#4a3222');
+  gripGrad.addColorStop(1, '#281a11');
+  poly(ctx, [
+    [gripStart, cy - 2.9], [gripEnd, cy - 2.45],
+    [gripEnd, cy + 2.45], [gripStart, cy + 2.9],
+  ], gripGrad, inkCol, 1.0);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(gripStart, cy - 2.6); ctx.lineTo(gripEnd, cy - 2.3);
+  ctx.lineTo(gripEnd, cy + 2.3); ctx.lineTo(gripStart, cy + 2.6); ctx.closePath();
+  ctx.clip();
+  for (let gx = gripEnd - 2; gx <= gripStart + 3; gx += 2.6) {
+    line(ctx, gx - 1.4, cy - 3, gx + 1.4, cy + 3, 'rgba(176,140,98,0.72)', 0.75);
+    line(ctx, gx - 1.4, cy + 3, gx + 1.4, cy - 3, 'rgba(30,20,12,0.65)', 0.65);
+  }
+  ctx.restore();
+
+  // ---- 4. 八面汉剑剑身：上下分刃面 + 中脊线 + 根部错金蚀刻 ----
+  const bladeBaseX = guardX + 3;
+  // 上刃面（受光冷钢）
+  const upGrad = ctx.createLinearGradient(0, cy - 5.2, 0, cy);
+  upGrad.addColorStop(0, 'rgba(255,254,244,1)');
+  upGrad.addColorStop(0.42, 'rgba(222,235,240,1)');
+  upGrad.addColorStop(1, 'rgba(134,162,174,1)');
+  poly(ctx, [
+    [bladeBaseX, cy - 5.2], [tipX - 12, cy - 3.5], [tipX, cy], [bladeBaseX, cy],
+  ], upGrad, null, 0);
+  // 下刃面（背光青钢）
+  const dnGrad = ctx.createLinearGradient(0, cy, 0, cy + 5.2);
+  dnGrad.addColorStop(0, 'rgba(168,192,202,1)');
+  dnGrad.addColorStop(0.6, 'rgba(92,118,130,1)');
+  dnGrad.addColorStop(1, 'rgba(70,90,102,1)');
+  poly(ctx, [
+    [bladeBaseX, cy], [tipX, cy], [tipX - 12, cy + 3.5], [bladeBaseX, cy + 5.2],
+  ], dnGrad, null, 0);
+
+  // 根部错金云雷纹带（参考古剑鞘/身錾刻卷草）
+  const bandX = bladeBaseX + 1.5;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(bandX, cy - 4.8); ctx.lineTo(bandX + 7, cy - 4.4);
+  ctx.lineTo(bandX + 7, cy + 4.4); ctx.lineTo(bandX, cy + 4.8); ctx.closePath();
+  ctx.fillStyle = 'rgba(198,162,86,0.42)'; ctx.fill();
+  ctx.strokeStyle = 'rgba(120,88,32,0.85)'; ctx.lineWidth = 0.65; ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(bandX + 2.6, cy - 1.8, 1.15, 0.3, Math.PI * 1.7);
+  ctx.strokeStyle = 'rgba(244,222,152,0.95)'; ctx.lineWidth = 0.75; ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(bandX + 4.4, cy + 1.8, 1.15, Math.PI, Math.PI * 2.7);
+  ctx.stroke();
+  ctx.restore();
+
+  // 剑身整体外轮廓墨线 + 中脊冷光
+  poly(ctx, [
+    [bladeBaseX, cy - 5.2], [tipX - 12, cy - 3.5], [tipX, cy], [tipX - 12, cy + 3.5], [bladeBaseX, cy + 5.2],
+  ], undefined, inkCol, 1.15);
+  line(ctx, bladeBaseX + 7, cy, tipX - 2, cy, 'rgba(248,255,255,0.92)', 0.85);
+  line(ctx, bladeBaseX + 7.5, cy - 4.6, tipX - 10, cy - 2.9, 'rgba(255,255,255,0.85)', 0.7);
+
+  // ---- 5. 如意卷云大剑格（参考图特征：宽翼外张 + 云头回勾 + 卷草浮雕）----
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(guardX - 4.2, cy - 5.4);
+  ctx.bezierCurveTo(guardX - 6.2, cy - 8.2, guardX - 5.2, cy - 12.2, guardX - 2.2, cy - 12.6);
+  // 上云头外张尖角与回勾
+  ctx.bezierCurveTo(guardX + 1.2, cy - 13.0, guardX + 4.2, cy - 15.2, guardX + 5.4, cy - 13.2);
+  ctx.bezierCurveTo(guardX + 6.4, cy - 11.4, guardX + 3.8, cy - 10.2, guardX + 2.6, cy - 10.8);
+  ctx.bezierCurveTo(guardX + 3.8, cy - 8.0, guardX + 4.2, cy - 6.2, guardX + 4.4, cy - 4.8);
+  // 剑身穿过处底边 → 对称下半边
+  ctx.lineTo(guardX + 4.4, cy + 4.8);
+  ctx.bezierCurveTo(guardX + 4.2, cy + 6.2, guardX + 3.8, cy + 8.0, guardX + 2.6, cy + 10.8);
+  ctx.bezierCurveTo(guardX + 3.8, cy + 10.2, guardX + 6.4, cy + 11.4, guardX + 5.4, cy + 13.2);
+  ctx.bezierCurveTo(guardX + 4.2, cy + 15.2, guardX + 1.2, cy + 13.0, guardX - 2.2, cy + 12.6);
+  ctx.bezierCurveTo(guardX - 5.2, cy + 12.2, guardX - 6.2, cy + 8.2, guardX - 4.2, cy + 5.4);
+  ctx.closePath();
+  const gg = ctx.createLinearGradient(guardX - 6, cy - 13, guardX + 6, cy + 13);
+  gg.addColorStop(0, 'rgba(248,236,196,1)');
+  gg.addColorStop(0.35, 'rgba(198,188,162,1)');
+  gg.addColorStop(0.72, 'rgba(124,118,104,1)');
+  gg.addColorStop(1, 'rgba(78,72,60,1)');
+  ctx.fillStyle = gg; ctx.fill();
+  ctx.strokeStyle = inkCol; ctx.lineWidth = 1.2; ctx.lineJoin = 'round'; ctx.stroke();
+
+  // 剑格内卷云浮雕线
+  ctx.beginPath();
+  ctx.arc(guardX - 1.4, cy - 7.4, 2.2, -Math.PI * 0.8, Math.PI * 0.9);
+  ctx.strokeStyle = 'rgba(82,64,32,0.85)'; ctx.lineWidth = 0.85; ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(guardX - 1.4, cy + 7.4, 2.2, Math.PI * 1.1, Math.PI * 2.8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(guardX - 1.8, cy - 7.1, 1.5, -Math.PI * 0.6, Math.PI * 0.7);
+  ctx.strokeStyle = 'rgba(255,248,220,0.65)'; ctx.lineWidth = 0.55; ctx.stroke();
+
+  // 剑格中心宝石
+  ctx.beginPath(); ctx.arc(guardX + 0.4, cy, 2.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(226,190,96,1)'; ctx.fill();
+  ctx.strokeStyle = inkCol; ctx.lineWidth = 0.8; ctx.stroke();
+  const gemG = ctx.createRadialGradient(guardX - 0.4, cy - 0.6, 0.2, guardX + 0.4, cy, 1.8);
+  gemG.addColorStop(0, '#fff1d8'); gemG.addColorStop(0.4, '#e84a2c'); gemG.addColorStop(1, '#7e1710');
+  ctx.beginPath(); ctx.arc(guardX + 0.4, cy, 1.65, 0, Math.PI * 2);
+  ctx.fillStyle = gemG; ctx.fill();
+  ctx.restore();
+
+  // 刃尖寒星微光
+  glint(ctx, tipX - 2.5, cy, 5.2, 0xfff6d2, 0.42);
+}
+
+/**
+ * 木行神使主攻击专属：青色符箓（替代原先用默认宝剑贴图占位）。
+ *
+ * 设计为飞行方向 +x 的长方形符纸：
+ *   - **青碧符纸**：青绿→碧青渐变 + 深青墨边 + 内圈描金框，与木行其余绿珠一眼区分；
+ *   - **朱砂云篆**：符头三勾、符胆折笔与印点、符脚扫尾全部用朱砂红绘在青纸上（高对比）；
+ *   - **青焰尾迹**：纸尾后拖三缕灵火轻烟，读起来是「一张飞符」而不是一块青色方块。
+ */
+function drawCyanTalismanCanvas(ctx: Ctx2D, cx: number, cy: number): void {
+  const x0 = cx - 17;   // 纸尾
+  const x1 = cx + 16;   // 纸首
+  const halfH = 8.2;
+
+  // 青焰尾迹（画在纸后）
+  ctx.save();
+  ctx.lineCap = 'round';
+  const trails: Array<[number, number, number]> = [
+    [0, 20, 0.48], [-4.6, 15, 0.36], [4.6, 15, 0.36],
+  ];
+  for (const [oy, len, a] of trails) {
+    const g = ctx.createLinearGradient(x0, 0, x0 - len, 0);
+    g.addColorStop(0, `rgba(104,255,238,${a})`);
+    g.addColorStop(1, 'rgba(52,214,205,0)');
+    ctx.beginPath();
+    ctx.moveTo(x0 + 1, cy + oy);
+    ctx.quadraticCurveTo(x0 - len * 0.45, cy + oy - 2.4, x0 - len, cy + oy + 1.8);
+    ctx.strokeStyle = g; ctx.lineWidth = 2.4; ctx.stroke();
+  }
+  ctx.restore();
+
+  // 符纸外形（微弧飘动边缘）
+  ctx.beginPath();
+  ctx.moveTo(x0, cy - halfH + 1.2);
+  ctx.quadraticCurveTo(cx, cy - halfH - 1.4, x1, cy - halfH);
+  ctx.lineTo(x1 + 0.6, cy + halfH - 0.8);
+  ctx.quadraticCurveTo(cx, cy + halfH + 1.0, x0 - 0.8, cy + halfH - 0.2);
+  ctx.closePath();
+  const paper = ctx.createLinearGradient(x0, cy - halfH, x1, cy + halfH);
+  paper.addColorStop(0, '#16979b');
+  paper.addColorStop(0.48, '#2fd4cd');
+  paper.addColorStop(1, '#9cfaf0');
+  ctx.fillStyle = paper;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(8,58,62,0.96)';
+  ctx.lineWidth = 1.15;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // 内圈描金细框
+  ctx.strokeStyle = 'rgba(248,226,150,0.88)';
+  ctx.lineWidth = 0.7;
+  ctx.strokeRect(x0 + 2.2, cy - halfH + 2.0, (x1 - x0) - 4.4, halfH * 2 - 4.0);
+
+  // 朱砂符纹：符头三勾 + 符胆折笔 + 印点 + 符脚扫尾
+  const red = '#d62820';
+  ctx.strokeStyle = red;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 1.45;
+  // 符头：靠近纸首（+x）的三个小云勾
+  for (const oy of [-3.8, 0, 3.8]) {
+    ctx.beginPath();
+    ctx.arc(x1 - 5.4, cy + oy, 1.5, Math.PI * 0.5, Math.PI * 1.9, false);
+    ctx.stroke();
+  }
+  // 符胆：中央连贯折笔雷纹
+  ctx.lineWidth = 1.35;
+  ctx.beginPath();
+  ctx.moveTo(x1 - 9.4, cy - 4.6);
+  ctx.lineTo(cx + 0.8, cy - 4.6);
+  ctx.lineTo(cx - 2.2, cy - 1.4);
+  ctx.lineTo(cx + 2.4, cy - 1.4);
+  ctx.lineTo(cx - 1.6, cy + 2.2);
+  ctx.lineTo(cx + 1.4, cy + 2.2);
+  ctx.stroke();
+  // 中轴朱砂竖线与圆印点
+  line(ctx, cx - 4.2, cy - 5.2, cx - 4.2, cy + 5.2, red, 1.15);
+  ctx.beginPath(); ctx.arc(cx - 6.8, cy, 1.25, 0, Math.PI * 2);
+  ctx.fillStyle = red; ctx.fill();
+  // 符脚：尾部两道外扫撇脚
+  ctx.beginPath();
+  ctx.moveTo(cx - 9.5, cy - 0.8); ctx.lineTo(x0 + 1.8, cy - 4.4);
+  ctx.moveTo(cx - 9.5, cy + 0.8); ctx.lineTo(x0 + 1.6, cy + 4.4);
+  ctx.stroke();
+
+  glint(ctx, x1 - 3, cy - 4, 5, 0xbffcf4, 0.32);
+}
+
 const BOLT_ART: Record<BoltArtKind, BoltArtSpec> = {
   // ---- 单帧（只依赖飞行方向）----
   sword: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawSwordCanvas },
+  ancientJian: { size: 128, frames: 1, fps: 0, drawCtx: drawAncientJianCanvas },
+  cyanTalisman: { size: 96, frames: 1, fps: 0, drawCtx: drawCyanTalismanCanvas },
   halberd: { size: BOLT_ART_SIZE, frames: 1, fps: 0, draw: drawHalberdArt },
   spike: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawSpikeCanvas },
   earthblade: { size: BOLT_ART_SIZE, frames: 1, fps: 0, drawCtx: drawEarthBladeCanvas },
@@ -966,6 +1219,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   public isEarthBlade = false;
   public isWaterFan = false;
   public isBigSword = false;
+  /** 金行神使主攻击专属：如意卷云剑格的中国古剑（独立于默认宝剑与方天画戟） */
+  public isAncientJian = false;
   /** 神之手金行第二波的旋转白镰（造型 + 纯粹伤害标记） */
   public isScythe = false;
   /** 神之手金行的方天画戟（造型替换飞剑，伤害口径不变） */
@@ -1461,6 +1716,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.isEnemyMetal = false;
     this.isFeather = false;
     this.isWoodTalisman = false;
+    this.isAncientJian = false;
 
     // 造型随身份一起退化：敌方专属外观（黑冰 / 水泡 / 白枪）不能跟着飞回去打敌人。
     // 原先 B 档造型在标记清空后会落到「没有任何分支」的空绘制（弹体隐形），
@@ -1545,6 +1801,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   /** 光晕相对弹体的尺寸（基础纹理光晕半径 30px） */
   private auraScale(): number {
+    if (this.isAncientJian) return 1.15;
+    if (this.isWoodTalisman) return 0.62;
     if (this.isPillar) return 1.7;
     if (this.isBigSword) return 2.4;
     // 白镰本身是环形亮刃，光晕再大就糊成一团白
@@ -1571,6 +1829,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
    */
   private resolveArtKind(): BoltArtKind {
     if (this.isScythe) return 'scythe';
+    if (this.isAncientJian) return 'ancientJian';
+    if (this.isWoodTalisman) return 'cyanTalisman';
     if (this.isHalberd) return 'halberd';
     if (this.isJadeBlade) return 'jade';
     if (this.isMetalSpear) return 'crossbow';
@@ -1592,6 +1852,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   /** 造型基准缩放：大剑放大 3 倍，火焰按 flameScale（神使反击是单发大弹） */
   private artBaseScale(): number {
+    if (this.isAncientJian) return 1.6;
+    if (this.isWoodTalisman) return 1.25;
     if (this.isBigSword) return 3;
     // 方天画戟自带贯穿式长杆，3 倍会变成 288px 的巨物；2.2 倍刚好比普通弹体醒目
     if (this.isHalberd) return 2.2;
