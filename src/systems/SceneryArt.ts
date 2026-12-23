@@ -537,70 +537,74 @@ export function drawRuinPlaza(
   ctx.restore();
 }
 
+/** 单塔布局项 */
+export interface PagodaLayoutItem { x: number; y: number; scale: number; tiers: number; baseYaw: number }
+export interface SteleLayoutItem { x: number; y: number; variant: 0 | 1 | 2 | 3; tilt: number; scale: number; baseYaw: number }
+export interface PlazaLayoutItem { x: number; y: number; r: number; seed: number }
+export interface SwordLayoutItem { x: number; y: number; scale: number; seed: number }
+
+export interface SceneryLayout {
+  pagodas: PagodaLayoutItem[];
+  steles: SteleLayoutItem[];
+  plazas: PlazaLayoutItem[];
+  swords: SwordLayoutItem[];
+}
+
+let cachedLayoutKey = '';
+let cachedLayout: SceneryLayout | null = null;
+
 /**
- * 全图装饰布局（确定性，每次开局同一张图）：
- * 1. 外围塔带：沿地图四边压暗带（距边 55–115px）成簇摆密檐石塔，围出「碑山塔林」边界；
- * 2. 两处碑林聚落 + 一处剑冢广场：离出生中心 (W/2, H/2) 有安全距离；
- * 3. 中部零散残碑/剑墩：稀疏、避开中心 280px 与聚落内圈，纯氛围不成障碍。
- *
- * 所有立体物按底部 y 从小到大排序绘制（远的先画、近的后画，遮挡正确）。
+ * 全图装饰布局（确定性种子，地面层与 Sprite Stacking 共用同一份坐标）：
+ * - 外围密檐石塔带成簇分布；三处聚落（两处碑林 + 溪畔剑冢）；中部零散孤碑/剑墩；
+ * - 出生中心 (W/2, H/2) 约 290px 内留白。
  */
-export function paintSceneryProps(
-  ctx: CanvasRenderingContext2D, W: number, H: number,
-): void {
+export function getSceneryLayout(W: number, H: number): SceneryLayout {
+  const key = `${W}x${H}`;
+  if (cachedLayout && cachedLayoutKey === key) return cachedLayout;
   const rnd = makeRnd(0x5a17c3);
   const cx0 = W / 2;
   const cy0 = H / 2;
 
-  type DrawItem = { y: number; draw: () => void };
-  const items: DrawItem[] = [];
-  const pushPagoda = (x: number, y: number, s: number, tiers: number) => {
-    const seed = Math.floor(rnd() * 1e6);
-    items.push({ y, draw: () => drawStonePagoda(ctx, x, y, s, tiers, seed) });
+  const pagodas: PagodaLayoutItem[] = [];
+  const steles: SteleLayoutItem[] = [];
+  const plazas: PlazaLayoutItem[] = [];
+  const swords: SwordLayoutItem[] = [];
+
+  const pushPagoda = (x: number, y: number, scale: number, tiers: number) => {
+    pagodas.push({ x, y, scale, tiers, baseYaw: (rnd() - 0.5) * 20 });
   };
-  const pushStele = (x: number, y: number, v: 0 | 1 | 2 | 3, tilt: number, s: number) => {
-    const seed = Math.floor(rnd() * 1e6);
-    items.push({ y, draw: () => drawSteleMonument(ctx, x, y, v, tilt, s, seed) });
+  const pushStele = (x: number, y: number, variant: 0 | 1 | 2 | 3, tilt: number, scale: number) => {
+    steles.push({ x, y, variant, tilt, scale, baseYaw: (rnd() - 0.5) * 22 });
   };
-  const pushSword = (x: number, y: number, s: number) => {
-    const seed = Math.floor(rnd() * 1e6);
-    items.push({ y, draw: () => drawSwordTombStone(ctx, x, y, s, seed) });
+  const pushSword = (x: number, y: number, scale: number) => {
+    swords.push({ x, y, scale, seed: Math.floor(rnd() * 1e6) });
   };
 
-  // ===== 1. 外围密檐石塔带（成簇，3 件套：主塔 + 配塔 + 一碑）=====
+  // 1. 外围塔簇
   const clusters: Array<[number, number, number]> = [];
-  // 北缘（塔最高大的一带）
-  for (const x of [210, 590, 1050, 1740, 2220, 2680]) {
-    clusters.push([x, 158 + rnd() * 22, 1.06]);
-  }
-  // 西缘与东缘
+  for (const x of [210, 590, 1050, 1740, 2220, 2680]) clusters.push([x, 158 + rnd() * 22, 1.06]);
   for (const y of [370, 700, 1080, 1410]) {
     clusters.push([74 + rnd() * 30, y, 0.92]);
     clusters.push([W - 74 - rnd() * 30, y + 90, 0.92]);
   }
-  // 南缘（略小，压暗带里作远景呼应）
-  for (const x of [360, 940, 1340, 1980, 2480]) {
-    clusters.push([x, H - 82 - rnd() * 24, 0.84]);
-  }
+  for (const x of [360, 940, 1340, 1980, 2480]) clusters.push([x, H - 82 - rnd() * 24, 0.84]);
 
   for (const [bx, by, bs] of clusters) {
     const dir = bx < 200 ? 1 : bx > W - 200 ? -1 : (rnd() > 0.5 ? 1 : -1);
     pushPagoda(bx, by, bs * (0.95 + rnd() * 0.15), 4);
-    // 配塔在侧后方
     pushPagoda(bx + dir * (58 + rnd() * 22), by - 26 - rnd() * 14, bs * 0.64, 3);
-    // 一座断碑在侧前方
     pushStele(bx - dir * (52 + rnd() * 18), by + 30 + rnd() * 12, rnd() > 0.5 ? 1 : 0, (rnd() - 0.5) * 0.3, 0.85);
     if (rnd() > 0.5) pushSword(bx + dir * (30 + rnd() * 14), by + 38, 0.8);
   }
 
-  // ===== 2. 三处主题聚落（提前画地刻广场，再放环绕碑塔，最后按 y 排立体物）=====
-  const plazas: Array<[number, number, number]> = [
+  // 2. 三处聚落
+  const plazaDefs: Array<[number, number, number]> = [
     [760, 880, 118],
     [2130, 850, 112],
     [1450, 1250, 96],
   ];
-  for (const [px, py, r] of plazas) {
-    drawRuinPlaza(ctx, px, py, r, Math.floor(rnd() * 1e6));
+  for (const [px, py, r] of plazaDefs) {
+    plazas.push({ x: px, y: py, r, seed: Math.floor(rnd() * 1e6) });
     const count = 6;
     for (let i = 0; i < count; i++) {
       const a = (i * Math.PI * 2) / count + 0.35;
@@ -609,21 +613,20 @@ export function paintSceneryProps(
       const variant = (i % 3 === 0 ? 0 : i % 3 === 1 ? 1 : 2) as 0 | 1 | 2;
       pushStele(sx, sy, variant, (rnd() - 0.5) * 0.34, 0.95 + rnd() * 0.15);
     }
-    // 聚落后方两座石塔作天际背景
     pushPagoda(px - r * 0.72, py - r * 0.95, 0.78, 4);
     pushPagoda(px + r * 0.78, py - r * 0.88, 0.68, 3);
     pushSword(px - r * 0.25, py + 12, 0.95);
     pushSword(px + r * 0.3, py - 8, 0.85);
   }
 
-  // ===== 3. 中部零散孤碑（避开出生中心 280px 与聚落外圈）=====
+  // 3. 零散孤碑 / 剑墩
   let placed = 0;
   let guard = 0;
   while (placed < 22 && guard++ < 300) {
     const x = 260 + rnd() * (W - 520);
     const y = 640 + rnd() * (H - 860);
     if (Math.hypot(x - cx0, y - cy0) < 290) continue;
-    if (plazas.some(([px, py, r]) => Math.hypot(x - px, y - py) < r + 95)) continue;
+    if (plazaDefs.some(([px, py, r]) => Math.hypot(x - px, y - py) < r + 95)) continue;
     const roll = rnd();
     if (roll < 0.55) {
       const v = (roll < 0.2 ? 0 : roll < 0.42 ? 1 : roll < 0.55 ? 2 : 3) as 0 | 1 | 2 | 3;
@@ -634,7 +637,55 @@ export function paintSceneryProps(
     placed++;
   }
 
-  // 远的（y 小）先画、近的（y 大）后画
-  items.sort((a, b) => a.y - b.y);
-  for (const item of items) item.draw();
+  cachedLayout = { pagodas, steles, plazas, swords };
+  cachedLayoutKey = key;
+  return cachedLayout;
+}
+
+/** 塔在地面上的缩放倍率（石塔与碑身共用布局 scale，再乘各自 stacking 基准倍率） */
+export const SCENERY_GROUND_SHADOW = { pagoda: 1.15, stele: 1.1 } as const;
+
+/**
+ * 地面装饰层（在 paintArena 第 7 步后、第 8 步四边压暗前调用）：
+ * - 始终画：石阵地刻与石础、倒伏碑板、平面剑墩、立碑/石塔的地面投影与苔痕；
+ * - `includeFlatBodies = true`（Canvas 回退渲染器）：连石塔/碑身平面立绘一起画进地面；
+ * - `includeFlatBodies = false`（WebGL）：石塔/碑身交给运行时 Sprite Stacking Mesh，地面只留投影。
+ */
+export function paintSceneryGround(
+  ctx: CanvasRenderingContext2D, W: number, H: number, includeFlatBodies = false,
+): void {
+  const layout = getSceneryLayout(W, H);
+  for (const pl of layout.plazas) drawRuinPlaza(ctx, pl.x, pl.y, pl.r, pl.seed);
+
+  // 剑墩保持平面
+  const swordsSorted = [...layout.swords].sort((a, b) => a.y - b.y);
+  for (const s of swordsSorted) drawSwordTombStone(ctx, s.x, s.y, s.scale, s.seed);
+
+  // 立碑与石塔的地面投影 + 底座周围苔点
+  for (const p of layout.pagodas) {
+    groundShadow(ctx, p.x + 14 * p.scale, p.y + 4 * p.scale, 42 * p.scale, 16 * p.scale, 0.32);
+  }
+  for (const st of layout.steles) {
+    groundShadow(ctx, st.x + 5 * st.scale, st.y + 2 * st.scale, 27 * st.scale, 11 * st.scale, 0.3);
+    if (st.variant === 2) {
+      ctx.fillStyle = rgba('#6a5c45', 0.35);
+      ctx.beginPath();
+      ctx.ellipse(st.x, st.y + 2, 23 * st.scale, 8 * st.scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (includeFlatBodies) {
+    type Item = { y: number; draw: () => void };
+    const items: Item[] = [];
+    layout.pagodas.forEach((p, i) => items.push({ y: p.y, draw: () => drawStonePagoda(ctx, p.x, p.y, p.scale, p.tiers, 100 + i) }));
+    layout.steles.forEach((st, i) => items.push({ y: st.y, draw: () => drawSteleMonument(ctx, st.x, st.y, st.variant, st.tilt, st.scale, 200 + i) }));
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) it.draw();
+  }
+}
+
+/** 兼容旧调用：纯平面版本 */
+export function paintSceneryProps(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+  paintSceneryGround(ctx, W, H, true);
 }

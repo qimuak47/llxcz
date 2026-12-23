@@ -34,7 +34,8 @@ import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
 import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
-import { paintSceneryProps } from '../systems/SceneryArt';
+import { paintSceneryGround } from '../systems/SceneryArt';
+import { SceneryStackGroup } from '../entities/SceneryStackGroup';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
 import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
@@ -380,6 +381,8 @@ export class GameScene extends Phaser.Scene {
   /** v1.2.39 条目3：天劫期间朱红色罩（0~1 平滑过渡） */
   private tribTint!: Phaser.GameObjects.Rectangle;
   private tribVisual = 0;
+  /** 石塔/碑身 Sprite Stacking 管理器（WebGL 下为 3D 层叠 Mesh，Canvas 回退为地面静态贴图） */
+  private sceneryStacks: SceneryStackGroup | null = null;
 
   // ===== 输入 =====
   private joystick!: VirtualJoystick;
@@ -766,6 +769,7 @@ export class GameScene extends Phaser.Scene {
 
     // 背景（大地图）
     this.drawArena(W, H);
+    this.sceneryStacks = new SceneryStackGroup(this, W, H);
 
     // 末法魔化变暗遮罩层
     // 用固定在屏幕的深色矩形，depth设为0.1确保在背景graphics之上
@@ -873,6 +877,8 @@ export class GameScene extends Phaser.Scene {
       // 龙形召唤物（木行游龙 / 水行蛟龙）：与其它持续对象一致，主动销毁并清引用
       for (const d of this.woodDragons) d.destroy();
       this.woodDragons.length = 0;
+      this.sceneryStacks?.destroy();
+      this.sceneryStacks = null;
       this.setHudVisible(true);
       // UIScene 由本场景 launch 启动，必须随之停止。否则它会成为孤儿场景：
       // 仍在响应点击、并向已关闭的 GameScene 发事件，导致运行时报错。
@@ -1331,7 +1337,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // ===== 7.5 无碰撞石塔 / 碑林装饰（直接烘进地面纹理，0 draw call、自动吃压暗与氛围罩） =====
-    paintSceneryProps(ctx, W, H);
+    paintSceneryGround(ctx, W, H, this.sys.renderer.type !== Phaser.WEBGL);
 
     // ===== 8. 地图四边压暗 =====
     // 注意这是**地图边界**的暗角，不是相机暗角：相机在大地图里移动，
@@ -5428,6 +5434,7 @@ export class GameScene extends Phaser.Scene {
     this.updateSpawning(dt);
     this.updateTribulation(dt);
     this.updateAtmosphere(dt);
+    this.sceneryStacks?.update(this.cameras.main);
     this.pushHudUpdate(dt);
   }
 
