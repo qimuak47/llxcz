@@ -8,7 +8,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { PlayerStats, SpellDef, getSpellInterval, getSpellDamage, getSpellRange } from '../systems/UpgradeSystem';
 import {
-  levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf, PLAYER_LEVEL_REGEN_GROWTH,
+  levelDamageScale, chainDamageOf, arcDamageOf, basicAttackDamageOf, PLAYER_LEVEL_REGEN_GROWTH, magneticBurstMul,
 } from '../systems/PlayerGrowth';
 import { rollCritMultiplier } from '../systems/CritSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
@@ -902,8 +902,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const angle = Phaser.Math.Angle.Between(this.x, this.y, target.x, target.y);
     const count = this.stats.projectileCount;
     const spread = count > 1 ? 0.25 : 0;
-    // 磁场转动：无属性雷电伤害+200%
-    const magneticBoost = this.magneticBoost ? 4.0 : 1.0;  // 300%加成
+    // 磁场转动（爆种）：普攻按境界等级 +1 / +2 / +3 倍（总倍率 ×2 / ×3 / ×4）
+    const magneticBoost = this.magneticBoost ? magneticBurstMul(this.level) : 1.0;
     // 普攻雷弹伤害随境界等级成长（见 systems/PlayerGrowth.ts）
     // 注意：基础 dmg 同时是电弧 / 雷链的输入，那两者不吃雷弹专属倍率，
     // 因此只在 emit 的弹体伤害上乘，不在这里改 dmg 本身。
@@ -1543,7 +1543,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** 施加减速（水行符箓） */
   public slowMul = 1.0;
   public slowTimer = 0;
-  /** 磁场转动（氪命爆种）是否生效：普通攻击获得 300% 伤害加成 */
+  /** 磁场转动（氪命爆种）是否生效：普攻按等级额外增加 1 / 2 / 3 倍伤害（magneticBurstMul） */
   public magneticBoost = false;
   /**
    * 法宝提供的**普攻攻速**倍率（造化玉碟 +30%）。

@@ -758,7 +758,7 @@ export class UIScene extends Phaser.Scene {
      * 与 Player.fireLightning 共用 PlayerGrowth.basicAttackDamageOf —— 上面那项
      * 「伤害」是基础值，不含等级倍率（+2%/级）与拳头强化（×1.25/层），
      * 两者差好几倍，只显示基础值玩家会以为升级卡没生效。
-     * 磁场转动（×4）是临时增益，不计入面板。
+     * 磁场转动（×2 / ×3 / ×4，随等级）是临时增益，不计入面板。
      */
     const basicAtk = Math.round(basicAttackDamageOf(
       stats, level, player ? player.treasureBasicAttackDamageMul : 1,

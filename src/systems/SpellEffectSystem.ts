@@ -47,6 +47,7 @@ import type { DamageOptions } from './DefenseSystem';
 import { playElementCast } from './SpellFx';
 import { playDarkDoor, burstDark, type DarkDoorHost } from './DarkDoorFx';
 import { spawnAxeSwing } from './AxeSwing';
+import { spawnAxeSplashFx } from './AxeSplashFx';
 import { spawnWoodDrainField } from './WoodDrainField';
 import { spawnThornBurst } from './ThornBurst';
 import { spawnCounterPalm } from './CounterPalm';
@@ -1542,14 +1543,8 @@ export class SpellEffectSystem {
     const h = this.h;
     const r = EVOLVED.axeOverflowRadius;
     const color = ELEMENT_COLORS[element];
-    // 表现：一圈快速扩散的冲击环 + 中心飘字（400 半径接近半个屏幕，必须给反馈）
-    const ring = h.add.circle(x, y, 12, color, 0)
-      .setStrokeStyle(5, color, 0.85)
-      .setDepth(WORLD_DEPTH.FX);
-    h.tweens.add({
-      targets: ring, scale: r / 12, alpha: 0, duration: 320,
-      onComplete: () => ring.destroy(),
-    });
+    // 表现：金纹斩阵法盘 + 8 片新月金刃错峰甩出 + 八芒爆闪（AxeSplashFx）
+    spawnAxeSplashFx(h.scene, h.emitParticle, x, y, r, color);
     h.emitFloatText(x, y - 30, `溢出 ${Math.round(amount)}`, color, {
       size: 13, life: 0.7, vy: -44,
     });

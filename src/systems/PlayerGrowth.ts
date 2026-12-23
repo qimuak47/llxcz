@@ -102,7 +102,7 @@ export function levelAuraScale(level: number): number {
  * @param stats 取 `damage`（基础伤害）与 `basicAttackDamageMul`（拳头强化）
  * @param level 境界等级，走 `levelDamageScale`
  * @param treasureMul 法宝提供的普攻倍率（无则 1）
- * @param tempMul 临时增益（磁场转动 = 4）；属性栏显示时传 1
+ * @param tempMul 临时增益（磁场转动按等级 ×2 / ×3 / ×4，由 magneticBurstMul 给出）；属性栏显示时传 1
  */
 export function basicAttackDamageOf(
   stats: { damage: number; basicAttackDamageMul: number; desperateDamage?: number },
@@ -151,3 +151,27 @@ export function arcDamageOf(mainDamage: number, level: number): number {
  */
 export const MAGNETIC_BURST_DURATION = 15;
 export const MAGNETIC_BURST_COOLDOWN = 45;
+
+/** 爆种普攻「额外增加倍数」的等级门槛（高门槛在前，便于查表） */
+export const MAGNETIC_BURST_TIERS = [
+  { minLevel: 20, bonus: 3 },
+  { minLevel: 10, bonus: 2 },
+  { minLevel: 1, bonus: 1 },
+] as const;
+
+/**
+ * 氪命爆种（磁场转动）给普攻带来的**额外伤害倍数**（1 = +1 倍 = +100%）：
+ * 1–9 级 +1 倍、10–19 级 +2 倍、20 级及以上 +3 倍。
+ */
+export function magneticBurstBonus(level: number): number {
+  const lv = Math.max(1, Math.floor(level));
+  for (const tier of MAGNETIC_BURST_TIERS) {
+    if (lv >= tier.minLevel) return tier.bonus;
+  }
+  return 1;
+}
+
+/** 爆种期间普攻总倍率 = 1 + 额外倍数（×2 / ×3 / ×4） */
+export function magneticBurstMul(level: number): number {
+  return 1 + magneticBurstBonus(level);
+}

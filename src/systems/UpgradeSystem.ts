@@ -130,7 +130,7 @@ export interface SpellDef {
    */
   flatDamagePerStack?: number;
   /**
-   * 每额外一层（Lv.1 之后）追加的伤害系数（`化镜为刃`：1.6 + (层数−1)×1.2）。
+   * 每额外一层（Lv.1 之后）追加的伤害系数（`化镜为刃`：2.6 + (层数−1)×1.2）。
    * 与 `damageMul` 同源相加，不再按 id 写分支。
    */
   damageMulPerStack?: number;
@@ -515,8 +515,8 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_earth3', element: 'earth', name: '化镜为刃',
       trigger: 'passive', interval: 3, type: 'deflect',
-      // 反弹飞剑 = 1.6 + (层数−1) × 1.2；每层增量写在数据字段上，公式里不按 id 判
-      damageMul: 1.6, damageMulPerStack: MIRROR_BLADE.stackDamageBonus,
+      // 反弹飞剑 = 2.6 + (层数−1) × 1.2；每层增量写在数据字段上，公式里不按 id 判
+      damageMul: 2.6, damageMulPerStack: MIRROR_BLADE.stackDamageBonus,
       desc: '敌方弹体命中时本次伤害减半，然后反弹为己方飞剑；进化后免疫触发时的伤害并返回3把飞剑',
     } },
   },

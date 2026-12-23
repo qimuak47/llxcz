@@ -4723,7 +4723,7 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 氪命爆种（磁场转动）：由 UIScene 发出意图事件，此处负责实际战斗状态变更。
-   * 扣除 50% 当前生命，换取 15 秒内普通攻击 300% 伤害加成。
+   * 扣除 50% 当前生命，换取 15 秒内普通攻击加成（1–9 级 +1 倍、10–19 级 +2 倍、20 级及以上 +3 倍）。
    */
   private activateMagneticBurst(): void {
     if (!this.player || this.gameOver) return;
