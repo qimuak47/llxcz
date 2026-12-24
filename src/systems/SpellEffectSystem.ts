@@ -429,6 +429,9 @@ export class SpellEffectSystem {
                 h.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
                 if (dead) h.dispatchDeath(e);
               }
+              // 神之手不在 SpiritTarget 联合里，单独结算一次；返回实际扣血（含不屈上限后的净值），
+              // 与其它目标同口径计入吸血总量
+              totalDmg += this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element);
               totalDmg += this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element);
             } finally {
               damageStats.restoreTag(prevTag);

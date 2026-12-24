@@ -612,7 +612,7 @@ export function planSpell(
         kind: 'drain',
         x: ctx.x, y: ctx.y, radius: range,
         damage, element,
-        ratio: spell.value ?? 0.4,
+        ratio: spell.value ?? 0.25,
         duration: spell.duration ?? 4,
         evolved: spell.evolved === true,
         regenPerSecond: spell.evolved ? drainLevel * EVOLVED.drainRegenPerStack : 0,

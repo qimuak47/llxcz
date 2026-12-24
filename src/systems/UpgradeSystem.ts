@@ -416,7 +416,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_wood', element: 'wood', name: '草根汲取',
       trigger: 'auto', interval: 5, type: 'drain',
       // damageMul = 每秒伤害系数；value = 吸血系数（按实际造成的伤害回血）
-      range: 130, damageMul: 0.5, value: 0.4, duration: 4,
+      range: 130, damageMul: 0.5, value: 0.25, duration: 4,
       valueLabel: '吸血（按伤害的）', valuePercent: true,
       desc: '落下草藤，持续造成伤害并吸血；进化后在区域内获得闪避',
     } },
