@@ -7,7 +7,7 @@
  *
  * 姿态约定（与 `.shot/mock-slice-stack.html` 预览一致）：
  *   · 常态：yaw = 0、roll = 0，手掌正面对镜头，只做 ±1.6px 的极缓呼吸浮动；
- *   · 出手：0.055s 冲顶（随机 yaw / roll + 朝目标方向前探）→ 0.075s 定势 → 阻尼回正，
+ *   · 出手：倾斜蓄势（统一 dir 轴收腕+掌朝 dir）→ 沿 dir 弧线挥下并保持倾斜 → 落掌跟进压住 → 平滑回正，
  *     到 duration 末尾严格归零（角度 0、位移 0、缩放 1）；
  *   · 约 `spinChance` 概率改为整周腕花：总转角 ±360°（模 360° 等于 0），结束时同样正面朝上。
  *
@@ -45,23 +45,31 @@ export const HAND_STACK_TUNING = {
   /** 常态呼吸浮动幅度（设计像素）与周期（秒） */
   bobAmp: 1.6,
   bobSeconds: 2.6,
-  /** 出手动作总时长（秒）：倾斜蓄势 → 顺势拍击 → 收势回正 */
+  /** 出手动作总时长（秒）：倾斜蓄势 → 沿倾斜方向顺势拍击（命中） → 跟进压住 → 平滑回正 */
   durationNormal: 0.86,
   durationEnraged: 0.56,
-  /** 拍击阶段分界（占 duration 比例）：0~0.2 倾斜蓄势，0.2~0.33 拍下，0.33 落掌命中 */
-  slapTiltRatio: 0.2,
-  slapHitRatio: 0.33,
+  /** 拍击阶段分界（占 duration 比例）：0~0.24 倾斜蓄势，0.24~0.45 沿倾斜轴挥下，0.45 落掌命中 */
+  slapTiltRatio: 0.24,
+  slapHitRatio: 0.45,
+  /** 命中后的顺势跟进/压住段比例（0.45~0.59），随后进入平滑收势 */
+  slapHoldRatio: 0.14,
+  /** 拍击瞬间保留的倾斜比例：0.94 表示基本保持倾斜劈下去，绝不在拍前回正（旧值 0.18 是割裂根因） */
+  slapTiltKeepRatio: 0.94,
+  /** 命中跟进段手腕顺势多转出的比例（相对蓄势峰值倾斜角） */
+  slapFollowTiltRatio: 1.08,
   /** 随机倾斜幅度范围（度） */
-  yawMinDeg: 22,
-  yawMaxDeg: 40,
-  rollMinDeg: 15,
+  yawMinDeg: 24,
+  yawMaxDeg: 38,
+  rollMinDeg: 18,
   rollMaxDeg: 32,
-  /** 倾斜蓄势时向后收腕的距离（像素）与前倾抬手高度 */
-  windupPullBack: 7,
-  windupLift: 5,
-  /** 拍击落点：沿目标方向的推出倍率（乘基准距离）与向下砸的位移（像素） */
-  slapPushMul: 2.4,
-  slapDropY: 16,
+  /** 倾斜蓄势沿拍击反方向收腕的距离（像素）与微抬高度（像素） */
+  windupPullBack: 13,
+  windupLift: 6,
+  /** 拍击位移沿倾斜方向的基准倍率（乘蓄势距离） */
+  slapPushMul: 2.8,
+  /** 挥拍弧线外弯程度（相对挥拍弦长的比例）与命中后沿原方向跟进位移比例 */
+  slapArcBend: 0.32,
+  slapFollowThrough: 0.18,
   /** 倾斜与拍击冲击的缩放表现 */
   scaleBoost: 0.045,
   heightSquash: 0.04,
@@ -389,9 +397,11 @@ export interface HandGesture {
   /** 拍击命中时的位移（沿目标方向推出 + 向下砸） */
   slapX: number;
   slapY: number;
-  /** 拍击方向单位向量（倾斜蓄势阶段向后收腕用） */
+  /** 拍击方向单位向量 = 倾斜顺势方向（蓄势收腕、挥拍弧线、命中跟进全部共用这个轴） */
   dirX: number;
   dirY: number;
+  /** 挥拍弧线外弯左右侧（±1），让轨迹呈顺手弧线而非直线折返 */
+  arcSide: number;
 }
 
 function easeOutCubic(u: number): number {
@@ -400,6 +410,20 @@ function easeOutCubic(u: number): number {
 }
 
 function lerp01(u: number): number { return Math.max(0, Math.min(1, u)); }
+
+function smoothstep(u: number): number {
+  const v = lerp01(u);
+  return v * v * (3 - 2 * v);
+}
+
+function easeInOutSine(u: number): number {
+  return 0.5 - 0.5 * Math.cos(Math.PI * lerp01(u));
+}
+
+function easeInOutCubic(u: number): number {
+  const v = lerp01(u);
+  return v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+}
 
 /**
  * 拍击冲击包络（0 → 1 → 0）：0~tTilt 为 0，tTilt~tSlap 加速升到 1（正在拍下），
@@ -419,20 +443,27 @@ export function attackSlapImpulse(t: number, duration: number, tiltEndRatio: num
 }
 
 /**
- * 倾斜角包络：蓄势升到 1 → 拍下瞬间手腕回正到 0.18（掌拍下去时是摊开的，不歪着拍）
- * → 收势回到 0（带轻微回弹，末端严格 0）。
+ * 倾斜角包络（四段全部 C¹ 平滑相接，各段交界处斜率为 0，末端严格 0）：
+ * 0 → 1（蓄势倾斜到位） → 1 → slapTiltKeepRatio（挥拍全程保持倾斜，不回正）
+ * → slapFollowTiltRatio（命中后顺势再带一点腕力） → 0（停稳后平滑回正）。
  */
 export function attackTiltEnvelope(t: number, duration: number, tiltEndRatio: number, slapEndRatio: number): number {
   if (t <= 0 || t >= duration) return 0;
+  const T = HAND_STACK_TUNING;
   const tTilt = duration * tiltEndRatio;
   const tSlap = duration * slapEndRatio;
-  if (t < tTilt) return easeOutCubic(lerp01(t / tTilt));
+  const tHold = Math.min(duration * 0.92, tSlap + duration * T.slapHoldRatio);
+  if (t < tTilt) return easeInOutSine(t / tTilt);
   if (t < tSlap) {
     const u = lerp01((t - tTilt) / Math.max(1e-4, tSlap - tTilt));
-    return lerp(1, 0.18, u * u);
+    return lerp(1, T.slapTiltKeepRatio, smoothstep(u));
   }
-  const v = lerp01((t - tSlap) / Math.max(1e-4, duration - tSlap));
-  return 0.18 * (1 - v) * (1 - v) * Math.cos(v * Math.PI * 2);
+  if (t < tHold) {
+    const u = lerp01((t - tSlap) / Math.max(1e-4, tHold - tSlap));
+    return lerp(T.slapTiltKeepRatio, T.slapFollowTiltRatio, easeOutCubic(u));
+  }
+  const v = lerp01((t - tHold) / Math.max(1e-4, duration - tHold));
+  return T.slapFollowTiltRatio * (1 - easeInOutSine(v));
 }
 
 export interface HandPoseState {
@@ -448,7 +479,8 @@ export interface HandPoseState {
 
 /**
  * 求 t 秒时的瞬时姿态（纯函数，不写状态）。
- * 三段节奏：倾斜蓄势（收腕后仰）→ 加速拍下（手腕转正 + 向目标推砸 + 下坠）→ 短暂压住 → 浮回正面。
+ * 顺势逻辑：蓄势收腕方向 = -拍击方向；挥拍沿二次贝塞尔弧线加速到落点，倾斜全程保持；
+ * 命中后沿原方向继续跟进一小段减速停住，再从该停点平滑收回正面 —— 没有任何「先转正再拍」。
  */
 export function sampleHandPose(g: HandGesture | null, t: number, out: HandPoseState): HandPoseState {
   const T = HAND_STACK_TUNING;
@@ -463,33 +495,44 @@ export function sampleHandPose(g: HandGesture | null, t: number, out: HandPoseSt
 
   const tTilt = g.duration * T.slapTiltRatio;
   const tSlap = g.duration * T.slapHitRatio;
+  const holdEnd = Math.min(g.duration * 0.92, tSlap + g.duration * T.slapHoldRatio);
   const eTilt = attackTiltEnvelope(t, g.duration, T.slapTiltRatio, T.slapHitRatio);
   const slap = attackSlapImpulse(t, g.duration, T.slapTiltRatio, T.slapHitRatio);
 
-  // 蓄势姿态位置（向后收腕 + 略抬起）与拍击落点位置
+  // 蓄势起点：沿拍击反方向收腕并微抬
   const wx = -g.dirX * T.windupPullBack;
   const wy = -g.dirY * T.windupPullBack - T.windupLift;
+  // 命中点 → 跟进终点：严格沿拍击单位方向 dir 继续推进 followThrough 比例
+  const slapDist = Math.hypot(g.slapX, g.slapY);
+  const fx = g.slapX + g.dirX * slapDist * T.slapFollowThrough;
+  const fy = g.slapY + g.dirY * slapDist * T.slapFollowThrough;
 
   let px = 0, py = 0;
   if (t < tTilt) {
-    const u = easeOutCubic(lerp01(t / tTilt));
-    px = wx * u; py = wy * u;
+    const k = easeInOutSine(t / tTilt);
+    px = wx * k; py = wy * k;
   } else if (t < tSlap) {
+    // 二次贝塞尔弧线：P0 = 蓄势点，P2 = 落点，控制点向挥拍外侧弯出弧
     const u = lerp01((t - tTilt) / Math.max(1e-4, tSlap - tTilt));
-    const k = u * u; // 加速拍下，末段最快
-    px = lerp(wx, g.slapX, k);
-    py = lerp(wy, g.slapY, k);
+    const s = u * u; // 起步斜率 0（接住蓄势末速），末端加速命中
+    const cdx = g.slapX - wx, cdy = g.slapY - wy;
+    const clen = Math.hypot(cdx, cdy) || 1;
+    const bow = clen * T.slapArcBend * g.arcSide;
+    const cx = (wx + g.slapX) * 0.5 + (-cdy / clen) * bow;
+    const cy = (wy + g.slapY) * 0.5 + (cdx / clen) * bow;
+    const om = 1 - s;
+    px = om * om * wx + 2 * om * s * cx + s * s * g.slapX;
+    py = om * om * wy + 2 * om * s * cy + s * s * g.slapY;
+  } else if (t < holdEnd) {
+    const v = lerp01((t - tSlap) / Math.max(1e-4, holdEnd - tSlap));
+    const k = easeOutCubic(v); // 沿同一方向继续推出并减速停住（落掌压住）
+    px = lerp(g.slapX, fx, k);
+    py = lerp(g.slapY, fy, k);
   } else {
-    // 命中后压住一小段（总时长 8%），再平滑收回原点
-    const holdEnd = tSlap + g.duration * 0.08;
-    if (t < holdEnd) {
-      px = g.slapX; py = g.slapY;
-    } else {
-      const v = lerp01((t - holdEnd) / Math.max(1e-4, g.duration - holdEnd));
-      const rem = 1 - easeOutCubic(v);
-      px = g.slapX * rem;
-      py = g.slapY * rem;
-    }
+    const v = lerp01((t - holdEnd) / Math.max(1e-4, g.duration - holdEnd));
+    const rem = 1 - easeInOutSine(v); // 斜率两端为 0，平滑收势回原点
+    px = fx * rem;
+    py = fy * rem;
   }
 
   out.yawDeg = g.yawPeakDeg * eTilt;
@@ -501,9 +544,9 @@ export function sampleHandPose(g: HandGesture | null, t: number, out: HandPoseSt
   out.slap = slap;
 
   if (g.spinTotalDeg !== 0) {
-    // 整周腕花在下拍前转完一圈（模 360° 等于 0），接着顺势拍下
+    // 整周腕花在落掌前转完一圈（模 360° = 0），easeInOutCubic 末端速度归零，顺势接落掌
     const su = clamp01(t / Math.max(1e-4, tSlap));
-    out.rollDeg += g.spinTotalDeg * easeOutCubic(su);
+    out.rollDeg += g.spinTotalDeg * easeInOutCubic(su);
   }
   return out;
 }
@@ -518,30 +561,38 @@ export function createHandGesture(
 ): HandGesture {
   const T = HAND_STACK_TUNING;
   const side = rng() < 0.5 ? -1 : 1;
-  const yawPeakDeg = side * lerp(T.yawMinDeg, T.yawMaxDeg, rng());
-  const rollSign = rng() < 0.75 ? side : -side;
-  const rollPeakDeg = rollSign * lerp(T.rollMinDeg, T.rollMaxDeg, rng());
+
+  // 统一顺势轴：目标大方向 + 左右随机偏角得到「倾斜拍击方向」dir，
+  // 由它反推 yaw 与 roll 的正负，保证手掌朝向拍击方向、手腕倾侧也指向拍击方向。
+  const targetAng = Math.atan2(targetDy, targetDx);
+  const swingAng = targetAng + side * lerp(0.28, 0.78, rng());
+  const dirX = Math.cos(swingAng);
+  const dirY = Math.sin(swingAng);
+
+  // 模型中手掌法线水平投影 x ≈ -sin(yaw)：故 yaw 取 dirX 反号，掌面才朝向 dir 一侧
+  const yawMag = lerp(T.yawMinDeg, T.yawMaxDeg, Math.min(1, Math.abs(dirX) * 0.85 + rng() * 0.35));
+  const yawPeakDeg = (dirX >= 0 ? -1 : 1) * yawMag;
+  // roll > 0 屏幕顺时针转，手腕/指尖向 +X 倾：取与 dirX 同号，挥下时顺势继续同向转
+  const rollPeakDeg = (dirX >= 0 ? 1 : -1) * lerp(T.rollMinDeg, T.rollMaxDeg, rng());
+
   // 木行（旋镰环绕）更适合整周腕花；其余行按概率触发
   const spinChance = element === 'wood' ? Math.max(0.4, T.spinChance) : T.spinChance;
   const isSpin = rng() < spinChance;
   const spinTotalDeg = isSpin ? (rng() < 0.5 ? -1 : 1) * 360 : 0;
 
-  const len = Math.hypot(targetDx, targetDy);
-  const ux = len > 1 ? targetDx / len : 0;
-  const uy = len > 1 ? targetDy / len : 1;
-  const baseDist = lerp(T.windupPullBack, T.windupPullBack + 9, rng()) * (enraged ? 1.12 : 1);
+  const baseDist = lerp(T.windupPullBack, T.windupPullBack + 8, rng()) * (enraged ? 1.1 : 1);
   const slapDist = T.slapPushMul * baseDist;
-  const dropMul = enraged ? 1.15 : 1;
 
   return {
     duration: enraged ? T.durationEnraged : T.durationNormal,
-    yawPeakDeg: isSpin ? yawPeakDeg * 0.7 : yawPeakDeg,
-    rollPeakDeg: isSpin ? rollPeakDeg * 0.5 : rollPeakDeg,
+    yawPeakDeg: isSpin ? yawPeakDeg * 0.78 : yawPeakDeg,
+    rollPeakDeg: isSpin ? rollPeakDeg * 0.7 : rollPeakDeg,
     spinTotalDeg,
-    dirX: ux,
-    dirY: uy,
-    slapX: ux * slapDist,
-    slapY: uy * slapDist + T.slapDropY * dropMul,
+    dirX,
+    dirY,
+    arcSide: side,
+    slapX: dirX * slapDist,
+    slapY: dirY * slapDist,
   };
 }
 

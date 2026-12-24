@@ -393,7 +393,8 @@ export class SpellEffectSystem {
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, 80, 'muzzle');
         break;
       }      case 'drain': {
-        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.9);
+        // 轻量起手闪光：不再叠通用符文法阵与双冲击环，主视觉交给根网领域的内收聚灵
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.5, 'muzzle');
         spawnWoodDrainField(
           h.scene, h.emitParticle, effect.x, effect.y, effect.radius, effect.duration,
           () => (h.getPlayer()?.active ? h.getPlayer() : null),
@@ -504,7 +505,8 @@ export class SpellEffectSystem {
         break;
       }
       case 'root': {
-        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.8);
+        // 轻量起手闪光：冲击感由专属棘冠冲击环与地裂承担，不再叠通用符文法阵与双圆环
+        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius * 0.5, 'muzzle');
         const burst = spawnThornBurst(
           h.scene, h.emitParticle, effect.x, effect.y, effect.radius, effect.rootDuration,
         );
