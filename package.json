@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "pack": "npm run build && node scripts/pack-single-file.mjs",
+    "pack:minigame": "node scripts/build-minigame.mjs",
     "release:web": "npm run pack && node scripts/release-web.mjs"
   },
   "dependencies": {

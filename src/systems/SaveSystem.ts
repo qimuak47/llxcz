@@ -6,6 +6,7 @@
 
 import { DEATH_LOG_LIMIT, DeathRecord, sanitizeDeathLog } from './DeathRecord';
 import { VICTORY_LOG_LIMIT, VictoryRecord, sanitizeVictoryLog } from './VictoryRecord';
+import { diagnostics } from './Diagnostics';
 
 const SAVE_KEY = 'lao_lei_save_v1';
 
@@ -61,14 +62,19 @@ export class SaveSystem {
   static load(): SaveData {
     if (this.cache) return this.cache;
     let data: SaveData = { ...DEFAULT_SAVE };
+    const t0 = diagnostics.now();
+    let bytes = 0;
     try {
       const raw = localStorage.getItem(SAVE_KEY);
       if (raw) {
+        bytes = raw.length;
         const parsed = JSON.parse(raw);
         // 合并默认值，防止旧存档字段缺失
         data = { ...DEFAULT_SAVE, ...parsed };
       }
+      diagnostics.recordStorage('load', bytes, diagnostics.now() - t0, true);
     } catch (e) {
+      diagnostics.recordStorage('load', bytes, diagnostics.now() - t0, false, String(e));
       console.warn('[SaveSystem] 读取存档失败，使用默认值', e);
     }
     this.cache = data;
@@ -89,9 +95,14 @@ export class SaveSystem {
   static save(data: Partial<SaveData>): void {
     const current = this.load();
     this.cache = { ...current, ...data, lastSaved: Date.now() };
+    const t0 = diagnostics.now();
+    let json = '';
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.cache));
+      json = JSON.stringify(this.cache);
+      localStorage.setItem(SAVE_KEY, json);
+      diagnostics.recordStorage('save', json.length, diagnostics.now() - t0, true);
     } catch (e) {
+      diagnostics.recordStorage('save', json.length, diagnostics.now() - t0, false, String(e));
       console.warn('[SaveSystem] 写入存档失败', e);
     }
   }
@@ -174,6 +185,12 @@ export class SaveSystem {
   /** 清空存档（调试用） */
   static reset(): void {
     this.cache = { ...DEFAULT_SAVE };
-    localStorage.removeItem(SAVE_KEY);
+    const t0 = diagnostics.now();
+    try {
+      localStorage.removeItem(SAVE_KEY);
+      diagnostics.recordStorage('remove', 0, diagnostics.now() - t0, true);
+    } catch (e) {
+      diagnostics.recordStorage('remove', 0, diagnostics.now() - t0, false, String(e));
+    }
   }
 }

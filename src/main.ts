@@ -12,6 +12,47 @@ import { GameOverScene } from './scenes/GameOverScene';
 import { CodexScene } from './scenes/CodexScene';
 import { GuideScene } from './scenes/GuideScene';
 import { RENDER_SCALE } from './utils/render';
+import { diagnostics } from './systems/Diagnostics';
+
+declare const GameGlobal: unknown;
+declare const wx: unknown;
+
+/**
+ * 读取全局对象上的属性：小游戏优先 GameGlobal（游戏运行时与 Console 的全局对象），
+ * 其次 globalThis / window（旧 JSC 上 globalThis 可能不存在，逐层兜底）。
+ */
+function readHostGlobal(key: string): unknown {
+  const hosts: unknown[] = [];
+  try { if (typeof GameGlobal !== 'undefined' && GameGlobal) hosts.push(GameGlobal); } catch { /* ignore */ }
+  try { if (typeof globalThis !== 'undefined' && globalThis) hosts.push(globalThis); } catch { /* ignore */ }
+  try { if (typeof window !== 'undefined' && window) hosts.push(window); } catch { /* ignore */ }
+  for (const host of hosts) {
+    try {
+      const v = (host as Record<string, unknown>)[key];
+      if (v !== undefined) return v;
+    } catch {
+      /* ignore */
+    }
+  }
+  return undefined;
+}
+
+/** 把调试对象挂到所有可能的全局宿主（GameGlobal / globalThis / window），真机 Console 里才一定能读到 */
+function exposeDebugGlobal(key: string, value: unknown): void {
+  const hosts: unknown[] = [];
+  try { if (typeof GameGlobal !== 'undefined' && GameGlobal) hosts.push(GameGlobal); } catch { /* ignore */ }
+  try { if (typeof globalThis !== 'undefined' && globalThis) hosts.push(globalThis); } catch { /* ignore */ }
+  try { if (typeof window !== 'undefined' && window) hosts.push(window); } catch { /* ignore */ }
+  // 真机远程调试 Console 的 wx 与运行期同一个对象；GameGlobal 在不同调试上下文可能不是同一个，额外挂一份
+  try { if (typeof wx !== 'undefined' && wx) hosts.push(wx); } catch { /* ignore */ }
+  for (const host of hosts) {
+    try {
+      (host as Record<string, unknown>)[key] = value;
+    } catch {
+      /* 某些宿主对象只读，跳过 */
+    }
+  }
+}
 
 /** 视口尺寸（横屏基准；主线地图常量在 GameScene 内） */
 export const VIEW_W = 960;
@@ -41,9 +82,43 @@ function installTextResolution(): void {
 }
 installTextResolution();
 
+/**
+ * 微信小游戏薄适配层（scripts/minigame/adapter.js）在业务 bundle 之前创建的上屏主画布。
+ * 桌面浏览器下为 undefined，入口走原来的 AUTO + parent 路径。
+ */
+const wxMainCanvas = readHostGlobal('__wxMainCanvas') as HTMLCanvasElement | undefined;
+
+/**
+ * 渲染器与画布来源。
+ * - 桌面：Phaser.AUTO + parent，由 Phaser 自己建 canvas 并探测 WebGL；
+ * - 小游戏：必须显式注入主画布并显式指定渲染器（Phaser 3.90 规定 config.canvas 与 AUTO 同用会抛
+ *   「Must set explicit renderType in custom environment」）；拿不到 WebGL 上下文时退回 Canvas 2D。
+ */
+function buildRendererConfig(): Pick<Phaser.Types.Core.GameConfig, 'type' | 'parent' | 'canvas' | 'context'> {
+  if (!wxMainCanvas) {
+    return { type: Phaser.AUTO, parent: 'game-container' };
+  }
+  try {
+    const gl = wxMainCanvas.getContext('webgl', {
+      alpha: false,
+      depth: true,
+      stencil: true,
+      antialias: true,
+      premultipliedAlpha: true,
+      preserveDrawingBuffer: false,
+    });
+    if (gl) {
+      // Phaser 类型声明把 context 窄写成 CanvasRenderingContext2D，运行时 WebGLRenderer 直接用它当 gl
+      return { type: Phaser.WEBGL, canvas: wxMainCanvas, context: gl as unknown as CanvasRenderingContext2D };
+    }
+  } catch {
+    /* 拿不到 WebGL 就退回 Canvas 2D */
+  }
+  return { type: Phaser.CANVAS, canvas: wxMainCanvas };
+}
+
 const config: Phaser.Types.Core.GameConfig = {
-  type: Phaser.AUTO,
-  parent: 'game-container',
+  ...buildRendererConfig(),
   width: VIEW_W,
   height: VIEW_H,
   backgroundColor: '#0a0e1a',
@@ -77,8 +152,20 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 const game = new Phaser.Game(config);
-// 暴露game对象到window用于测试
-(window as any).PhaserGame = game;
+
+// 暴露 game 与诊断实例到全局，供测试与真机 Console 使用：
+//   PhaserGame.renderer.type（2=WebGL，1=Canvas）、__llxczDiag.report()
+// 小游戏里 GameGlobal / globalThis / window / wx 可能不是同一个对象，逐个宿主都挂；
+// 先暴露再 attach，避免 attach 在真机环境抛错时连调试句柄都不存在
+exposeDebugGlobal('PhaserGame', game);
+exposeDebugGlobal('__llxczDiag', diagnostics);
+
+// 真机诊断埋点：渲染器 / 启动时间线 / 帧率 / 内存告警 / 触控 / 存储 / 错误
+try {
+  diagnostics.attach(game);
+} catch (err) {
+  console.error('[diag] attach failed:', err);
+}
 
 /** 窗口尺寸变化：重设画布缓冲与 CSS 尺寸（NONE 模式不会自动跟随父容器） */
 function handleResize(): void {
