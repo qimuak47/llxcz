@@ -37,6 +37,8 @@ const FIELD_EDGE = 0x9fe4ff;
 export interface PullTarget {
   x: number;
   y: number;
+  /** 牵引比例：神之手与老祖压到 0.3（质量大，只被轻微拖拽），缺省 1 */
+  pullScale?: number;
   applyKnockback?(vx: number, vy: number): void;
 }
 
@@ -239,7 +241,8 @@ export class PullField {
       if (d2 > r2 || d2 < 1) continue;
       const dist = Math.sqrt(d2);
       // 离中心越近拉得越狠：边缘几乎不拽，避免把整屏都拖住
-      const force = this.pull * (1 - dist / range);
+      // pullScale 与火焰漩涡同口径：神之手 / 老祖只按 0.3 倍被拖拽
+      const force = this.pull * (1 - dist / range) * (e.pullScale ?? 1);
       const nx = dx / dist;
       const ny = dy / dist;
       // 切向 = 径向逆时针 90°；倍率小，读作"被吸进去"而不是"绕圈"

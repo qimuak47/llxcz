@@ -249,12 +249,11 @@ export class SpellEffectSystem {
             : undefined,
           bonusDamage: frostBonus,
         });
-        // 水行寒流原本单独结算神之手；火行不打神之手（既有行为，保持一致）
-        if (effect.element === 'water') {
-          this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-            slow: effect.slow, bonusDamage: frostBonus, grievous: effect.grievous,
-          });
-        }
+        // 神之手不在 SpiritTarget 联合里，单独结算一次（水行寒流 / 火行烈焰爆裂同口径；
+        // 火行没有 slow / grievous / frostBonus，传 undefined 即可）
+        this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
+          slow: effect.slow, bonusDamage: frostBonus, grievous: effect.grievous,
+        });
         this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, bonusDamage: frostBonus,
         });
@@ -479,13 +478,34 @@ export class SpellEffectSystem {
         const ghDist = gh && gh.active && !gh.isDead
           ? Phaser.Math.Distance.Between(effect.tx, effect.ty, gh.x, gh.y)
           : Infinity;
+        // 木行游龙同样不在 SpiritTarget 联合里：先找落点 70px 内最近的一只非免疫游龙，
+        // 和 SpiritTarget / 神之手一起比距离争主目标（否则游龙永远只能吃 50% 溅射）
+        let mainDragon: WoodDragon | null = null;
+        let dragonDist = Infinity;
+        for (const d of [...h.getWoodDragons()]) {
+          if (!d.active || d.isDead) continue;
+          if (d.isImmuneTo(effect.element)) continue;
+          const dist = Phaser.Math.Distance.Between(effect.tx, effect.ty, d.x, d.y);
+          if (dist < 70 && dist < dragonDist) {
+            dragonDist = dist;
+            mainDragon = d;
+          }
+        }
         // 神之手当主目标：满伤 + 麻痹，且不再吃下面那一发 50% 溅射（否则等于双重结算）
-        const godHandIsMain = !!gh && ghDist < 70 && ghDist < mainDist;
+        const godHandIsMain = !!gh && ghDist < 70 && ghDist < mainDist && ghDist <= dragonDist;
+        // 游龙当主目标：同样满伤 + 麻痹，溅射时用 exclude 排除
+        const dragonIsMain = !!mainDragon && dragonDist < 70 && dragonDist < mainDist && dragonDist < ghDist;
         if (godHandIsMain && gh) {
           const mul = elementMultiplier(effect.element, 'none');
           this.damageGodHand(gh, effect.damage * mul, effect.element);
           h.onEnemyHit(gh, ELEMENT_COLORS[effect.element], mul, effect.element);
           if (!gh.isDead) gh.applySlow(0.15, effect.stunDuration);
+        }
+        if (dragonIsMain && mainDragon) {
+          const mul = elementMultiplier(effect.element, mainDragon.element);
+          mainDragon.takeDamage(effect.damage * mul, effect.element);
+          h.onEnemyHit(mainDragon as unknown as SpiritTarget, ELEMENT_COLORS[effect.element], mul, effect.element);
+          if (!mainDragon.isDead) mainDragon.applySlow(0.15, effect.stunDuration);
         }
         if (main) {
           const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
@@ -500,7 +520,9 @@ export class SpellEffectSystem {
           effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element,
           { exclude: main ? [main] : [] },
         );
-        this.damageWoodDragons(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
+        this.damageWoodDragons(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element, {
+          exclude: mainDragon ? [mainDragon] : [],
+        });
         if (!godHandIsMain) {
           this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
         }
@@ -727,15 +749,30 @@ export class SpellEffectSystem {
     // 所以来源要在这里恢复。它虽然是「场域」，但确实是沧溟引潮这个法术在持续输出。
     const prevTag = damageStats.setTag('spell', field.sourceKey ?? undefined, field.sourceLabel ?? undefined);
     try {
-      // 神使同属性吸收 / 五行减伤要读本次攻击的五行
-      if (e instanceof Envoy) e.setAttackElement('water');
       // 沧溟引潮无视防御值，但**五行减伤与同属性吸收照常生效**（那两个不在 ignoreDefense 里）。
-      // 神使的 takeDamage 比其它实体少一个 pierceDesolation 参数，单独走一支。
       const opts = { ignoreDefense: true };
-      const dead = e instanceof Envoy
-        ? e.takeDamage(amount * mul, false, opts)
-        : (e as unknown as { takeDamage: (a: number, b?: boolean, c?: boolean, d?: typeof opts) => boolean })
-          .takeDamage(amount * mul, false, false, opts);
+      const raw: unknown = t;
+      // 神使：同属性吸收 / 五行减伤读 lastAttackElement，且 takeDamage 无 pierceDesolation 参数
+      if (raw instanceof Envoy) {
+        raw.setAttackElement('water');
+        const dead = raw.takeDamage(amount * mul, false, opts);
+        if (dead) this.h.dispatchDeath(raw);
+        return;
+      }
+      // 神之手：先记五行再结算；不屈上限 / 五行减伤照常生效
+      if (raw instanceof GodHand) {
+        raw.setAttackElement('water');
+        raw.takeDamage(amount * mul, false, opts);
+        return;
+      }
+      // 木行游龙：takeDamage 第二参是攻击五行（水行蛟龙免疫水行，木行游龙吃 1.0 倍）
+      if (raw instanceof WoodDragon) {
+        raw.takeDamage(amount * mul, 'water', false, opts);
+        return;
+      }
+      // Enemy / Disciple / Ancestor 的 takeDamage 前三参一致
+      const dead = (e as unknown as { takeDamage: (a: number, b?: boolean, c?: boolean, d?: typeof opts) => boolean })
+        .takeDamage(amount * mul, false, false, opts);
       if (dead) this.h.dispatchDeath(e);
     } finally {
       damageStats.restoreTag(prevTag);
@@ -1118,6 +1155,8 @@ export class SpellEffectSystem {
       bonusDamage?: (e: unknown, hpBefore: number) => number;
       /** 无视末法魔化（巨门化暗） */
       ignoreDesolation?: boolean;
+      /** 已按主目标单独结算过的游龙，溅射时跳过（避免双重结算） */
+      exclude?: unknown[];
     } = {},
   ): number {
     const h = this.h;
@@ -1126,6 +1165,7 @@ export class SpellEffectSystem {
     let dealt = 0;
     for (const d of [...dragons]) {
       if (!d.active) continue;
+      if (opts.exclude?.includes(d)) continue;
       if (Phaser.Math.Distance.Between(x, y, d.x, d.y) >= radius) continue;
       const hpBefore = d.hp;
       const dmgOpts = opts.ignoreDesolation ? { ignoreDesolation: true } : undefined;

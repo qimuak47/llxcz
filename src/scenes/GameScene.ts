@@ -497,10 +497,12 @@ export class GameScene extends Phaser.Scene {
   /**
    * 火焰漩涡专用目标缓冲（每帧复用）。
    *
-   * 与 `vortexTargetBuf`（冰面 / 沧溟引潮共用）分开：火焰漩涡要额外打**老祖**与**神之手**，
-   * 那两组不能进通用缓冲 —— 否则冰面和引潮也会开始拖 BOSS，等于顺手改了别的法术。
+   * 与 `vortexTargetBuf`（冰面共用）分开：火焰漩涡要额外打**老祖**、**神之手**与**木行游龙**，
+   * 那三组不能进通用缓冲 —— 否则冰面也会开始减速 BOSS / 游龙，等于顺手改了别的法术。
    */
   private fireVortexBuf: any[] = [];
+  /** 沧溟引潮专用目标缓冲（每帧复用）：妖兽 / 弟子 / 神使 + 老祖 / 神之手 / 木行游龙 */
+  private pullTargetBuf: any[] = [];
   /** 投射物缓冲（每帧复用，供多处碰撞检测共享） */
   private projBuf: (Projectile | SpellProjectile)[] = [];
   private gameOver = false;
@@ -3425,6 +3427,23 @@ export class GameScene extends Phaser.Scene {
       hit(this.enemies.getChildren(), (e) => this.onEnemyDeath(e));
       hit(this.disciples.getChildren(), (e) => this.onDiscipleDeath(e));
       hit(this.envoys.getChildren(), () => this.onEnvoyDeath());
+      hit(this.ancestors.getChildren(), (e) => this.onAncestorDeath(e));
+      // 神之手不在任何组里：接触伤害同样走土行结算（先记五行再 takeDamage）
+      const gh = this.godHand;
+      if (gh && gh.active && !gh.isDead
+        && Phaser.Math.Distance.Between(w.x, w.y, gh.x, gh.y) <= EARTH_WALL_DAMAGE_RADIUS) {
+        this.spellEffects.damageGodHand(gh, w.damage, 'earth');
+        this.onEnemyHit(gh as any, COLORS.ELEMENT_EARTH, 1.0, 'earth');
+      }
+      // 木行游龙：土行对木行游龙免疫、对水行蛟龙 ×2；死亡由游龙自己的 update 清理
+      for (const d of [...this.woodDragons]) {
+        if (!d.active || d.isDead) continue;
+        if (Phaser.Math.Distance.Between(w.x, w.y, d.x, d.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
+        if (d.isImmuneTo('earth')) continue;
+        const mul = elementMultiplier('earth', d.element);
+        d.takeDamage(w.damage * mul, 'earth');
+        this.onEnemyHit(d as any, COLORS.ELEMENT_EARTH, mul, 'earth');
+      }
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -6073,6 +6092,11 @@ export class GameScene extends Phaser.Scene {
           (gh as any).pullScale = VORTEX_BOSS_PULL;
           fireTargets.push(gh);
         }
+        // 木行游龙不在 enemies 组里，单独补进火焰漩涡目标（击退对游龙无效，只吃伤害）
+        for (const d of this.woodDragons) {
+          if (!d.active || d.isDead) continue;
+          fireTargets.push(d);
+        }
         const prevTag = damageStats.setTag('spell', v.sourceKey ?? undefined, v.sourceLabel ?? undefined);
         try {
           v.applyEffect(fireTargets, dt);
@@ -6093,7 +6117,25 @@ export class GameScene extends Phaser.Scene {
       this.frostPatches.splice(i, 1);
       this.meltFrostPatch(p);
     }
-    for (const f of this.pullFields) f.update(dt, allEnemiesForVortex);
+    // 沧溟引潮目标：妖兽 / 弟子 / 神使基础上补老祖 / 神之手 / 木行游龙
+    // （老祖与神之手牵引比例压到 0.3，避免把 BOSS 全速拖走）
+    const pullTargets = this.pullTargetBuf;
+    pullTargets.length = 0;
+    for (let i = 0; i < allEnemiesForVortex.length; i++) pullTargets.push(allEnemiesForVortex[i]);
+    for (const a of this.ancestors.getChildren() as Ancestor[]) {
+      if (!a.active || a.isDead) continue;
+      (a as any).pullScale = VORTEX_BOSS_PULL;
+      pullTargets.push(a);
+    }
+    if (this.godHand && this.godHand.active && !this.godHand.isDead) {
+      (this.godHand as any).pullScale = VORTEX_BOSS_PULL;
+      pullTargets.push(this.godHand);
+    }
+    for (const d of this.woodDragons) {
+      if (!d.active || d.isDead) continue;
+      pullTargets.push(d);
+    }
+    for (const f of this.pullFields) f.update(dt, pullTargets);
     for (let i = this.pullFields.length - 1; i >= 0; i--) {
       if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
