@@ -10,14 +10,14 @@
  * 配色纪律：全部低饱和墨灰石色、明度低于妖兽与法术；刻字只做暗槽，不发光。
  */
 
-export const SCENERY_ART_VERSION = 'v1';
+export const SCENERY_ART_VERSION = 'v2';
 
-const INK = '43,38,29';
-const SHADE = '#4f4a3f';
-const BODY = '#746e60';
-const TOP = '#9a9382';
-const RIM = '#bdb5a2';
-const GROOVE = '#3d372c';
+const INK = '24,36,40';
+const SHADE = '#4f676c';
+const BODY = '#768e92';
+const TOP = '#a5b7b9';
+const RIM = '#c2d0d1';
+const GROOVE = '#2b3e43';
 const MOSS = '#5c624a';
 
 function rgba(rgb: string, a: number): string {
@@ -123,7 +123,7 @@ function pagodaEave(
   ctx.fillStyle = TOP;
   poly(ctx, [[x - halfW, ty], [x, ty + d], [x, peakY + innerW * 0.42], [x - innerW, peakY]]);
   ctx.fill();
-  ctx.fillStyle = '#aba391';
+  ctx.fillStyle = '#b4c4c5';
   poly(ctx, [[x, ty + d], [x + halfW, ty], [x + innerW, peakY], [x, peakY + innerW * 0.42]]);
   ctx.fill();
 
@@ -170,7 +170,7 @@ export function drawStonePagoda(
   groundShadow(ctx, baseX + 14, baseY + 4, 44, 17, 0.34);
 
   // 两级台基
-  isoBox(ctx, 0, 0, 30, 7, '#9d9685', BODY, SHADE);
+  isoBox(ctx, 0, 0, 30, 7, '#adbec0', BODY, SHADE);
   isoBox(ctx, 0, -7, 25, 8, TOP, BODY, SHADE);
 
   let curY = -15;
@@ -178,7 +178,7 @@ export function drawStonePagoda(
   for (let i = 0; i < tiers; i++) {
     const bodyH = 15 - i * 1.2;
     // 塔身
-    isoBox(ctx, 0, curY, w * 0.78, bodyH, TOP, '#7b7567', '#555044');
+    isoBox(ctx, 0, curY, w * 0.78, bodyH, TOP, '#7d9599', '#536b70');
     // 塔身正面门洞/佛龛暗痕（只在中大层画，够宽才画）
     if (w * 0.78 >= 12) {
       const ty = curY - bodyH;
@@ -247,9 +247,9 @@ export function drawSteleMonument(
     ctx.fill();
   } else {
     // 碑座石台
-    isoBox(ctx, 0, 0, 21, variant === 3 ? 9 : 8, '#9e9786', BODY, SHADE);
+    isoBox(ctx, 0, 0, 21, variant === 3 ? 9 : 8, '#afc0c2', BODY, SHADE);
     // 座上卯口
-    isoBox(ctx, 0, -8, 15, 3, '#8d8675', BODY, SHADE);
+    isoBox(ctx, 0, -8, 15, 3, '#95a9ac', BODY, SHADE);
   }
 
   if (variant !== 3) {
@@ -294,8 +294,8 @@ export function drawSteleMonument(
     // 正面（圆首/断茬/平头）
     traceFront();
     const grad = ctx.createLinearGradient(0, -h, 0, 0);
-    grad.addColorStop(0, '#8c8574');
-    grad.addColorStop(1, '#6b6558');
+    grad.addColorStop(0, '#9aaeb0');
+    grad.addColorStop(1, '#6c858a');
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.strokeStyle = rgba(INK, 0.85);

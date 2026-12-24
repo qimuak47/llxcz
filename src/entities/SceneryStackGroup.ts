@@ -5,7 +5,7 @@
  * - 每种构件一张 `bakeCanvasTexture` 图集（全局只烘一次）；
  * - 每个立碑一个 `Mesh`（同变体共享 UV 表），直接写 `vertex.vx/vy` 局部坐标，
  *   移出 `updateList` 不走 Phaser 自带矩阵重算与 depthSort，`hideCCW=false`；
- * - 相机视差：按构件相对 `camera.worldView` 中心的偏移映射 yaw（±36°）与纵向倍率（±15%），
+ * - 相机视差：按相对视野中心横向偏移映射 yaw（±46°）；按纵向偏移做反比深度透视缩放（整体等比 XYZ），
  *   角度收敛后（玩家站定）不再写顶点；视野外构件 `setVisible(false)`，不产生 draw call；
  * - Canvas 渲染器回退：不创建任何 Mesh（地面 `bg/world` 已烘好平面版本）。
  *
@@ -21,14 +21,15 @@ import {
   getPagodaStackAtlas, getSteleStackAtlas,
   drawPagodaStackAtlas, drawSteleStackAtlas,
   PAGODA_STACK_ATLAS_KEY, STELE_STACK_ATLAS_KEY,
-  STACK_PITCH_SIN, STACK_PITCH_COS,
+  STACK_PITCH_SIN, STACK_PITCH_COS, perspectiveScaleForDepthOffset,
   type StackAtlasSpec,
 } from './PropStackArt';
 
-const YAW_RANGE_DEG = 36;
-const PITCH_MUL_RANGE = 0.15;
+const YAW_RANGE_DEG = 46;
+/** 反比透视参考深度（世界 px）：s = D / (D − Δy)，可见 540 高度上下缘约 0.88× ~ 1.17× */
+const PERSP_REF_DEPTH = 1900;
+const PERSP_DY_LIMIT = 360;
 const VIEW_REF_X = 460;
-const VIEW_REF_Y = 360;
 const CULL_MARGIN = 240;
 
 interface StackItem {
@@ -39,9 +40,9 @@ interface StackItem {
   scale: number;
   baseYawDeg: number;
   yawCurDeg: number;
-  pitchMulCur: number;
+  perspCur: number;
   lastRenderedYawDeg: number;
-  lastRenderedPitchMul: number;
+  lastRenderedPersp: number;
   layerZ: number[];
   hw: number;
   hh: number;
@@ -149,9 +150,9 @@ export class SceneryStackGroup {
       verts: mesh.vertices.slice() as Phaser.Geom.Mesh.Vertex[],
       x, y, scale, baseYawDeg,
       yawCurDeg: baseYawDeg,
-      pitchMulCur: 1,
+      perspCur: 1,
       lastRenderedYawDeg: NaN,
-      lastRenderedPitchMul: NaN,
+      lastRenderedPersp: NaN,
       layerZ,
       hw, hh,
       decal,
@@ -183,38 +184,39 @@ export class SceneryStackGroup {
       if (!it.mesh.visible) it.mesh.setVisible(true);
 
       const dxNorm = Math.max(-1, Math.min(1, (it.x - cx) / VIEW_REF_X));
-      const dyNorm = Math.max(-1, Math.min(1, (it.y - cy) / VIEW_REF_Y));
+      // 世界 y 越大越靠近镜头（depth 越小）→ 倍率越大；越靠上越远 → 倍率越小
+      const dyClamped = Math.max(-PERSP_DY_LIMIT, Math.min(PERSP_DY_LIMIT, it.y - cy));
       const targetYaw = it.baseYawDeg + dxNorm * YAW_RANGE_DEG;
-      const targetPitch = 1 + dyNorm * PITCH_MUL_RANGE;
+      const targetPersp = perspectiveScaleForDepthOffset(dyClamped, PERSP_REF_DEPTH);
 
-      // 阻尼跟随相机，减少快速横移时的硬跳感
+      // 阻尼跟随相机，减少快速移动时的硬跳感
       it.yawCurDeg += (targetYaw - it.yawCurDeg) * 0.22;
-      it.pitchMulCur += (targetPitch - it.pitchMulCur) * 0.22;
+      it.perspCur += (targetPersp - it.perspCur) * 0.22;
 
       if (!force
         && Math.abs(it.yawCurDeg - it.lastRenderedYawDeg) < 0.04
-        && Math.abs(it.pitchMulCur - it.lastRenderedPitchMul) < 0.0015) {
+        && Math.abs(it.perspCur - it.lastRenderedPersp) < 0.0015) {
         continue;
       }
       it.lastRenderedYawDeg = it.yawCurDeg;
-      it.lastRenderedPitchMul = it.pitchMulCur;
+      it.lastRenderedPersp = it.perspCur;
 
       const yaw = (it.yawCurDeg * Math.PI) / 180;
       const cosA = Math.cos(yaw), sinA = Math.sin(yaw);
-      const pm = it.pitchMulCur;
-      const s = it.scale;
+      const pm = it.perspCur;
+      const s = it.scale * pm;
       const verts = it.verts;
       const nLayers = it.layerZ.length;
 
       for (let k = 0; k < nLayers; k++) {
-        const zOff = it.layerZ[k] * cosP * pm;
+        const zOff = it.layerZ[k] * cosP;
         const base = k * 6;
         for (let j = 0; j < 6; j++) {
           const lx = j === 0 || j === 2 || j === 5 ? -it.hw : it.hw;
           const ly = j === 0 || j === 1 || j === 3 ? -it.hh : it.hh;
-          // 与 stackProjectPoint 同式：模型 (lx, ly, z)
+          // 与 stackProjectPoint 同式：整体等比乘 pm（锚点在地面基座 it.x,it.y）
           const ux = lx * cosA - ly * sinA;
-          const uy = (lx * sinA + ly * cosA) * sinP * pm - zOff;
+          const uy = (lx * sinA + ly * cosA) * sinP - zOff;
           const v = verts[base + j];
           v.vx = ux * s;
           v.vy = uy * s;
@@ -232,7 +234,7 @@ export class SceneryStackGroup {
           const py = d.ySurf;
           const pz = d.zCenter - ly;
           const ux = px * cosA - py * sinA;
-          const uy = (px * sinA + py * cosA) * sinP * pm - pz * cosP * pm;
+          const uy = (px * sinA + py * cosA) * sinP - pz * cosP;
           const v = verts[d.startIdx + j];
           v.vx = ux * s;
           v.vy = uy * s;

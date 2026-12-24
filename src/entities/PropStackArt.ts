@@ -15,7 +15,7 @@ const PHI = (STACK_PITCH_DEG * Math.PI) / 180;
 const SIN_P = Math.sin(PHI);
 const COS_P = Math.cos(PHI);
 
-export const STACK_SCENERY_ART_VERSION = 'v2';
+export const STACK_SCENERY_ART_VERSION = 'v3';
 
 type Pt = [number, number];
 
@@ -60,6 +60,64 @@ function shiftPoly(pts: Pt[], dx: number): Pt[] {
   return dx === 0 ? pts : pts.map(([x, y]): Pt => [x + dx, y]);
 }
 
+/** 石塔 / 碑身色板（cross-section fill 为顶面/层片色，wall 为侧壁厚度带色） */
+export interface StackStonePalette {
+  body: string; bodyWall: string;
+  eave: string; eaveWall: string;
+  eaveLip: string; eaveLipWall: string;
+  eaveTop: string;
+  plinth: string; plinthWall: string;
+  spire: string; spireWall: string;
+  breakTop: string;
+  inkRgb: string; // 'r,g,b'
+}
+
+/** 青灰系三档候选 + 旧暖褐灰（对照用） */
+export const STACK_PALETTES: Record<'cyanLight' | 'cyanMid' | 'cyanDeep' | 'warmLegacy', StackStonePalette> = {
+  // 浅青灰：更靠近宣纸明度，清淡文气
+  cyanLight: {
+    body: '#90a5a8', bodyWall: '#627c81',
+    eave: '#a2b6b9', eaveWall: '#698288', eaveLip: '#678085', eaveLipWall: '#3b5056',
+    eaveTop: '#b8c8ca',
+    plinth: '#bccbcb', plinthWall: '#70888d',
+    spire: '#cdd8d8', spireWall: '#7b9398',
+    breakTop: '#c4d2d3',
+    inkRgb: '28,42,46',
+  },
+  // 中青灰（默认）：冷暖对比适中，青石灰在宣纸上最挺
+  cyanMid: {
+    body: '#7b9295', bodyWall: '#50696e',
+    eave: '#8da4a7', eaveWall: '#577075', eaveLip: '#50666b', eaveLipWall: '#2d4045',
+    eaveTop: '#a4b8ba',
+    plinth: '#a9b9ba', plinthWall: '#5c7377',
+    spire: '#bac7c7', spireWall: '#677e82',
+    breakTop: '#b2c1c2',
+    inkRgb: '24,36,40',
+  },
+  // 深黛青：更沉稳压场，剪影对比最强
+  cyanDeep: {
+    body: '#627d82', bodyWall: '#3d565c',
+    eave: '#769297', eaveWall: '#435e64', eaveLip: '#3c565d', eaveLipWall: '#22363c',
+    eaveTop: '#93aeb2',
+    plinth: '#8ea7ab', plinthWall: '#49656b',
+    spire: '#a4babd', spireWall: '#526e74',
+    breakTop: '#9cb5b8',
+    inkRgb: '18,30,35',
+  },
+  // 旧暖褐灰（仅对照预览）
+  warmLegacy: {
+    body: '#827b6c', bodyWall: '#575145',
+    eave: '#98907e', eaveWall: '#565044', eaveLip: '#6f685a', eaveLipWall: '#3e392f',
+    eaveTop: '#aba391',
+    plinth: '#9d9685', plinthWall: '#565044',
+    spire: '#bdb5a2', spireWall: '#6d675b',
+    breakTop: '#aba391',
+    inkRgb: '43,38,29',
+  },
+};
+
+export const DEFAULT_STACK_PALETTE: StackStonePalette = STACK_PALETTES.cyanMid;
+
 interface Seg {
   z0: number;
   z1: number;
@@ -98,7 +156,7 @@ const PAGODA_SEGS: Seg[] = (() => {
 
 export const PAGODA_Z_MAX = PAGODA_SEGS[PAGODA_SEGS.length - 1].z1;
 
-export function pagodaSliceAt(z: number): PropSliceIsland {
+export function pagodaSliceAt(z: number, pal: StackStonePalette = DEFAULT_STACK_PALETTE): PropSliceIsland {
   for (const s of PAGODA_SEGS) {
     if (z >= s.z0 && z <= s.z1) {
       const t = clamp01((z - s.z0) / Math.max(0.001, s.z1 - s.z0));
@@ -106,25 +164,25 @@ export function pagodaSliceAt(z: number): PropSliceIsland {
         // 塔刹：刹杆 + 两道收分宝珠节
         const bead = Math.exp(-Math.pow((t - 0.28) / 0.14, 2)) * 0.9 + Math.exp(-Math.pow((t - 0.68) / 0.12, 2)) * 0.65;
         const r = (s.r0 + (s.r1 - s.r0) * t) + bead;
-        return { pts: circlePoly(r, 12), fill: '#bdb5a2', wall: '#6d675b', strokeAlpha: 0.22 };
+        return { pts: circlePoly(r, 12), fill: pal.spire, wall: pal.spireWall, strokeAlpha: 0.22 };
       }
       const r = s.r0 + (s.r1 - s.r0) * t;
       if (s.kind === 'eave') {
         const isLip = t < 0.18;
         return {
           pts: diamondPoly(r, 0.09),
-          fill: isLip ? '#6f685a' : t > 0.8 ? '#aba391' : '#98907e',
-          wall: isLip ? '#3e392f' : '#565044',
+          fill: isLip ? pal.eaveLip : t > 0.8 ? pal.eaveTop : pal.eave,
+          wall: isLip ? pal.eaveLipWall : pal.eaveWall,
           strokeAlpha: isLip ? 0.9 : t > 0.8 ? 0.6 : 0.28,
         };
       }
       if (s.kind === 'body') {
-        return { pts: diamondPoly(r, 0.12), fill: '#827b6c', wall: '#575145', strokeAlpha: 0.2 };
+        return { pts: diamondPoly(r, 0.12), fill: pal.body, wall: pal.bodyWall, strokeAlpha: 0.2 };
       }
-      return { pts: diamondPoly(r, 0.1), fill: '#9d9685', wall: '#565044', strokeAlpha: 0.72 };
+      return { pts: diamondPoly(r, 0.1), fill: pal.plinth, wall: pal.plinthWall, strokeAlpha: 0.72 };
     }
   }
-  return { pts: circlePoly(0.01), fill: '#9d9685', wall: '#565044', strokeAlpha: 0 };
+  return { pts: circlePoly(0.01), fill: pal.plinth, wall: pal.plinthWall, strokeAlpha: 0 };
 }
 
 // ==================== 碑类模型 ====================
@@ -195,7 +253,7 @@ function steleSliceOffsetX(variant: SteleVariant, z: number): number {
   return -t * 3.2;
 }
 
-export function steleSliceAt(variant: SteleVariant, z: number): PropSliceIsland {
+export function steleSliceAt(variant: SteleVariant, z: number, pal: StackStonePalette = DEFAULT_STACK_PALETTE): PropSliceIsland {
   const spec = STELE_VARIANTS[variant];
   for (const s of spec.segments) {
     if (z >= s.z0 && z <= s.z1) {
@@ -204,19 +262,19 @@ export function steleSliceAt(variant: SteleVariant, z: number): PropSliceIsland 
       const hy = hx * (s.depthScale ?? 0.35);
       const dx = steleSliceOffsetX(variant, z);
       if (s.kind === 'plinth') {
-        return { pts: shiftPoly(rectPoly(hx, hy, 1.8), dx), fill: '#9a9382', wall: '#575145', strokeAlpha: 0.7 };
+        return { pts: shiftPoly(rectPoly(hx, hy, 1.8), dx), fill: pal.plinth, wall: pal.plinthWall, strokeAlpha: 0.7 };
       }
       // 碑身：中调石面，切角小；断口顶两片稍亮
       const isBreakTop = variant === 1 && z > spec.zMax - 4.5;
       return {
         pts: shiftPoly(rectPoly(hx, hy, 1.1), dx),
-        fill: isBreakTop ? '#aba391' : '#7e7768',
-        wall: '#4f4a3f',
+        fill: isBreakTop ? pal.breakTop : pal.body,
+        wall: pal.bodyWall,
         strokeAlpha: isBreakTop ? 0.55 : 0.2,
       };
     }
   }
-  return { pts: rectPoly(0.01, 0.01), fill: '#7e7768', wall: '#4f4a3f', strokeAlpha: 0 };
+  return { pts: rectPoly(0.01, 0.01), fill: '#7e7768', wall: pal.bodyWall, strokeAlpha: 0 };
 }
 
 // ==================== 图集 UV 布局 ====================
@@ -234,7 +292,7 @@ export interface StackAtlasSpec {
 }
 
 const PAD_PX = 2; // 图集纹理像素内缩，防串格
-const WALL_MUL = 1.55; // 侧壁厚度余量系数（随最大 yaw 转角上调）
+const WALL_MUL = 2.15; // 侧壁厚度余量系数（覆盖 |yaw| ≤ 57° 的视差转角不露缝）
 
 function buildAtlasSpec(
   cellW: number, cellH: number, cols: number,
@@ -332,7 +390,7 @@ export function getSteleStackAtlas(): StackAtlasSpec {
 
 // ==================== 图集绘制 ====================
 
-function drawSliceIsland(ctx: CanvasRenderingContext2D, isl: PropSliceIsland, wall: number): void {
+function drawSliceIsland(ctx: CanvasRenderingContext2D, isl: PropSliceIsland, wall: number, inkRgb: string): void {
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   if (wall > 0) {
@@ -347,17 +405,17 @@ function drawSliceIsland(ctx: CanvasRenderingContext2D, isl: PropSliceIsland, wa
   ctx.closePath();
   ctx.fillStyle = isl.fill;
   ctx.fill();
-  ctx.strokeStyle = `rgba(43,38,29,${isl.strokeAlpha})`;
+  ctx.strokeStyle = `rgba(${inkRgb},${isl.strokeAlpha})`;
   ctx.lineWidth = isl.strokeAlpha > 0.5 ? 1.15 : 0.7;
   ctx.stroke();
 }
 
-function drawInscribeDecal(ctx: CanvasRenderingContext2D, broken: boolean): void {
+function drawInscribeDecal(ctx: CanvasRenderingContext2D, broken: boolean, inkRgb: string): void {
   // 在正方形局部坐标 [-32, 32] 内绘制，UV 已取正方形格心
   ctx.save();
   ctx.scale(1, 1);
-  ctx.strokeStyle = 'rgba(45,38,28,0.82)';
-  ctx.fillStyle = 'rgba(45,38,28,0.86)';
+  ctx.strokeStyle = `rgba(${inkRgb},0.84)`;
+  ctx.fillStyle = `rgba(${inkRgb},0.88)`;
   ctx.lineWidth = 2.6;
   ctx.lineCap = 'round';
   if (!broken) {
@@ -381,10 +439,11 @@ function drawInscribeDecal(ctx: CanvasRenderingContext2D, broken: boolean): void
   ctx.restore();
 }
 
-export function drawPagodaStackAtlas(ctx: CanvasRenderingContext2D): void {
+export function drawPagodaStackAtlas(
+  ctx: CanvasRenderingContext2D, pal: StackStonePalette = DEFAULT_STACK_PALETTE,
+): void {
   const spec = getPagodaStackAtlas();
   const dz = PAGODA_Z_MAX / PAGODA_LAYERS;
-  // 侧壁倍率 1.55：在最大视差转角（|yaw|≤46°）下纵向投影壁厚仍 ≥ 切片间距，不露缝
   const wall = dz * (COS_P / SIN_P) * WALL_MUL;
   for (let k = 0; k < PAGODA_LAYERS; k++) {
     const cell = spec.variantLayers[0][k];
@@ -393,25 +452,26 @@ export function drawPagodaStackAtlas(ctx: CanvasRenderingContext2D): void {
     ctx.save();
     ctx.translate(uMid, vMid);
     ctx.scale(spec.ss, spec.ss);
-    drawSliceIsland(ctx, pagodaSliceAt(cell.z), wall);
+    drawSliceIsland(ctx, pagodaSliceAt(cell.z, pal), wall, pal.inkRgb);
     ctx.restore();
   }
 }
 
-export function drawSteleStackAtlas(ctx: CanvasRenderingContext2D): void {
+export function drawSteleStackAtlas(
+  ctx: CanvasRenderingContext2D, pal: StackStonePalette = DEFAULT_STACK_PALETTE,
+): void {
   const spec = getSteleStackAtlas();
   for (let v = 0; v < 4; v++) {
     const stSpec = STELE_VARIANTS[v as SteleVariant];
     const dz = stSpec.zMax / stSpec.layers;
-    // 侧壁倍率 1.55：在最大视差转角（|yaw|≤46°）下纵向投影壁厚仍 ≥ 切片间距，不露缝
-  const wall = dz * (COS_P / SIN_P) * WALL_MUL;
+    const wall = dz * (COS_P / SIN_P) * WALL_MUL;
     for (const cell of spec.variantLayers[v]) {
       const uMid = ((cell.u0 + cell.u1) * 0.5) * spec.width;
       const vMid = ((cell.v0 + cell.v1) * 0.5) * spec.height;
       ctx.save();
       ctx.translate(uMid, vMid);
       ctx.scale(spec.ss, spec.ss);
-      drawSliceIsland(ctx, steleSliceAt(v as SteleVariant, cell.z), wall);
+      drawSliceIsland(ctx, steleSliceAt(v as SteleVariant, cell.z, pal), wall, pal.inkRgb);
       ctx.restore();
     }
   }
@@ -423,7 +483,7 @@ export function drawSteleStackAtlas(ctx: CanvasRenderingContext2D): void {
     ctx.scale(spec.ss, spec.ss);
     const half = Math.min(spec.cellW, spec.cellH) * 0.5 - 1;
     ctx.scale(half / 32, half / 32);
-    drawInscribeDecal(ctx, broken);
+    drawInscribeDecal(ctx, broken, pal.inkRgb);
     ctx.restore();
   };
   drawDecalCell('steleDecal0', false);
@@ -439,17 +499,25 @@ export const STACK_PITCH_SIN = SIN_P;
 export const STACK_PITCH_COS = COS_P;
 
 /**
- * 把一层四边形的模型局部坐标 (lx, ly) 投到屏幕（相对构件锚点，未乘 scale）。
- * lx/ly 是图集格内偏移（格心为 0,0），z 为该层模型高度。
- * pitchMul 为相机纵向视差倍率（整体纵向缩放，侧壁与间距同乘故不露缝）。
+ * 透视缩放倍率（唯一来源）：模型深度 `depth = refDepth − dyWorld`，`s = refDepth / depth`。
+ * dyWorld 为构件相对视野中心的世界 y 偏移：越小（越靠屏幕上方/远方）depth 越大、s 越小；
+ * 越大（越靠屏幕下方/近处）depth 越小、s 越大 —— 严格与深度成反比。
+ */
+export function perspectiveScaleForDepthOffset(dyWorld: number, refDepth: number): number {
+  return refDepth / Math.max(1, refDepth - dyWorld);
+}
+
+/**
+ * 把一层四边形的模型局部坐标 (lx, ly) 投到屏幕（相对构件锚点，未乘构件自身 scale）。
+ * perspScale 为反比透视倍率，对旋转后的 X 与 Y 统一缩放（XYZ 同步等比，不做单向拉伸）。
  */
 export function stackProjectPoint(
-  lx: number, ly: number, z: number, yawRad: number, pitchMul: number,
+  lx: number, ly: number, z: number, yawRad: number, perspScale: number,
 ): { x: number; y: number } {
   const cosA = Math.cos(yawRad);
   const sinA = Math.sin(yawRad);
   return {
-    x: lx * cosA - ly * sinA,
-    y: (lx * sinA + ly * cosA) * SIN_P * pitchMul - z * COS_P * pitchMul,
+    x: (lx * cosA - ly * sinA) * perspScale,
+    y: ((lx * sinA + ly * cosA) * SIN_P - z * COS_P) * perspScale,
   };
 }
