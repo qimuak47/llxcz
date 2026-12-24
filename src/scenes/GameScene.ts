@@ -269,7 +269,7 @@ const CUSTOM_SCENE_EVENTS = [
   'godhand-fire', 'godhand-rock-launch',
   'spell-effects',
   'earth-shield-reflect', 'fire-shield-absorb',
-  'void-shield-absorb', 'void-shield-broken',
+  'void-shield-absorb', 'void-shield-broken', 'player-shield-absorb',
   'player-hit', 'player-dead',
   /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
   'player-hp-cost',
@@ -464,6 +464,9 @@ export class GameScene extends Phaser.Scene {
   };
   /** 上一次播放升级表现的时间（毫秒），用于连升节流 */
   private lastLevelUpFxAt = -1e9;
+  /** 护盾吸收飘字合并：短窗口内连续承伤累加一次显示，避免护盾全吸收时逐帧刷屏 */
+  private shieldAbsorbTextSum = 0;
+  private shieldAbsorbTextAt = -1e9;
   /** 升级 1 秒蓄力暂停 → 升级动画/音效 → 三选一 的仪式是否正在进行中 */
   private levelUpCeremony = false;
   /** 蓄力 1 秒期间收拢提示用的地面金环（仪式开始时临时创建） */
@@ -1034,6 +1037,8 @@ export class GameScene extends Phaser.Scene {
     this.discipleKills = 0;
     this.treasureSpecialTimers = {};
     this.godHand = null;
+    this.shieldAbsorbTextSum = 0;
+    this.shieldAbsorbTextAt = -1e9;
     this.magicDesolation = false;
     this.godHandKills = 0;
     this.finalPhase = 'none';
@@ -2327,9 +2332,8 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
-    // 火焰护盾吸收（焚血符进化）：盾是「这一发打出去换来的」，
-    // 吸收时给一个火色短环，否则玩家只会看到血没掉、不知道为什么。
-    this.events.on('fire-shield-absorb', (x: number, y: number, amount: number) => {
+    // 火焰护盾吸收（焚血符进化）：保留火色短环视觉，飘字统一由 player-shield-absorb 显示「护盾-xx」。
+    this.events.on('fire-shield-absorb', (x: number, y: number) => {
       const ring = this.add.circle(x, y, 12, ELEMENT_COLORS.fire, 0)
         .setStrokeStyle(3, ELEMENT_COLORS.fire, 0.9)
         .setDepth(WORLD_DEPTH.FX_TOP);
@@ -2337,9 +2341,20 @@ export class GameScene extends Phaser.Scene {
         targets: ring, scale: 1.8, alpha: 0, duration: 240,
         onComplete: () => ring.destroy(),
       });
-      if (amount >= 1) {
-        this.emitFloatText(x, y - 34, `火盾 -${Math.round(amount)}`, ELEMENT_COLORS.fire, {
-          size: 12, life: 0.6, vy: -32,
+    });
+
+    // 统一护盾受击飘字：不管护盾来自法宝（渡厄·忘川）还是法术（土行护盾 / 焚血符进化），
+    // 只要护盾吸收了伤害，都显示「护盾-xx」。短窗口内的连续吸收累加成一笔显示，防止站进怪群刷屏。
+    this.events.on('player-shield-absorb', (x: number, y: number, amount: number) => {
+      if (!(amount > 0)) return;
+      const now = this.time.now;
+      this.shieldAbsorbTextSum += amount;
+      if (this.shieldAbsorbTextAt < 0 || now - this.shieldAbsorbTextAt >= 150) {
+        this.shieldAbsorbTextAt = now;
+        const shown = Math.max(1, Math.round(this.shieldAbsorbTextSum));
+        this.shieldAbsorbTextSum = 0;
+        this.emitFloatText(x, y - 42, `护盾-${shown}`, 0x7fe7ff, {
+          size: 13, life: 0.7, vy: -36,
         });
       }
     });
@@ -6249,8 +6264,11 @@ export class GameScene extends Phaser.Scene {
     // 同步 UI 数据。
     // 原实现每帧全量推送（含 spells.map / getPlayerDebuffs 的分配），
     // 现改为：等级/击杀/法术等离散状态变化时立即推送，其余连续值按固定频率节流。
+    const ghAlive = !!this.godHand && this.godHand.active && !this.godHand.isDead;
+    const envAlive = !!this.currentEnvoy && this.currentEnvoy.active && !this.currentEnvoy.isDead;
     const discreteKey = `${this.level}|${this.kills}|${this.coin}|${this.tribulationActive}|${this.tribulationCount}`
-      + `|${this.currentBoss ? 1 : 0}|${this.stats.spells.length}|${this.finalPhase}`;
+      + `|${this.currentBoss ? 1 : 0}|${this.stats.spells.length}|${this.finalPhase}`
+      + `|${ghAlive}|${envAlive ? this.currentEnvoy!.element : 'none'}`;
     this.uiEmitTimer -= dt;
     if (discreteKey === this.lastUiDiscreteKey && this.uiEmitTimer > 0) {
       return;
@@ -6281,6 +6299,24 @@ export class GameScene extends Phaser.Scene {
           element: this.currentEnvoy.element,
           loneWolf: this.currentEnvoy.loneWolfStacks,
         } : null,
+        // UI 栏下方固定血条：最终决战只给神之手；其余阶段优先神之手，其次当前存活神使
+        fixedBar: (() => {
+          const gh = ghAlive && this.godHand ? this.godHand : null;
+          if (this.finalPhase === 'finalBattle') {
+            return gh ? { kind: 'godhand' as const, hp: gh.hp, maxHp: gh.maxHp, name: gh.name } : null;
+          }
+          if (gh) {
+            return { kind: 'godhand' as const, hp: gh.hp, maxHp: gh.maxHp, name: gh.name };
+          }
+          const env = envAlive && this.currentEnvoy ? this.currentEnvoy : null;
+          if (env && this.tribulationActive) {
+            return {
+              kind: 'envoy' as const, hp: env.hp, maxHp: env.maxHp, name: env.name,
+              element: env.element, loneWolf: env.loneWolfStacks,
+            };
+          }
+          return null;
+        })(),
       },
     });
   }

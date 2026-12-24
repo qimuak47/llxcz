@@ -153,6 +153,15 @@ interface UIData {
     timer: number;
     count: number;
     envoy: { hp: number; maxHp: number; name: string; element: Element; loneWolf?: number } | null;
+    /** UI 栏下方固定血条目标：由 GameScene 按当前阶段决定（决战阶段只给神之手） */
+    fixedBar?: {
+      kind: 'envoy' | 'godhand';
+      hp: number;
+      maxHp: number;
+      name: string;
+      element?: Element | null;
+      loneWolf?: number;
+    } | null;
   };
   debuffs?: { name: string; time: number }[];
 }
@@ -210,6 +219,8 @@ export class UIScene extends Phaser.Scene {
   private envoyElement: Element | null = null;
   private lastEnvoyDrawW = -1;
   private lastEnvoyBufW = -1;
+  /** 当前固定血条对应的角色键（切换神使/神之手时重置缓冲段与框色） */
+  private fixedBarKey: string | null = null;
 
   // ===== debuff 条目（图标点 + 名称 + 时间条） =====
   private debuffGroup!: Phaser.GameObjects.Container;
@@ -258,7 +269,7 @@ export class UIScene extends Phaser.Scene {
     this.lastEnvoyDrawW = -1;
     this.lastEnvoyBufW = -1;
     this.bossRatio = 1; this.bossBuffer = 1;
-    this.envoyRatio = 1; this.envoyBuffer = 1; this.envoyElement = null;
+    this.envoyRatio = 1; this.envoyBuffer = 1; this.envoyElement = null; this.fixedBarKey = null;
     this.magneticCooldown = 0; this.magneticActive = false; this.magneticActiveTimer = 0;
     this.magneticCdLabel = -1; this.magneticCdTimer = 0;
     this.debuffChips.clear();
@@ -2697,6 +2708,9 @@ export class UIScene extends Phaser.Scene {
     // 名牌比旧血条高约 20px，Boss / 神使条随之下移，避免压住名牌下沿
     this.bossBar?.setPosition(cx, top + (portrait ? 98 : 92));
     this.envoyBar?.setPosition(cx, top + (portrait ? 118 : 112));
+    // 逻辑宽度 500 + 两侧端帽约 20，窄屏手机按比例缩小避免两端伸出屏幕外
+    const fixedBarScale = Math.min(1, (view.width - 28) / 530);
+    this.envoyBar?.setScale(fixedBarScale);
   }
 
   /**
@@ -2860,16 +2874,17 @@ export class UIScene extends Phaser.Scene {
     const H = 18;
     const hw = W / 2;
     g.clear();
-    g.fillStyle(COLORS.BLACK, 0.5);
+    // 固定血条底板半透明，减少遮挡下方战场；文字保持不透明
+    g.fillStyle(COLORS.BLACK, 0.18);
     g.fillRoundedRect(-hw, 3, W, H, 9);
-    g.fillStyle(0x0a0e1a, 0.95);
+    g.fillStyle(0x0a0e1a, 0.25);
     g.fillRoundedRect(-hw, 0, W, H, 9);
     g.fillStyle(COLORS.WHITE, 0.05);
     g.fillRoundedRect(-hw + 2, 1, W - 4, 7, { tl: 6, tr: 6, bl: 0, br: 0 });
-    g.lineStyle(1.6, color, 0.95);
+    g.lineStyle(1.6, color, 0.68);
     g.strokeRoundedRect(-hw + 0.8, 0.8, W - 1.6, H - 1.6, 8.2);
     // 端帽
-    g.fillStyle(color, 0.9);
+    g.fillStyle(color, 0.65);
     for (const sx of [-1, 1]) {
       const dx = sx * (hw + 9);
       g.fillPoints([
@@ -2895,11 +2910,11 @@ export class UIScene extends Phaser.Scene {
     bg.clear();
     fg.clear();
     if (b > 2) {
-      bg.fillStyle(COLORS.WHITE, 0.45);
+      bg.fillStyle(COLORS.WHITE, 0.22);
       bg.fillRoundedRect(-W / 2 + 2, 2, b, H - 4, 7);
     }
     if (w > 2) {
-      fg.fillStyle(color, 1);
+      fg.fillStyle(color, 0.52);
       fg.fillRoundedRect(-W / 2 + 2, 2, w, H - 4, 7);
       fg.fillStyle(COLORS.BLACK, 0.16);
       fg.fillRoundedRect(-W / 2 + 2, 2 + (H - 4) * 0.52, w, (H - 4) * 0.48, { tl: 0, tr: 0, bl: 7, br: 7 });
@@ -2971,39 +2986,49 @@ export class UIScene extends Phaser.Scene {
     this.updateTribulation(data.tribulation);
   }
 
-  /** 更新天劫 UI（赤底金框碑牌 + 神使血条） */
+  /** 更新天劫 UI（赤底金框碑牌 + UI 栏下方固定血条：神使或神之手共用） */
   private updateTribulation(trib?: UIData['tribulation']): void {
     this.tribWidget?.update(trib);
-    if (!trib) {
-      this.envoyBar?.setVisible(false);
-      return;
-    }
-    if (trib.active) {
-      // 天劫进行中：碑牌显示「天劫降临」，神使血条接管具体血量
-      if (trib.envoy) {
-        this.envoyBar?.setVisible(true);
-        this.envoyRatio = Phaser.Math.Clamp(trib.envoy.hp / Math.max(1, trib.envoy.maxHp), 0, 1);
-        if (this.envoyRatio > this.envoyBuffer) this.envoyBuffer = this.envoyRatio;
-        // 描边与填充随神使五行变化，一眼能看出这一劫是什么属性
-        if (this.envoyElement !== trib.envoy.element) {
-          this.envoyElement = trib.envoy.element;
-          this.paintEnvoyFrame(ELEMENT_COLORS[trib.envoy.element]);
-          this.lastEnvoyDrawW = -1;
-          this.lastEnvoyBufW = -1;
-        }
-        this.drawEnvoyBar();
-        const wolf = trib.envoy.loneWolf ? ` · 独狼×${trib.envoy.loneWolf}` : '';
-        this.envoyBarText?.setText(
-          `${trib.envoy.name}  ${Math.round(trib.envoy.hp)}/${Math.round(trib.envoy.maxHp)}${wolf}`,
-        );
+    this.updateFixedTargetBar(trib?.fixedBar ?? null);
+  }
+
+  /** 固定血条绘制：神使按五行着色，神之手用赤金主色；两者同一槽位不会同时叠显 */
+  private updateFixedTargetBar(bar: NonNullable<UIData['tribulation']>['fixedBar']): void {
+    if (!bar) {
+      if (this.envoyBar?.visible) this.envoyBar.setVisible(false);
+      if (this.fixedBarKey !== null) {
+        this.fixedBarKey = null;
+        this.envoyBuffer = 1;
+        this.envoyRatio = 1;
+        this.envoyElement = null;
       }
       return;
     }
-    // 倒计时阶段：收起神使血条，清掉上一只的缓冲 / 五行残留
-    this.envoyBar?.setVisible(false);
-    this.envoyBuffer = 1;
-    this.envoyRatio = 1;
-    this.envoyElement = null;
+
+    const key = `${bar.kind}:${bar.name}`;
+    const switched = key !== this.fixedBarKey;
+    this.envoyBar?.setVisible(true);
+    this.envoyRatio = Phaser.Math.Clamp(bar.hp / Math.max(1, bar.maxHp), 0, 1);
+    if (switched || this.envoyRatio > this.envoyBuffer) this.envoyBuffer = this.envoyRatio;
+    if (switched) {
+      this.fixedBarKey = key;
+      this.lastEnvoyDrawW = -1;
+      this.lastEnvoyBufW = -1;
+    }
+
+    // 神使描边与填充随五行变化；神之手统一用危险赤色（envoyElement=null 走 COLORS.DANGER）
+    const nextEl = bar.kind === 'envoy' && bar.element ? bar.element : null;
+    if (switched || this.envoyElement !== nextEl) {
+      this.envoyElement = nextEl;
+      this.paintEnvoyFrame(nextEl ? ELEMENT_COLORS[nextEl] : COLORS.DANGER);
+      this.lastEnvoyDrawW = -1;
+      this.lastEnvoyBufW = -1;
+    }
+    this.drawEnvoyBar();
+    const wolf = bar.loneWolf ? ` · 独狼×${bar.loneWolf}` : '';
+    this.envoyBarText?.setText(
+      `${bar.name}  ${Math.round(bar.hp)}/${Math.round(bar.maxHp)}${wolf}`,
+    );
   }
 
   update(time: number, delta: number): void {

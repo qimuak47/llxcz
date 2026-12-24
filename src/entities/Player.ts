@@ -33,6 +33,7 @@ import {
   playerShadowTexture,
   playerMagicBellTexture,
   playerBaguaMirrorTexture,
+  playerTaijiFishTexture,
 } from './PlayerArt';
 
 const TAU = Math.PI * 2;
@@ -233,10 +234,15 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private shieldGfx: Phaser.GameObjects.Arc;
   /** 魔免期间的淡金色金钟罩（透明底烘焙贴图，随本体呼吸） */
   private magicBellArt: Phaser.GameObjects.Image;
-  /** 化镜为刃冷却就绪时悬浮在玩家背后的半透明八卦镜 */
-  private baguaMirrorArt: Phaser.GameObjects.Image;
-  private baguaMirrorAlpha = 0;
-  private baguaMirrorTime = 0;
+  /** 护盾特效：身上数值护盾（土行/忘川/火盾）总和大于 0 时，在玩家背后显示半透明八卦镜 */
+  private shieldBaguaArt: Phaser.GameObjects.Image;
+  private shieldBaguaAlpha = 0;
+  private shieldBaguaTime = 0;
+  /** 化镜为刃冷却就绪：一白一黑两条分开的阴阳鱼环绕玩家游动 */
+  private yinFishWhite: Phaser.GameObjects.Image;
+  private yinFishBlack: Phaser.GameObjects.Image;
+  private yinFishAlpha = 0;
+  private yinFishAngle = 0;
 
   constructor(scene: Phaser.Scene, x: number, y: number, stats: PlayerStats) {
     // 使用一个隐藏的 1x1 纹理作为 sprite 基底，实际用 Graphics 绘制
@@ -281,9 +287,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       .setDepth(WORLD_DEPTH.PLAYER + 0.5)
       .setVisible(false);
 
-    // 化镜为刃八卦镜：层级在角色本体（bodyArt 位于 PLAYER）之下、地面光环之上，真正「在玩家背后」
-    this.baguaMirrorArt = scene.add.image(x, y, playerBaguaMirrorTexture(scene))
+    // 护盾八卦镜：层级在角色本体（bodyArt 位于 PLAYER）之下、地面光环之上，真正「在玩家背后」
+    this.shieldBaguaArt = scene.add.image(x, y, playerBaguaMirrorTexture(scene))
       .setDepth(WORLD_DEPTH.PLAYER - 0.15)
+      .setAlpha(0)
+      .setVisible(false);
+
+    // 化镜为刃黑白双鱼：环绕在角色周围游动，初始透明隐藏
+    this.yinFishWhite = scene.add.image(x, y, playerTaijiFishTexture(scene, false))
+      .setDepth(WORLD_DEPTH.PLAYER + 0.15)
+      .setAlpha(0)
+      .setVisible(false);
+    this.yinFishBlack = scene.add.image(x, y, playerTaijiFishTexture(scene, true))
+      .setDepth(WORLD_DEPTH.PLAYER + 0.16)
       .setAlpha(0)
       .setVisible(false);
 
@@ -987,21 +1003,52 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.shieldGfx.setStrokeStyle(2, COLORS.MAGNETIC_GLOW, 0);
     }
 
-    // 化镜为刃：冷却就绪时展开透明八卦镜，触发偏转进入冷却后淡出（只读状态不消费冷却）
-    const mirrorReady = this.canDeflect();
-    this.baguaMirrorAlpha = Phaser.Math.Clamp(
-      this.baguaMirrorAlpha + (mirrorReady ? dt * 5.5 : -dt * 4.5), 0, 1,
+    // 护盾八卦镜：任意数值护盾（土行法术护盾 / 忘川法宝护盾 / 火焰护盾）总值大于 0 时显示，清空后淡出
+    const hasShield = (this.earthShield + this.voidShield + this.fireShield) > 0.01;
+    this.shieldBaguaAlpha = Phaser.Math.Clamp(
+      this.shieldBaguaAlpha + (hasShield ? dt * 5.5 : -dt * 4.5), 0, 1,
     );
-    this.baguaMirrorTime += dt;
-    if (this.baguaMirrorAlpha <= 0.005) {
-      if (this.baguaMirrorArt.visible) this.baguaMirrorArt.setVisible(false);
+    this.shieldBaguaTime += dt;
+    if (this.shieldBaguaAlpha <= 0.005) {
+      if (this.shieldBaguaArt.visible) this.shieldBaguaArt.setVisible(false);
     } else {
-      this.baguaMirrorArt
+      this.shieldBaguaArt
         .setVisible(true)
         .setPosition(this.x, this.y - 5)
-        .setRotation(this.baguaMirrorTime * 0.28)
-        .setScale(0.92 + Math.sin(this.baguaMirrorTime * 2.6) * 0.025)
-        .setAlpha(this.baguaMirrorAlpha * 0.85);
+        .setRotation(this.shieldBaguaTime * 0.28)
+        .setScale(0.92 + Math.sin(this.shieldBaguaTime * 2.6) * 0.025)
+        .setAlpha(this.shieldBaguaAlpha * 0.85);
+    }
+
+    // 化镜为刃：冷却就绪时一白一黑两条阴阳鱼首尾相追逐，相隔 180° 绕玩家圆周游动（只读状态不消费冷却）
+    const deflectReady = this.canDeflect();
+    this.yinFishAlpha = Phaser.Math.Clamp(
+      this.yinFishAlpha + (deflectReady ? dt * 5.5 : -dt * 4.5), 0, 1,
+    );
+    if (this.yinFishAlpha > 0.005) this.yinFishAngle = (this.yinFishAngle + dt * 2.5) % TAU;
+    if (this.yinFishAlpha <= 0.005) {
+      if (this.yinFishWhite.visible) {
+        this.yinFishWhite.setVisible(false);
+        this.yinFishBlack.setVisible(false);
+      }
+    } else {
+      const orbitR = 39;
+      const a1 = this.yinFishAngle;
+      const a2 = a1 + Math.PI;
+      const alpha = this.yinFishAlpha * 0.94;
+      const fishScale = 0.76 + Math.sin(this.shieldBaguaTime * 3.2) * 0.015;
+      this.yinFishWhite
+        .setVisible(true)
+        .setPosition(this.x + Math.cos(a1) * orbitR, this.y - 2 + Math.sin(a1) * orbitR)
+        .setRotation(a1 + Math.PI / 2)
+        .setScale(fishScale)
+        .setAlpha(alpha);
+      this.yinFishBlack
+        .setVisible(true)
+        .setPosition(this.x + Math.cos(a2) * orbitR, this.y - 2 + Math.sin(a2) * orbitR)
+        .setRotation(a2 + Math.PI / 2)
+        .setScale(fishScale)
+        .setAlpha(alpha);
     }
 
     // 土行护盾（商店法术）：棕色光环 + 内圈「反弹冷却」
@@ -1271,6 +1318,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 否则高防御/高减伤对护盾完全不生效，护盾的实际价值会低于面板。
     if (!opts?.pure) amount = Math.max(1, amount - this.getDefenseTotal());
 
+    // 本次受击被护盾吸收的总伤害：汇总三层护盾（火盾 / 忘川 / 土行护盾）统一抛一次吸收事件，
+    // 场景层只据此显示一条「护盾-xx」飘字，避免不同来源各飘各的或漏飘。
+    let shieldAbsorbedSum = 0;
+    const flushShieldAbsorb = () => {
+      if (shieldAbsorbedSum > 0.001) {
+        this.scene.events.emit('player-shield-absorb', this.x, this.y, shieldAbsorbedSum);
+        shieldAbsorbedSum = 0;
+      }
+    };
+
     // 火焰护盾（焚血符进化）：先于土行护盾吸收。
     // 它是 10 秒内会烧尽的临时资源，而土行护盾会自己恢复 —— 先烧临时那层，
     // 土行护盾的「破碎反弹」才不会被白白消耗。
@@ -1278,9 +1335,11 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const absorbed = Math.min(this.fireShield, amount);
       this.fireShield -= absorbed;
       amount -= absorbed;
+      shieldAbsorbedSum += absorbed;
       this.scene.events.emit('fire-shield-absorb', this.x, this.y, absorbed);
       // 全吸收：不掉血，但**仍然算挨了一次打** —— 受击反击不该被护盾关掉
       if (amount <= 0.001) {
+        flushShieldAbsorb();
         this.respondToHit(0, origin);
         return true;
       }
@@ -1293,6 +1352,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       const absorbed = Math.min(this.voidShield, amount);
       this.voidShield -= absorbed;
       amount -= absorbed;
+      shieldAbsorbedSum += absorbed;
       this.scene.events.emit('void-shield-absorb', this.x, this.y, absorbed);
       if (this.voidShield <= 0.001) {
         this.voidShield = 0;
@@ -1301,6 +1361,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
       // 全吸收：不掉血，但**仍然算挨了一次打**（受击反击照常）
       if (amount <= 0.001) {
+        flushShieldAbsorb();
         this.respondToHit(0, origin);
         return true;
       }
@@ -1310,6 +1371,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     if (this.earthShield > 0) {
       if (amount >= this.earthShield) {
         const reflect = this.earthShield;
+        shieldAbsorbedSum += reflect;
         this.earthShield = 0;
         this.earthShieldCooldown = this.earthShieldRecoverTime;
         this.invuln = 0.3;
@@ -1321,16 +1383,20 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
         );
         amount -= reflect;
       } else {
+        shieldAbsorbedSum += amount;
         this.earthShield -= amount;
         this.scene.events.emit(
           'earth-shield-reflect', this.x, this.y, amount, this.takeReflectFxSlot(),
         );
         // 护盾全吸收：不掉血，但**仍然算挨了一次打**。
         // loss 传 0 —— 「每损失 5% 生命」的进化计数不该因为护盾挨打而推进。
+        flushShieldAbsorb();
         this.respondToHit(0, origin);
         return true;
       }
     }
+    // 部分吸收后溢出打到生命的情况（如护盾被打穿）：也先统一结算本条护盾吸收飘字
+    flushShieldAbsorb();
 
     // 濒死插队（剑灵随行）：这一发能把人打死时，先把献祭回血打进来再结算伤害。
     // 只补「差的那一点」：缺 100 血就只烧到够活下来为止，不会为了挡 100 点伤害
@@ -1669,7 +1735,9 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.glowGfx.destroy();
     this.shieldGfx.destroy();
     this.magicBellArt.destroy();
-    this.baguaMirrorArt.destroy();
+    this.shieldBaguaArt.destroy();
+    this.yinFishWhite.destroy();
+    this.yinFishBlack.destroy();
     super.destroy(fromScene);
   }
 }

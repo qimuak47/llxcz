@@ -37,6 +37,8 @@ export interface AcquireBannerOptions {
    * 获得法宝提示走 `topLeft`，避免挡住战场中心；合成提示保留居中。
    */
   placement?: 'center' | 'topLeft';
+  /** 背景漆板不透明度（仅底图，文字始终不透明）。默认：topLeft 0.3，center 1。 */
+  bgAlpha?: number;
 }
 
 const ACCENT_GOLD = 0xd8b574;
@@ -86,9 +88,11 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
     .setScrollFactor(0);
   root.setData('acquireBanner', true);
 
-  // 漆板底（带投影 / 金边 / 内金线）
+  // 漆板底（带投影 / 金边 / 内金线）。获得法宝提示底图压到约 0.3 透明度减少遮挡，文字不加透明。
+  const plateAlpha = opts.bgAlpha ?? (opts.placement === 'topLeft' ? 0.3 : 1);
   const plate = createLacquerPlate(scene, 'acquire', w, h, 12, PLATE_INK)
-    .setDisplaySize(w + PLATE_PAD * 2, h + PLATE_PAD * 2);
+    .setDisplaySize(w + PLATE_PAD * 2, h + PLATE_PAD * 2)
+    .setAlpha(plateAlpha);
   root.add(plate);
 
   // 主题色装饰：顶部发丝 + 两侧小菱角 + 底部短托线
@@ -143,13 +147,15 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
   }).setOrigin(0.5);
   root.add(title);
 
-  // 说明（无衬线）
+  // 说明（无衬线）：加深色描边保证半透明底板下文字依旧清晰（文字本身不加透明）
   if (descLines.length > 0) {
     const descTop = -h / 2 + 24 + 14 + 7 + 30 + 10;
     const desc = scene.add.text(0, descTop, descLines.join('\n'), {
       fontFamily: FONT_SANS,
       fontSize: `${descFs}px`,
-      color: '#b9b09d',
+      color: plateAlpha < 1 ? '#e2dac8' : '#b9b09d',
+      stroke: plateAlpha < 1 ? '#10151b' : '#000000',
+      strokeThickness: plateAlpha < 1 ? 2.5 : 0,
       align: 'center',
       lineSpacing: descLineGap,
     }).setOrigin(0.5, 0);

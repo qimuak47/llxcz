@@ -683,6 +683,66 @@ export function playerBaguaMirrorTexture(scene: Phaser.Scene): string {
 }
 
 /**
+ * 化镜为刃就绪特效：单条阴阳鱼贴图（白鱼 / 黑鱼各一张）。
+ * 烘焙时把鱼头旋到 +x（游动方向），尾尖在 -x，便于直接按轨道切线角 setRotation。
+ */
+export function playerTaijiFishTexture(scene: Phaser.Scene, dark: boolean): string {
+  return bakeCanvasTexture(scene, dark ? 'player/taiji-fish-black' : 'player/taiji-fish-white', 96, 96, (ctx, w, h) => {
+    const R = 23;
+    ctx.save();
+    ctx.translate(w / 2, h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.lineJoin = 'round';
+
+    const fishPath = () => {
+      ctx.beginPath();
+      // 外半圆弧：从尾尖 (0,-R) 经右侧大圆弧到鱼头底 (0,R)
+      ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, false);
+      // 鱼头外弧（凸向左下）：半圆小弧回中点 (0,0)
+      ctx.arc(0, R / 2, R / 2, Math.PI / 2, Math.PI * 1.5, false);
+      // 尾部 S 弧（凸向右上）：半圆小弧回到尾尖
+      ctx.arc(0, -R / 2, R / 2, Math.PI / 2, -Math.PI / 2, true);
+      ctx.closePath();
+    };
+
+    // 柔和外辉：白鱼暖金辉、黑鱼冷青金辉，保证在浅纸地与暗色末法地面都看得清
+    ctx.shadowColor = dark ? 'rgba(120,200,215,0.55)' : 'rgba(255,222,130,0.85)';
+    ctx.shadowBlur = dark ? 7 : 8;
+    fishPath();
+    const grad = ctx.createLinearGradient(-R, -R * 0.5, R, R);
+    if (dark) {
+      grad.addColorStop(0, '#2d3c4b');
+      grad.addColorStop(0.5, '#141d27');
+      grad.addColorStop(1, '#0b1118');
+    } else {
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.55, '#fbf4e0');
+      grad.addColorStop(1, '#edd9a6');
+    }
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // 描边：白鱼用深金边勾轮廓防融进浅底，黑鱼用浅金边勾轮廓防融进暗底
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = dark ? 'rgba(244,222,162,0.92)' : 'rgba(176,132,58,0.95)';
+    ctx.stroke();
+
+    // 鱼眼（白鱼黑睛、黑鱼白睛），位于肥大头部的圆心附近
+    const eyeX = R * 0.18, eyeY = R * 0.52;
+    ctx.beginPath();
+    ctx.arc(eyeX, eyeY, R * 0.16, 0, Math.PI * 2);
+    ctx.fillStyle = dark ? '#f8efd2' : '#18232d';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = dark ? 'rgba(40,50,60,0.8)' : 'rgba(176,132,58,0.7)';
+    ctx.stroke();
+
+    ctx.restore();
+  });
+}
+
+/**
  * 预热全部主角帧纹理。
  * 首帧烘焙要建 8 张画布 + 一次 GPU 上传，放在开局第一帧会掉帧；
  * 在 BootScene 里提前烘掉，进场就只剩 setTexture。
@@ -693,4 +753,6 @@ export function prewarmPlayerArt(scene: Phaser.Scene): void {
   playerShadowTexture(scene);
   playerMagicBellTexture(scene);
   playerBaguaMirrorTexture(scene);
+  playerTaijiFishTexture(scene, false);
+  playerTaijiFishTexture(scene, true);
 }
