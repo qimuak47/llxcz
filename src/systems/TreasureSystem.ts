@@ -323,8 +323,8 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't5', name: '镇岳神石', grade: 'heaven', element: 'earth',
-    desc: '土行法术伤害 +66%，范围 +40%，防御 +100，五行减伤 +40%',
-    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.4 } }, defenseAdd: 100, elementReduction: 0.40 },
+    desc: '土行法术伤害 +66%，范围 +30%，防御 +100，五行减伤 +35%',
+    effect: { elementBonus: { earth: { damageMul: 1.66, rangeMul: 1.3 } }, defenseAdd: 100, elementReduction: 0.35 },
   },
   {
     id: 't6', name: '造化玉碟', grade: 'heaven', element: 'none',
@@ -342,7 +342,7 @@ export const TREASURE_POOL: Treasure[] = [
   // 天品稀有特效
   {
     id: 't7', name: '灭世雷劫', grade: 'heaven', element: 'none',
-    desc: '稀有：每 8 秒秒杀小怪，对精英造成其生命上限 80% 的伤害，对首领造成生命上限 12% 的伤害',
+    desc: '稀有：每 8 秒秒杀小怪，对精英造成其生命上限 80% 的伤害，对首领造成生命上限 18% 的伤害',
     effect: { special: 'armageddon', specialValue: 1500, specialCooldown: 8 },
   },
   {

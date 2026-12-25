@@ -427,11 +427,11 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_water', element: 'water', name: '定身寒针',
-      trigger: 'auto', interval: 1.5, type: 'freeze',
-      // value = 定身时长：配置 2.5 就固定 2.5，不随等级膨胀
-      damageMul: 2.0, value: 2.5, valueScale: 'fixed',
+      trigger: 'auto', interval: 2.5, type: 'freeze',
+      // value = 定身时长：配置 1.5 就固定 1.5，不随等级膨胀
+      damageMul: 2.0, value: 1.5, valueScale: 'fixed',
       valueLabel: '定身时长（秒）',
-      desc: '4方向发射冰针，造成中等伤害和定身2.5秒；进化后8方向发射并且对已定身目标有追伤',
+      desc: '4方向发射冰针，造成中等伤害和定身1.5秒；进化后8方向发射并且对已定身目标有追伤',
     } },
   },
   // 火：火焰漩涡 - 火球爆炸生成持续漩涡
@@ -484,7 +484,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
     effect: { unlockSpell: {
       id: 'shop_earth2', element: 'earth', name: '巨门化暗',
       trigger: 'auto', interval: 4, type: 'mark',
-      range: 300, damageMul: 0, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
+      range: 250, damageMul: 0, flatDamagePerStack: DARK_DOOR_FLAT_PER_STACK,
       desc: `化气为暗，对最近敌人造成 ${DARK_DOOR_FLAT_PER_STACK}×层数伤害（无视末法魔化）；进化后击杀非首领单位、击中首领时获得魔免`,
     } },
   },
@@ -576,7 +576,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_water3', element: 'water', name: '残影寒潭',
       trigger: 'passive', type: 'frostTrail',
       // range 是「静止霜爆」的半径；冰面半径在 SpellConstants.FROST_TRAIL 里
-      range: 100, damageMul: 0.9,
+      range: 100, damageMul: 1.3,
       desc: '移动时留下延迟冰爆，停止时每隔1秒原地冰爆，冰爆造成低伤害并施加3秒重伤；进化后根据敌人已损失生命值造成追伤',
     } },
   },

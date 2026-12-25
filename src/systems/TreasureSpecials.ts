@@ -31,9 +31,10 @@ import { envoyTrace } from '../utils/envoyTrace';
 /**
  * 灭世雷劫对 BOSS 的最大生命百分比。
  * 0.2 → **0.12**（2026-11-21）：一发 20% 让「打 Boss」变成一个纯计时问题，
- * 玩家构筑的价值被这件法宝吞掉。12% 仍明显强于常规输出，但需要配合。
+ * 玩家构筑的价值被这件法宝吞掉。12% 仍明显强于常规输出，但需要配合；
+ * 0.12 → **0.18**（2026-12-25）：上调对首领的斩杀压力，神使 / 神之手的直伤仍保留 12%。
  */
-export const ARMAGEDDON_BOSS_RATIO = 0.12;
+export const ARMAGEDDON_BOSS_RATIO = 0.18;
 /**
  * 绿日光阴（天品法宝）的加速持续秒数。
  * 固定移速值本身在 `TreasureSystem.GREEN_TIME_FIXED_SPEED`（法宝数据所在处），
@@ -143,7 +144,7 @@ export class TreasureSpecials {
           if (d >= range) continue;
           h.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
           if (e.kind === 'boss') {
-            // 描述里的「对BOSS造成12%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
+            // 描述里的「对BOSS造成18%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
             const dead = e.takeDamage(e.maxHp * ARMAGEDDON_BOSS_RATIO, false, true);
             h.onEnemyHit(e, COLORS.DANGER);
             if (dead) h.onEnemyDeath(e);

@@ -625,7 +625,7 @@ export function planSpell(
         x: ctx.x, y: ctx.y,
         speed: tuning.iceSpeed,
         damage, element,
-        freezeDuration: spell.value ?? 2.5,
+        freezeDuration: spell.value ?? 1.5,
         hitRadius: ICE_NEEDLE_HIT_RADIUS,
         // 进化：四向 → 八向（45° 间隔），并追加对已定身目标的伤害
         directions: spell.evolved ? EVOLVED.iceNeedleDirections : 4,

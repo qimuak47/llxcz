@@ -295,7 +295,7 @@ export class CodexScene extends Phaser.Scene {
         id: 'envoy_' + el, name: cfg.name, category: 'enemy',
         element: el,
         spawn: '天劫降临 · 按金木水火土轮流',
-        drop: `经验灵石 ×${ENVOY_DROP_GEMS}（固定经验）· 对应五行地品法宝 · 天劫法术三选一`,
+        drop: `经验灵石 ×${ENVOY_DROP_GEMS}（固定经验）· 对应五行地品法宝 · 随机馈赠一项未叠满的普通升级`,
         growth: `生命每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒 +${pct(TRIBULATION_SCALE_STEP)}；`
           + `攻击每 ${TRIBULATION_SCALE_STEP_SECONDS} 秒 +${pct(ENVOY_ATK_SCALE_STEP)}；`
           + `每 ${ENVOY_BONUS_HP_STEP_SECONDS} 秒额外 +${ENVOY_BONUS_HP_PER_STEP} 生命；`
