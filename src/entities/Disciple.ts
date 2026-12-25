@@ -11,7 +11,7 @@ import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
-import { drawDiscipleArt, eliteArtSize, type DiscipleTier } from './EliteArt';
+import { ELITE_BAKE_SS, drawDiscipleArt, eliteArtSize, type DiscipleTier } from './EliteArt';
 import { STATUS_ICON_ANCHOR, STATUS_ICON_KEYS } from './StatusIcon';
 import { createHealthBar, type HealthBarParts } from '../ui/HealthBar';
 
@@ -61,11 +61,11 @@ export function disciplePreviewTexture(scene: Phaser.Scene, element: Element, ti
   const size = eliteArtSize(radius);
   const base = bakeCanvasTexture(
     scene,
-    `elite/disciple/${tier}/${element}`,
+    `elite-v2/disciple/${tier}/${element}`,
     size, size,
     (ctx, w, h) => drawDiscipleArt(ctx, w / 2, h / 2, radius, element, tier),
   );
-  return addInkOutline(scene, base, 1.1);
+  return addInkOutline(scene, base, 1.0 * ELITE_BAKE_SS);
 }
 
 export class Disciple extends Phaser.Physics.Arcade.Sprite {
@@ -147,7 +147,7 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     this.setCollideWorldBounds(true);
     this.setDepth(WORLD_DEPTH.ENEMY_BODY);
 
-    this.art = scene.add.image(x, y, this.artTexture()).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.art = scene.add.image(x, y, this.artTexture()).setScale(1 / ELITE_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_BODY);
     // 状态标记与妖兽共用一套烘焙纹理（entities/StatusIcon），不再各占一个 Graphics
     this.statusIcon = scene.add.image(x, y, STATUS_ICON_KEYS.sp)
       .setOrigin(0, 0)

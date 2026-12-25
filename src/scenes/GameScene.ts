@@ -3136,7 +3136,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 引雷印的层数上限：进化后 5 → 12。
+   * 引雷印的层数上限：进化后 6 → 15。
    * 上限属于「玩家持有的那个法术」，不属于印记本身 —— 所以由施加点算好再传给
    * `addThunderMark`，`MarkSystem` 不反向依赖 `SpellDef`。
    */

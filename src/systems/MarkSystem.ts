@@ -162,7 +162,7 @@ export const MARK_TUNING = {
   /** 五行反应的每目标内置冷却，防止高频法术刷屏 */
   reactionCooldown: 0.6,
   /** 引雷印层数上限 */
-  thunderMaxStacks: 5,
+  thunderMaxStacks: 6,
   /**
    * 引雷印引爆倒计时。
    * 法术 / 普攻叠层不刷新已有引信（首次挂印仍会启动）；传导会刷新。
@@ -227,7 +227,7 @@ export function applyElementMark(
  * 默认刷新倒计时（传导用）；法术命中与普攻叠层传 refreshTimer=false，
  * 让引信从首次挂印起独立倒计时，不被高频伤害无限推迟。
  *
- * `maxStacks` 由调用方给：进化（引雷印）会把上限从 5 提到 12，
+ * `maxStacks` 由调用方给：进化（引雷印）会把上限从 6 提到 15，
  * 但**上限不是印记本身的属性**，而是「这一局玩家持有的那个法术」的属性 ——
  * 所以由施加点（`GameScene.applyHitMarks`）读 `spell.evolved` 后传进来，
  * 这里不反向依赖 SpellDef。

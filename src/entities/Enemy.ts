@@ -21,7 +21,7 @@ import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
-import { drawEnemyArt, enemyArtSize } from './EnemyArt';
+import { ENEMY_BAKE_SS, drawEnemyArt, enemyArtSize } from './EnemyArt';
 import { STATUS_ICON_ANCHOR, STATUS_ICON_KEYS } from './StatusIcon';
 
 import { WORLD_DEPTH } from '../utils/depth';
@@ -112,11 +112,11 @@ const ENEMY_ANIM: Record<EnemyKind, { frames: number; freq: number }> = {
 export function enemyPreviewTexture(scene: Phaser.Scene, kind: EnemyKind): string {
   const def = ENEMY_DEFS[kind];
   const size = enemyArtSize(def.radius);
-  const base = bakeCanvasTexture(scene, `enemy/${kind}/0`, size, size, (ctx, w, h) => {
+  const base = bakeCanvasTexture(scene, `enemy-v2/${kind}/0`, size, size, (ctx, w, h) => {
     drawEnemyArt(ctx, w / 2, h / 2, 0, kind, def.radius, def.element);
   });
-  // 与局内共用同一条墨线，图鉴里的剪影跟场上一致
-  return addInkOutline(scene, base);
+  // 与局内共用同一条墨线（2× 超采样画布上 1.8px = 世界 0.9px），图鉴按内容包围盒自适应缩放
+  return addInkOutline(scene, base, 0.9 * ENEMY_BAKE_SS);
 }
 
 export class Enemy extends Phaser.Physics.Arcade.Sprite {
@@ -204,7 +204,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.setCollideWorldBounds(true);
     this.setDepth(WORLD_DEPTH.ENEMY_BODY);
 
-    this.art = scene.add.image(x, y, this.frameTexture(0)).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.art = scene.add.image(x, y, this.frameTexture(0)).setScale(1 / ENEMY_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_BODY);
     // 状态标记：一张 Image（纹理在 BootScene 预烘），origin 放在左上角，
     // 位置按 STATUS_ICON_ANCHOR 对齐到原来的世界偏移。不用 Graphics——
     // 那会让每只妖兽每帧都跑一次路径三角化。
@@ -228,14 +228,14 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const size = enemyArtSize(this.radius);
     const base = bakeCanvasTexture(
       this.scene,
-      `enemy/${this.kind}/${index}`,
+      `enemy-v2/${this.kind}/${index}`,
       size,
       size,
       (ctx, w, h) => {
         drawEnemyArt(ctx, w / 2, h / 2, index / anim.frames, this.kind, this.radius, this.element);
       },
     );
-    return addInkOutline(this.scene, base);
+    return addInkOutline(this.scene, base, 0.9 * ENEMY_BAKE_SS);
   }
 
   /** 每帧更新：朝目标移动 + 状态效果 */

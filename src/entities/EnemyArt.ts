@@ -3,6 +3,12 @@
  *
  * 与 `PlayerArt` / `EnvoyArt` 同一套语言：纸本水墨 + 单一墨线勾边 + 明度阶梯。
  *
+ * 2026-12-25 美化版（对标五行神使「明王法相」）：
+ *   - 2 倍超采样烘焙（`ENEMY_BAKE_SS`），局内 Image 以 1/2 缩放显示，仅外观贴图变化，碰撞与判定不变；
+ *   - 保留原有七种物种剪影、主色色相与相位动画，不做整体墨色压暗；
+ *   - 每个体块补内部细墨线勾边（原版只填色靠外圈膨胀黑边，放大后部件糊成一团），
+ *     并点缀金泥线纹 / 朱砂 / 石青矿物色，与神使的重彩造像语言呼应。
+ *
  * 2026-12-07：从 Phaser `Graphics` 整体迁到 Canvas2D。
  * 原因不是"换个 API"，而是 `Graphics` 只有平涂色块与等宽折线：
  * 体积全靠「亮一块、暗一块」堆，凑近看是色块拼图，也做不了渐变、圆角线帽与内描边。
@@ -26,8 +32,9 @@ import type { EnemyKind } from './Enemy';
 const TAU = Math.PI * 2;
 
 /** 纹理画布边长：需覆盖耳朵 / 翅膀 / 尖刺 / 五行点的最大外扩 */
+export const ENEMY_BAKE_SS = 2;
 export function enemyArtSize(radius: number): number {
-  return Math.ceil((radius * 1.5 + 22) * 2);
+  return Math.ceil((radius * 1.5 + 22) * 2 * ENEMY_BAKE_SS);
 }
 
 /** 每种妖兽的肤色（美术用色，与 COLORS 里的 UI 语义色分开） */
@@ -40,23 +47,20 @@ interface Skin {
 }
 
 const SKIN: Record<EnemyKind, Skin> = {
-  // 暖白：比纸面再亮一档，靠墨线与红眼抓住视线
-  rabbit: { base: 0xe8e4dc, light: 0xf8f5ee, dark: 0xc4bbaa, eye: 0xb3261e },
-  // 冷灰蓝：比原 0x90a4ae 压暗 25%，与纸面拉开明度差
-  wolf: { base: 0x6b7c8a, light: 0x8ba0b0, dark: 0x3f4a54, eye: 0xff5252 },
-  // 深绿：降一档，避免与「木行」的翠绿语义混淆。
-  // 0x4e8f4a 的 Y=0.218 与灵狼 0x6b7c8a 的 Y=0.194 只差 10.9%，灰度下会塌成同一个灰，
-  // 整体再压一档到 Y=0.153 才够 12%（顺带把「深色妖兽压在纸面上」的对比提到 3.5:1）。
-  snake: { base: 0x3f7a3c, light: 0x5c9c57, dark: 0x223f21, eye: 0xffd54f },
-  // 深紫：近黑紫，翼膜压得更暗才读得出「膜」
-  bat: { base: 0x8e3f9e, light: 0xb06ec0, dark: 0x4a1e57, eye: 0xffd54f },
-  // 水青：明度 Y≈0.287，卡在妖兔(0.778)与灵狼(0.194)之间，
-  // 与两侧都拉开 30%+，四个近色妖兽不再是"一片中等灰"。
-  crab: { base: 0x5f9ab0, light: 0x8fc2d4, dark: 0x35657a, eye: 0xfff176 },
-  // 赭金：Y≈0.479，是全套里第二亮的，只有妖兔比它亮 —— 远距先看到"金色一团"。
-  owl: { base: 0xd9b44a, light: 0xf0d488, dark: 0x8f6f22, eye: 0xff5252 },
-  // 苔绿：Y≈0.229，比石蟒(0.153)亮一档，且体型是蹲坐的宽三角，剪影不会混。
-  toad: { base: 0x7d8a3f, light: 0xa3ad63, dark: 0x4a541f, eye: 0xffd54f },
+  // 蛤粉白：暖白绒感，朱砂眼与金线点缀
+  rabbit: { base: 0xede8dd, light: 0xfbf8f0, dark: 0xbfb4a0, eye: 0xb3261e },
+  // 铁灰青：狼毫铁鬃，银青冷调
+  wolf: { base: 0x647887, light: 0x90a8b8, dark: 0x384650, eye: 0xe8453a },
+  // 石绿：矿物石绿蟒身，暗鳞金脊
+  snake: { base: 0x3f7f4e, light: 0x6aa96c, dark: 0x214429, eye: 0xf2c94c },
+  // 绛紫：绛紫翼膜比糖果紫更沉稳，与火行气质相合
+  bat: { base: 0x84417f, light: 0xb06aa6, dark: 0x421c46, eye: 0xf7d34d },
+  // 石青：青蓝甲壳配铜金棱线
+  crab: { base: 0x4f8ca8, light: 0x8bc2d8, dark: 0x29566e, eye: 0xffe066 },
+  // 铜羽赭金：雷羽枭改铜金翎羽，减少卡通荧光感
+  owl: { base: 0xcf9f38, light: 0xf0cf78, dark: 0x7c5616, eye: 0xffd24a },
+  // 苔绿：苔绿蟾身配金蟾背纹
+  toad: { base: 0x778a3d, light: 0xa8bc68, dark: 0x445222, eye: 0xf5cf4c },
   boss: { base: 0x1f1a1f, light: 0x3a3040, dark: 0x0d0a0e, eye: 0xffd54f },
 };
 
@@ -224,6 +228,55 @@ function verticalShade(
   return g;
 }
 
+/** 体块外勾细墨线：与明王法相每个部件独立 `fs(..., INK, lw)` 同一做法 */
+function inkContourEllipse(
+  ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, lw: number,
+): void {
+  ctx.save();
+  ellipsePath(ctx, cx, cy, rx, ry);
+  ctx.strokeStyle = ink(0.88);
+  ctx.lineWidth = lw;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function partEllipse(
+  ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number,
+  s: Skin, lw: number,
+): void {
+  shadeEllipse(ctx, cx, cy, rx, ry, s);
+  inkContourEllipse(ctx, cx, cy, rx, ry, lw);
+}
+
+function partPoly(
+  ctx: CanvasRenderingContext2D, pts: Pt[], fill: string | CanvasGradient, lw: number,
+): void {
+  ctx.save();
+  pathOf(ctx, pts);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = ink(0.88);
+  ctx.lineWidth = lw;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+function goldStroke(ctx: CanvasRenderingContext2D, pts: Pt[], width: number): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.strokeStyle = '#e3c068';
+  ctx.lineWidth = width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
 // ==================== 主入口 ====================
 
 /**
@@ -241,241 +294,218 @@ export function drawEnemyArt(
   radius: number,
   element: Element,
 ): void {
-  // 五行标识：脚下元素色地面光环（先画，压在本体之下）。
-  //
-  // 不用「绕体描边」是因为各妖兽的轮廓伸出量差异很大（兔耳 ~21px、蛇信 ~24px），
-  // 圆环会切进头部或被身体遮掉大半；地面光环位置固定、不会被本体遮挡，
-  // 翻转时也天然稳定。
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(ENEMY_BAKE_SS, ENEMY_BAKE_SS);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 五行地面光环（半透明，alpha < 205 不会被外圈墨线二值化膨胀）
   if (element !== 'none') {
     const elColor = ELEMENT_COLORS[element];
     const gw = radius * 1.05;
     const gh = radius * 0.4;
-    const gy = cy + radius * 0.72;
-    fillEllipse(ctx, cx, gy, gw, gh, rgba(elColor, 0.2));
+    const gy = radius * 0.72;
+    fillEllipse(ctx, 0, gy, gw, gh, rgba(elColor, 0.22));
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(cx, gy, gw, gh, 0, 0, TAU);
-    ctx.strokeStyle = rgba(elColor, 0.72);
-    ctx.lineWidth = 1.3;
+    ctx.ellipse(0, gy, gw, gh, 0, 0, TAU);
+    ctx.strokeStyle = rgba(elColor, 0.75);
+    ctx.lineWidth = 1.15;
     ctx.stroke();
     ctx.restore();
   }
 
   switch (kind) {
-    case 'rabbit': drawRabbit(ctx, cx, cy, phase, radius); break;
-    case 'snake': drawSnake(ctx, cx, cy, phase, radius); break;
-    case 'wolf': drawWolf(ctx, cx, cy, phase, radius); break;
-    case 'bat': drawBat(ctx, cx, cy, phase, radius); break;
-    case 'crab': drawCrab(ctx, cx, cy, phase, radius); break;
-    case 'owl': drawOwl(ctx, cx, cy, phase, radius); break;
-    case 'toad': drawToad(ctx, cx, cy, phase, radius); break;
-    case 'boss': drawBoss(ctx, cx, cy, phase, radius); break;
+    case 'rabbit': drawRabbit(ctx, 0, 0, phase, radius); break;
+    case 'snake': drawSnake(ctx, 0, 0, phase, radius); break;
+    case 'wolf': drawWolf(ctx, 0, 0, phase, radius); break;
+    case 'bat': drawBat(ctx, 0, 0, phase, radius); break;
+    case 'crab': drawCrab(ctx, 0, 0, phase, radius); break;
+    case 'owl': drawOwl(ctx, 0, 0, phase, radius); break;
+    case 'toad': drawToad(ctx, 0, 0, phase, radius); break;
+    case 'boss': drawBoss(ctx, 0, 0, phase, radius); break;
   }
 
-  // 五行徽记：**已移除**。
-  //
-  // 旧版在右上角固定画一个半径 6px 的实心球 —— 在 r=9~13 的小妖兽身上，
-  // 它和头部一样大，正好盖住最容易辨认的部位，四种妖兽因此都成了
-  // 「一团颜色 + 一颗大球」。而它要传达的属性信息，脚下那圈元素色光环
-  // 已经全程可见（且不会被本体遮挡、翻转时也稳定），徽记纯属重复。
-  //
-  // 少一个标记、多一个可辨认的剪影，对「0.3 秒判断该躲谁」更有利。
+  ctx.restore();
 }
 
 // ==================== 妖兔：矮胖 + 长直耳 ====================
+
+// ==================== 妖兔：蛤粉白绒团 + 朱砂眼 + 金铃木缘 ====================
 
 function drawRabbit(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.rabbit;
+  const lw = Math.max(0.8, r * 0.075);
   const breathe = Math.sin(phase * TAU) * 0.5;
+  const by = breathe * 0.4;
 
-  // 后腿团（先画，被身体压住一半，形成前后关系）
-  fillEllipse(ctx, cx - r * 0.46, cy + r * 0.42, r * 0.61, r * 0.55, hex(s.dark));
+  // 后腿团
+  partEllipse(ctx, cx - r * 0.46, cy + r * 0.42, r * 0.6, r * 0.54,
+    { base: s.dark, light: s.base, dark: s.dark, eye: s.eye }, lw);
 
-  // 躯干：矮胖，宽 > 高；一次径向渐变顶出圆团的体积
-  shadeEllipse(ctx, cx + r * 0.04, cy + r * 0.16 + breathe * 0.4, r * 0.78, r * 0.68, s);
-  // 腹部受光（右下）—— 比渐变更亮一档，读作"毛的绒感"
-  fillEllipse(ctx, cx + r * 0.3, cy + r * 0.5 + breathe * 0.4, r * 0.47, r * 0.37, hex(s.light));
-  // 背脊暗部（左上）
-  fillEllipse(ctx, cx - r * 0.52, cy - r * 0.24 + breathe * 0.4, r * 0.35, r * 0.31, rgba(s.dark, 0.85));
-  // 背脊三笔短毛：只在上缘，缩到 1/2 会化成质感而不是噪点
+  // 绒球尾（三颗球）
+  partEllipse(ctx, cx - r * 0.92, cy + r * 0.4, r * 0.22, r * 0.22, { ...s, base: 0xf3efe6, light: 0xfffdf8 }, lw * 0.8);
+  partEllipse(ctx, cx - r * 0.78, cy + r * 0.16, r * 0.29, r * 0.29, { ...s, base: 0xf7f3ea, light: 0xffffff }, lw * 0.8);
+  partEllipse(ctx, cx - r * 0.64, cy + r * 0.44, r * 0.2, r * 0.2, { ...s, base: 0xf3efe6, light: 0xffffff }, lw * 0.8);
+
+  // 后耳（短暗）
+  partPoly(ctx, tapered(cx + r * 0.44, cy - r * 0.6, cx + r * 0.18, cy - r * 1.88, r * 0.36, r * 0.22), hex(s.dark), lw);
+  // 前耳（长亮，朱砂耳内 + 金缘）
+  const earPts = tapered(cx + r * 0.78, cy - r * 0.64, cx + r * 0.74, cy - r * 2.0, r * 0.38, r * 0.23);
+  partPoly(ctx, earPts, verticalShade(ctx, earPts, s), lw);
+  partEllipse(ctx, cx + r * 0.74, cy - r * 1.98, r * 0.115, r * 0.13, { ...s, base: s.light, light: 0xffffff }, lw * 0.7);
+  fillPts(ctx, tapered(cx + r * 0.77, cy - r * 0.8, cx + r * 0.75, cy - r * 1.82, r * 0.17, r * 0.09), '#e89688');
+
+  // 躯干
+  partEllipse(ctx, cx + r * 0.04, cy + r * 0.16 + by, r * 0.78, r * 0.68, s, lw);
+  fillEllipse(ctx, cx + r * 0.28, cy + r * 0.48 + by, r * 0.44, r * 0.34, hex(s.light));
+  // 背脊淡金如意云纹（中式瑞兽纹，远看成暗纹近看有金线）
+  goldStroke(ctx, [
+    { x: cx - r * 0.48, y: cy - r * 0.08 + by },
+    { x: cx - r * 0.3, y: cy - r * 0.2 + by },
+    { x: cx - r * 0.1, y: cy - r * 0.12 + by },
+    { x: cx + r * 0.06, y: cy - r * 0.24 + by },
+  ], Math.max(0.7, r * 0.05));
+
+  // 颈间青绿灵索 + 金铃（点出木行灵气，不破暖白轮廓）
   inkLine(ctx, [
-    { x: cx - r * 0.62, y: cy - r * 0.42 + breathe * 0.4 },
-    { x: cx - r * 0.4, y: cy - r * 0.52 + breathe * 0.4 },
-  ], 0.22, Math.max(0.8, r * 0.06));
+    { x: cx + r * 0.18, y: cy - r * 0.06 + by }, { x: cx + r * 0.44, y: cy + r * 0.18 + by },
+  ], 0.9, Math.max(1.1, r * 0.11));
+  ctx.save();
+  ctx.strokeStyle = '#2f6b4f'; ctx.lineWidth = Math.max(0.8, r * 0.07); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx + r * 0.2, cy - r * 0.04 + by); ctx.lineTo(cx + r * 0.43, cy + r * 0.18 + by); ctx.stroke();
+  ctx.restore();
+  partEllipse(ctx, cx + r * 0.34, cy + r * 0.26 + by, r * 0.13, r * 0.13,
+    { base: 0xd6ac4c, light: 0xf6dfa0, dark: 0x946b22, eye: 0 }, lw * 0.7);
 
-  // 耳朵（长直，耳高 ≈ 体高 1.0）：后耳略短且暗，前耳长且亮
-  fillPts(ctx, tapered(cx + r * 0.46, cy - r * 0.62, cx + r * 0.2, cy - r * 1.92, r * 0.38, r * 0.24), hex(s.dark));
-  fillEllipse(ctx, cx + r * 0.2, cy - r * 1.92, r * 0.12, r * 0.12, hex(s.dark));
-  const earPts = tapered(cx + r * 0.78, cy - r * 0.66, cx + r * 0.74, cy - r * 2.02, r * 0.4, r * 0.24);
-  fillPts(ctx, earPts, verticalShade(ctx, earPts, s));
-  // 耳尖收圆：锥形四边形是平口，补一颗同宽的小圆才像耳廓而不是"纸片"
-  fillEllipse(ctx, cx + r * 0.74, cy - r * 2.02, r * 0.12, r * 0.12, hex(s.light));
-  // 耳内粉色（窄一圈，同样不透明）
-  fillPts(ctx, tapered(cx + r * 0.78, cy - r * 0.78, cx + r * 0.75, cy - r * 1.84, r * 0.18, r * 0.1), '#f2b8a8');
-  // 耳根一道墨：把耳朵与身体分开，否则白耳朵会"长"进白身体里
-  inkLine(ctx, [
-    { x: cx + r * 0.44, y: cy - r * 0.6 },
-    { x: cx + r * 0.72, y: cy - r * 0.72 },
-  ], 0.28, Math.max(0.9, r * 0.055));
-
-  // 头（偏前上）
-  shadeEllipse(ctx, cx + r * 0.66, cy - r * 0.22, r * 0.58, r * 0.58, s);
-  // 口鼻亮部
-  fillEllipse(ctx, cx + r * 0.98, cy + r * 0.02, r * 0.31, r * 0.25, hex(s.light));
+  // 头 + 口鼻
+  partEllipse(ctx, cx + r * 0.66, cy - r * 0.22 + by, r * 0.58, r * 0.58, s, lw);
+  fillEllipse(ctx, cx + r * 0.98, cy + r * 0.02 + by, r * 0.3, r * 0.24, hex(s.light));
+  // 腮红与朱砂额点
+  fillEllipse(ctx, cx + r * 0.84, cy + r * 0.0 + by, r * 0.12, r * 0.08, 'rgba(232,140,128,0.75)');
+  fillEllipse(ctx, cx + r * 0.64, cy - r * 0.5 + by, r * 0.075, r * 0.075, '#c8352b');
 
   // 前爪
-  fillEllipse(ctx, cx + r * 0.4, cy + r * 0.78, r * 0.31, r * 0.18, hex(s.light));
-  fillEllipse(ctx, cx - r * 0.1, cy + r * 0.82, r * 0.28, r * 0.16, hex(s.light));
+  partEllipse(ctx, cx + r * 0.38, cy + r * 0.8 + by, r * 0.29, r * 0.17, { ...s, base: s.light, light: 0xffffff }, lw * 0.8);
+  partEllipse(ctx, cx - r * 0.1, cy + r * 0.82 + by, r * 0.27, r * 0.16, { ...s, base: s.light, light: 0xffffff }, lw * 0.8);
 
-  // 绒球尾（三颗球，比单个圆更像毛）
-  fillEllipse(ctx, cx - r * 0.8, cy + r * 0.16, r * 0.3, r * 0.3, '#fffdf8');
-  fillEllipse(ctx, cx - r * 0.94, cy + r * 0.42, r * 0.22, r * 0.22, '#f6f2e8');
-  fillEllipse(ctx, cx - r * 0.66, cy + r * 0.46, r * 0.19, r * 0.19, '#fffdf8');
-
-  // 鼻 / 眼（红眼是唯一的暖色高饱和点，远距即靠它认出妖兔）
-  fillEllipse(ctx, cx + r * 1.16, cy - r * 0.02, r * 0.11, r * 0.11, '#e08a96');
-  fillEllipse(ctx, cx + r * 0.74, cy - r * 0.34, r * 0.17, r * 0.17, hex(s.eye));
-  fillEllipse(ctx, cx + r * 0.79, cy - r * 0.38, r * 0.06, r * 0.06, '#ffe0dd');
-  // 腮边一撇墨：让圆头有个"朝向"，不再是无脸的球
-  inkArc(ctx, cx + r * 0.98, cy + r * 0.02, r * 0.24, r * 0.2, Math.PI * 0.15, Math.PI * 0.85, 0.22, Math.max(0.8, r * 0.05));
-
-  rim(ctx, cx + r * 0.04, cy + r * 0.16 + breathe * 0.4, r * 0.74, r * 0.64, 'rgba(255,253,247,0.55)');
+  // 鼻与红眼（深红眼眶 + 高光）
+  partEllipse(ctx, cx + r * 1.14, cy - r * 0.02 + by, r * 0.1, r * 0.09, { base: 0xd86a7c, light: 0xf2a2ae, dark: 0xa84656, eye: 0 }, lw * 0.6);
+  partEllipse(ctx, cx + r * 0.74, cy - r * 0.34 + by, r * 0.16, r * 0.16, { base: s.eye, light: 0xe85b4c, dark: 0x7c1410, eye: 0 }, lw * 0.7);
+  fillEllipse(ctx, cx + r * 0.78, cy - r * 0.39 + by, r * 0.055, r * 0.055, '#fff4ee');
 }
 
-// ==================== 灵狼：瘦长 + 背脊锯齿 ====================
+// ==================== 灵狼：铁鬃护颈 + 金铜铃 + 露齿狼吻 ====================
 
 function drawWolf(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.wolf;
+  const lw = Math.max(0.8, r * 0.075);
   const gait = Math.sin(phase * TAU);
 
-  // 尾（后上方扬起；幅度比身体大，是奔跑感的主要来源）
-  const tailPts = tapered(
-    cx - r * 0.9, cy - r * 0.18,
-    cx - r * 1.5, cy - r * 0.62 + gait * r * 0.16,
-    r * 0.36, r * 0.14,
-  );
-  fillPts(ctx, tailPts, verticalShade(ctx, tailPts, s, r * 0.4));
+  // 尾（上翘带浅银尾尖）
+  const tailPts = tapered(cx - r * 0.85, cy - r * 0.14, cx - r * 1.52, cy - r * 0.64 + gait * r * 0.16, r * 0.36, r * 0.15);
+  partPoly(ctx, tailPts, verticalShade(ctx, tailPts, s), lw);
+  fillPts(ctx, tapered(cx - r * 1.3, cy - r * 0.46 + gait * r * 0.12, cx - r * 1.54, cy - r * 0.65 + gait * r * 0.16, r * 0.16, r * 0.07), hex(s.light));
 
-  // 四肢：大腿粗、胫细、爪小。**分开画在躯干下方**才对 ——
-  // 塞进身体椭圆里只会露出一排短线，剪影读不出"四足"。
+  // 四肢
   const legs: [number, number][] = [
     [-r * 0.66, -1], [-r * 0.34, 1], [r * 0.24, -1], [r * 0.5, 1],
   ];
   for (const [lx, dir] of legs) {
     const lift = gait * r * 0.06 * dir;
-    // 大腿
-    fillPts(ctx, tapered(
-      cx + lx, cy + r * 0.1,
-      cx + lx + r * 0.06 * dir, cy + r * 0.44 + lift,
-      r * 0.3, r * 0.19,
-    ), hex(s.dark));
-    // 胫
-    fillPts(ctx, tapered(
-      cx + lx + r * 0.06 * dir, cy + r * 0.42 + lift,
-      cx + lx + r * 0.1 * dir, cy + r * 0.7 + lift,
-      r * 0.19, r * 0.14,
-    ), hex(s.base));
-    // 爪：一小块压暗的掌 + 三根爪尖，落地感全在这里
-    fillEllipse(ctx, cx + lx + r * 0.11 * dir, cy + r * 0.72 + lift, r * 0.13, r * 0.06, hex(s.dark));
+    partPoly(ctx, tapered(cx + lx, cy + r * 0.1, cx + lx + r * 0.06 * dir, cy + r * 0.44 + lift, r * 0.3, r * 0.2), hex(s.dark), lw * 0.85);
+    partPoly(ctx, tapered(cx + lx + r * 0.06 * dir, cy + r * 0.42 + lift, cx + lx + r * 0.1 * dir, cy + r * 0.68 + lift, r * 0.2, r * 0.15), hex(s.base), lw * 0.8);
+    fillEllipse(ctx, cx + lx + r * 0.13 * dir, cy + r * 0.71 + lift, r * 0.12, r * 0.06, '#e6edf0');
   }
 
-  // 躯干：长 > 高（瘦长，与妖兔的矮胖互为反相）
-  shadeEllipse(ctx, cx - r * 0.1, cy - r * 0.08, r * 0.82, r * 0.36, s);
-  // 背脊受光
-  fillEllipse(ctx, cx - r * 0.1, cy - r * 0.25, r * 0.64, r * 0.11, rgba(s.light, 0.9));
-  // 腹部压暗
-  fillEllipse(ctx, cx - r * 0.14, cy + r * 0.13, r * 0.56, r * 0.1, rgba(s.dark, 0.75));
+  // 躯干
+  partEllipse(ctx, cx - r * 0.1, cy - r * 0.08, r * 0.82, r * 0.36, s, lw);
+  // 背脊铁鬃锯齿
+  for (let i = 0; i < 5; i++) {
+    const bx = cx - r * 0.66 + i * r * 0.26;
+    partPoly(ctx, [
+      { x: bx - r * 0.1, y: cy - r * 0.32 },
+      { x: bx + r * 0.02, y: cy - r * 0.47 },
+      { x: bx + r * 0.16, y: cy - r * 0.34 },
+    ], hex(i % 2 === 0 ? s.dark : s.base), lw * 0.65);
+  }
 
-  // 肩隆 + 颈毛（狼的"驼峰"：背线在前段抬高，是狼与犬科近亲的共同特征）
-  shadeEllipse(ctx, cx + r * 0.4, cy - r * 0.16, r * 0.34, r * 0.33, s);
-  fillPts(ctx, [
-    { x: cx + r * 0.24, y: cy - r * 0.4 },
-    { x: cx + r * 0.5, y: cy - r * 0.6 },
-    { x: cx + r * 0.66, y: cy - r * 0.3 },
-  ], rgba(s.dark, 0.9));
+  // 颈胸银白鬃毛簇（狼的“鬃斗篷”）
+  for (let i = 0; i < 4; i++) {
+    const a = -0.9 + i * 0.55;
+    const mx = cx + r * 0.36 + Math.cos(a) * r * 0.22;
+    const my = cy - r * 0.12 + Math.sin(a) * r * 0.3;
+    partPoly(ctx, [
+      { x: mx - r * 0.12, y: my - r * 0.12 },
+      { x: mx + r * 0.16, y: my + r * 0.24 },
+      { x: mx + r * 0.18, y: my - r * 0.1 },
+    ], i % 2 === 0 ? '#9fb4c2' : hex(s.light), lw * 0.65);
+  }
 
-  // 背毛三笔：沿脊线向后的短线，缩小时化成"毛的走向"
-  inkLine(ctx, [
-    { x: cx - r * 0.5, y: cy - r * 0.28 }, { x: cx - r * 0.3, y: cy - r * 0.22 },
-  ], 0.2, Math.max(0.8, r * 0.05));
-  inkLine(ctx, [
-    { x: cx - r * 0.2, y: cy - r * 0.28 }, { x: cx, y: cy - r * 0.22 },
-  ], 0.2, Math.max(0.8, r * 0.05));
+  // 颈间金铜护符铃（金行点缀）
+  partEllipse(ctx, cx + r * 0.5, cy + r * 0.2, r * 0.12, r * 0.12,
+    { base: 0xd6ac4c, light: 0xf6dfa0, dark: 0x946b22, eye: 0 }, lw * 0.7);
 
-  // 头：偏大（犬科头部占比大），压在肩隆前上方
-  shadeEllipse(ctx, cx + r * 0.82, cy - r * 0.48, r * 0.38, r * 0.37, s);
+  // 头 + 吻
+  partEllipse(ctx, cx + r * 0.82, cy - r * 0.46, r * 0.38, r * 0.37, s, lw);
+  partPoly(ctx, tapered(cx + r * 0.98, cy - r * 0.44, cx + r * 1.46, cy - r * 0.28, r * 0.36, r * 0.22), hex(s.base), lw * 0.85);
+  fillPts(ctx, tapered(cx + r * 1.0, cy - r * 0.3, cx + r * 1.44, cy - r * 0.22, r * 0.13, r * 0.09), hex(s.light));
+  // 鼻头高光 + 上下獠牙
+  partEllipse(ctx, cx + r * 1.46, cy - r * 0.3, r * 0.1, r * 0.085, { base: s.dark, light: 0x6c7a84, dark: 0x222b31, eye: 0 }, lw * 0.6);
+  for (const fx of [1.18, 1.34]) {
+    partPoly(ctx, [
+      { x: cx + r * fx, y: cy - r * 0.2 },
+      { x: cx + r * (fx + 0.09), y: cy - r * 0.2 },
+      { x: cx + r * (fx + 0.035), y: cy - r * 0.04 },
+    ], '#f7f3e8', lw * 0.45);
+  }
+  inkLine(ctx, [{ x: cx + r * 1.02, y: cy - r * 0.31 }, { x: cx + r * 1.42, y: cy - r * 0.25 }], 0.7, lw * 0.7);
 
-  // 吻：横向锥形 + 下颌亮条。
-  // 嘴线要**低于头部圆心**，否则会读成"头上的角"。
-  const muzzle = tapered(cx + r * 0.98, cy - r * 0.44, cx + r * 1.46, cy - r * 0.28, r * 0.36, r * 0.22);
-  fillPts(ctx, muzzle, hex(s.base));
-  fillPts(ctx, tapered(cx + r * 1.0, cy - r * 0.3, cx + r * 1.44, cy - r * 0.22, r * 0.14, r * 0.1), hex(s.light));
-  // 鼻头
-  fillEllipse(ctx, cx + r * 1.46, cy - r * 0.3, r * 0.1, r * 0.085, hex(s.dark));
-  // 獠牙（向下，露在吻部下缘）
-  fillPts(ctx, [
-    { x: cx + r * 1.2, y: cy - r * 0.2 },
-    { x: cx + r * 1.31, y: cy - r * 0.2 },
-    { x: cx + r * 1.24, y: cy - r * 0.04 },
-  ], '#f3f0e6');
-  // 吻部上缘一笔墨：把嘴和头分开，否则吻尖会糊进脸里
-  inkLine(ctx, [
-    { x: cx + r * 0.98, y: cy - r * 0.46 }, { x: cx + r * 1.42, y: cy - r * 0.36 },
-  ], 0.25, Math.max(0.8, r * 0.05));
-
-  // 三角耳（两枚，尖朝上后；耳尖是「狼」与「狐/犬」共同的剪影线索）
-  fillPts(ctx, [
-    { x: cx + r * 0.62, y: cy - r * 0.72 },
+  // 三角耳（内耳暗色）
+  partPoly(ctx, [
+    { x: cx + r * 0.62, y: cy - r * 0.7 },
     { x: cx + r * 0.72, y: cy - r * 1.2 },
-    { x: cx + r * 0.94, y: cy - r * 0.7 },
-  ], hex(s.dark));
-  fillPts(ctx, [
-    { x: cx + r * 0.88, y: cy - r * 0.7 },
+    { x: cx + r * 0.95, y: cy - r * 0.68 },
+  ], hex(s.dark), lw * 0.85);
+  partPoly(ctx, [
+    { x: cx + r * 0.88, y: cy - r * 0.68 },
     { x: cx + r * 1.02, y: cy - r * 1.12 },
-    { x: cx + r * 1.16, y: cy - r * 0.62 },
-  ], hex(s.base));
+    { x: cx + r * 1.17, y: cy - r * 0.62 },
+  ], hex(s.base), lw * 0.85);
+  fillPts(ctx, [
+    { x: cx + r * 0.94, y: cy - r * 0.71 },
+    { x: cx + r * 1.01, y: cy - r * 0.99 },
+    { x: cx + r * 1.08, y: cy - r * 0.67 },
+  ], '#2c3842');
 
-  // 眼（红，竖条瞳）
-  fillEllipse(ctx, cx + r * 0.96, cy - r * 0.52, r * 0.09, r * 0.14, hex(s.eye));
-  fillEllipse(ctx, cx + r * 0.97, cy - r * 0.52, r * 0.035, r * 0.1, '#160a0a');
-  // 眉骨一笔淡墨：三角眼窝
-  inkLine(ctx, [
-    { x: cx + r * 0.84, y: cy - r * 0.62 }, { x: cx + r * 1.04, y: cy - r * 0.58 },
-  ], 0.22, Math.max(0.7, r * 0.045));
-
-  // 吐息线（两段短横，暗示「冷气」）
-  ctx.fillStyle = 'rgba(228,236,242,0.7)';
-  ctx.fillRect(cx + r * 1.52, cy - r * 0.34, r * 0.26, Math.max(1, r * 0.055));
-  ctx.fillRect(cx + r * 1.54, cy - r * 0.18, r * 0.18, Math.max(1, r * 0.055));
-
-  rim(ctx, cx - r * 0.1, cy - r * 0.08, r * 0.78, r * 0.32, 'rgba(180,206,224,0.5)');
+  // 凶眉 + 竖瞳红眼
+  partEllipse(ctx, cx + r * 0.96, cy - r * 0.51, r * 0.1, r * 0.13, { base: s.eye, light: 0xff7a66, dark: 0x9c1f18, eye: 0 }, lw * 0.6);
+  fillEllipse(ctx, cx + r * 0.97, cy - r * 0.51, r * 0.035, r * 0.09, '#140808');
+  inkLine(ctx, [{ x: cx + r * 0.84, y: cy - r * 0.64 }, { x: cx + r * 1.06, y: cy - r * 0.58 }], 0.95, lw * 1.3);
 }
 
-// ==================== 石蟒：低伏 S 形 + 鳞纹 + 分叉信子 ====================
+// ==================== 石蟒：石绿鳞甲 + 石角金瞳 ====================
 
 function drawSnake(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.snake;
+  const lw = Math.max(0.8, r * 0.07);
   const wave = phase * TAU;
 
-  // 躯干中心线：一个完整正弦周期 = 一个 S。
-  // 关键比例（旧版就错在这里）：**体长 2.5r、体厚仅 0.23r**。
-  // 旧版把 3 个 8×6 的椭圆并排，厚度接近体长的一半，远看只能读成
-  // 「几个气泡连成一排」；细长 + 起伏才是蛇的剪影。
   const x0 = cx - r * 1.5;
   const x1 = cx + r * 0.98;
-  const N = 17;
+  const N = 19;
   const spine: { x: number; y: number; w: number }[] = [];
   for (let i = 0; i < N; i++) {
     const t = i / (N - 1);
     spine.push({
       x: x0 + (x1 - x0) * t,
-      // 前段起伏成 S，末端抬头（-t² 项），蛇头因此高过身体
       y: cy + r * 0.16
         + Math.sin(t * Math.PI * 2.1 - wave * 0.9) * r * 0.26 * Math.sin(t * Math.PI * 0.9)
         - t * t * r * 0.5,
@@ -483,77 +513,90 @@ function drawSnake(
     });
   }
 
-  // 躯体：一条连续带（单个多边形 → 不会出现分段接缝）
-  const outline = bandPolygon(spine.map(p => ({ ...p, w: p.w + r * 0.045 })));
-  fillPts(ctx, outline, verticalShade(ctx, outline, s));
-  // 背脊受光：沿中心线上侧压一条更细更亮的带
-  const lit = bandPolygon(spine.map(p => ({ x: p.x, y: p.y - p.w * 0.36, w: p.w * 0.3 })));
-  fillPts(ctx, lit, rgba(s.light, 0.85));
+  // 连续蛇身：先画外墨线带，再叠渐变躯体带，保证细尾部也有利落的墨线轮廓
+  const outer = bandPolygon(spine.map(p => ({ ...p, w: p.w + r * 0.04 })));
+  fillPts(ctx, outer, hex(s.dark));
+  const bodyBand = bandPolygon(spine.map(p => ({ ...p, w: p.w + r * 0.04 })));
+  partPoly(ctx, bodyBand, verticalShade(ctx, bodyBand, s), lw);
+  const lit = bandPolygon(spine.map(p => ({ x: p.x, y: p.y + p.w * 0.35, w: p.w * 0.34 })));
+  fillPts(ctx, lit, rgba(0x9bc98a, 0.85));
 
-  // 背部鳞纹：垂直躯干的短横条，节律均匀才读作「一节一节」
-  for (let i = 0; i < 4; i++) {
-    const idx = 5 + i * 3;
-    const p = spine[Math.min(idx, N - 3)];
-    const q = spine[Math.min(idx + 1, N - 2)];
-    const dx = q.x - p.x;
-    const dy = q.y - p.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len;
-    const ny = dx / len;
-    fillPts(ctx, tapered(
-      p.x - nx * p.w * 0.85, p.y - ny * p.w * 0.85,
-      p.x + nx * p.w * 0.85, p.y + ny * p.w * 0.85,
-      Math.max(1.3, r * 0.12), Math.max(1.3, r * 0.12),
-    ), rgba(s.dark, 0.85));
+  // 交错菱鳞 + 金色脊线点
+  for (let i = 3; i < N - 3; i += 2) {
+    const p = spine[i];
+    const q = spine[i + 1];
+    const ang = Math.atan2(q.y - p.y, q.x - p.x);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(ang);
+    for (const oy of [-0.42, 0.12]) {
+      const sc = oy < 0 ? 1 : -1;
+      pathOf(ctx, [
+        { x: -r * 0.11, y: p.w * oy },
+        { x: 0, y: p.w * (oy - 0.28 * sc) },
+        { x: r * 0.11, y: p.w * oy },
+        { x: 0, y: p.w * (oy + 0.28 * sc) },
+      ]);
+      ctx.fillStyle = i % 4 === 3 ? '#2b5c37' : '#366e42';
+      ctx.fill();
+    }
+    ctx.restore();
+    if (i % 4 === 3) fillEllipse(ctx, p.x, p.y - p.w * 0.62, r * 0.04, r * 0.035, '#e6c66a');
   }
 
-  // 头：楔形（后宽前窄），明显大于躯干断面
+  // 头顶一对小石角（点题「石蟒」，强化土行妖兽感）
+  for (const ox of [-0.06, 0.08]) {
+    partPoly(ctx, [
+      { x: cx + r * (1.0 + ox), y: cy - r * 0.48 },
+      { x: cx + r * (0.88 + ox), y: cy - r * 0.78 },
+      { x: cx + r * (1.12 + ox), y: cy - r * 0.52 },
+    ], '#cbbfa6', lw * 0.6);
+  }
+
+  // 楔形头
   const head = spine[N - 1];
   const hx = head.x + r * 0.1;
   const hy = head.y;
   const headPts = [
-    { x: hx - r * 0.18, y: hy - r * 0.3 },
-    { x: hx + r * 0.36, y: hy - r * 0.24 },
-    { x: hx + r * 0.55, y: hy + r * 0.02 },
-    { x: hx + r * 0.34, y: hy + r * 0.24 },
-    { x: hx - r * 0.18, y: hy + r * 0.3 },
+    { x: hx - r * 0.2, y: hy - r * 0.3 },
+    { x: hx + r * 0.36, y: hy - r * 0.25 },
+    { x: hx + r * 0.56, y: hy + r * 0.01 },
+    { x: hx + r * 0.34, y: hy + r * 0.25 },
+    { x: hx - r * 0.2, y: hy + r * 0.3 },
   ];
-  fillPts(ctx, headPts, verticalShade(ctx, headPts, s));
-  fillEllipse(ctx, hx + r * 0.02, hy - r * 0.11, r * 0.2, r * 0.07, rgba(s.light, 0.8));
+  partPoly(ctx, headPts, verticalShade(ctx, headPts, s), lw);
+  // 眉棱与眼（金底竖瞳）
+  inkLine(ctx, [{ x: hx - r * 0.04, y: hy - r * 0.2 }, { x: hx + r * 0.28, y: hy - r * 0.12 }], 0.85, lw);
+  partEllipse(ctx, hx + r * 0.12, hy - r * 0.06, r * 0.095, r * 0.095,
+    { base: s.eye, light: 0xffe88c, dark: 0xa87c16, eye: 0 }, lw * 0.6);
+  fillEllipse(ctx, hx + r * 0.125, hy - r * 0.06, r * 0.03, r * 0.085, '#141006');
 
-  // 眼（黄底 + 竖瞳）
-  fillEllipse(ctx, hx + r * 0.12, hy - r * 0.06, r * 0.09, r * 0.09, hex(s.eye));
-  ctx.fillStyle = '#120c06';
-  ctx.fillRect(hx + r * 0.11, hy - r * 0.12, Math.max(1, r * 0.035), r * 0.12);
-
-  // 分叉信子（蛇类独有，且是唯一的高饱和红）
-  const tx = hx + r * 0.55;
+  // 分叉信子
+  const tx = hx + r * 0.56;
   const flick = Math.sin(wave) * r * 0.05;
   ctx.save();
-  ctx.strokeStyle = '#d32f2f';
-  ctx.lineWidth = Math.max(1, r * 0.07);
+  ctx.strokeStyle = '#d6352b';
+  ctx.lineWidth = Math.max(1.2, r * 0.08);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(tx, hy);
   ctx.lineTo(tx + r * 0.2, hy + flick);
   ctx.moveTo(tx + r * 0.2, hy + flick);
-  ctx.lineTo(tx + r * 0.36, hy - r * 0.11 + flick);
+  ctx.lineTo(tx + r * 0.38, hy - r * 0.11 + flick);
   ctx.moveTo(tx + r * 0.2, hy + flick);
-  ctx.lineTo(tx + r * 0.36, hy + r * 0.11 + flick);
+  ctx.lineTo(tx + r * 0.38, hy + r * 0.11 + flick);
   ctx.stroke();
   ctx.restore();
 }
 
-// ==================== 妖蝠：宽翼 + 翼膜骨架 ====================
+// ==================== 妖蝠：绛紫膜翼 + 骨节双勾 + 金妖印 ====================
 
 function drawBat(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.bat;
+  const lw = Math.max(0.8, r * 0.08);
   const flap = Math.sin(phase * TAU);
-
-  // ---- 翼膜：三段扇形（外缘三处凹口，读作「膜」而不是「三角板」）----
-  // 翼展 = 2 × 2.4r ≈ 体高的 2.6 倍，远距也能一眼认出「张开的翅膀」。
   const span = r * 2.4;
   const tipY = -r * 0.9 - flap * r * 0.55;
   const shoulderX = r * 0.28;
@@ -565,432 +608,492 @@ function drawBat(
     const tx = cx + dir * span;
     const ty = cy + tipY;
 
-    // 膜面：一次竖向渐变（翼尖暗 → 近肩亮），比平涂更能读作"一层膜"
     const membrane = [
       { x: sx, y: sy },
-      // 腕折：翼展开后前缘不是直线，腕点略低于"肩—尖"连线
       { x: cx + dir * span * 0.52, y: cy + (tipY - shoulderY) * 0.5 - r * 0.02 },
       { x: tx, y: ty },
-      // 后缘三道扇形凹口：凹得深一点，才读作膜而不是三角板
       { x: cx + dir * span * 0.84, y: cy + r * 0.34 - flap * r * 0.24 },
       { x: cx + dir * span * 0.6, y: cy + r * 0.62 },
       { x: cx + dir * span * 0.42, y: cy + r * 0.3 - flap * r * 0.1 },
       { x: cx + dir * span * 0.22, y: cy + r * 0.5 },
       { x: cx + dir * shoulderX * 0.6, y: cy + r * 0.4 },
     ];
-    fillPts(ctx, membrane, verticalShade(ctx, membrane, s, -r * 0.2));
+    partPoly(ctx, membrane, verticalShade(ctx, membrane, s, -r * 0.2), lw);
 
-    // 膜亮部（内圈留一条，形成「膜中间薄、边缘厚」的错觉）
-    fillPts(ctx, [
-      { x: sx, y: sy + r * 0.1 },
-      { x: cx + dir * span * 0.9, y: ty + r * 0.34 },
-      { x: cx + dir * span * 0.76, y: cy + r * 0.2 - flap * r * 0.16 },
-      { x: cx + dir * span * 0.54, y: cy + r * 0.46 },
-      { x: cx + dir * span * 0.3, y: cy + r * 0.3 },
-    ], rgba(s.base, 0.75));
+    // 膜面暗金脉络细纹
+    goldStroke(ctx, [
+      { x: sx + dir * r * 0.2, y: sy + r * 0.16 },
+      { x: cx + dir * span * 0.72, y: cy + r * 0.26 - flap * r * 0.14 },
+    ], Math.max(0.6, r * 0.04));
 
-    // 骨架：肩 → 翼尖，肩 → 两处凹口；圆头细线才像骨，不像折线
+    // 翼骨：先粗墨线打底，再盖浅紫白骨色
+    const bones: Array<[number, number]> = [
+      [cx + dir * span, ty],
+      [cx + dir * span * 0.62, cy + r * 0.52],
+      [cx + dir * span * 0.34, cy + r * 0.28 - flap * r * 0.1],
+    ];
+    for (const [bx, byy] of bones) {
+      inkLine(ctx, [{ x: sx, y: sy }, { x: bx, y: byy }], 0.85, Math.max(1.8, r * 0.19));
+    }
     ctx.save();
-    ctx.strokeStyle = rgba(s.light, 0.95);
-    ctx.lineWidth = Math.max(1.4, r * 0.17);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(tx, ty);
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(cx + dir * span * 0.62, cy + r * 0.52);
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(cx + dir * span * 0.34, cy + r * 0.28 - flap * r * 0.1);
-    ctx.stroke();
+    ctx.strokeStyle = '#d9aed4'; ctx.lineWidth = Math.max(1, r * 0.1); ctx.lineCap = 'round';
+    for (const [bx, byy] of bones) {
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(bx, byy); ctx.stroke();
+    }
     ctx.restore();
 
-    // 腕关节：一颗小骨节，把"肩—尖"这根长骨断开，避免一根直棍
     fillEllipse(ctx, cx + dir * span * 0.52, cy + (tipY - shoulderY) * 0.5 - r * 0.02,
-      Math.max(1.2, r * 0.09), Math.max(1.2, r * 0.09), rgba(s.light, 0.95));
-
-    // 膜面的两笔细肋：远看是膜的褶皱，近看是骨
-    inkLine(ctx, [
-      { x: sx + dir * span * 0.16, y: sy + r * 0.06 },
-      { x: cx + dir * span * 0.7, y: ty + r * 0.5 },
-    ], 0.2, Math.max(0.7, r * 0.045));
-
-    // 爪钩（翼尖上一枚小弯钩）
-    ctx.save();
-    ctx.strokeStyle = hex(s.base);
-    ctx.lineWidth = Math.max(1, r * 0.1);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(tx + dir * r * 0.1, ty + r * 0.16);
-    ctx.stroke();
-    ctx.restore();
+      Math.max(1.3, r * 0.11), Math.max(1.3, r * 0.11), '#e4c2df');
   }
 
-  // ---- 身体 ----
-  shadeEllipse(ctx, cx, cy + r * 0.14, r * 0.41, r * 0.56, s);
-  fillEllipse(ctx, cx, cy + r * 0.1, r * 0.2, r * 0.33, rgba(s.light, 0.75));
-  // 尾膜
-  fillPts(ctx, tapered(cx, cy + r * 0.6, cx, cy + r * 1.12, r * 0.5, r * 0.12), hex(s.dark));
+  // 尾膜与身体
+  partPoly(ctx, tapered(cx, cy + r * 0.6, cx, cy + r * 1.14, r * 0.52, r * 0.14), hex(s.dark), lw * 0.8);
+  partEllipse(ctx, cx, cy + r * 0.14, r * 0.41, r * 0.56, s, lw);
+  fillEllipse(ctx, cx, cy + r * 0.22, r * 0.21, r * 0.32, '#b87eb0');
 
   // 头 + 尖耳
-  shadeEllipse(ctx, cx, cy - r * 0.56, r * 0.44, r * 0.44, s);
-  fillPts(ctx, [
-    { x: cx - r * 0.4, y: cy - r * 0.7 },
-    { x: cx - r * 0.34, y: cy - r * 1.16 },
-    { x: cx - r * 0.1, y: cy - r * 0.78 },
-  ], hex(s.dark));
-  fillPts(ctx, [
-    { x: cx + r * 0.4, y: cy - r * 0.7 },
-    { x: cx + r * 0.34, y: cy - r * 1.16 },
-    { x: cx + r * 0.1, y: cy - r * 0.78 },
-  ], hex(s.dark));
+  partEllipse(ctx, cx, cy - r * 0.56, r * 0.44, r * 0.44, s, lw);
+  for (const dir of [-1, 1]) {
+    partPoly(ctx, [
+      { x: cx + dir * r * 0.4, y: cy - r * 0.7 },
+      { x: cx + dir * r * 0.34, y: cy - r * 1.18 },
+      { x: cx + dir * r * 0.1, y: cy - r * 0.78 },
+    ], hex(s.dark), lw * 0.85);
+  }
+  // 额间金妖纹（菱形朱砂金印）
+  partPoly(ctx, [
+    { x: cx, y: cy - r * 0.96 },
+    { x: cx + r * 0.08, y: cy - r * 0.84 },
+    { x: cx, y: cy - r * 0.72 },
+    { x: cx - r * 0.08, y: cy - r * 0.84 },
+  ], '#e8c15a', lw * 0.45);
 
-  // 眼（黄绿，两只靠近，读作「尖脸」）
-  fillEllipse(ctx, cx - r * 0.16, cy - r * 0.6, r * 0.1, r * 0.1, hex(s.eye));
-  fillEllipse(ctx, cx + r * 0.16, cy - r * 0.6, r * 0.1, r * 0.1, hex(s.eye));
-  fillEllipse(ctx, cx - r * 0.16, cy - r * 0.6, r * 0.04, r * 0.055, '#141008');
-  fillEllipse(ctx, cx + r * 0.16, cy - r * 0.6, r * 0.04, r * 0.055, '#141008');
-  // 尖牙两口：一张"脸"就靠这两点白
-  fillPts(ctx, [
-    { x: cx - r * 0.07, y: cy - r * 0.4 },
-    { x: cx - r * 0.01, y: cy - r * 0.4 },
-    { x: cx - r * 0.04, y: cy - r * 0.26 },
-  ], '#f5f1e6');
-  fillPts(ctx, [
-    { x: cx + r * 0.03, y: cy - r * 0.4 },
-    { x: cx + r * 0.09, y: cy - r * 0.4 },
-    { x: cx + r * 0.06, y: cy - r * 0.26 },
-  ], '#f5f1e6');
-
-  rim(ctx, cx, cy + r * 0.14, r * 0.37, r * 0.51, 'rgba(226,196,236,0.5)');
+  for (const dir of [-1, 1]) {
+    partEllipse(ctx, cx + dir * r * 0.16, cy - r * 0.58, r * 0.105, r * 0.105,
+      { base: s.eye, light: 0xfff29a, dark: 0xb8921c, eye: 0 }, lw * 0.5);
+    fillEllipse(ctx, cx + dir * r * 0.16, cy - r * 0.58, r * 0.04, r * 0.06, '#140e06');
+  }
+  for (const dir of [-1, 1]) {
+    partPoly(ctx, [
+      { x: cx + dir * r * 0.02, y: cy - r * 0.4 },
+      { x: cx + dir * r * 0.08, y: cy - r * 0.4 },
+      { x: cx + dir * r * 0.05, y: cy - r * 0.25 },
+    ], '#f7f3e8', lw * 0.4);
+  }
 }
 
-// ==================== 玄水蟹：宽甲壳 + 双钳 + 侧步足 ====================
+// ==================== 玄水蟹：石青厚甲 + 铜金壳棱 ====================
 
-/**
- * 玄水蟹：横宽剪影（宽 ≈ 体高 2 倍）+ 高举的双钳。
- *
- * 它是全套里唯一的「方形/横向」轮廓，和妖兔的竖长耳、灵狼的横向瘦长、
- * 石蟒的 S 形都不一样：远看是一个扁平的壳 + 两根钳子。
- * 也是唯一的甲壳型肉盾（防御 9），造型要读得出"打不动"。
- */
 function drawCrab(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.crab;
+  const lw = Math.max(0.85, r * 0.068);
   const scuttle = Math.sin(phase * TAU);
 
-  // ---- 步足：每侧 3 条，先画（被壳体压住根部）----
-  // 关节式：先向外上方抬，再折向下，才像蟹而不是"发丝"。
+  // 步足（三段关节，带墨线与关节点）
   for (const dir of [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       const lift = scuttle * r * 0.05 * (i % 2 === 0 ? 1 : -1);
-      // 根点必须落在壳体边缘之外（±1.0r 起），否则整条腿都被壳压住、看不见
-      const rootX = cx + dir * r * 1.0;
+      const rootX = cx + dir * r * 0.96;
       const rootY = cy + r * 0.06 + i * r * 0.14;
       const kneeX = cx + dir * (r * 1.38 + i * r * 0.1);
       const kneeY = rootY - r * 0.12 + lift;
-      const tipX = cx + dir * (r * 1.6 + i * r * 0.14);
+      const tipX = cx + dir * (r * 1.62 + i * r * 0.14);
       const tipY = kneeY + r * 0.36;
-      fillPts(ctx, tapered(rootX, rootY, kneeX, kneeY, r * 0.24, r * 0.18), hex(s.dark));
-      fillPts(ctx, tapered(kneeX, kneeY, tipX, tipY, r * 0.18, r * 0.09), hex(s.dark));
+      partPoly(ctx, tapered(rootX, rootY, kneeX, kneeY, r * 0.26, r * 0.19), hex(s.dark), lw * 0.8);
+      partPoly(ctx, tapered(kneeX, kneeY, tipX, tipY, r * 0.19, r * 0.08), hex(s.dark), lw * 0.75);
+      fillEllipse(ctx, kneeX, kneeY, r * 0.08, r * 0.08, hex(s.light));
     }
   }
 
-  // ---- 甲壳：横宽椭圆 + 上缘受光 ----
-  // 壳宽 2.1r、高 1.15r，与所有其它妖兽的"竖直/均衡"体型反相。
-  fillEllipse(ctx, cx, cy + r * 0.08, r * 1.09, r * 0.63, hex(s.dark));
-  shadeEllipse(ctx, cx, cy, r * 1.03, r * 0.56, s);
-  // 壳面高光：一条横向的长亮带，读作"硬壳反光"
-  fillEllipse(ctx, cx - r * 0.06, cy - r * 0.3, r * 0.71, r * 0.2, rgba(s.light, 0.9));
-  // 壳纹：两道淡弧，让甲壳不是一块纯色
-  inkArc(ctx, cx, cy - r * 0.06, r * 0.86, r * 0.42, Math.PI * 1.08, Math.PI * 1.92, 0.22, Math.max(0.8, r * 0.05));
-  inkArc(ctx, cx, cy + r * 0.06, r * 0.62, r * 0.3, Math.PI * 1.12, Math.PI * 1.88, 0.16, Math.max(0.7, r * 0.045));
-  // 壳缘三枚小齿（像不像锯齿不重要，重要的是壳边不平滑）
-  for (let i = -1; i <= 1; i++) {
-    const bx = cx + i * r * 0.52;
-    fillPts(ctx, [
-      { x: bx - r * 0.12, y: cy - r * 0.52 },
-      { x: bx + r * 0.12, y: cy - r * 0.52 },
-      { x: bx, y: cy - r * 0.78 },
-    ], hex(s.dark));
-  }
+  // 步足之间的小金铜关节环与甲壳底层
+  fillEllipse(ctx, cx, cy + r * 0.08, r * 1.1, r * 0.64, hex(s.dark));
+  partEllipse(ctx, cx, cy, r * 1.03, r * 0.57, s, lw * 1.1);
 
-  // ---- 双钳：上臂 → 圆掌 → 两指（蟹钳的"肉"全在掌上，指只是收口）----
+  // 铜金壳缘棱线（承托肉盾厚重感）
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - r * 0.02, r * 0.94, r * 0.5, 0, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.strokeStyle = '#e3c068'; ctx.lineWidth = Math.max(1.1, r * 0.09); ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  // 壳缘三棘（中央金铜棘，两侧石青棘）
+  for (let i = -1; i <= 1; i++) {
+    const bx = cx + i * r * 0.5;
+    partPoly(ctx, [
+      { x: bx - r * 0.13, y: cy - r * 0.5 },
+      { x: bx + r * 0.13, y: cy - r * 0.5 },
+      { x: bx, y: cy - r * 0.82 },
+    ], i === 0 ? '#d6ac4c' : hex(s.dark), lw * 0.75);
+  }
+  // 壳面水波金纹两道
+  ctx.save();
+  ctx.strokeStyle = 'rgba(214,240,250,0.85)'; ctx.lineWidth = Math.max(0.8, r * 0.055); ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.ellipse(cx - r * 0.08, cy - r * 0.08, r * 0.72, r * 0.34, 0, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+  ctx.restore();
+
+  // 双钳（铜金关节环 + 圆鼓钳掌）
   for (const dir of [-1, 1]) {
     const sway = scuttle * r * 0.05 * dir;
-    const shoulderX = cx + dir * r * 0.78;
-    const shoulderY = cy - r * 0.16;
-    const elbowX = cx + dir * r * 1.1;
-    const elbowY = cy - r * 0.5 + sway;
-    // 上臂：根粗尖细
-    fillPts(ctx, tapered(shoulderX, shoulderY, elbowX, elbowY, r * 0.34, r * 0.26), hex(s.dark));
+    partPoly(ctx, tapered(cx + dir * r * 0.78, cy - r * 0.16, cx + dir * r * 1.1, cy - r * 0.5 + sway, r * 0.35, r * 0.27), hex(s.dark), lw * 0.85);
 
-    // 掌：一次径向渐变的圆鼓块（旧版这里是两个薄三角，远看像两根触须）
     const palmX = cx + dir * r * 1.32;
     const palmY = cy - r * 0.74 + sway;
-    shadeEllipse(ctx, palmX, palmY, r * 0.3, r * 0.28, s);
-    fillEllipse(ctx, palmX - dir * r * 0.07, palmY - r * 0.08, r * 0.13, r * 0.09, rgba(s.light, 0.55));
-
-    // 两指：外指长、内指短，中间一道缺口 —— 钳的识别点
-    fillPts(ctx, tapered(
+    partEllipse(ctx, palmX, palmY, r * 0.31, r * 0.29, s, lw);
+    // 钳掌金纹弧
+    inkArc(ctx, palmX, palmY + r * 0.02, r * 0.21, r * 0.17, Math.PI * 1.1, Math.PI * 1.8, 0.8, Math.max(1, r * 0.07));
+    partPoly(ctx, tapered(
       palmX + dir * r * 0.1, palmY - r * 0.12,
-      palmX + dir * r * 0.32, palmY - r * 0.46,
-      r * 0.22, r * 0.1,
-    ), hex(s.light));
-    fillPts(ctx, tapered(
+      palmX + dir * r * 0.33, palmY - r * 0.47,
+      r * 0.23, r * 0.1,
+    ), '#c4e8f4', lw * 0.8);
+    partPoly(ctx, tapered(
       palmX - dir * r * 0.1, palmY - r * 0.14,
-      palmX + dir * r * 0.02, palmY - r * 0.44,
-      r * 0.2, r * 0.09,
-    ), hex(s.light));
-    // 指尖压暗一点，钳口才"咬"得住
-    fillEllipse(ctx, palmX + dir * r * 0.32, palmY - r * 0.46, r * 0.05, r * 0.05, hex(s.dark));
-    fillEllipse(ctx, palmX + dir * r * 0.02, palmY - r * 0.44, r * 0.045, r * 0.045, hex(s.dark));
-    // 指缝墨线
-    inkLine(ctx, [
-      { x: palmX + dir * r * 0.04, y: palmY - r * 0.2 },
-      { x: palmX + dir * r * 0.02, y: palmY - r * 0.34 },
-    ], 0.32, Math.max(0.8, r * 0.05));
+      palmX + dir * r * 0.02, palmY - r * 0.45,
+      r * 0.21, r * 0.09,
+    ), '#c4e8f4', lw * 0.8);
   }
 
-  // ---- 眼柄：两根短柱 + 黑珠，从壳前缘顶出来 ----
-  ctx.fillStyle = hex(s.dark);
-  ctx.fillRect(cx - r * 0.3, cy - r * 0.86, Math.max(1.6, r * 0.09), r * 0.34);
-  ctx.fillRect(cx + r * 0.3, cy - r * 0.86, Math.max(1.6, r * 0.09), r * 0.34);
-  fillEllipse(ctx, cx - r * 0.26, cy - r * 0.9, r * 0.12, r * 0.12, hex(s.eye));
-  fillEllipse(ctx, cx + r * 0.34, cy - r * 0.9, r * 0.12, r * 0.12, hex(s.eye));
-  fillEllipse(ctx, cx - r * 0.26, cy - r * 0.9, r * 0.055, r * 0.055, '#10131a');
-  fillEllipse(ctx, cx + r * 0.34, cy - r * 0.9, r * 0.055, r * 0.055, '#10131a');
-
-  rim(ctx, cx, cy, r * 0.98, r * 0.5, 'rgba(214,238,248,0.55)');
+  // 眼柄金环黑瞳
+  for (const dir of [-1, 1]) {
+    inkLine(ctx, [{ x: cx + dir * r * 0.28, y: cy - r * 0.52 }, { x: cx + dir * r * 0.27, y: cy - r * 0.88 }], 0.9, Math.max(2.2, r * 0.14));
+    inkLine(ctx, [{ x: cx + dir * r * 0.28, y: cy - r * 0.52 }, { x: cx + dir * r * 0.27, y: cy - r * 0.88 }], 0.4, Math.max(1, r * 0.07));
+    partEllipse(ctx, cx + dir * r * 0.3, cy - r * 0.9, r * 0.125, r * 0.125,
+      { base: s.eye, light: 0xfff4a8, dark: 0xb89622, eye: 0 }, lw * 0.7);
+    fillEllipse(ctx, cx + dir * r * 0.3, cy - r * 0.9, r * 0.06, r * 0.06, '#10131a');
+  }
 }
 
-// ==================== 雷羽枭：圆头 + 角羽 + 收拢的双翼 ====================
+// ==================== 雷羽枭：铜金叠羽 + 双心面盘 ====================
 
-/**
- * 雷羽枭：偏「竖直圆润」的鸟形 —— 大头、角羽、收拢的翼。
- *
- * 与妖蝠的区分点是关键：妖蝠是**横向张开**的膜翼（宽 4.8r），枭是**竖直收拢**的羽翼，
- * 再加头顶两枚角羽（蝠没有），即使在同屏也一眼能分出"哪个会飞着放冷箭"。
- */
 function drawOwl(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.owl;
+  const lw = Math.max(0.8, r * 0.075);
   const beat = Math.sin(phase * TAU);
 
-  // ---- 尾羽：扇形三片，向后下方 ----
+  // 尾羽 3 片带墨线与羽轴金线
   for (let i = -1; i <= 1; i++) {
-    fillPts(ctx, tapered(
-      cx - r * 0.3, cy + r * 0.5,
-      cx - r * (0.86 + Math.abs(i) * 0.12), cy + r * (0.86 + i * 0.16),
-      r * 0.26, r * 0.1,
-    ), hex(s.dark));
+    const tipX = cx - r * (0.88 + Math.abs(i) * 0.12);
+    const tipY = cy + r * (0.86 + i * 0.16);
+    partPoly(ctx, tapered(cx - r * 0.3, cy + r * 0.48, tipX, tipY, r * 0.28, r * 0.11), hex(s.dark), lw * 0.85);
+    inkLine(ctx, [{ x: cx - r * 0.4, y: cy + r * 0.52 }, { x: tipX + r * 0.05, y: tipY - r * 0.05 }], 0.7, lw * 0.55);
   }
 
-  // ---- 双翼：收拢在体侧，随拍翼微微张合 ----
+  // 双翼：外羽 + 3 片叠瓦飞羽
   for (const dir of [-1, 1]) {
     const spread = r * (0.1 + 0.06 * beat) * dir;
-    fillPts(ctx, [
+    partPoly(ctx, [
       { x: cx + dir * r * 0.34, y: cy - r * 0.34 },
-      { x: cx + dir * (r * 0.82 + spread), y: cy + r * 0.1 },
-      { x: cx + dir * r * 0.66, y: cy + r * 0.78 },
+      { x: cx + dir * (r * 0.84 + spread), y: cy + r * 0.1 },
+      { x: cx + dir * r * 0.68, y: cy + r * 0.8 },
       { x: cx + dir * r * 0.26, y: cy + r * 0.5 },
-    ], hex(s.dark));
-    // 羽层：两段更亮的窄条，读作"羽毛的分层"
-    fillPts(ctx, tapered(
-      cx + dir * r * 0.42, cy - r * 0.14,
-      cx + dir * (r * 0.74 + spread), cy + r * 0.5,
-      r * 0.2, r * 0.1,
-    ), hex(s.base));
-    fillPts(ctx, tapered(
-      cx + dir * r * 0.36, cy - r * 0.06,
-      cx + dir * (r * 0.6 + spread), cy + r * 0.3,
-      r * 0.08, r * 0.04,
-    ), hex(s.light));
-    // 三道羽纹：只在翼面内侧，是"羽毛"而不是"披风"的关键
+    ], hex(s.dark), lw);
     for (let k = 0; k < 3; k++) {
-      inkArc(
-        ctx,
-        cx + dir * (r * 0.42 + k * r * 0.04), cy + r * (0.18 + k * 0.16),
-        r * 0.2, r * 0.1, Math.PI * 0.1, Math.PI * 0.9,
-        0.2, Math.max(0.7, r * 0.04),
-      );
+      partPoly(ctx, tapered(
+        cx + dir * (r * 0.36 + k * r * 0.08), cy - r * (0.18 - k * 0.12),
+        cx + dir * (r * (0.74 - k * 0.08) + spread), cy + r * (0.56 - k * 0.06),
+        r * 0.2, r * 0.09,
+      ), k === 0 ? hex(s.light) : hex(s.base), lw * 0.65);
     }
   }
 
-  // ---- 躯干：竖椭圆（鸟的重心在下）----
-  shadeEllipse(ctx, cx, cy + r * 0.12, r * 0.53, r * 0.67, s);
-  fillEllipse(ctx, cx + r * 0.1, cy + r * 0.3, r * 0.3, r * 0.43, rgba(s.light, 0.75));
-
-  // ---- 头：与躯干连成一体的大圆（枭的辨识点：头几乎和身体一样大）----
-  shadeEllipse(ctx, cx, cy - r * 0.78, r * 0.78, r * 0.78, s);
-  // 面盘：枭特有的浅色圆盘
-  fillEllipse(ctx, cx, cy - r * 0.74, r * 0.53, r * 0.45, rgba(s.light, 0.92));
-  // 面盘外圈一道淡墨：把脸从头上"切"出来
-  inkArc(ctx, cx, cy - r * 0.74, r * 0.53, r * 0.45, 0, TAU, 0.16, Math.max(0.7, r * 0.045));
-
-  // ---- 角羽：两枚朝上的小三角（蝠没有，狼的耳朵更靠后）----
-  fillPts(ctx, [
-    { x: cx - r * 0.56, y: cy - r * 1.16 },
-    { x: cx - r * 0.34, y: cy - r * 1.74 },
-    { x: cx - r * 0.14, y: cy - r * 1.2 },
-  ], hex(s.dark));
-  fillPts(ctx, [
-    { x: cx + r * 0.56, y: cy - r * 1.16 },
-    { x: cx + r * 0.34, y: cy - r * 1.74 },
-    { x: cx + r * 0.14, y: cy - r * 1.2 },
-  ], hex(s.dark));
-
-  // ---- 眼：两枚大金环 + 竖瞳（枭眼占比大，是第二个识别点）----
-  for (const dir of [-1, 1]) {
-    fillEllipse(ctx, cx + dir * r * 0.28, cy - r * 0.8, r * 0.22, r * 0.22, hex(s.eye));
-    fillEllipse(ctx, cx + dir * r * 0.28, cy - r * 0.8, r * 0.1, r * 0.1, '#1a1206');
-    fillEllipse(ctx, cx + dir * r * 0.33, cy - r * 0.86, r * 0.05, r * 0.05, '#fff6d8');
+  // 躯干 + 胸前羽鳞
+  partEllipse(ctx, cx, cy + r * 0.12, r * 0.53, r * 0.67, s, lw);
+  fillEllipse(ctx, cx, cy + r * 0.28, r * 0.33, r * 0.42, '#f3da92');
+  for (let row = 0; row < 2; row++) {
+    for (let k = -1; k <= 1; k++) {
+      inkArc(ctx, cx + k * r * 0.14, cy + r * (0.18 + row * 0.15), r * 0.07, r * 0.055, Math.PI * 0.1, Math.PI * 0.9, 0.45, lw * 0.55);
+    }
   }
-  // 喙：向下的短三角
-  fillPts(ctx, [
+
+  // 头 + 双心面盘 + 角羽
+  for (const dir of [-1, 1]) {
+    partPoly(ctx, [
+      { x: cx + dir * r * 0.58, y: cy - r * 1.14 },
+      { x: cx + dir * r * 0.34, y: cy - r * 1.76 },
+      { x: cx + dir * r * 0.14, y: cy - r * 1.2 },
+    ], hex(s.dark), lw * 0.9);
+  }
+  partEllipse(ctx, cx, cy - r * 0.78, r * 0.78, r * 0.78, s, lw);
+  for (const dir of [-1, 1]) {
+    partEllipse(ctx, cx + dir * r * 0.22, cy - r * 0.76, r * 0.34, r * 0.41,
+      { base: 0xf3e2b3, light: 0xfdf3d2, dark: 0xd6bd7e, eye: 0 }, lw * 0.65);
+  }
+
+  // 大金瞳
+  for (const dir of [-1, 1]) {
+    partEllipse(ctx, cx + dir * r * 0.28, cy - r * 0.8, r * 0.21, r * 0.21,
+      { base: s.eye, light: 0xfff3a8, dark: 0xb88618, eye: 0 }, lw * 0.8);
+    fillEllipse(ctx, cx + dir * r * 0.28, cy - r * 0.8, r * 0.1, r * 0.11, '#1a1206');
+    fillEllipse(ctx, cx + dir * r * 0.32, cy - r * 0.85, r * 0.045, r * 0.045, '#fffbe8');
+  }
+  // 钩喙
+  partPoly(ctx, [
     { x: cx - r * 0.1, y: cy - r * 0.62 },
     { x: cx + r * 0.1, y: cy - r * 0.62 },
-    { x: cx, y: cy - r * 0.4 },
-  ], '#d98d2b');
+    { x: cx, y: cy - r * 0.38 },
+  ], '#d48b26', lw * 0.7);
 
-  // ---- 爪：底部两枚 ----
-  fillPts(ctx, [
-    { x: cx - r * 0.3, y: cy + r * 0.78 },
-    { x: cx - r * 0.12, y: cy + r * 0.78 },
-    { x: cx - r * 0.22, y: cy + r * 0.98 },
-  ], '#d98d2b');
-  fillPts(ctx, [
-    { x: cx + r * 0.12, y: cy + r * 0.78 },
-    { x: cx + r * 0.3, y: cy + r * 0.78 },
-    { x: cx + r * 0.22, y: cy + r * 0.98 },
-  ], '#d98d2b');
-
-  rim(ctx, cx, cy - r * 0.78, r * 0.74, r * 0.74, 'rgba(255,244,206,0.55)');
+  // 双爪
+  for (const dir of [-1, 1]) {
+    partPoly(ctx, [
+      { x: cx + dir * r * 0.28, y: cy + r * 0.76 },
+      { x: cx + dir * r * 0.12, y: cy + r * 0.78 },
+      { x: cx + dir * r * 0.18, y: cy + r * 0.98 },
+    ], '#d48b26', lw * 0.65);
+  }
 }
 
-// ==================== 泥沼蟾：蹲坐宽体 + 鼓眼 + 背疣 ====================
+// ==================== 泥沼蟾：苔绿金蟾纹 + 横瞳鼓眼 ====================
 
-/**
- * 泥沼蟾：**蹲坐的宽三角**。
- *
- * 全身体宽 ≈ 1.9r、高 ≈ 1.2r，重心压得比蟹还低，但外形是"前圆后方的坐姿"：
- * 与蟹的横向壳、兔的圆团都不同；两枚鼓眼顶在轮廓线上，是它最好认的一处凸点。
- */
 function drawToad(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.toad;
+  const lw = Math.max(0.8, r * 0.072);
   const puff = Math.sin(phase * TAU) * 0.5;
 
-  // ---- 后腿：折叠在体侧（先画，被身体压住）----
+  // 后腿与蹼足
   for (const dir of [-1, 1]) {
-    fillPts(ctx, [
-      { x: cx + dir * r * 0.5, y: cy + r * 0.16 },
-      { x: cx + dir * r * 1.02, y: cy + r * 0.3 },
-      { x: cx + dir * r * 0.94, y: cy + r * 0.82 },
+    partPoly(ctx, [
+      { x: cx + dir * r * 0.5, y: cy + r * 0.14 },
+      { x: cx + dir * r * 1.04, y: cy + r * 0.3 },
+      { x: cx + dir * r * 0.96, y: cy + r * 0.82 },
       { x: cx + dir * r * 0.4, y: cy + r * 0.72 },
-    ], hex(s.dark));
-    // 蹼足
-    fillPts(ctx, tapered(
-      cx + dir * r * 0.9, cy + r * 0.7,
-      cx + dir * r * 1.16, cy + r * 0.94,
-      r * 0.24, r * 0.34,
-    ), hex(s.light));
+    ], hex(s.dark), lw);
+    partPoly(ctx, tapered(
+      cx + dir * r * 0.88, cy + r * 0.7,
+      cx + dir * r * 1.18, cy + r * 0.94,
+      r * 0.26, r * 0.36,
+    ), hex(s.light), lw * 0.8);
   }
 
-  // ---- 身体：蹲坐的宽椭圆，底部略平 ----
-  fillEllipse(ctx, cx, cy + r * 0.2 + puff * 0.3, r * 0.98, r * 0.65, hex(s.dark));
-  shadeEllipse(ctx, cx, cy + r * 0.16 + puff * 0.3, r * 0.92, r * 0.58, s);
-  // 腹部亮面（前下方）
-  fillEllipse(ctx, cx + r * 0.08, cy + r * 0.52 + puff * 0.3, r * 0.6, r * 0.26, rgba(s.light, 0.88));
+  // 身体
+  partEllipse(ctx, cx, cy + r * 0.16 + puff * 0.3, r * 0.94, r * 0.6, s, lw);
+  fillEllipse(ctx, cx + r * 0.08, cy + r * 0.5 + puff * 0.3, r * 0.62, r * 0.26, '#cdd590');
 
-  // ---- 背疣：6 枚深色小鼓包，只在背部（上缘）----
+  // 金蟾背纹（铜金线小涡纹 + 五枚金顶疣）
   const warts: [number, number][] = [
-    [-0.66, -0.2], [-0.3, -0.44], [0.08, -0.5], [0.46, -0.36], [0.72, -0.08], [0.2, -0.14],
+    [-0.62, -0.2], [-0.28, -0.42], [0.1, -0.46], [0.46, -0.34], [0.72, -0.06],
   ];
   for (const [wx, wy] of warts) {
     fillEllipse(ctx, cx + r * wx, cy + r * wy + puff * 0.3, r * 0.13, r * 0.13, hex(s.dark));
-    // 疣顶一点高光，鼓包才有体积
-    fillEllipse(ctx, cx + r * wx - r * 0.03, cy + r * wy - r * 0.04 + puff * 0.3, r * 0.05, r * 0.05, rgba(s.light, 0.6));
+    fillEllipse(ctx, cx + r * wx, cy + r * wy + puff * 0.3, r * 0.065, r * 0.065, '#e3c068');
   }
+  goldStroke(ctx, [
+    { x: cx - r * 0.12, y: cy - r * 0.06 + puff * 0.3 },
+    { x: cx - r * 0.02, y: cy - r * 0.16 + puff * 0.3 },
+    { x: cx + r * 0.14, y: cy - r * 0.1 + puff * 0.3 },
+    { x: cx + r * 0.24, y: cy - r * 0.2 + puff * 0.3 },
+  ], Math.max(0.9, r * 0.055));
 
-  // ---- 头：与身体连成一体（前端略隆起的宽口）----
-  shadeEllipse(ctx, cx + r * 0.12, cy - r * 0.16, r * 0.7, r * 0.41, s);
-
-  // ---- 鼓眼：两枚凸出轮廓的半球（剪影上的关键凸点）----
-  for (const dir of [-1, 1]) {
-    fillEllipse(ctx, cx + dir * r * 0.44, cy - r * 0.6, r * 0.34, r * 0.34, hex(s.dark));
-    shadeEllipse(ctx, cx + dir * r * 0.44, cy - r * 0.62, r * 0.28, r * 0.28, s);
-    fillEllipse(ctx, cx + dir * r * 0.46, cy - r * 0.64, r * 0.17, r * 0.17, hex(s.eye));
-    fillEllipse(ctx, cx + dir * r * 0.47, cy - r * 0.64, r * 0.09, r * 0.15, '#12100a');
-    fillEllipse(ctx, cx + dir * r * 0.5, cy - r * 0.7, r * 0.05, r * 0.05, '#fffbe8');
-  }
-
-  // ---- 口：一条横向裂缝，跨度大才像蟾 ----
+  // 口裂与鼓腮鸣囊
   inkLine(ctx, [
-    { x: cx - r * 0.4, y: cy + r * 0.06 },
-    { x: cx + r * 0.62, y: cy + r * 0.02 },
-  ], 0.6, Math.max(1.2, r * 0.1));
-  // 喉部鼓起（鸣囊）
-  fillEllipse(ctx, cx + r * 0.24, cy + r * 0.24 + puff * 0.6, r * 0.26, r * 0.17, rgba(s.light, 0.85));
-  // 鸣囊下缘一笔淡墨：鼓起来才有边界
-  inkArc(ctx, cx + r * 0.24, cy + r * 0.24 + puff * 0.6, r * 0.26, r * 0.17, Math.PI * 0.15, Math.PI * 0.85, 0.18, Math.max(0.7, r * 0.04));
+    { x: cx - r * 0.42, y: cy + r * 0.04 },
+    { x: cx + r * 0.16, y: cy + r * 0.1 },
+    { x: cx + r * 0.64, y: cy },
+  ], 0.9, Math.max(1.2, r * 0.095));
+  partEllipse(ctx, cx + r * 0.26, cy + r * 0.26 + puff * 0.6, r * 0.27, r * 0.18,
+    { base: 0xc7d184, light: 0xe2e8b0, dark: 0x8d9a4b, eye: 0 }, lw * 0.6);
 
-  rim(ctx, cx, cy + r * 0.16 + puff * 0.3, r * 0.88, r * 0.54, 'rgba(232,238,196,0.5)');
+  // 鼓眼（金虹膜横瞳）
+  for (const dir of [-1, 1]) {
+    partEllipse(ctx, cx + dir * r * 0.44, cy - r * 0.6, r * 0.33, r * 0.33, s, lw);
+    partEllipse(ctx, cx + dir * r * 0.45, cy - r * 0.62, r * 0.2, r * 0.2,
+      { base: s.eye, light: 0xfff099, dark: 0xb28a18, eye: 0 }, lw * 0.7);
+    fillEllipse(ctx, cx + dir * r * 0.46, cy - r * 0.62, r * 0.13, r * 0.065, '#12100a');
+    fillEllipse(ctx, cx + dir * r * 0.5, cy - r * 0.69, r * 0.04, r * 0.04, '#fffbe8');
+  }
+
+  rim(ctx, cx, cy + r * 0.16 + puff * 0.3, r * 0.88, r * 0.54, 'rgba(240,246,200,0.55)', 0.9);
 }
 
 // ==================== 妖兽统领 ====================
 
+/**
+ * 妖兽统领「镇煞玄魔」：与明王法相同源的青铜金泥线 + 矿物朱砂赤铜体系。
+ * 保留玩家熟悉的识别特征（暗黑球体 + 旋转尖刺 + 金色魔瞳 + 朱砂煞气），只升级质感与细节：
+ *  - 长短交错的八面铜刃魔棘随 phase 全周旋转（每帧长短互换形成轮转搏动，首尾无缝）；
+ *  - 鎏金铆钉甲箍 + 玄紫墨铁魔珠体 + 青铜兽面纹 / 五岳怒眉 / 丹凤竖瞳 / 白玉獠牙 / 朱砂额印。
+ * 最外尖刺半径仍为 r + 11.5（与原 r + 11 几乎一致），不碰头顶血条，碰撞半径完全不变。
+ */
 function drawBoss(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
-  const s = SKIN.boss;
+  const lw = Math.max(1.4, r * 0.062);
+  const goldArc = (ccx: number, ccy: number, rad: number, a0: number, a1: number, width: number) => {
+    const pts: Pt[] = [];
+    for (let k = 0; k <= 16; k++) {
+      const a = a0 + ((a1 - a0) * k) / 16;
+      pts.push({ x: ccx + Math.cos(a) * rad, y: ccy + Math.sin(a) * rad });
+    }
+    goldStroke(ctx, pts, width);
+  };
 
-  // 外发光：径向渐变到透明，比平涂圆更"雾"。alpha < 0.8，会被墨线二值化排除（符合预期）
-  const glow = ctx.createRadialGradient(cx, cy, r * 0.6, cx, cy, r + 16);
-  glow.addColorStop(0, 'rgba(150,36,32,0.34)');
-  glow.addColorStop(0.7, 'rgba(124,31,31,0.16)');
-  glow.addColorStop(1, 'rgba(124,31,31,0)');
-  fillEllipse(ctx, cx, cy, r + 16, r + 16, glow);
-
-  // 尖刺（随相位旋转）：先画，被本体压住根部
+  // ---- 外圈朱砂煞气与淡金法环（alpha < 0.8，墨线二值化自动排除，不会脏边）----
+  const glow = ctx.createRadialGradient(cx, cy, r * 0.7, cx, cy, r * 1.55);
+  glow.addColorStop(0, 'rgba(158,40,34,0.30)');
+  glow.addColorStop(0.65, 'rgba(128,32,30,0.14)');
+  glow.addColorStop(1, 'rgba(128,32,30,0)');
+  fillEllipse(ctx, cx, cy, r * 1.55, r * 1.55, glow);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 1.2, 0, TAU);
+  ctx.strokeStyle = 'rgba(216,168,80,0.42)';
+  ctx.lineWidth = Math.max(1, r * 0.035);
+  ctx.stroke();
+  ctx.restore();
   for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU - phase * TAU; // 外圈金珠反向慢转，与魔棘呼应
+    fillEllipse(ctx, cx + Math.cos(a) * r * 1.2, cy + Math.sin(a) * r * 1.2, r * 0.045, r * 0.045, 'rgba(232,192,96,0.6)');
+  }
+
+  // ---- 八面铜刃魔棘（4 长 + 4 短交错，旋转相位按整周期推进）----
+  for (let i = 0; i < 8; i++) {
+    const longSpike = i % 2 === 0;
     const a = (i / 8) * TAU + phase * TAU;
-    const x1 = cx + Math.cos(a) * r * 0.94;
-    const y1 = cy + Math.sin(a) * r * 0.94;
-    const x2 = cx + Math.cos(a) * (r + 11);
-    const y2 = cy + Math.sin(a) * (r + 11);
-    const nx = -Math.sin(a);
-    const ny = Math.cos(a);
-    const tri = [
-      { x: x1 + nx * r * 0.13, y: y1 + ny * r * 0.13 },
-      { x: x1 - nx * r * 0.13, y: y1 - ny * r * 0.13 },
-      { x: x2, y: y2 },
-    ];
-    fillPts(ctx, tri, '#8c1c1c');
-    // 刺尖一点亮：金属感来自"尖上反光"，不是整根提亮
-    fillEllipse(ctx, x2, y2, Math.max(1, r * 0.05), Math.max(1, r * 0.05), 'rgba(226,92,74,0.85)');
+    const ux = Math.cos(a), uy = Math.sin(a);
+    const vx = -uy, vy = ux;
+    const d0 = r * 0.88;
+    const tipD = longSpike ? r + 11.5 : r + 7.2;
+    const w0 = longSpike ? r * 0.2 : r * 0.16;
+    const bx = cx + ux * d0, by = cy + uy * d0;
+    const tx = cx + ux * tipD, ty = cy + uy * tipD;
+    const l: Pt = { x: bx + vx * w0, y: by + vy * w0 };
+    const rr: Pt = { x: bx - vx * w0, y: by - vy * w0 };
+    const b0: Pt = { x: bx, y: by };
+
+    // 先整体赤铜刃面勾墨线，再叠右半暗铁棱面
+    partPoly(ctx, [l, { x: tx, y: ty }, rr], (() => {
+      const g = ctx.createLinearGradient(l.x, l.y, rr.x, rr.y);
+      g.addColorStop(0, '#d45238');
+      g.addColorStop(0.55, '#a83228');
+      g.addColorStop(1, '#7d2022');
+      return g;
+    })(), lw * 0.8);
+    fillPts(ctx, [{ x: b0.x, y: b0.y }, { x: tx, y: ty }, rr], '#3a1f26');
+    // 中央金泥棱线 + 刺尖铜高光点
+    goldStroke(ctx, [b0, { x: cx + ux * (tipD - (tipD - d0) * 0.08), y: cy + uy * (tipD - (tipD - d0) * 0.08) }], Math.max(0.9, r * 0.038));
+    fillEllipse(ctx, tx - ux * r * 0.06, ty - uy * r * 0.06, r * 0.035, r * 0.035, '#f4b08a');
   }
 
-  // 本体：外环 / 主体 / 内芯受光，三档靠渐变连起来
-  fillEllipse(ctx, cx, cy, r, r, hex(s.dark));
-  shadeEllipse(ctx, cx, cy - 1, r * 0.92, r * 0.92, s);
-  fillEllipse(ctx, cx - r * 0.08, cy - r * 0.12, r * 0.6, r * 0.6, 'rgba(58,48,64,0.9)');
+  // ---- 鎏金铆钉甲箍 + 玄紫墨铁魔珠本体 ----
+  partEllipse(ctx, cx, cy, r, r, { base: 0x4a3528, light: 0x9c7644, dark: 0x241714, eye: 0xffd54f }, lw);
+  // 甲箍内圈细金线
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.87, 0, TAU);
+  ctx.strokeStyle = '#e8c46a';
+  ctx.lineWidth = Math.max(0.8, r * 0.026);
+  ctx.stroke();
+  ctx.restore();
 
-  // 胸甲纹（三道弧）
+  const bodySkin: Skin = { base: 0x2f263b, light: 0x584a6c, dark: 0x15101c, eye: 0xffd54f };
+  partEllipse(ctx, cx, cy, r * 0.84, r * 0.84, bodySkin, lw * 0.8);
+  rim(ctx, cx, cy, r * 0.78, r * 0.78, 'rgba(222,206,240,0.42)', Math.max(1, r * 0.035));
+
+  // 甲箍 12 颗铜金铆钉（内嵌墨心）
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * TAU + TAU / 24;
+    const rx = cx + Math.cos(a) * r * 0.935;
+    const ry = cy + Math.sin(a) * r * 0.935;
+    fillEllipse(ctx, rx, ry, r * 0.045, r * 0.045, '#e9c566');
+    inkContourEllipse(ctx, rx, ry, r * 0.045, r * 0.045, lw * 0.4);
+  }
+
+  // ---- 兽面胸甲云雷金纹（三道弧，下移至胸腹避免读作笑脸）----
   for (let i = 0; i < 3; i++) {
-    inkArc(ctx, cx, cy + r * 0.2, r * (0.3 + i * 0.16), r * (0.3 + i * 0.16),
-      Math.PI * 1.15, Math.PI * 1.85, 0.55, Math.max(1.4, r * 0.07));
+    const rad = r * (0.26 + i * 0.13);
+    goldArc(cx, cy + r * 0.26, rad, 0.26 * Math.PI, 0.74 * Math.PI, Math.max(0.9, r * 0.032));
   }
 
-  // 眼（金环 + 黑瞳 + 一点高光）
+  // ---- 额头朱砂火焰魔印（金边菱 + 金芯）----
+  const fy = cy - r * 0.53;
+  partPoly(ctx, [
+    { x: cx, y: fy - r * 0.13 },
+    { x: cx + r * 0.075, y: fy },
+    { x: cx, y: fy + r * 0.13 },
+    { x: cx - r * 0.075, y: fy },
+  ], '#c8372d', lw * 0.7);
+  goldStroke(ctx, [
+    { x: cx, y: fy - r * 0.11 },
+    { x: cx + r * 0.06, y: fy },
+    { x: cx, y: fy + r * 0.11 },
+    { x: cx - r * 0.06, y: fy },
+    { x: cx, y: fy - r * 0.11 },
+  ], Math.max(0.7, r * 0.02));
+  fillEllipse(ctx, cx, fy, r * 0.028, r * 0.035, '#f8dc7e');
+
+  // ---- 五岳怒眉（倒八字鎏金眉骨，内低外高）----
   for (const dir of [-1, 1]) {
-    fillEllipse(ctx, cx + dir * r * 0.28, cy - r * 0.16, r * 0.12, r * 0.12, hex(s.eye));
-    fillEllipse(ctx, cx + dir * r * 0.28, cy - r * 0.16, r * 0.06, r * 0.06, '#120c06');
-    fillEllipse(ctx, cx + dir * r * 0.28 + r * 0.03, cy - r * 0.2, r * 0.025, r * 0.025, '#fff8d8');
+    const bpts = [
+      { x: cx + dir * r * 0.08, y: cy - r * 0.3 },
+      { x: cx + dir * r * 0.52, y: cy - r * 0.39 },
+      { x: cx + dir * r * 0.55, y: cy - r * 0.28 },
+      { x: cx + dir * r * 0.12, y: cy - r * 0.22 },
+    ];
+    partPoly(ctx, bpts, '#e2b851', lw * 0.65);
+    goldStroke(ctx, [bpts[0], bpts[1]], Math.max(0.7, r * 0.02));
   }
 
-  rim(ctx, cx, cy - 1, r * 0.88, r * 0.88, 'rgba(226,180,182,0.4)');
+  // ---- 丹凤魔瞳（朱砂眼晕 + 杏形金瞳 + 竖瞳 + 高光）----
+  for (const dir of [-1, 1]) {
+    const ex = cx + dir * r * 0.27;
+    const ey = cy - r * 0.13;
+    fillEllipse(ctx, ex, ey, r * 0.19, r * 0.15, 'rgba(204,54,44,0.45)');
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * r * 0.13, cy - r * 0.11);
+    ctx.quadraticCurveTo(ex, cy - r * 0.3, cx + dir * r * 0.44, cy - r * 0.15);
+    ctx.quadraticCurveTo(ex, cy - r * 0.01, cx + dir * r * 0.13, cy - r * 0.11);
+    ctx.closePath();
+    const eg = ctx.createRadialGradient(ex, ey - r * 0.03, r * 0.01, ex, ey, r * 0.16);
+    eg.addColorStop(0, '#fff4b8');
+    eg.addColorStop(0.6, '#f2bd35');
+    eg.addColorStop(1, '#b37516');
+    ctx.fillStyle = eg;
+    ctx.fill();
+    ctx.strokeStyle = ink(0.92);
+    ctx.lineWidth = lw * 0.8;
+    ctx.stroke();
+    ctx.restore();
+
+    fillEllipse(ctx, ex, ey - r * 0.005, r * 0.03, r * 0.082, '#130b06');
+    fillEllipse(ctx, ex - dir * r * 0.03, ey - r * 0.04, r * 0.022, r * 0.022, '#fffbe8');
+  }
+
+  // ---- 鼻梁金准 + 白玉獠牙 ----
+  goldStroke(ctx, [
+    { x: cx - r * 0.075, y: cy + r * 0.02 },
+    { x: cx, y: cy + r * 0.075 },
+    { x: cx + r * 0.075, y: cy + r * 0.02 },
+  ], Math.max(0.9, r * 0.032));
+  // 朱砂阔口（平直凶唇，不上弯成笑）+ 两颗白玉獠牙自上咬下
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx - r * 0.23, cy + r * 0.1);
+  ctx.quadraticCurveTo(cx, cy + r * 0.155, cx + r * 0.23, cy + r * 0.1);
+  ctx.quadraticCurveTo(cx, cy + r * 0.215, cx - r * 0.23, cy + r * 0.1);
+  ctx.closePath();
+  ctx.fillStyle = '#7e1f22';
+  ctx.fill();
+  ctx.strokeStyle = ink(0.92);
+  ctx.lineWidth = lw * 0.75;
+  ctx.stroke();
+  ctx.restore();
+  for (const dir of [-1, 1]) {
+    const tx = cx + dir * r * 0.145;
+    partPoly(ctx, [
+      { x: tx - r * 0.05, y: cy + r * 0.105 },
+      { x: tx + r * 0.05, y: cy + r * 0.105 },
+      { x: tx, y: cy + r * 0.235 },
+    ], '#f6eed8', lw * 0.6);
+  }
 }

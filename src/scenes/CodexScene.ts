@@ -867,8 +867,8 @@ export class CodexScene extends Phaser.Scene {
     const pvX = x + padX;
     const pvY = y + padY;
     const pv = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
-    // v1.2.41：妖兽 / 精英 / 神使已改为墨影剪影，预览窗改用宣纸底，
-    // 与它们在战场上的真实背景一致；暗底只留给法宝 / 法术（亮色图标）。
+    // 妖兽 / 人形怪 / 神使预览窗统一用宣纸底，与它们在战场上的真实背景一致；
+    // 暗底只留给法宝 / 法术（亮色图标）。
     const onPaper = entry.category === 'enemy';
     paintChamfer(pv, pvX, pvY, previewSize, previewSize, {
       cut: 9,

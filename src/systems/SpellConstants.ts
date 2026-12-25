@@ -313,8 +313,8 @@ export const EVOLVED = {
    * 相加会在满层五行护身时把伤害压到接近 0，等于把「护盾」变成第二套免伤。
    */
   shieldElementReduction: 0.3,
-  /** 引雷印：进化后的层数上限（未进化 5 层）。 */
-  thunderMaxStacks: 12,
+  /** 引雷印：进化后的层数上限（未进化 6 层）。 */
+  thunderMaxStacks: 15,
   /**
    * 沧溟引潮：进化后场域落地的一瞬间，按半径内的敌人数量结算一次爆发，
    * 每个敌人承受 `pullBurstBase + 敌人数量 × pullBurstPerEnemy`。

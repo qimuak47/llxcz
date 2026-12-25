@@ -30,7 +30,7 @@ export interface SpiritTreasure {
 /** 不顾破法之责的自动驱散间隔（秒） */
 export const BU_GU_PO_FA_CLEANSE_INTERVAL = 3;
 /** 斩阎罗的劈砍间隔（秒）。就绪后范围内没有可命中目标时保持就绪，不空劈、不重置冷却 */
-export const ZHAN_YAN_LUO_INTERVAL = 4;
+export const ZHAN_YAN_LUO_INTERVAL = 3;
 /**
  * 斩阎罗的攻击半径（像素）。
  * 待敌判定、实际命中与刀光动画共用这一个值：改半径时月牙刀光、残影、火星按同比例放大，

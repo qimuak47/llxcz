@@ -11,7 +11,7 @@ import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
-import { drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
+import { ELITE_BAKE_SS, drawAncestorArt, drawAncestorRing, eliteArtSize, eliteRingSize } from './EliteArt';
 import { createHealthBar, type HealthBarParts } from '../ui/HealthBar';
 
 import { WORLD_DEPTH } from '../utils/depth';
@@ -39,9 +39,9 @@ export function ancestorPreviewTexture(scene: Phaser.Scene, element: Element): s
   const size = eliteArtSize(ANCESTOR_RADIUS);
   return addInkOutline(
     scene,
-    bakeCanvasTexture(scene, `elite/ancestor/${element}`, size, size,
+    bakeCanvasTexture(scene, `elite-v2/ancestor/${element}`, size, size,
       (ctx, w, h) => drawAncestorArt(ctx, w / 2, h / 2, ANCESTOR_RADIUS, element)),
-    1.25,
+    1.05 * ELITE_BAKE_SS,
   );
 }
 
@@ -106,11 +106,11 @@ export class Ancestor extends Phaser.Physics.Arcade.Sprite {
     // 两枚都是烘焙纹理，运行时只有 setPosition / setRotation / setTintFill 三种操作。
     const artKey = ancestorPreviewTexture(scene, this.element);
     const ringSize = eliteRingSize(this.radius);
-    const ringKey = bakeCanvasTexture(scene, `elite/ancestor-ring/${this.element}`, ringSize, ringSize,
+    const ringKey = bakeCanvasTexture(scene, `elite-v2/ancestor-ring/${this.element}`, ringSize, ringSize,
       (ctx, w, h) => drawAncestorRing(ctx, w / 2, h / 2, this.radius, this.element));
 
-    this.ring = scene.add.image(x, y, ringKey).setDepth(WORLD_DEPTH.ENEMY_BODY);
-    this.art = scene.add.image(x, y, artKey).setDepth(WORLD_DEPTH.ENEMY_UI);
+    this.ring = scene.add.image(x, y, ringKey).setScale(1 / ELITE_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.art = scene.add.image(x, y, artKey).setScale(1 / ELITE_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_UI);
     this.hpBar = createHealthBar(scene, 50, 5, WORLD_DEPTH.WORLD_TOP);
     this.syncHpBar();
   }
