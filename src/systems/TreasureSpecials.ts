@@ -29,12 +29,12 @@ import { playTreasureFx } from '../entities/TreasureFX';
 import { envoyTrace } from '../utils/envoyTrace';
 
 /**
- * 灭世雷劫对 BOSS 的最大生命百分比。
+ * 灭世雷劫对首领 / 神使 / 神之手的最大生命百分比（三处统一，避免再次分叉）。
  * 0.2 → **0.12**（2026-11-21）：一发 20% 让「打 Boss」变成一个纯计时问题，
  * 玩家构筑的价值被这件法宝吞掉。12% 仍明显强于常规输出，但需要配合；
- * 0.12 → **0.18**（2026-12-25）：上调对首领的斩杀压力，神使 / 神之手的直伤仍保留 12%。
+ * 0.12 → **0.18**（2026-12-25）：上调对首领及天劫强敌的斩杀压力。
  */
-export const ARMAGEDDON_BOSS_RATIO = 0.18;
+export const ARMAGEDDON_MAX_HP_RATIO = 0.18;
 /**
  * 绿日光阴（天品法宝）的加速持续秒数。
  * 固定移速值本身在 `TreasureSystem.GREEN_TIME_FIXED_SPEED`（法宝数据所在处），
@@ -145,7 +145,7 @@ export class TreasureSpecials {
           h.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
           if (e.kind === 'boss') {
             // 描述里的「对BOSS造成18%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
-            const dead = e.takeDamage(e.maxHp * ARMAGEDDON_BOSS_RATIO, false, true);
+            const dead = e.takeDamage(e.maxHp * ARMAGEDDON_MAX_HP_RATIO, false, true);
             h.onEnemyHit(e, COLORS.DANGER);
             if (dead) h.onEnemyDeath(e);
             continue;
@@ -182,7 +182,7 @@ export class TreasureSpecials {
             }
           }
         }
-        // 对神使造成12%最大生命伤害（绕过末法魔化减伤）
+        // 对神使造成18%最大生命伤害（绕过末法魔化减伤）
         for (const e of h.envoys.getChildren() as Envoy[]) {
           if (!e.active || e.isDead) continue;
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
@@ -190,7 +190,7 @@ export class TreasureSpecials {
             h.drawLightningArc(x, y - 300, e.x, e.y, COLORS.DANGER, 1, 250);
             // 直接扣血，绕过减伤
             const hpBefore = e.hp;
-            e.hp -= e.maxHp * 0.12;
+            e.hp -= e.maxHp * ARMAGEDDON_MAX_HP_RATIO;
             (e as any).hitFlash = 0.08;
             if (e.hp <= 0) {
               e.hp = 0;
@@ -204,7 +204,7 @@ export class TreasureSpecials {
             }
           }
         }
-        // 对神之手造成12%最大生命伤害（绕过不屈和末法魔化减伤）
+        // 对神之手造成18%最大生命伤害（绕过不屈和末法魔化减伤）
         const gh = h.getGodHand();
         if (gh && !gh.isDead) {
           const d = Phaser.Math.Distance.Between(x, y, gh.x, gh.y);
@@ -212,7 +212,7 @@ export class TreasureSpecials {
             h.drawLightningArc(x, y - 300, gh.x, gh.y, COLORS.DANGER, 1, 250);
             // 直接扣血，绕过不屈限制
             const hpBefore = gh.hp;
-            gh.hp -= gh.maxHp * 0.12;
+            gh.hp -= gh.maxHp * ARMAGEDDON_MAX_HP_RATIO;
             (gh as any).hitFlash = 0.08;
             if (gh.hp <= 0) gh.hp = 0;
             // 同神使：直伤按实际血量变化折算（口径 5）
