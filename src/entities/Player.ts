@@ -26,6 +26,7 @@ import {
 import { FROST_TRAIL, EVOLVED, SHIELD_REFLECT, PLAYER_BODY_RADIUS } from '../systems/SpellConstants';
 
 import { WORLD_DEPTH } from '../utils/depth';
+import { LIVELY_TUNING, dampedHitImpulse } from './LivelyMotion';
 import {
   PLAYER_FOOT_OFFSET,
   PLAYER_WALK_FRAMES,
@@ -238,6 +239,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private shieldBaguaArt: Phaser.GameObjects.Image;
   private shieldBaguaAlpha = 0;
   private shieldBaguaTime = 0;
+  /** 受击挤压与视觉后撤计时（只写 bodyArt，不碰物理圈和逻辑坐标） */
+  private hitSquashTimer = 0;
+  private hitPushTimer = 0;
+  private hitPushDirX = 0;
+  private hitPushDirY = -1;
+
   /** 化镜为刃冷却就绪：一白一黑两条分开的阴阳鱼环绕玩家游动 */
   private yinFishWhite: Phaser.GameObjects.Image;
   private yinFishBlack: Phaser.GameObjects.Image;
@@ -466,6 +473,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (this.triggerCooldowns[id] > 0) this.triggerCooldowns[id] -= dt;
     }
     if (this.invuln > 0) this.invuln -= dt;
+    if (this.hitSquashTimer > 0) this.hitSquashTimer = Math.max(0, this.hitSquashTimer - dt);
+    if (this.hitPushTimer > 0) this.hitPushTimer = Math.max(0, this.hitPushTimer - dt);
     if (this.shieldCooldown > 0) this.shieldCooldown -= dt;
     if (this.shieldTimer > 0) {
       this.shieldTimer -= dt;
@@ -986,7 +995,19 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.bodyArt.setTexture(tex);
       this.lastBodyTex = tex;
     }
-    this.bodyArt.setPosition(this.x, this.y);
+    // 活物化形变（只写 bodyArt）：行走两拍微挤压与重心起伏、待机微呼吸、受击阻尼回弹与后撤
+    const stepS = Math.sin(this.animPhase * 2);
+    const walkSx = this.animMoving ? 1 + stepS * 0.04 : 1;
+    const walkSy = this.animMoving ? 1 - stepS * 0.035 : 1 + Math.sin(this.animPhase) * 0.016;
+    const walkDy = this.animMoving ? -Math.abs(Math.cos(this.animPhase)) * 1.8 : 0;
+    const imp = this.hitSquashTimer > 0
+      ? dampedHitImpulse(1 - this.hitSquashTimer / LIVELY_TUNING.playerHitDur, LIVELY_TUNING.playerHitSquash)
+      : 0;
+    const pushK = this.hitPushTimer > 0 ? Math.pow(this.hitPushTimer / LIVELY_TUNING.playerHitDur, 2) : 0;
+    const pushX = this.hitPushDirX * LIVELY_TUNING.playerHitPushBack * pushK;
+    const pushY = this.hitPushDirY * LIVELY_TUNING.playerHitPushBack * pushK;
+    this.bodyArt.setScale(walkSx * (1 - imp), walkSy * (1 + imp * 0.9));
+    this.bodyArt.setPosition(this.x + pushX, this.y + walkDy + pushY);
 
     const flashing = this.invuln > 0 && Math.floor(this.invuln * 20) % 2 === 0;
     if (flashing !== this.bodyFlashing) {
@@ -1406,6 +1427,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     this.hp -= amount;
+    // 纯表现受击反馈：身体微缩 + 沿远离来源方向的纯视觉后撤（0.6s 无敌帧天然节流）
+    this.hitSquashTimer = LIVELY_TUNING.playerHitDur;
+    this.hitPushTimer = LIVELY_TUNING.playerHitDur;
+    if (origin && Math.hypot(this.x - origin.x, this.y - origin.y) > 1) {
+      const len = Math.hypot(this.x - origin.x, this.y - origin.y);
+      this.hitPushDirX = (this.x - origin.x) / len;
+      this.hitPushDirY = (this.y - origin.y) / len;
+    } else {
+      this.hitPushDirX = 0; this.hitPushDirY = -0.8;
+    }
     this.invuln = 0.6;  // 0.6秒无敌帧，防止被围攻瞬秒
     // 全屏闪红：给受伤一个屏幕级反馈（原先只有自身闪烁）。
     // 只在「较重的一击」（≥3% 最大生命）时触发，避免被杂兵持续擦血时满屏频闪。

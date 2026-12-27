@@ -8,6 +8,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
+import { SHAKE_TIERS, ShakeTier, tierForLegacyShake } from './ImpactTuning';
 
 /**
  * 纯色雷纹（暴击飘字的红色闪电）。
@@ -232,8 +233,22 @@ export class FxSystem {
     list.length = w;
   }
 
+  /** 各档震屏上次触发时刻（scene.time.now），用于限制间隔防止高频重开 shake 变成持续抖动 */
+  private lastShakeAt: Record<string, number> = {};
+
+  /** 按档位播放镜头震动（唯一分级实现，带各档最小间隔节流） */
+  playShakeTier(tier: ShakeTier): void {
+    const cfg = SHAKE_TIERS[tier];
+    const now = this.scene.time ? this.scene.time.now : 0;
+    const last = this.lastShakeAt[tier] ?? -1e9;
+    if (now - last < cfg.minIntervalMs) return;
+    this.lastShakeAt[tier] = now;
+    this.scene.cameras.main.shake(cfg.ms, cfg.intensity);
+  }
+
+  /** 旧签名兼容入口：自动映射到分级表并套用间隔节流 */
   shakeSpell(durationMs: number, intensity: number): void {
-    this.scene.cameras.main.shake(durationMs, intensity * SPELL_SHAKE_MUL);
+    this.playShakeTier(tierForLegacyShake(durationMs, intensity));
   }
 
   emitFloatText(

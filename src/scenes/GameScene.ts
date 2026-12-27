@@ -35,6 +35,9 @@ import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../sys
 import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { paintSceneryGround } from '../systems/SceneryArt';
+import { DeathAftermathPool } from '../entities/DeathAftermath';
+import { battleDimTargetAlpha, LIVELY_TUNING } from '../entities/LivelyMotion';
+import { HITSTOP_TUNING } from '../systems/ImpactTuning';
 import { SceneryStackGroup } from '../entities/SceneryStackGroup';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
@@ -266,7 +269,7 @@ const CUSTOM_SCENE_EVENTS = [
   'envoy-fire', 'envoy-fire-counter', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
   'envoy-crush-windup', 'envoy-crush-start', 'envoy-crush-trail', 'envoy-crush-end',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
-  'godhand-fire', 'godhand-rock-launch',
+  'godhand-fire', 'godhand-rock-launch', 'godhand-slap-impact',
   'spell-effects',
   'earth-shield-reflect', 'fire-shield-absorb',
   'void-shield-absorb', 'void-shield-broken', 'player-shield-absorb',
@@ -320,7 +323,7 @@ interface ShopArrow {
 }
 
 /** v1.2.39 条目3：战场压暗与天劫色罩强度 */
-const BATTLE_DIM_ALPHA = 0.10;
+const BATTLE_DIM_COLOR = 0x1e1712; // 暖墨褐压地面，比纯黑压暗更像陈年古绢而不发死灰
 const TRIB_TINT_ALPHA = 0.11;
 
 export class GameScene extends Phaser.Scene {
@@ -376,6 +379,13 @@ export class GameScene extends Phaser.Scene {
   private desolationOverlay!: Phaser.GameObjects.Rectangle;
   /** v1.2.39 条目3：战场底调压暗（只压地表，不压实体与 HUD） */
   private battleDim!: Phaser.GameObjects.Rectangle;
+  private battleDimVisual: number = LIVELY_TUNING.dimBaseAlpha;
+  /** 死亡击飞残影与地面墨渍贴花池（固定容量环形复用，shutdown 清理） */
+  private deathAftermath: DeathAftermathPool | null = null;
+  /** 命中停顿（hitstop）专用状态：独立于 paused 布尔值，不触发 HUD 暂停判断与面板切换 */
+  private hitstopActive = false;
+  private lastHitstopAt = -1e9;
+  private hitstopTimer: Phaser.Time.TimerEvent | null = null;
   /** v1.2.39 条目3：屏幕边缘暗角（压在世界之上、HUD 之下） */
   private screenVignette!: Phaser.GameObjects.Image;
   /** v1.2.39 条目3：天劫期间朱红色罩（0~1 平滑过渡） */
@@ -665,6 +675,7 @@ export class GameScene extends Phaser.Scene {
       emitFloatText: (x, y, content, color, opts) => this.emitFloatText(x, y, content, color, opts),
       showHealFloat: (x, y, amount, big) => this.showHealFloat(x, y, amount, big),
       shakeSpell: (d, i) => this.shakeSpell(d, i),
+      hitstop: (ms) => this.requestHitstop(ms),
       drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
     });
     this.treasureSpecials = new TreasureSpecials({
@@ -790,20 +801,20 @@ export class GameScene extends Phaser.Scene {
     //   2) 天劫期间一层很淡的朱红色罩（depth 0.08，与天劫牌呼应，随时间检查平滑过渡）
     //   3) 屏幕四周暗角（depth 45，压在世界特效之上、HUD 场景之下，把视线收向中心）
     this.tribVisual = 0;
-    this.battleDim = this.add.rectangle(vpW / 2, vpH / 2, vpW, vpH, 0x14110d, 1)
-      .setAlpha(BATTLE_DIM_ALPHA)
+    this.battleDim = this.add.rectangle(vpW / 2, vpH / 2, vpW, vpH, BATTLE_DIM_COLOR, 1)
+      .setAlpha(LIVELY_TUNING.dimBaseAlpha)
       .setDepth(0.05)
       .setScrollFactor(0);
     this.tribTint = this.add.rectangle(vpW / 2, vpH / 2, vpW, vpH, 0x7a1a12, 1)
       .setAlpha(0)
       .setDepth(0.08)
       .setScrollFactor(0);
-    const vignetteKey = bakeCanvasTexture(this, 'bg/screen-vignette', 512, 512, (ctx) => {
-      const vg = ctx.createRadialGradient(256, 256, 96, 256, 256, 372);
-      vg.addColorStop(0, 'rgba(6,8,9,0)');
-      vg.addColorStop(0.58, 'rgba(6,8,9,0.10)');
-      vg.addColorStop(0.84, 'rgba(6,8,9,0.24)');
-      vg.addColorStop(1, 'rgba(6,8,9,0.40)');
+    const vignetteKey = bakeCanvasTexture(this, 'bg/screen-vignette-v3', 512, 512, (ctx) => {
+      const vg = ctx.createRadialGradient(256, 256, 72, 256, 256, 366);
+      vg.addColorStop(0, 'rgba(12,9,6,0)');
+      vg.addColorStop(0.48, 'rgba(12,9,6,0.13)');
+      vg.addColorStop(0.78, 'rgba(12,9,6,0.32)');
+      vg.addColorStop(1, 'rgba(12,9,6,0.58)');
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, 512, 512);
     });
@@ -817,6 +828,7 @@ export class GameScene extends Phaser.Scene {
     this.fxGfx.setDepth(WORLD_DEPTH.FX_OVERLAY);
 
     // 玩家（生成在地图中心）
+    this.deathAftermath = new DeathAftermathPool(this);
     this.player = new Player(this, W / 2, H / 2, this.stats);
     // 放电伤害按境界等级成长（见 systems/PlayerGrowth.ts）；升级时在 gainXP 里同步
     this.player.level = this.level;
@@ -884,6 +896,11 @@ export class GameScene extends Phaser.Scene {
       this.woodDragons.length = 0;
       this.sceneryStacks?.destroy();
       this.sceneryStacks = null;
+      this.deathAftermath?.destroy();
+      this.deathAftermath = null;
+      this.hitstopTimer?.remove(false);
+      this.hitstopTimer = null;
+      this.hitstopActive = false;
       this.setHudVisible(true);
       // UIScene 由本场景 launch 启动，必须随之停止。否则它会成为孤儿场景：
       // 仍在响应点击、并向已关闭的 GameScene 发事件，导致运行时报错。
@@ -2615,6 +2632,7 @@ export class GameScene extends Phaser.Scene {
       (proj as any).stunDuration = 0.5;
       this.spellProjectiles.add(proj);
     });
+    this.events.on('godhand-slap-impact', () => { this.playShakeTier('heavy'); });
 
     // 玩家受击
     // 注意：护盾恢复也复用本事件（只是为了走一次闪烁），因此受击响应必须按 amount 判定。
@@ -2776,6 +2794,32 @@ export class GameScene extends Phaser.Scene {
    */
   private shakeSpell(durationMs: number, intensity: number): void {
     this.fx.shakeSpell(durationMs, intensity);
+  }
+
+  /** 按统一分级震屏表播放震屏（参数集中在 ImpactTuning.SHAKE_TIERS） */
+  private playShakeTier(tier: 'light' | 'heavy' | 'ultimate'): void {
+    this.fx.playShakeTier(tier);
+  }
+
+  /**
+   * 命中停顿：只冻结物理步进与 GameScene 逻辑更新，不改 this.paused（HUD 与弹窗状态完全无感）。
+   * - 全局冷却 HITSTOP_TUNING.cooldownMs 防高频暴击把画面卡成幻灯片；
+   * - 若期间玩家触发暂停/三选一面板（paused=true），恢复回调不强行 resume 物理。
+   */
+  public requestHitstop(durationMs: number): boolean {
+    if (this.paused || this.gameOver || this.levelUpCeremony || this.hitstopActive) return false;
+    if (durationMs <= 0) return false;
+    const now = this.time.now;
+    if (now - this.lastHitstopAt < HITSTOP_TUNING.cooldownMs) return false;
+    this.lastHitstopAt = now;
+    this.hitstopActive = true;
+    this.physics.pause();
+    this.hitstopTimer = this.time.delayedCall(durationMs, () => {
+      this.hitstopTimer = null;
+      this.hitstopActive = false;
+      if (!this.paused && !this.gameOver) this.physics.resume();
+    });
+    return true;
   }
 
   private emitFloatText(
@@ -3043,6 +3087,14 @@ export class GameScene extends Phaser.Scene {
    * 神之手不走这里：它自带不屈与死亡接管（见 onGodHandDeath）。
    */
   private dispatchDeath(e: unknown): void {
+    // 击飞残影与墨渍必须在实体销毁（onEnemyDeath -> e.destroy()）前抓取快照
+    if (e instanceof Enemy && this.deathAftermath) {
+      const snap = e.getDeathGhostSnapshot();
+      this.deathAftermath.spawnEnemyDeath(
+        e.x, e.y, snap.texKey, snap.scale, snap.flipX, e.knockbackVx, e.knockbackVy, e.kind === 'boss',
+        this.player?.x ?? e.x, this.player?.y ?? e.y, e.body ? (e.body as Phaser.Physics.Arcade.Body).radius : 12,
+      );
+    }
     if (e instanceof Enemy) this.onEnemyDeath(e);
     else if (e instanceof Disciple) this.onDiscipleDeath(e);
     else if (e instanceof Ancestor) this.onAncestorDeath(e);
@@ -3053,6 +3105,8 @@ export class GameScene extends Phaser.Scene {
     e: MarkTarget, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element, critHit = false,
   ): void {
     this.drawHitFx(e.x, e.y, color);
+    // 暴击轻顿帧（全局 260ms 冷却节流；只冻物理与逻辑积分，不影响玩家弹窗状态）
+    if (critHit) this.requestHitstop(HITSTOP_TUNING.critMs);
 
     /**
      * 伤害飘字。
@@ -3663,7 +3717,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 掉落天品法宝
     this.dropTreasure(gh.x, gh.y, 'heaven');
-    this.cameras.main.shake(800, 0.03);
+    this.playShakeTier('ultimate');
 
     // 天劫结束 - 清除限制框
     this.endTribulation();
@@ -4973,7 +5027,7 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => fx.destroy(),
       });
     }
-    this.cameras.main.shake(500, 0.02);
+    this.playShakeTier('ultimate');
 
     // 保存元进度
     SaveSystem.addStats({ totalKills: this.kills, totalRuns: 1, totalGems: this.gemsCollected });
@@ -5231,7 +5285,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.events.emit('envoy-spawn', { name: envoy.name, hp: envoy.hp, maxHp: envoy.maxHp, element });
-    this.cameras.main.shake(400, 0.015);
+    this.playShakeTier('ultimate');
     envoyTrace('spawn', {
       el: element, hp: Math.round(envoy.hp), maxHp: Math.round(envoy.maxHp),
       def: Math.round(envoy.defense.defense), t: Math.round(this.elapsed), round: this.envoyRoundKills,
@@ -5262,7 +5316,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.events.emit('envoy-spawn', { name: '神之手', hp: this.godHand.hp, maxHp: this.godHand.maxHp, element: 'none' as Element });
-    this.cameras.main.shake(600, 0.02);
+    this.playShakeTier('ultimate');
   }
 
   /** 创建天劫封锁墙（视觉 + 物理边界） */
@@ -5443,6 +5497,7 @@ export class GameScene extends Phaser.Scene {
    */
   update(time: number, delta: number): void {
     if (this.paused || this.gameOver) return;
+    if (this.hitstopActive) return;
     const dt = delta / 1000;
     this.elapsed += dt;
 
@@ -5468,12 +5523,24 @@ export class GameScene extends Phaser.Scene {
     this.updateSpawning(dt);
     this.updateTribulation(dt);
     this.updateAtmosphere(dt);
+    this.deathAftermath?.update(dt);
     this.sceneryStacks?.update(this.cameras.main);
     this.pushHudUpdate(dt);
   }
 
-  /** 天劫色罩平滑过渡（0.35s 左右到位；地面压暗与暗角为静态层，不花每帧成本） */
+  /** 天劫色罩与地面动态暗纱平滑过渡（暗纱压地面不提角色/法术，让法术在暗底上发亮） */
   private updateAtmosphere(dt: number): void {
+    // 地面暗纱：放在 tribVisual 提前 return 之前，保证任何时候都能平滑收敛
+    const dimTarget = battleDimTargetAlpha({
+      enemyCount: this.enemies ? this.enemies.getChildren().length : 0,
+      tribulation: this.tribulationActive,
+      desolation: this.magicDesolation,
+    });
+    if (Math.abs(this.battleDimVisual - dimTarget) > 0.0015) {
+      this.battleDimVisual = Phaser.Math.Linear(this.battleDimVisual, dimTarget, Math.min(1, dt * LIVELY_TUNING.dimSmoothRate));
+      this.battleDim?.setAlpha(this.battleDimVisual);
+    }
+
     const target = this.tribulationActive ? TRIB_TINT_ALPHA : 0;
     if (Math.abs(this.tribVisual - target) < 0.002) {
       if (this.tribVisual !== target) {

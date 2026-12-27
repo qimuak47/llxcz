@@ -22,12 +22,14 @@ import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/Dama
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
 import { ENEMY_BAKE_SS, drawEnemyArt, enemyArtSize } from './EnemyArt';
+import { LIVELY_TUNING, sampleEnemyGait, gaitAngularSpeed, dampedHitImpulse, type GaitPose } from './LivelyMotion';
 import { STATUS_ICON_ANCHOR, STATUS_ICON_KEYS } from './StatusIcon';
 
 import { WORLD_DEPTH } from '../utils/depth';
 export type EnemyKind = 'rabbit' | 'snake' | 'wolf' | 'bat' | 'crab' | 'owl' | 'toad' | 'boss';
 
 const TAU = Math.PI * 2;
+const BASE_ART_SCALE = 1 / ENEMY_BAKE_SS;
 
 /**
  * 雷羽枭：偏好距离 / 射程 / 开火间隔。
@@ -152,6 +154,11 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   private lastFrame = -1;
   /** 当前是否处于闪白状态，避免每帧重复设置 tint */
   private tinted = false;
+  /** 步态相位（随机初相避免同屏妖兽整齐摆腿）与受击挤压计时（只写 this.art，不碰物理圈） */
+  private gaitPhase = Math.random() * TAU;
+  private hitSquashTimer = 0;
+  private hitSquashCooldown = 0;
+  private readonly gaitPose: GaitPose = { sx: 1, sy: 1, dy: 0, rot: 0 };
 
   // ===== 状态效果 =====
   /** 减速倍率（0.5=半速），随时间衰减 */
@@ -204,7 +211,7 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.setCollideWorldBounds(true);
     this.setDepth(WORLD_DEPTH.ENEMY_BODY);
 
-    this.art = scene.add.image(x, y, this.frameTexture(0)).setScale(1 / ENEMY_BAKE_SS).setDepth(WORLD_DEPTH.ENEMY_BODY);
+    this.art = scene.add.image(x, y, this.frameTexture(0)).setScale(BASE_ART_SCALE).setDepth(WORLD_DEPTH.ENEMY_BODY);
     // 状态标记：一张 Image（纹理在 BootScene 预烘），origin 放在左上角，
     // 位置按 STATUS_ICON_ANCHOR 对齐到原来的世界偏移。不用 Graphics——
     // 那会让每只妖兽每帧都跑一次路径三角化。
@@ -277,8 +284,13 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
 
     if (this.hitFlash > 0) this.hitFlash -= dt;
     if (this.flashCooldown > 0) this.flashCooldown -= dt;
+    if (this.hitSquashTimer > 0) this.hitSquashTimer = Math.max(0, this.hitSquashTimer - dt);
+    if (this.hitSquashCooldown > 0) this.hitSquashCooldown -= dt;
+    // 步态相位推进速度随当前移速与减速倍率缩放（冻住时趋近停步，不原地疯摆）
+    const spdRatio = Math.max(0.35, Math.min(1.5, (this.moveSpeed * this.slowMul) / 120));
+    this.gaitPhase = (this.gaitPhase + dt * gaitAngularSpeed(this.kind) * spdRatio) % TAU;
 
-    this.syncArt();
+    this.syncArt(dt);
   }
 
   /**
@@ -339,7 +351,8 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
    * 同步渲染层。
    * 这是原先每帧重绘 Graphics 的替代实现：现在只做纹理切换与位置赋值。
    */
-  private syncArt(): void {
+  private syncArt(dt: number): void {
+    void dt;
     const anim = ENEMY_ANIM[this.kind];
 
     // 动画帧号：相位按 kind 的固有频率推进，与原先 time 驱动等价
@@ -352,7 +365,17 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
-    this.art.setPosition(this.x, this.y);
+    // 活物形变（单一写入点：this.art 的 scale/rotation/位置只在这里写）：
+    // 步态摆幅 + 受击阻尼挤压回弹；物理 body 与逻辑坐标 this.x/y 完全不变
+    const bodyVel = (this.body as Phaser.Physics.Arcade.Body | null)?.velocity;
+    const velMag = bodyVel ? Math.hypot(bodyVel.x, bodyVel.y) : 0;
+    const moveFactor = this.kind === 'toad' ? (this.hopWindow > 0 ? 1 : 0.35) : Math.min(1, velMag / 115);
+    const g = sampleEnemyGait(this.kind, this.gaitPhase, moveFactor, this.hopWindow > 0, this.gaitPose);
+    const u = 1 - this.hitSquashTimer / LIVELY_TUNING.enemyHitDur;
+    const imp = this.hitSquashTimer > 0 ? dampedHitImpulse(u, LIVELY_TUNING.enemyHitPower) : 0;
+    this.art.setScale(BASE_ART_SCALE * g.sx * (1 - imp), BASE_ART_SCALE * g.sy * (1 + imp * 0.85));
+    this.art.setPosition(this.x, this.y + g.dy);
+    this.art.setRotation(g.rot);
 
     // 朝向：美术统一按「朝右」绘制，向左移动时水平翻转。
     // 之前完全没有翻转，敌人从右侧逼近时是在倒着走。
@@ -405,6 +428,11 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.poisonTimer = Math.max(this.poisonTimer, duration);
   }
 
+  /** 死亡余韵读取当前可见贴图快照（纯表现，供击飞残影池复制纹理与翻转） */
+  getDeathGhostSnapshot(): { texKey: string; scale: number; flipX: boolean } {
+    return { texKey: this.art.texture.key, scale: this.art.scaleX, flipX: this.art.flipX };
+  }
+
   /** 施加击退 */
   applyKnockback(vx: number, vy: number): void {
     this.knockbackVx = vx;
@@ -444,6 +472,11 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     if (!skipFlash && this.flashCooldown <= 0) {
       this.hitFlash = HIT_FLASH_TIME;
       this.flashCooldown = HIT_FLASH_COOLDOWN;
+    }
+    // 受击挤压：独立冷却，中毒 DoT（skipFlash=true）与高频多段伤害都不会把怪压成永久薄片
+    if (!skipFlash && amount >= 1 && this.hitSquashCooldown <= 0 && this.hp > 0) {
+      this.hitSquashTimer = LIVELY_TUNING.enemyHitDur;
+      this.hitSquashCooldown = LIVELY_TUNING.enemyHitCooldown;
     }
     if (this.hp <= 0) {
       this.hp = 0;

@@ -21,7 +21,7 @@ import {
 
 const BRIAR_COUNT = 10;
 const MAX_BOUND_ENEMIES = 24;
-const INNER_RATIO = 0.22;
+const INNER_RATIO = 0.3; // 中心留空扩到 30% 半径：玩家与近身怪群不被鞭身掩埋
 
 export interface ThornBurst {
   /** 在某个被缠住的目标躯干上加荆棘绞索环（爆发后调用有效，自动随本次爆发结束销毁） */
@@ -93,14 +93,14 @@ export function spawnThornBurst(
   const startRot = Math.random() * Math.PI * 2;
   for (let i = 0; i < BRIAR_COUNT; i++) {
     const baseAngle = startRot + (i / BRIAR_COUNT) * Math.PI * 2 + (Math.random() - 0.5) * 0.14;
-    const reach = 0.86 + Math.random() * 0.18;
-    // 有效长 briarLen = 384；原点在根处 (briarRootX / briarW, 0.5)
+    // 视觉外沿收敛到逻辑半径的 0.80~0.86（含末端鹰爪钩全长 briarReachPx 精确换算，钩尖绝不越界）
+    const reach = 0.80 + Math.random() * 0.06;
     const span = Math.max(40, range * reach - inner);
-    const targetSX = (span / THORN_DESIGN.briarLen) / ss;
-    const targetSY = (0.96 + Math.random() * 0.2) / ss;
+    const targetSX = (span / THORN_DESIGN.briarReachPx) / ss;
+    const targetSY = (0.80 + Math.random() * 0.14) / ss;
     const baseDeg = Phaser.Math.RadToDeg(baseAngle);
-    // 统一反钩角（+24°）：所有荆棘向同一侧绞拢，形成「荆笼」而非海星
-    const hookDeg = baseDeg + 24;
+    // 统一反钩角（+16°）：保留反钩读感但少向内咬合遮挡中心
+    const hookDeg = baseDeg + 16;
 
     const rootX = x + Math.cos(baseAngle) * inner;
     const rootY = y + Math.sin(baseAngle) * inner;
@@ -127,11 +127,10 @@ export function spawnThornBurst(
   const maxGrowEnd = 2 * 18 + 190; // delay 最大 2*18=36ms，生长 190ms → 226ms 全部结束
   const shudderDelay = maxGrowEnd + 18; // 244ms 起微颤，与生长 angle tween 严格不重叠
   for (const img of briars) {
-    const baseAngle = Phaser.Math.RadToDeg(Math.atan2(img.y - y, img.x - x));
-    const midDeg = baseAngle + 24;
+    const midDeg = img.angle; // 直接接生长结束的 hookDeg，微颤起始零角度跳变
     scene.tweens.add({
       targets: img,
-      angle: { from: midDeg - 2.6, to: midDeg + 2.6 },
+      angle: { from: midDeg - 1.6, to: midDeg + 1.6 },
       delay: shudderDelay, duration: 150, yoyo: true, repeat: -1, ease: 'Sine.easeInOut',
     });
   }

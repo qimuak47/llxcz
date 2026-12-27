@@ -136,7 +136,7 @@ export function spawnWoodDrainField(
       onUpdate: () => {
         const t = st.t;
         const sc = kField * (1.14 - (1.14 - 0.18) * t);
-        ring.setScale(sc).setAlpha(Math.min(1, t / 0.16) * (1 - t) * 0.92);
+        ring.setScale(sc).setAlpha(Math.min(1, t / 0.16) * (1 - t) * 0.62);
       },
       onComplete: () => ring.setVisible(false).setAlpha(0),
     }));

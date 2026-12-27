@@ -471,6 +471,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       if (!this.slapWaveFired && this.gestureTime >= this.gesture.duration * HAND_STACK_TUNING.slapHitRatio) {
         this.slapWaveFired = true;
         this.spawnSlapWave(this.poseState);
+        // 敌方拍地只做镜头重击震屏反馈（不给 hitstop，避免玩家躲避时被冻操作）
+        this.scene.events.emit('godhand-slap-impact', this.x + this.poseState.lungeX, this.y + this.poseState.lungeY);
       }
       if (this.gestureTime >= this.gesture.duration) this.gesture = null;
     }
@@ -554,7 +556,8 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     bakeCanvasTexture(scene, STACK_SLAP_RING_KEY, 200, 200, (ctx, w, h) => drawSlapRing(ctx, w, h));
 
     // 五彩神光：比手掌略大一圈，画在切片层之下；运行时慢速旋转让颜色流转
-    this.halo = scene.add.image(x, y, haloKey).setDisplaySize(196, 196).setDepth(WORLD_DEPTH.PLAYER);
+    this.halo = scene.add.image(x, y, haloKey).setDepth(WORLD_DEPTH.PLAYER);
+    this.halo.setScale(HAND_STACK_TUNING.haloDisplaySize / this.halo.width);
     const mesh = scene.add.mesh(x, y, atlasKey).setDepth(WORLD_DEPTH.PLAYER);
     mesh.hideCCW = false;
     scene.sys.updateList.remove(mesh);
@@ -628,14 +631,15 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     const wy = this.y + pose.lungeY * 0.55;
     const wave = this.scene.add.image(wx, wy, key)
       .setDepth(WORLD_DEPTH.FX_LOW)
-      .setDisplaySize(180, 180)
-      .setAlpha(0.9);
+      .setAlpha(0.95);
+    const baseS = HAND_STACK_TUNING.slapWaveSize / wave.width;
+    wave.setScale(baseS * 0.4);
     this.slapWave = wave;
     this.scene.tweens.add({
       targets: wave,
-      scale: { from: 0.45, to: 1.85 },
-      alpha: { from: 0.9, to: 0 },
-      duration: 380,
+      scale: baseS * 1.9,
+      alpha: 0,
+      duration: 450,
       ease: 'Cubic.easeOut',
       onComplete: () => {
         if (this.slapWave === wave) this.slapWave = null;
@@ -729,12 +733,15 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     (mesh as unknown as { tintFill: number }).tintFill = flashNow ? 1 : 0;
 
     if (this.halo) {
-      this.halo.setPosition(ax + pose.lungeX * 0.4, ay + pose.lungeY * 0.4);
+      this.halo.setPosition(ax + pose.lungeX * 0.8, ay + pose.lungeY * 0.8 + 7);
       // 五彩神光慢速流转；拍击命中瞬间神光暴涨（slap 包络从 1 快速衰减）
-      this.halo.setRotation(this.phase * 0.42);
-      const haloScale = (1 + Math.sin(this.phase * 2) * 0.04 + (pose.scaleMul - 1) * 2.2 + pose.slap * 0.42);
-      this.halo.setScale(haloScale);
-      this.halo.setAlpha(flashNow ? 0.6 : 0.95);
+      this.halo.setRotation(this.phase * HAND_STACK_TUNING.haloSpinSpeed);
+      // setScale 会覆盖 setDisplaySize，故始终以纹理像素宽为分母显式换算目标像素直径
+      const pxSize = HAND_STACK_TUNING.haloDisplaySize
+        * HAND_STACK_TUNING.haloBaseScale
+        * (1 + Math.sin(this.phase * 2) * 0.05 + (pose.scaleMul - 1) * 2.2 + pose.slap * HAND_STACK_TUNING.haloSlapScaleBoost);
+      this.halo.setScale(pxSize / this.halo.width);
+      this.halo.setAlpha(flashNow ? 0.7 : 1);
     }
   }
 

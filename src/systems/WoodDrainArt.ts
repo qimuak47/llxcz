@@ -7,7 +7,7 @@
  * 所有函数只依赖 CanvasRenderingContext2D 与设计尺寸，可直接进静态 HTML 预览。
  */
 
-export const WOOD_DRAIN_ART_VERSION = 'v1';
+export const WOOD_DRAIN_ART_VERSION = 'v2';
 export const WOOD_DRAIN_SS = 1.5;
 
 export const DRAIN_DESIGN = {
@@ -133,7 +133,7 @@ export function drawDrainGround(ctx: CanvasRenderingContext2D, w: number, h: num
 
   // 主径向沉积：边缘在 R 附近仍有约 0.12 浓度，外沿柔和散到 R+14
   const g = ctx.createRadialGradient(C, C, 0, C, C, R + 14);
-  g.addColorStop(0, rgba(MOSS_DEEP, 0.4));
+  g.addColorStop(0, rgba(MOSS_DEEP, 0.26));
   g.addColorStop(0.42, rgba(MOSS_MID, 0.24));
   g.addColorStop(0.84, rgba(MOSS_MID, 0.15));
   g.addColorStop(0.94, rgba(MOSS_DEEP, 0.11));

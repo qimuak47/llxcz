@@ -16,6 +16,8 @@ export const THORN_DESIGN = {
   briarRootX: 18,
   briarRootY: 100,
   briarLen: 384,
+  /** 从鞭根 briarRootX 到末端最长鹰爪钩尖的水平投影总长（设计像素）：按它缩放保证钩尖不超过逻辑半径 */
+  briarReachPx: 416,
   shockSize: 256,
   shockR: 120,
   coilW: 160,

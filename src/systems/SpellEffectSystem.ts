@@ -48,6 +48,7 @@ import { playElementCast } from './SpellFx';
 import { playDarkDoor, burstDark, type DarkDoorHost } from './DarkDoorFx';
 import { spawnAxeSwing } from './AxeSwing';
 import { spawnAxeSplashFx } from './AxeSplashFx';
+import { HITSTOP_TUNING } from './ImpactTuning';
 import { spawnWoodDrainField } from './WoodDrainField';
 import { spawnThornBurst } from './ThornBurst';
 import { spawnCounterPalm } from './CounterPalm';
@@ -124,6 +125,8 @@ export interface SpellEffectHost {
   ): void;
   showHealFloat(x: number, y: number, amount: number, big?: boolean): void;
   shakeSpell(durationMs: number, intensity: number): void;
+  /** 玩家重击命中停顿（可选，由 GameScene 提供，自带全局冷却） */
+  hitstop?(durationMs: number): void;
   drawLightningArc(
     x1: number, y1: number, x2: number, y2: number,
     color: number, alpha: number, duration: number,
@@ -166,7 +169,9 @@ export class SpellEffectSystem {
     } finally {
       damageStats.restoreTag(prevTag);
     }
-    h.shakeSpell(100, 0.008);
+    // 巨门暗爆：重击震屏（heavy 档）+ 玩家重击 hitstop
+    h.shakeSpell(150, 0.014);
+    h.hitstop?.(HITSTOP_TUNING.heavyMs);
     const player = h.getPlayer();
     if (effect.evolved && player?.active) {
       let darkShielded = false;
@@ -224,13 +229,13 @@ export class SpellEffectSystem {
       }
       case 'aoe': {
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
-        // 双层元素环：保留寒流 / 烈焰「扩散」的读感，半径与判定一致
+        // 双层元素纯线环（去掉 0.28 填充色饼避免遮怪；寿命收在 340/460ms 快起快灭），半径与判定一致
         for (let i = 0; i < 2; i++) {
-          const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], i === 0 ? 0.28 : 0)
-            .setStrokeStyle(6 - i * 2, ELEMENT_COLORS[effect.element], 0.9 - i * 0.35)
+          const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], 0)
+            .setStrokeStyle(4.5 - i * 1.5, ELEMENT_COLORS[effect.element], 0.88 - i * 0.36)
             .setDepth(WORLD_DEPTH.FX);
           h.tweens.add({
-            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 400 + i * 160,
+            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 340 + i * 120, ease: 'Cubic.easeOut',
             onComplete: () => ring.destroy(),
           });
         }
@@ -292,7 +297,7 @@ export class SpellEffectSystem {
           effect.damage, effect.element, effect.evolved === true,
           effect.spellId, effect.spellName,
         );
-        h.shakeSpell(100, 0.008);
+        // 近战普攻不震屏（旧版每挥一斧震 100ms，高攻速下持续抖屏显廉价）
         break;
       }
       case 'freeze': {
@@ -1416,11 +1421,11 @@ export class SpellEffectSystem {
     ): void => {
       const g = h.add.graphics().setDepth(WORLD_DEPTH.FX);
       g.setPosition(x, y);
-      // 极淡填充：让范围内有「被磁暴扫过」的体感
-      g.fillStyle(COLORS.MAGNETIC, 0.05);
+      // 极淡填充：中心通透只留体感
+      g.fillStyle(COLORS.MAGNETIC, 0.035);
       g.fillCircle(0, 0, range);
-      // 余光
-      g.lineStyle(Math.max(14, range * 0.09), COLORS.MAGNETIC, 0.24);
+      // 余光收窄（旧版 14~30px 宽色带遮挡怪群）
+      g.lineStyle(Math.max(8, range * 0.045), COLORS.MAGNETIC, 0.15);
       g.strokeCircle(0, 0, range);
       // 主环
       g.lineStyle(width, COLORS.MAGNETIC_GLOW, 0.95);
@@ -1590,6 +1595,9 @@ export class SpellEffectSystem {
     const color = ELEMENT_COLORS[element];
     // 表现：金纹斩阵法盘 + 8 片新月金刃错峰甩出 + 八芒爆闪（AxeSplashFx）
     spawnAxeSplashFx(h.scene, h.emitParticle, x, y, r, color);
+    // 重击反馈（hitstop 与震屏内部均有全局节流，单次挥斧多段溢出只触发一次）
+    h.hitstop?.(HITSTOP_TUNING.heavyMs);
+    h.shakeSpell(150, 0.014);
     h.emitFloatText(x, y - 30, `溢出 ${Math.round(amount)}`, color, {
       size: 13, life: 0.7, vy: -44,
     });
