@@ -12,6 +12,7 @@
  */
 import Phaser from 'phaser';
 import { ELEMENT_COLORS } from './ElementSystem';
+import { FIELD_BRIGHTNESS_MUL } from './SpellConstants';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
@@ -83,7 +84,7 @@ export function spawnWoodDrainField(
     .setDepth(groundDepth)
     .setScale(kField * 0.72)
     .setAlpha(0);
-  scene.tweens.add({ targets: ground, alpha: 0.95, duration: 280, ease: 'Sine.easeOut' });
+  scene.tweens.add({ targets: ground, alpha: 0.95 * FIELD_BRIGHTNESS_MUL, duration: 280, ease: 'Sine.easeOut' });
   scene.tweens.add({ targets: ground, scaleX: kField, scaleY: kField, duration: 360, ease: 'Cubic.easeOut' });
 
   // 2. 双层分叉根网（交错浮现 + 轻微旋转归位，不持续自转，避免风扇感）
@@ -98,11 +99,11 @@ export function spawnWoodDrainField(
     .setAngle(9)
     .setAlpha(0);
   scene.tweens.add({
-    targets: webA, alpha: 0.96, scaleX: kField, scaleY: kField, angle: 0,
+    targets: webA, alpha: 0.96 * FIELD_BRIGHTNESS_MUL, scaleX: kField, scaleY: kField, angle: 0,
     delay: 40, duration: 420, ease: 'Cubic.easeOut',
   });
   scene.tweens.add({
-    targets: webB, alpha: 0.92, scaleX: kField, scaleY: kField, angle: 0,
+    targets: webB, alpha: 0.92 * FIELD_BRIGHTNESS_MUL, scaleX: kField, scaleY: kField, angle: 0,
     delay: 150, duration: 460, ease: 'Cubic.easeOut',
   });
 
@@ -114,7 +115,7 @@ export function spawnWoodDrainField(
     .setScale(kHeart * 0.3)
     .setAlpha(0);
   scene.tweens.add({
-    targets: heart, alpha: 1, scaleX: kHeart, scaleY: kHeart,
+    targets: heart, alpha: FIELD_BRIGHTNESS_MUL, scaleX: kHeart, scaleY: kHeart,
     delay: 90, duration: 380, ease: 'Back.easeOut',
   });
 
@@ -136,7 +137,7 @@ export function spawnWoodDrainField(
       onUpdate: () => {
         const t = st.t;
         const sc = kField * (1.14 - (1.14 - 0.18) * t);
-        ring.setScale(sc).setAlpha(Math.min(1, t / 0.16) * (1 - t) * 0.62);
+        ring.setScale(sc).setAlpha(Math.min(1, t / 0.16) * (1 - t) * 0.62 * FIELD_BRIGHTNESS_MUL);
       },
       onComplete: () => ring.setVisible(false).setAlpha(0),
     }));
@@ -199,7 +200,7 @@ export function spawnWoodDrainField(
       const t = w.phase;
       const p = qPoint(sx, sy, pcx, pcy, x, y, t);
       const ang = qTangent(sx, sy, pcx, pcy, x, y, t);
-      const alpha = Math.min(1, t / 0.12) * Math.min(1, (1 - t) / 0.18) * 0.95 * fadeInK;
+      const alpha = Math.min(1, t / 0.12) * Math.min(1, (1 - t) / 0.18) * 0.95 * fadeInK * FIELD_BRIGHTNESS_MUL;
       const sc = wispK * (1.08 - 0.4 * t);
       w.img.setPosition(p.x, p.y).setRotation(ang).setScale(sc).setAlpha(alpha);
     }
@@ -219,7 +220,7 @@ export function spawnWoodDrainField(
       const pcy = (y + ty) * 0.5 + Math.sin(perpA) * bend;
       const p = qPoint(x, y, pcx, pcy, tx, ty, t);
       const ang = qTangent(x, y, pcx, pcy, tx, ty, t);
-      const alpha = Math.min(1, t / 0.14) * Math.min(1, (1 - t) / 0.14) * 0.95 * fadeInK * closeFade;
+      const alpha = Math.min(1, t / 0.14) * Math.min(1, (1 - t) / 0.14) * 0.95 * fadeInK * closeFade * FIELD_BRIGHTNESS_MUL;
       const sc = wispK * (0.98 + 0.36 * t);
       w.img.setPosition(p.x, p.y).setRotation(ang).setScale(sc).setAlpha(alpha);
     }

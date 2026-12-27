@@ -16,6 +16,7 @@ import { SaveSystem } from '../systems/SaveSystem';
 import { returnToPreferredMenu } from '../systems/MenuPreference';
 import { formatTime, fmtNum } from '../utils/format';
 import { createResultPanel, ResultRow } from '../ui/ResultPanel';
+import { bakeInkMountainTexture } from '../ui/InkMenuDecor';
 import { createActionButton } from '../ui/ActionButton';
 import { iconTexture } from '../ui/IconButton';
 import { glyphTexture } from '../ui/Glyphs';
@@ -326,13 +327,14 @@ export class GameOverScene extends Phaser.Scene {
   /** 标题 + 副标题 + 光环 */
   private buildTitle(W: number, H: number, isVictory: boolean): void {
     const big = Math.min(isVictory ? 80 : 72, W * 0.16);
-    const title = this.add.text(W / 2, H * 0.16, isVictory ? '胜  利' : '陨  落', {
+    const title = this.add.text(W / 2, H * 0.16, isVictory ? '胜利' : '陨落', {
       fontFamily: FONT_SERIF,
       fontSize: `${big}px`,
+      letterSpacing: 10,
       color: isVictory ? '#ffd54f' : '#ef5350',
       fontStyle: 'bold',
       stroke: isVictory ? '#4a3300' : '#000000',
-      strokeThickness: 8,
+      strokeThickness: 5,
       // 阴影模糊需要额外留白，否则会被文字纹理边界裁成一块硬边矩形
       padding: { x: 40, y: 26 },
     }).setOrigin(0.5)
@@ -350,12 +352,33 @@ export class GameOverScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY).setAlpha(0);
     this.tweens.add({ targets: sub, alpha: 1, duration: 320, delay: 260 });
 
+    // 开场一次细环余韵（不无限循环）+ 常驻暗金分割线（替换旧 4px 粗环无限扩散）
     const ring = this.add.circle(W / 2, title.y, 60, isVictory ? COLORS.TEXT_GOLD : COLORS.DANGER, 0)
-      .setStrokeStyle(4, isVictory ? COLORS.TEXT_GOLD : COLORS.DANGER, 0.55)
+      .setStrokeStyle(1.5, isVictory ? COLORS.TEXT_GOLD : COLORS.DANGER, 0.5)
       .setDepth(UI_DEPTH.MASK);
     this.tweens.add({
-      targets: ring, scale: 5.5, alpha: 0, duration: 2200, repeat: -1, ease: 'Sine.easeOut',
+      targets: ring, scale: 4.2, alpha: 0, duration: 1100, ease: 'Sine.easeOut',
+      onComplete: () => ring.destroy(),
     });
+    // 标题左右两侧对称暗金分割线（按字号推标题字宽间距，不受 Text padding 影响；各屏高不被卡片遮挡）
+    const rule = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
+    const inner = big * 1.28;
+    const outer = Math.min(inner + 112, W / 2 - 26);
+    if (outer - inner > 30) {
+      const cy = title.y + 2;
+      rule.lineStyle(1, 0xc9a86a, 0.5);
+      rule.lineBetween(W / 2 - outer, cy, W / 2 - inner, cy);
+      rule.lineBetween(W / 2 + inner, cy, W / 2 + outer, cy);
+      rule.lineStyle(1.2, 0xe8d5a2, 0.8);
+      rule.lineBetween(W / 2 - inner - (outer - inner) * 0.48, cy, W / 2 - inner, cy);
+      rule.lineBetween(W / 2 + inner, cy, W / 2 + inner + (outer - inner) * 0.48, cy);
+      rule.fillStyle(0xd8b474, 0.9);
+      for (const sx of [-1, 1]) {
+        const dx = W / 2 + sx * (outer - 2);
+        rule.fillTriangle(dx - 3.5, cy, dx, cy - 3.5, dx, cy + 3.5);
+        rule.fillTriangle(dx + 3.5, cy, dx, cy - 3.5, dx, cy + 3.5);
+      }
+    }
   }
 
   /** 胜利页背景：日轮 + 霞光 + 三层远山（与失败页剪影对称，一次性绘制） */
@@ -380,26 +403,11 @@ export class GameOverScene extends Phaser.Scene {
       g.lineTo(hx + Math.cos(a) * len, hy + Math.sin(a) * len);
       g.strokePath();
     }
-    // 三层远山：越近越暗，低对比不抢战绩卡
-    const layers = [
-      { base: 0.72, amp: 0.10, color: 0x2a3b30, alpha: 0.45 },
-      { base: 0.82, amp: 0.07, color: 0x1d2b24, alpha: 0.6 },
-      { base: 0.92, amp: 0.05, color: 0x121b17, alpha: 0.8 },
-    ];
-    for (const L of layers) {
-      g.fillStyle(L.color, L.alpha);
-      g.beginPath();
-      g.moveTo(0, H);
-      const steps = 16;
-      for (let i = 0; i <= steps; i++) {
-        const x = (i / steps) * W;
-        const wave = Math.sin(i * 1.7) * 0.6 + Math.sin(i * 0.7 + 1.3) * 0.4;
-        g.lineTo(x, H * L.base + wave * H * L.amp);
-      }
-      g.lineTo(W, H);
-      g.closePath();
-      g.fillPath();
-    }
+    // 水墨远山长卷底纹（替换旧 16 折正弦波色带）：三层墨山 + 金雾，与主菜单黑金语言呼应
+    const vw = Math.round(W), vh = Math.round(H * 0.52);
+    const key = bakeInkMountainTexture(this, `ui/gameover-ink-gold-${vw}x${vh}`, vw * 2, vh * 2, 'gold');
+    this.add.image(0, H - vh, key).setOrigin(0, 0)
+      .setDisplaySize(W, H * 0.52).setDepth(1);
   }
 
   /** 新纪录绶带：烘焙底纹 + 落入场 + 一次金色爆闪 */
@@ -524,6 +532,12 @@ export class GameOverScene extends Phaser.Scene {
     g.fillStyle(0x3a4149, 0.5);
     g.fillCircle(0, 36, 7);
     g.restore();
+
+    // 水墨远山长卷底纹（与胜利页同款构图、换朱砂冷雾），垫在裂地/断剑剪影之下
+    const vw = Math.round(W), vh = Math.round(H * 0.52);
+    const key = bakeInkMountainTexture(this, `ui/gameover-ink-crimson-${vw}x${vh}`, vw * 2, vh * 2, 'crimson');
+    this.add.image(0, H - vh, key).setOrigin(0, 0)
+      .setDisplaySize(W, H * 0.52).setDepth(0.8);
   }
 
   update(_time: number, delta: number): void {

@@ -11,6 +11,7 @@ import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/Dama
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
+import { ENEMY_WARNING_STYLE } from '../systems/SpellConstants';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import {
   HAND_STACK_TUNING, STACK_ATLAS_KEY, STACK_HALO_KEY, STACK_SLAP_RING_KEY, STACK_LAYERS, STACK_PITCH_DEG,
@@ -268,10 +269,10 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       this.sigil = scene.add.image(x, y + 5, bakeArt(scene, 'godhand/sigil', SIGIL_ART_SIZE, drawSigilArt))
         .setDepth(WORLD_DEPTH.PLAYER);
     }
-    // 只描边不填充：alpha 直接作用在描边上，不必每帧重建 strokeStyle
+    // 狂暴危险圈：朱砂细线 + 极低填充（原 4px 粗红环），alpha 呼吸整体作用
     this.ring = scene.add.circle(x, y, this.radius + 20)
-      .setFillStyle()
-      .setStrokeStyle(4, COLORS.DANGER, 1)
+      .setFillStyle(ENEMY_WARNING_STYLE.color, ENEMY_WARNING_STYLE.fillAlpha)
+      .setStrokeStyle(ENEMY_WARNING_STYLE.lineWidth, ENEMY_WARNING_STYLE.color, 1)
       .setDepth(WORLD_DEPTH.PLAYER)
       .setVisible(false);
     this.rocksGfx = scene.add.graphics();

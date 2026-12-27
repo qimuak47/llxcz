@@ -46,6 +46,7 @@ import { CombatResolver, SpiritTarget } from './CombatResolver';
 import type { DamageOptions } from './DefenseSystem';
 import { playElementCast } from './SpellFx';
 import { playDarkDoor, burstDark, type DarkDoorHost } from './DarkDoorFx';
+import type { GroundLightKind } from './GroundLightPool';
 import { spawnAxeSwing } from './AxeSwing';
 import { spawnAxeSplashFx } from './AxeSplashFx';
 import { HITSTOP_TUNING } from './ImpactTuning';
@@ -127,6 +128,8 @@ export interface SpellEffectHost {
   shakeSpell(durationMs: number, intensity: number): void;
   /** 玩家重击命中停顿（可选，由 GameScene 提供，自带全局冷却） */
   hitstop?(durationMs: number): void;
+  /** 局部地面光照（可选，由 GameScene 注入池化光斑；只挂白名单重爆发源） */
+  groundLight?(x: number, y: number, kind: GroundLightKind, radiusPx: number): void;
   drawLightningArc(
     x1: number, y1: number, x2: number, y2: number,
     color: number, alpha: number, duration: number,
@@ -172,6 +175,7 @@ export class SpellEffectSystem {
     // 巨门暗爆：重击震屏（heavy 档）+ 玩家重击 hitstop
     h.shakeSpell(150, 0.014);
     h.hitstop?.(HITSTOP_TUNING.heavyMs);
+    h.groundLight?.(effect.x, effect.y, 'dark', effect.radius);
     const player = h.getPlayer();
     if (effect.evolved && player?.active) {
       let darkShielded = false;
@@ -229,16 +233,16 @@ export class SpellEffectSystem {
       }
       case 'aoe': {
         playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
-        // 双层元素纯线环（去掉 0.28 填充色饼避免遮怪；寿命收在 340/460ms 快起快灭），半径与判定一致
-        for (let i = 0; i < 2; i++) {
-          const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], 0)
-            .setStrokeStyle(4.5 - i * 1.5, ELEMENT_COLORS[effect.element], 0.88 - i * 0.36)
-            .setDepth(WORLD_DEPTH.FX);
-          h.tweens.add({
-            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 340 + i * 120, ease: 'Cubic.easeOut',
-            onComplete: () => ring.destroy(),
-          });
-        }
+        // 局部地面光照白名单：只给火属性爆裂（烈焰爆裂）挂暖焰地面光，水系寒流/霜爆不挂
+        if (effect.element === 'fire') h.groundLight?.(effect.x, effect.y, 'fire', effect.radius);
+        // 单道细线环（替换旧 4.5+3px 粗双环），半径严格贴逻辑判定半径，300ms 快起快灭
+        const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], 0)
+          .setStrokeStyle(2.2, ELEMENT_COLORS[effect.element], 0.9)
+          .setDepth(WORLD_DEPTH.FX);
+        h.tweens.add({
+          targets: ring, scale: effect.radius / 12, alpha: 0, duration: 300, ease: 'Cubic.easeOut',
+          onComplete: () => ring.destroy(),
+        });
         // 进化（残影寒潭）：霜爆**造成伤害时**对每个命中目标附加一次
         // 「命中前缺失血量 ×0.8」的水行伤害。冰面（移动形态）零伤害，不参与进化。
         // 三类落点共用同一份算法，避免神之手 / 游龙出现「同一次霜爆两种规则」。
@@ -467,7 +471,7 @@ export class SpellEffectSystem {
           onComplete: () => flash.destroy(),
         });
         const ring = h.add.circle(effect.tx, effect.ty, 10, COLORS.ELEMENT_METAL, 0)
-          .setStrokeStyle(4, COLORS.ELEMENT_METAL, 0.95).setDepth(WORLD_DEPTH.FX);
+          .setStrokeStyle(2.2, COLORS.ELEMENT_METAL, 0.92).setDepth(WORLD_DEPTH.FX);
         h.tweens.add({
           targets: ring, scale: effect.splash / 10, alpha: 0, duration: 320,
           onComplete: () => ring.destroy(),
@@ -532,6 +536,7 @@ export class SpellEffectSystem {
           this.damageGodHandIfInRange(effect.tx, effect.ty, effect.splash, effect.damage * 0.5, effect.element);
         }
         h.shakeSpell(90, 0.004);
+        h.groundLight?.(effect.tx, effect.ty, 'thunder', effect.splash);
         break;
       }
       case 'root': {

@@ -446,3 +446,14 @@ export const POJIA_DEBUFF = {
 
 /** 磁场光环伤害结算间隔（秒）：每 0.5 秒对范围内目标结算一次伤害 */
 export const AURA_DAMAGE_INTERVAL = 0.5;
+
+/** 持续地面场域统一亮度倍率（短爆发主伤害特效保持满亮，持续场域统一压暗一档） */
+export const FIELD_BRIGHTNESS_MUL = 0.78;
+
+/** 敌方预警统一视觉：朱砂细线 + 低 alpha 填充（红 = 敌危，元素色 = 己方伤害特效） */
+export const ENEMY_WARNING_STYLE = {
+  color: 0xd83a2a,
+  lineWidth: 1.8,
+  strokeAlpha: 0.9,
+  fillAlpha: 0.07,
+} as const;

@@ -50,6 +50,7 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+import { bakeInkMountainTexture } from '../ui/InkMenuDecor';
 import { upgradeIcon } from '../ui/UpgradeIcon';
 import { emblemTexture } from '../entities/ElementEmblem';
 import {
@@ -542,8 +543,9 @@ export class CodexScene extends Phaser.Scene {
     }).setOrigin(0.5, 0).setDepth(UI_DEPTH.CONTENT);
     this.elements.push(eyebrow);
 
-    const title = this.add.text(W / 2, 22, '图  鉴', {
+    const title = this.add.text(W / 2, 22, '图鉴', {
       fontFamily: CINE_DISPLAY_FONT,
+      letterSpacing: 10,
       fontSize: '24px',
       color: CINE_IVORY,
       stroke: '#4d402d',
@@ -887,6 +889,14 @@ export class CodexScene extends Phaser.Scene {
     pv.fillStyle(accent, 0.8);
     pv.fillRect(pvX + 1, pvY + 8, 2.2, previewSize * 0.34);
     this.elements.push(pv);
+
+    // 展示台淡墨远山底座（铺在图标之下、切角底板之上，inset 留出底板金边与左竖条）
+    const pedSize = previewSize - 8;
+    const pedKey = bakeInkMountainTexture(this, 'ui/codex-pedestal-ink-v1', 192, 192, 'pedestal');
+    const ped = this.add.image(pvX + previewSize / 2 + 1, pvY + previewSize / 2, pedKey)
+      .setDisplaySize(pedSize, pedSize)
+      .setDepth(UI_DEPTH.CONTENT);
+    this.elements.push(ped);
 
     const pvCenterX = pvX + previewSize / 2;
     const art = this.previewArt(entry);

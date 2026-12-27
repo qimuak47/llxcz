@@ -12,6 +12,7 @@
  */
 import Phaser from 'phaser';
 import { WORLD_DEPTH } from '../utils/depth';
+import { FIELD_BRIGHTNESS_MUL } from './SpellConstants';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
 import {
@@ -71,7 +72,7 @@ export function spawnThornBurst(
     .setScale(kCrack * 0.76)
     .setAlpha(0);
   parts.push(ground);
-  scene.tweens.add({ targets: ground, alpha: 0.98, duration: 90, ease: 'Quad.easeOut' });
+  scene.tweens.add({ targets: ground, alpha: 0.98 * FIELD_BRIGHTNESS_MUL, duration: 90, ease: 'Quad.easeOut' });
   scene.tweens.add({ targets: ground, scaleX: kCrack, scaleY: kCrack, duration: 170, ease: 'Cubic.easeOut' });
 
   // ===== 2. 16 齿棘冠冲击环（一次性外爆尖刺，非圆环）=====
@@ -114,7 +115,7 @@ export function spawnThornBurst(
     briars.push(img);
 
     const delay = (i % 3) * 18;
-    scene.tweens.add({ targets: img, alpha: 1, duration: 65, delay });
+    scene.tweens.add({ targets: img, alpha: FIELD_BRIGHTNESS_MUL, duration: 65, delay });
     // 抽刺与反钩都在 190ms 内完成（angle 仅在这里写一次 tween）
     scene.tweens.add({
       targets: img,
@@ -211,7 +212,7 @@ export function spawnThornBurst(
           .setScale(baseS * 1.5)
           .setAlpha(0);
         parts.push(coil);
-        scene.tweens.add({ targets: coil, alpha: 0.96, duration: 75 });
+        scene.tweens.add({ targets: coil, alpha: 0.96 * FIELD_BRIGHTNESS_MUL, duration: 75 });
         scene.tweens.add({
           targets: coil, scaleX: baseS, scaleY: baseS, angle: tilt,
           duration: 150, ease: 'Back.easeOut',

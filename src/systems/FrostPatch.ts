@@ -15,7 +15,7 @@
 import Phaser from 'phaser';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
-import { FROST_TRAIL } from './SpellConstants';
+import { FROST_TRAIL, FIELD_BRIGHTNESS_MUL } from './SpellConstants';
 
 /** 冰面判定的目标形状（Enemy / ArenaEnemy 都满足） */
 export interface FrostTarget {
@@ -135,7 +135,7 @@ export class FrostPatch {
     // 落冰：快速铺开（Back 回弹给出"结冰膨胀"的读感）
     scene.tweens.add({
       targets: this.img,
-      alpha: 1,
+      alpha: FIELD_BRIGHTNESS_MUL,
       scaleX: scale,
       scaleY: scale,
       duration: 180,
@@ -156,7 +156,7 @@ export class FrostPatch {
 
     // 尾段淡出：按剩余寿命提前给视觉提示，避免"冰面突然消失"
     if (this.life < 0.45) {
-      this.img.setAlpha(Math.max(0, this.life / 0.45));
+      this.img.setAlpha(Math.max(0, this.life / 0.45) * FIELD_BRIGHTNESS_MUL);
     }
 
     this.tickAcc += dt;

@@ -14,6 +14,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { PanelFrame } from './PanelFrame';
 import { traceChamfer } from './LacquerStyle';
+import { drawInkGoldRule } from './InkMenuDecor';
 
 export interface ResultRow {
   /** 已烘焙的图标/纹样纹理 key（通栏行可不给） */
@@ -78,14 +79,20 @@ export function createResultPanel(
   const right = frameW / 2;
   const startY = -frameH / 2 + 58;
 
+  // 标题下方的暗金分割线：去掉表格的冷白线语言
+  const headerRule = scene.add.graphics();
+  drawInkGoldRule(headerRule, 0, -frameH / 2 + 46, Math.min(frameW * 0.32, 124));
+  frame.content.add(headerRule);
+
   opts.rows.forEach((row, i) => {
     const ry = startY + i * rowH + rowH / 2;
 
     // 隔行底色
     if (i % 2 === 0) {
       const band = scene.add.graphics();
-      band.fillStyle(COLORS.WHITE, 0.03);
-      band.fillRoundedRect(left + 10, ry - rowH / 2 + 2, frameW - 20, rowH - 4, 9);
+      band.fillStyle(0xc9a86a, 0.045);
+      traceChamfer(band, frameW - 20, rowH - 6, 5, 0, ry);
+      band.fillPath();
       frame.content.add(band);
     }
 
@@ -121,7 +128,7 @@ export function createResultPanel(
       frame.content.add(scene.add.text(left + 50, ry, row.label, {
         fontFamily: 'Microsoft YaHei, sans-serif',
         fontSize: '14px',
-        color: '#90a4ae',
+        color: '#c8bfa8',
       }).setOrigin(0, 0.5));
 
       frame.content.add(scene.add.text(right - 24, ry, row.value, {
@@ -135,7 +142,7 @@ export function createResultPanel(
     // 行分隔线
     if (i < opts.rows.length - 1) {
       const line = scene.add.graphics();
-      line.lineStyle(1, COLORS.WHITE, 0.06);
+      line.lineStyle(1, 0xc9a86a, 0.12);
       line.beginPath();
       line.moveTo(left + 50, ry + rowH / 2);
       line.lineTo(right - 24, ry + rowH / 2);

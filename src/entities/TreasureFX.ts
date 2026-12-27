@@ -446,7 +446,7 @@ function rangeRing(
   scene: Phaser.Scene, x: number, y: number, radius: number, color: number, alpha = 0.55,
 ): void {
   const ring = scene.add.circle(x, y, radius, color, 0)
-    .setStrokeStyle(3, color, alpha)
+    .setStrokeStyle(2, color, alpha)
     .setDepth(WORLD_DEPTH.FX_LOW);
   ring.setScale(0.08);
   scene.tweens.add({

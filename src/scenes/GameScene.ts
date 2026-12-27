@@ -37,6 +37,8 @@ import { bakeCanvasTexture } from '../utils/artCache';
 import { paintSceneryGround } from '../systems/SceneryArt';
 import { paintInkHorizon } from '../systems/InkHorizonArt';
 import { BattleAtmosphere } from '../systems/BattleAtmosphere';
+import { GroundLightPool } from '../systems/GroundLightPool';
+import { ENEMY_WARNING_STYLE } from '../systems/SpellConstants';
 import { DeathAftermathPool } from '../entities/DeathAftermath';
 import { battleDimTargetAlpha, LIVELY_TUNING } from '../entities/LivelyMotion';
 import { HITSTOP_TUNING } from '../systems/ImpactTuning';
@@ -386,6 +388,8 @@ export class GameScene extends Phaser.Scene {
   private deathAftermath: DeathAftermathPool | null = null;
   /** 地图纵深与天象：流雾遮边 + 薄云/落叶视差 + 天劫/死战天色与边缘特效 */
   private battleSky: BattleAtmosphere | null = null;
+  /** 局部地面光照池：只挂雷击落点、烈焰爆裂、巨门暗爆三类白名单 */
+  private groundLights: GroundLightPool | null = null;
   /** 命中停顿（hitstop）专用状态：独立于 paused 布尔值，不触发 HUD 暂停判断与面板切换 */
   private hitstopActive = false;
   private lastHitstopAt = -1e9;
@@ -681,6 +685,7 @@ export class GameScene extends Phaser.Scene {
       showHealFloat: (x, y, amount, big) => this.showHealFloat(x, y, amount, big),
       shakeSpell: (d, i) => this.shakeSpell(d, i),
       hitstop: (ms) => this.requestHitstop(ms),
+      groundLight: (x, y, kind, r) => this.groundLights?.spawn(x, y, kind, r),
       drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
     });
     this.treasureSpecials = new TreasureSpecials({
@@ -834,6 +839,7 @@ export class GameScene extends Phaser.Scene {
 
     // 玩家（生成在地图中心）
     this.deathAftermath = new DeathAftermathPool(this);
+    this.groundLights = new GroundLightPool(this);
     this.player = new Player(this, W / 2, H / 2, this.stats);
     // 放电伤害按境界等级成长（见 systems/PlayerGrowth.ts）；升级时在 gainXP 里同步
     this.player.level = this.level;
@@ -905,6 +911,8 @@ export class GameScene extends Phaser.Scene {
       this.deathAftermath = null;
       this.battleSky?.destroy();
       this.battleSky = null;
+      this.groundLights?.destroy();
+      this.groundLights = null;
       this.hitstopTimer?.remove(false);
       this.hitstopTimer = null;
       this.hitstopActive = false;
@@ -2125,8 +2133,8 @@ export class GameScene extends Phaser.Scene {
     // 起手必须给提示：600 px/s 的直线冲撞在竖屏里眨眼就到，
     // 没有这半秒的「地裂环 + 方向线」，玩家只会读成「突然被撞飞」。
     this.events.on('envoy-crush-windup', (x: number, y: number, angle: number) => {
-      const ring = this.add.circle(x, y, 14, ELEMENT_COLORS.earth, 0.2)
-        .setStrokeStyle(3, ELEMENT_COLORS.earth, 0.9);
+      const ring = this.add.circle(x, y, 14, ENEMY_WARNING_STYLE.color, ENEMY_WARNING_STYLE.fillAlpha)
+        .setStrokeStyle(ENEMY_WARNING_STYLE.lineWidth, ENEMY_WARNING_STYLE.color, ENEMY_WARNING_STYLE.strokeAlpha);
       ring.setDepth(WORLD_DEPTH.FX_LOW);
       this.tweens.add({
         targets: ring, scale: 2.2, alpha: 0,
@@ -2136,7 +2144,7 @@ export class GameScene extends Phaser.Scene {
       const len = ENVOY_EARTH_CRUSH.telegraphLength;
       const lane = this.add.rectangle(
         x + Math.cos(angle) * len / 2, y + Math.sin(angle) * len / 2,
-        len, 6, ELEMENT_COLORS.earth, 0.22,
+        len, 6, ENEMY_WARNING_STYLE.color, 0.12,
       ).setRotation(angle);
       lane.setDepth(WORLD_DEPTH.FX_LOW);
       this.tweens.add({
@@ -2489,8 +2497,9 @@ export class GameScene extends Phaser.Scene {
     // 火：一圈火焰扩散到半屏后缩回（高额+燃烧5秒）
     this.events.on('godhand-fire', (x: number, y: number, dmg: number) => {
       // 扩散环（固定450距离）
-      const ring = this.add.circle(x, y, 10, ELEMENT_COLORS.fire, 0.5)
-        .setStrokeStyle(8, COLORS.LIGHTNING, 1);
+      // 朱砂细线 + 低 alpha 填充（替换原 8px 黄白粗边 + 0.5 色饼），扩散参数与伤害逻辑不变
+      const ring = this.add.circle(x, y, 10, ENEMY_WARNING_STYLE.color, ENEMY_WARNING_STYLE.fillAlpha)
+        .setStrokeStyle(2.4, ENEMY_WARNING_STYLE.color, 0.92);
       ring.setDepth(WORLD_DEPTH.FX);
       const fireRange = 380;  // 火行扩散距离380
       this.tweens.add({
@@ -5420,6 +5429,7 @@ export class GameScene extends Phaser.Scene {
     this.updateTribulation(dt);
     this.updateAtmosphere(dt);
     this.deathAftermath?.update(dt);
+    this.groundLights?.update(dt);
     this.sceneryStacks?.update(this.cameras.main);
     this.pushHudUpdate(dt);
   }

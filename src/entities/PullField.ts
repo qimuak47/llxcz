@@ -22,7 +22,7 @@ import Phaser from 'phaser';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
-import { PULL_FIELD } from '../systems/SpellConstants';
+import { PULL_FIELD, FIELD_BRIGHTNESS_MUL } from '../systems/SpellConstants';
 
 /** 画布边长 / 有效半径 */
 const ART_SIZE = 256;
@@ -192,7 +192,7 @@ export class PullField {
     // 淡入 0.18s / 尾段 0.4s 淡出
     const inMul = Math.min(1, this.age / 0.18);
     const outMul = this.life < 0.4 ? this.life / 0.4 : 1;
-    const fade = inMul * outMul;
+    const fade = inMul * outMul * FIELD_BRIGHTNESS_MUL;
     this.disc.setAlpha(fade * 0.95);
     this.ring.setAlpha(fade * (0.8 + 0.2 * Math.sin(this.age * 3.4)));
     this.ring.setRotation(this.spin * 0.55);

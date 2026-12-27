@@ -28,6 +28,7 @@ import { WORLD_DEPTH } from '../utils/depth';
 import type { Player } from './Player';
 import type { DamageOrigin } from '../systems/DeathRecord';
 import { Element, elementMultiplier } from '../systems/ElementSystem';
+import { FIELD_BRIGHTNESS_MUL } from '../systems/SpellConstants';
 
 /**
  * 火焰漩涡每帧结算的目标（结构型，不绑定实体类）。
@@ -514,7 +515,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     // 淡入 0.18s；最后 0.35s 淡出
     const inMul = Math.min(1, this.age / 0.18);
     const outMul = Math.min(1, this.life / 0.35);
-    const fade = Math.min(inMul, outMul);
+    const fade = Math.min(inMul, outMul) * FIELD_BRIGHTNESS_MUL;
     const grow = 0.9 + 0.1 * inMul;   // 起手从 90% 涨到 100%
 
     const sway = Math.sin(this.age * 2.2) * 0.025;
