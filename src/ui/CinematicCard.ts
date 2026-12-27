@@ -16,7 +16,7 @@ import { upgradeIcon } from './UpgradeIcon';
 import { rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
-import { FONT_SERIF } from './LacquerStyle';
+import { FONT_SERIF, FONT_SANS } from './LacquerStyle';
 import { RENDER_SCALE } from '../utils/render';
 import {
   STELE_TUNING, STELE_PANEL_TUNING, STELE_ART_VERSION, STELE_SHADOW_PAD,
@@ -282,7 +282,8 @@ export function createCineCard(
   const taken = cfg.taken ?? 0;
   const index = cfg.index ?? 0;
   const tint = cineRarityColor(upg);
-  const isSmall = h < 250;
+  // 窄卡判据同时看宽度：手机卡高加到 264 后仍是窄卡，不能切进 21px 大卡标题档
+  const isSmall = w < 160 || h < 250;
   const stele = cfg.stele !== false;
 
   const children: Phaser.GameObjects.GameObject[] = [];
@@ -351,7 +352,7 @@ export function createCineCard(
   children.push(dexRule);
 
   const rarityText = scene.add.text(w / 2 - 14, rarityY, rarityLabel(upg), {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '11px',
     color: '#' + tint.toString(16).padStart(6, '0'),
     ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
@@ -359,9 +360,10 @@ export function createCineCard(
   children.push(rarityText);
 
   // 图标：背后一圈极淡暖光，代替旧卡的色块底座
-  const iconSize = isSmall ? Math.min(w * 0.5, 56) : 68;
+  // 图标贴图四周有约 16% 透明留白：60px 显示尺寸对应画面有效法器约 42px（比原 ~34px 清晰一档）
+  const iconSize = isSmall ? Math.min(w * 0.52, 60) : 68;
   // 内容整体略偏下：卡底要留给「已修习」那行，上方则是品阶与细线
-  const iconY = -h * 0.03;
+  const iconY = -h * (isSmall ? 0.045 : 0.03);
   const halo = scene.add.graphics();
   halo.fillStyle(0xc9a86a, 0.045);
   halo.fillCircle(0, iconY, iconSize * 0.74);
@@ -392,18 +394,19 @@ export function createCineCard(
   // 以前在小卡上被硬切成三行还带半句省略号，读起来像没分行。
   // 小卡（竖屏 109px 宽）高度只有 220：把描述区的上下留白再收一点、字号下限放到 8，
   // 「背水一战」这类 30 字描述才放得下四行，不至于被截成半句。
-  const descTop = nameY + (isSmall ? 16 : 24);
-  const descBottom = h / 2 - (taken > 0 ? (isSmall ? 30 : 34) : (isSmall ? 8 : 14));
-  const minFont = isSmall ? 8 : 11;
+  const descTop = nameY + (isSmall ? 19 : 24);
+  const descBottom = h / 2 - (taken > 0 ? (isSmall ? 30 : 34) : (isSmall ? 10 : 14));
+  // 窄卡字号下限 9px（不再压到 8px 微字），优先 11px 排满卡内剩余高度，放不下再逐级缩到 9px
+  const minFont = isSmall ? 9 : 11;
   const lineGap = isSmall ? 3 : 4;
-  let descFont = isSmall ? 10 : 13;
+  let descFont = isSmall ? 11 : 13;
   let maxLines = 1;
   let allLines: string[] = [];
   for (let i = 0; i < 6; i++) {
     const lineH = descFont + lineGap;
     maxLines = Math.max(1, Math.floor((descBottom - descTop) / lineH));
     // 每行字数跟着字号走：全角字宽 ≈ 字号，右侧再留一点呼吸
-    const cpl = Math.max(6, Math.floor((w - (isSmall ? 16 : 40)) / (descFont * 1.08)));
+    const cpl = Math.max(6, Math.floor((w - (isSmall ? 14 : 40)) / (descFont * 1.04)));
     allLines = wrapByChars(upg.desc, cpl).split('\n');
     if (allLines.length <= maxLines || descFont <= minFont) break;
     descFont -= 1;
@@ -413,7 +416,7 @@ export function createCineCard(
     descBody = descBody.replace(/[，。、；：,.]$/, '') + '…';
   }
   const descText = scene.add.text(0, descTop, descBody, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: `${descFont}px`,
     color: CINE.muted,
     align: 'center',
@@ -425,7 +428,7 @@ export function createCineCard(
   // 卡底：已修习次数（有才显示）
   if (taken > 0) {
     const stackTxt = scene.add.text(0, h * 0.43, stackText(upg, taken), {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: isSmall ? '10px' : '11px',
       color: CINE.dim,
       ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
@@ -497,7 +500,7 @@ export function createCineButton(
   paint();
 
   const text = scene.add.text(-width / 2 + 22, 0, label, {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+    fontFamily: FONT_SANS,
     fontSize: `${Math.round(Phaser.Math.Clamp(height * 0.34, 13, 16))}px`,
     color: CINE.ivory,
   }).setOrigin(0, 0.5);

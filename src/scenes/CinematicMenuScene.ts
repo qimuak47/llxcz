@@ -18,9 +18,9 @@ import { spellElementOf } from '../systems/UpgradeSystem';
 import { GRADE_NAMES } from '../systems/TreasureSystem';
 import { formatTime } from '../utils/format';
 import { GAME_VERSION_LABEL } from '../version';
-import { FONT_SERIF } from '../ui/LacquerStyle';
+import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
 
-const FONT = 'Microsoft YaHei, PingFang SC, sans-serif';
+const FONT = FONT_SANS;
 const DISPLAY_FONT = FONT_SERIF;
 const IVORY = '#e8e0cf';
 const MUTED = '#9b9b94';
@@ -241,8 +241,9 @@ export class CinematicMenuScene extends Phaser.Scene {
   private strikeLightning(): void {
     const W = viewW(this);
     const H = viewH(this);
-    const startX = W * (0.64 + Math.random() * 0.18);
-    const endY = H * (0.46 + Math.random() * 0.15);
+    const portraitSky = H > W * 1.12;
+    const startX = W * (portraitSky ? 0.46 + Math.random() * 0.1 : 0.64 + Math.random() * 0.18);
+    const endY = H * (portraitSky ? 0.40 + Math.random() * 0.04 : 0.46 + Math.random() * 0.15);
     const points: Array<{ x: number; y: number }> = [{ x: startX, y: -8 }];
     const segments = 11;
     for (let i = 1; i <= segments; i++) {
@@ -372,8 +373,9 @@ export class CinematicMenuScene extends Phaser.Scene {
     // 四个按钮（启程 / 图鉴 / 说明 / 战绩）：行高与间距按屏高收紧，
     // 保证最下面那个按钮不会压到左下角的版本号。
     const buttonH = compact ? 44 : landscape ? 56 : 60;
-    const gap = compact ? 44 : landscape ? Math.min(64, H * 0.115) : 72;
-    const startY = landscape ? H * (compact ? 0.46 : 0.50) : H * 0.44;
+    const gap = compact ? 44 : landscape ? Math.min(64, H * 0.115) : Math.min(72, H * 0.088);
+    // 竖屏按钮组下移到 0.545H 起：把上方整块净空留给黑日巨剑主视觉，同时底部仍给版本号留足空位
+    const startY = landscape ? H * (compact ? 0.46 : 0.50) : H * 0.545;
     const buttonX = landscape ? left + buttonW / 2 : W / 2;
 
     this.createButton(this.uiRoot, buttonX, startY, buttonW, buttonH, {
@@ -692,7 +694,7 @@ export class CinematicMenuScene extends Phaser.Scene {
         fontFamily: FONT, fontSize: '11px', color: '#858a85',
       }));
       const valueText = this.add.text(x, y + 23, value, {
-        fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '22px', color: '#e0d5bd',
+        fontFamily: FONT_SERIF, fontSize: '22px', color: '#e0d5bd',
       });
       panel.add(valueText);
       const line = this.add.graphics();
@@ -1043,7 +1045,7 @@ export class CinematicMenuScene extends Phaser.Scene {
           fontFamily: FONT, fontSize: '10px', color: '#858a85',
         }));
         body.add(this.add.text(x + 12, y + cellH / 2 + 1, c.value, {
-          fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '17px', color: c.color,
+          fontFamily: FONT_SANS, fontSize: '17px', color: c.color,
         }));
       });
     };
@@ -1173,7 +1175,7 @@ export class CinematicMenuScene extends Phaser.Scene {
         fontFamily: FONT, fontSize: '10px', color: '#858a85',
       }));
       body.add(this.add.text(left, y + 13, fmtInt(total), {
-        fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '24px', color: BRIGHT_GOLD, fontStyle: 'bold',
+        fontFamily: FONT_SERIF, fontSize: '24px', color: BRIGHT_GOLD, fontStyle: 'bold',
       }));
       body.add(this.add.text(left + contentW, y + 4, `对神之手 / Boss   ${fmtInt(dmg.byTarget.boss.total)}`, {
         fontFamily: FONT, fontSize: '11px', color: '#c2bbaa',
@@ -1201,7 +1203,7 @@ export class CinematicMenuScene extends Phaser.Scene {
         g.fillStyle(col, 0.85);
         g.fillRect(barX, cy - 3, val > 0 ? Math.max(2, barW * (val / total)) : 0, 6);
         body.add(this.add.text(left + contentW, cy, `${fmtInt(val)} · ${pct}%`, {
-          fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '11px', color: SRC_COLOR[src],
+          fontFamily: FONT_SANS, fontSize: '11px', color: SRC_COLOR[src],
         }).setOrigin(1, 0.5));
         y += srcRowH;
       }
@@ -1253,7 +1255,7 @@ export class CinematicMenuScene extends Phaser.Scene {
           fontFamily: FONT, fontSize: '11px', color: labelColor,
         }).setOrigin(0, 0.5));
         body.add(this.add.text(x0 + colW, cy0 + dRowH / 2, tail, {
-          fontFamily: 'Georgia, Microsoft YaHei, serif', fontSize: '10px', color: '#b8b3a7',
+          fontFamily: FONT_SANS, fontSize: '10px', color: '#b8b3a7',
         }).setOrigin(1, 0.5));
       });
       return yStart + Math.ceil(details.length / cols) * dRowH;

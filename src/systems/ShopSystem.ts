@@ -9,6 +9,7 @@ import Phaser from 'phaser';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { PlayerStats, Upgrade, applyUpgrade, findSpellUpgrade, spellStackCap, SHOP_SPELL_POOL, UPGRADE_POOL, SpellDef } from './UpgradeSystem';
+import { trackWorldAnnounce, clearWorldAnnounces } from '../ui/WorldAnnounce';
 import { SPIRIT_TREASURE_POOL, meltValueOf, SpiritTreasureId } from './SpiritTreasureSystem';
 import { GRADE_COLORS } from './TreasureSystem';
 import { spellUpgradeCost } from './UpgradeSystem';
@@ -929,6 +930,7 @@ export class ShopSystem {
       stroke: '#000',
       strokeThickness: 4,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(text.scene, text, 'notice');
     this.host.tweens.add({
       targets: text,
       alpha: 1,
@@ -954,6 +956,8 @@ export class ShopSystem {
     this.host.shops.add(new Shop(this.host.scene, x, y, false, true));
     this.showShopArrow(x, y, COLORS.SHOP_BLUE);
 
+    this.clearBlueShopAnnounce();
+    clearWorldAnnounces(this.host.scene, 'notice');
     const { cx, cy } = this.host.getCameraCenter();
     const text = this.host.add.text(cx, cy - 100, '自选坊市现世', {
       fontFamily: FONT_SANS,
@@ -970,6 +974,8 @@ export class ShopSystem {
       stroke: '#000',
       strokeThickness: 3,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(text.scene, text);
+    trackWorldAnnounce(sub.scene, sub);
     this.host.blueShopAnnounce = [text, sub];
     this.host.tweens.add({
       targets: [text, sub],
@@ -994,7 +1000,7 @@ export class ShopSystem {
   private clearBlueShopAnnounce(): void {
     if (this.host.blueShopAnnounce.length === 0) return;
     this.host.tweens.killTweensOf(this.host.blueShopAnnounce);
-    for (const t of this.host.blueShopAnnounce) t.destroy();
+    for (const t of this.host.blueShopAnnounce) { if (t.active) t.destroy(); }
     this.host.blueShopAnnounce = [];
   }
 
@@ -1034,7 +1040,8 @@ export class ShopSystem {
         stroke: '#000',
         strokeThickness: 4,
       }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      this.host.tweens.add({ targets: tip, alpha: 1, duration: 200, yoyo: true, hold: 1200, onComplete: () => tip.destroy() });
+      trackWorldAnnounce(tip.scene, tip, 'notice');
+      this.host.tweens.add({ targets: tip, alpha: 1, duration: 200, yoyo: true, hold: 1200, onComplete: () => { if (tip.scene) tip.destroy(); } });
       return;
     }
 
@@ -1064,8 +1071,6 @@ export class ShopSystem {
     const contentW = panel.width - 32;
     const contentH = panel.contentBottom - panel.contentTop;
     const cardW = portrait ? contentW : Math.min(224, (contentW - 32) / 3);
-    // 竖屏三行整体垂直居中（原来贴顶排会留一大片空）
-    const rowsTop = panel.contentTop + Math.max(0, (contentH - rowsH) / 2);
 
     const cards: UpgradeChoice[] = [];
 
@@ -1100,7 +1105,7 @@ export class ShopSystem {
       });
     };
 
-    const addCard = (upg: Upgrade, i: number): void => {
+    const addCard = (upg: Upgrade, i: number, total: number): void => {
       let card: Phaser.GameObjects.Container;
       const base = {
         w: cardW,
@@ -1114,10 +1119,14 @@ export class ShopSystem {
         depth: UI_DEPTH.OVERLAY_2,
       };
       if (portrait) {
-        const y = rowsTop + cardH / 2 + i * (cardH + gap);
+        // 按实际货数在行区居中：不足 3 件时不留底部空格
+        const usedH = cardH * total + gap * Math.max(0, total - 1);
+        const top = panel.contentTop + Math.max(0, (contentH - usedH) / 2);
+        const y = top + cardH / 2 + i * (cardH + gap);
         card = createShopGoodsCard(this.host.scene, { ...base, x: cx, y });
       } else {
-        const totalW = cardW * 3 + gap * 2;
+        // 按实际货数计算总宽并水平居中（修复 2 件货偏左留第 3 格空洞）
+        const totalW = cardW * total + gap * Math.max(0, total - 1);
         const sx = cx - totalW / 2 + cardW / 2 + i * (cardW + gap);
         card = createShopGoodsCard(this.host.scene, {
           ...base, x: sx, y: panel.contentTop + contentH / 2,
@@ -1136,7 +1145,7 @@ export class ShopSystem {
     const keptStock = shop.stock.filter(u => (this.host.takenUpgrades[u.id] ?? 0) < u.maxStacks);
     const stock = keptStock.length > 0 ? keptStock : rollChoices();
     shop.stock = stock;
-    for (const upg of stock) addCard(upg, cards.length);
+    stock.forEach((upg, i) => addCard(upg, i, stock.length));
 
     // ===== 页脚按钮 =====
     // 每次进入普通坊市先给一次免费刷新；用完后同一按钮切换为收费刷新。
@@ -1176,7 +1185,7 @@ export class ShopSystem {
         }
         for (const c of cards) c.card.destroy(true);
         cards.length = 0;
-        for (const upg of next) addCard(upg, cards.length);
+        next.forEach((upg, i) => addCard(upg, i, next.length));
         refreshBtn.container.setAlpha(0.6);
         this.host.tweens.add({ targets: refreshBtn.container, alpha: 1, duration: 220 });
       },

@@ -120,6 +120,17 @@ export const ENVOY_DEFENSE: Record<Exclude<Element, 'none'>, number> = {
 export const ENVOY_FLAME_SPEED = 250;
 
 /**
+ * 土行神使石柱飞行速度（px/s）：原 300，2026-12-27 提升 30% 至 **390**。
+ *
+ * 射程口径：爆裂引信按 `ENVOY_PILLAR_RANGE / speed` 反算（300 / 390 ≈ 0.77s），
+ * 因此石柱抵达原 300px 威胁边缘的时间由 1.0s 提前到 0.77s，
+ * 而最大飞行射程维持 300px 不变（只提速，不偷偷扩大攻击半径）。
+ */
+export const ENVOY_PILLAR_SPEED = 390;
+/** 石柱自发射到原地爆裂的设计射程（px），与原 300px/s × 1.0s 一致 */
+export const ENVOY_PILLAR_RANGE = 300;
+
+/**
  * 火行神使：自动反击。
  *
  * 每损失 5% 最大生命就打出**一发**大火焰弹（不是普通攻击的 7 发扇形）：

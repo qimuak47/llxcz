@@ -65,7 +65,7 @@ import { spellIconTexture } from '../ui/ArtifactIcons';
 import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
-import { FONT_SERIF, FONT_SANS, PLATE_RED, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer } from '../ui/LacquerStyle';
+import { FONT_SERIF, FONT_SANS, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer, PlateStyle } from '../ui/LacquerStyle';
 
 /**
  * 竖屏断点：小于此宽度改用竖屏 HUD（玄墨金漆名牌窄版 + 紧凑天劫牌）。
@@ -82,8 +82,21 @@ const PANEL_BTN = 46;
 const MAG_W = 58;
 const MAG_H = 68;
 const MAG_CUT = 9;
-/** 爆种（爆发）按钮整体不透明度：半透明不挡战场，文字与冷却反馈仍清晰可读 */
-const MAG_BTN_ALPHA = 0.6;
+/** 爆种（爆发）按钮整体不透明度：原 0.6 把朱砂压成泥褐，提到 0.88 让朱砂与金线立住 */
+const MAG_BTN_ALPHA = 0.88;
+
+/** 爆种「朱砂方印」可释放态：深朱砂 0x7a1f1a 漆面 + 暖金切角描边（内 1px 金线由漆板纹理自带） */
+const PLATE_BURST_READY: PlateStyle = {
+  border: ['#f2d496', '#c48f46', '#e6c17a', '#8a5f2a'],
+  fill: ['#8f241c', '#7a1f1a', '#59130e'],
+  sheen: 0.07,
+};
+/** 爆种冷却态：墨灰底 0x232120（去泥褐），暗金灰描边明确表达「暂不可用」 */
+const PLATE_BURST_COOLDOWN: PlateStyle = {
+  border: ['#8a7c64', '#554c3d', '#6e6352', '#3e372d'],
+  fill: ['#2e2c2a', '#232120', '#1a1917'],
+  sheen: 0.03,
+};
 const PANEL_GAP = 10;
 const PANEL_MARGIN = 16;
 /**
@@ -232,6 +245,7 @@ export class UIScene extends Phaser.Scene {
   private magneticPlate!: Phaser.GameObjects.Image;
   private magneticKeyNormal = '';
   private magneticKeyActive = '';
+  private magneticKeyCooldown = '';
   private magneticBtnGfx!: Phaser.GameObjects.Graphics;
   private magneticBtnText!: Phaser.GameObjects.Text;
   private magneticIcon!: Phaser.GameObjects.Image;
@@ -406,7 +420,7 @@ export class UIScene extends Phaser.Scene {
     gfx.fillRect(4.5, 4.5, 3, 11);
 
     const num = this.add.text(width - 7, 8, '', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '11px',
       color: '#' + color.toString(16).padStart(6, '0'),
       fontStyle: 'bold',
@@ -485,7 +499,7 @@ export class UIScene extends Phaser.Scene {
     const active = color === COLORS.TEXT_GOLD;
     if (this.magneticPlate) {
       this.magneticPlate
-        .setTexture(active ? this.magneticKeyActive : this.magneticKeyNormal)
+        .setTexture(this.currentMagneticPlateKey())
         .setDisplaySize(MAG_W + PLATE_PAD * 2, MAG_H + PLATE_PAD * 2);
     }
     gfx.clear();
@@ -502,15 +516,22 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
-  /** 创建氪命爆种按钮（右侧正中，玄墨金漆竖令牌 + 底部恢复进度条） */
+  /** 当前应显示的方印贴图：就绪朱砂 / 冷却墨灰 / 爆发金漆，唯一入口避免多处分叉 */
+  private currentMagneticPlateKey(): string {
+    if (this.magneticActive) return this.magneticKeyActive;
+    return this.magneticCooldown > 0 ? this.magneticKeyCooldown : this.magneticKeyNormal;
+  }
+
+  /** 创建氪命爆种按钮（右侧正中，朱砂方印 + 底部 2px 金色恢复进度细线） */
   private createMagneticButton(): void {
     const view = getSafeViewport(this.scale);
     const btnX = view.x + view.width - 52;
     const btnY = view.y + view.height / 2;
 
     // 令牌底板：朱漆金边（普通）/ 赤金亮边（激活）；烘焙纹理按 DPR 超采样
-    this.magneticKeyNormal = lacquerPlateKey(this, 'magnetic', MAG_W, MAG_H, MAG_CUT, PLATE_RED);
-    this.magneticKeyActive = lacquerPlateKey(this, 'magnetic-active', MAG_W, MAG_H, MAG_CUT, PLATE_RED_ACTIVE);
+    this.magneticKeyNormal = lacquerPlateKey(this, 'burst-seal-ready-v2', MAG_W, MAG_H, MAG_CUT, PLATE_BURST_READY);
+    this.magneticKeyActive = lacquerPlateKey(this, 'burst-seal-active-v2', MAG_W, MAG_H, MAG_CUT, PLATE_RED_ACTIVE);
+    this.magneticKeyCooldown = lacquerPlateKey(this, 'burst-seal-cooldown-v2', MAG_W, MAG_H, MAG_CUT, PLATE_BURST_COOLDOWN);
     this.magneticPlate = this.add.image(0, 0, this.magneticKeyNormal)
       .setDisplaySize(MAG_W + PLATE_PAD * 2, MAG_H + PLATE_PAD * 2);
 
@@ -595,22 +616,26 @@ export class UIScene extends Phaser.Scene {
     g.clear();
     if (this.magneticCooldown <= 0) return;
     const remain = Phaser.Math.Clamp(this.magneticCooldown / MAGNETIC_BURST_COOLDOWN, 0, 1);
-    // 令牌整体轻压暗（剩余越多越暗），底部恢复进度条从左向右长出来
+    // 冷却期间底板切为墨灰（压掉原来偏泥褐的朱漆色），表面只留极薄压暗；
+    // 底板切换放在 100ms 节流的这里与状态切换处同时执行，保证即时反馈
+    if (this.magneticPlate) {
+      this.magneticPlate.setTexture(this.currentMagneticPlateKey());
+    }
     if (remain > 0.005) {
-      g.fillStyle(0x000000, 0.28 + 0.3 * remain);
+      g.fillStyle(0x000000, 0.08);
       traceChamfer(g, MAG_W - 3, MAG_H - 3, MAG_CUT);
       g.fillPath();
     }
-    const barW = MAG_W - 20;
+    // 底部 2px 金色冷却恢复细线（从左向右长满）
+    const barW = MAG_W - 18;
     const bx = -barW / 2;
-    const by = MAG_H / 2 - 7.5;
+    const by = MAG_H / 2 - 7;
     g.fillStyle(0x000000, 0.62);
-    g.fillRect(bx, by, barW, 3.2);
+    g.fillRect(bx, by, barW, 2.4);
     const recovered = barW * (1 - remain);
-    const barColor = remain < 0.25 ? 0xffe9b0 : 0xf0d49a;
     if (recovered > 0.5) {
-      g.fillStyle(barColor, 0.95);
-      g.fillRect(bx, by, recovered, 3.2);
+      g.fillStyle(0xf0d49a, 0.95);
+      g.fillRect(bx, by, recovered, 2);
     }
   }
 
@@ -902,12 +927,12 @@ export class UIScene extends Phaser.Scene {
       const cx = startX + (i % chipCols) * (cellW + GAP);
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
       content.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '10px',
         color: '#78909c',
       }));
       content.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: chipValueFont,
         color: colorToStr(c.color),
         fontStyle: 'bold',
@@ -916,7 +941,7 @@ export class UIScene extends Phaser.Scene {
 
     // 五行相克：五个小珠按相克顺序排一行，读一次就记住谁克谁
     content.add(this.add.text(gcx + 10, gcy + chipLabelDy, '五行相克 ×2', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '10px',
       color: '#9fa8da',
     }));
@@ -949,7 +974,7 @@ export class UIScene extends Phaser.Scene {
           orbG.strokePath();
         }
         content.add(this.add.text(ox, oy, ch, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '10px',
           color: colorToStr(col),
           fontStyle: 'bold',
@@ -971,7 +996,7 @@ export class UIScene extends Phaser.Scene {
     // ===== 五行法术：两行式卡片 =====
     let cursor = divY + DIV / 2 + 4;
     content.add(this.add.text(startX, cursor, '五行法术', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: colorToStr(COLORS.TEXT_CYAN),
       fontStyle: 'bold',
@@ -999,7 +1024,7 @@ export class UIScene extends Phaser.Scene {
 
     if (spellsAll.length === 0) {
       content.add(this.add.text(startX + 6, cursor + 2, '（暂无）', {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#546e7a',
+        fontFamily: FONT_SANS, fontSize: '12px', color: '#546e7a',
       }));
     } else {
       // 不再按剩余高度截断：超出部分靠拖动 / 滚轮查看（见函数末尾的滚动配置）
@@ -1042,13 +1067,13 @@ export class UIScene extends Phaser.Scene {
           const tail = `${lvLabel} · ${dmgShort}`;
           const tailW = Math.min(cardW * 0.5, estWidth(tail, 10) + 4);
           content.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
-            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontFamily: FONT_SANS,
             fontSize: '10px',
             color: brightenHex(ec, 0.55),
           }).setOrigin(1, 0.5));
           content.add(this.add.text(x + 20, y + CARD_H / 2,
             ellipsize(fullName, 11, cardW - 28 - tailW), {
-              fontFamily: 'Microsoft YaHei, sans-serif',
+              fontFamily: FONT_SANS,
               fontSize: '11px',
               color: '#e8eef5',
             }).setOrigin(0, 0.5));
@@ -1060,19 +1085,19 @@ export class UIScene extends Phaser.Scene {
           //   名称 11px 亮白独占一行（不再被等级挤掉）+ 等级 10px 灰（挂件）+ 数值 12px 粗亮色（主信息）
           // 4 列窄卡时若把等级塞进第一行右侧，5 字法术名会被截成「青木…」，所以等级下移到第二行行首。
           content.add(this.add.text(x + 26, y + 5, ellipsize(fullName, 11, cardW - 34), {
-            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontFamily: FONT_SANS,
             fontSize: '11px',
             color: '#e8eef5',
           }));
           const lvW = estWidth(lvLabel, 10);
           content.add(this.add.text(x + 26, y + 19, lvLabel, {
-            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontFamily: FONT_SANS,
             fontSize: '10px',
             color: '#8fa6b8',
           }));
           const dmgFs = estWidth(dmgLabel, 12) + lvW + 32 > cardW ? 11 : 12;
           content.add(this.add.text(x + 26 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
-            fontFamily: 'Microsoft YaHei, sans-serif',
+            fontFamily: FONT_SANS,
             fontSize: `${dmgFs}px`,
             color: brightenHex(ec, 0.5),
             fontStyle: 'bold',
@@ -1265,7 +1290,7 @@ export class UIScene extends Phaser.Scene {
       .map(line => wrapByChars(line, charsPerLine).replace(/\n$/, ''))
       .join('\n');
     const body = this.add.text(0, 0, wrapped, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: '#e8eef5',
       lineSpacing: 6,
@@ -1306,7 +1331,7 @@ export class UIScene extends Phaser.Scene {
     body.setPosition(-boxW / 2 + 24, -boxH / 2 + 38);
     c.add(body);
     c.add(this.add.text(0, boxH / 2 - 15, '点击关闭', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '10px',
       color: '#546e7a',
     }).setOrigin(0.5));
@@ -1430,7 +1455,7 @@ export class UIScene extends Phaser.Scene {
 
     // ---- 装备栏 ----
     this.treasureSlots.push(this.add.text(-hw + 22, top, '【装备中】生效中', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: colorToStr(COLORS.TEXT_GOLD),
       fontStyle: 'bold',
@@ -1438,7 +1463,7 @@ export class UIScene extends Phaser.Scene {
     // 业值常驻在这一行右端：熔铸的产物要有地方"落账"，
     // 放段标行而不是新开一行，面板高度一分不涨。
     this.treasureSlots.push(this.add.text(hw - 22, top, `业值 ${stats.karma ?? 0}`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: '#ffd54f',
       fontStyle: 'bold',
@@ -1466,7 +1491,7 @@ export class UIScene extends Phaser.Scene {
       paintToggle(false);
       this.treasureSlots.push(tg);
       this.treasureSlots.push(this.add.text(bx, by, autoOn ? '自动合成 开' : '自动合成 关', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '10px',
         color: autoOn ? '#f0d49a' : '#8f8979',
         fontStyle: 'bold',
@@ -1500,7 +1525,7 @@ export class UIScene extends Phaser.Scene {
     // ---- 背包栏 ----
     const bagTitleY = top + 24 + size + 16;
     this.treasureSlots.push(this.add.text(-hw + 22, bagTitleY, `【背包】${bag.length} 件`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: colorToStr(COLORS.TEXT_CYAN),
       fontStyle: 'bold',
@@ -1533,7 +1558,7 @@ export class UIScene extends Phaser.Scene {
       paintBulk(false);
       this.treasureSlots.push(bg);
       this.treasureSlots.push(this.add.text(bx, by, `一键熔铸凡品 ×${mortalInBag}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '11px',
         color: '#ffffff',
         fontStyle: 'bold',
@@ -1569,7 +1594,7 @@ export class UIScene extends Phaser.Scene {
     if (bag.length > shown) {
       this.treasureSlots.push(this.add.text(0, bottomLimit - 2,
         `背包仅显示前 ${shown} 件（合成 / 熔炼后可见其余 ${bag.length - shown} 件）`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '11px',
           color: '#78909c',
         }).setOrigin(0.5, 1));
@@ -1659,13 +1684,13 @@ export class UIScene extends Phaser.Scene {
     paint(false);
     this.treasureSlots.push(g);
     this.treasureSlots.push(this.add.text(bx, by - 7, '熔铸', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: '#ffffff',
       fontStyle: 'bold',
     }).setOrigin(0.5));
     this.treasureSlots.push(this.add.text(bx, by + 8, `得 ${gain} 业`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '9px',
       color: '#ffe082',
     }).setOrigin(0.5));
@@ -1717,13 +1742,13 @@ export class UIScene extends Phaser.Scene {
     paint(false);
     this.treasureSlots.push(g);
     this.treasureSlots.push(this.add.text(bx, by - 7, '合成', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '13px',
       color: '#f0d49a',
       fontStyle: 'bold',
     }).setOrigin(0.5));
     this.treasureSlots.push(this.add.text(bx, by + 8, '手动', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '9px',
       color: '#c9a86a',
     }).setOrigin(0.5));
@@ -1799,7 +1824,7 @@ export class UIScene extends Phaser.Scene {
 
     if (!t) {
       this.treasureSlots.push(this.add.text(0, cy, '点击任意法宝查看详情', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '12px',
         color: '#546e7a',
       }).setOrigin(0.5));
@@ -1823,7 +1848,7 @@ export class UIScene extends Phaser.Scene {
       : 0;
 
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 9, t.name, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '15px',
       color: colorToStr(accent),
       fontStyle: 'bold',
@@ -1836,7 +1861,7 @@ export class UIScene extends Phaser.Scene {
       this.treasureSlots.push(this.add.text(
         statusX, cy - blockH / 2 + 12,
         this.treasureMeltMsg ?? `${gradeName} · ${elemName}行${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '11px',
           color: this.treasureMeltMsg ? '#ffd54f' : '#90a4ae',
         }).setOrigin(1, 0));
@@ -1848,7 +1873,7 @@ export class UIScene extends Phaser.Scene {
       Math.floor((blockW - 28 - meltReserve) / 11));
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 32,
       wrapByChars(t.desc ?? '', charsPerLine).replace(/\n$/, ''), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '11px',
         color: '#cfd8dc',
         lineSpacing: 3,
@@ -1931,7 +1956,7 @@ export class UIScene extends Phaser.Scene {
       c.add(icon);
 
       c.add(this.add.text(0, size * 0.19, treasure.name.slice(0, 4), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: size >= 56 ? '11px' : '10px',
         color: '#e8eef5',
         fontStyle: 'bold',
@@ -1939,14 +1964,14 @@ export class UIScene extends Phaser.Scene {
 
       if (size >= 52) {
         c.add(this.add.text(0, size * 0.36, GRADE_NAMES[treasure.grade as keyof typeof GRADE_NAMES], {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '9px',
           color: colorToStr(gradeColor),
         }).setOrigin(0.5));
       }
     } else {
       c.add(this.add.text(0, 0, '空', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '12px',
         color: '#546e7a',
       }).setOrigin(0.5));
@@ -2140,7 +2165,7 @@ export class UIScene extends Phaser.Scene {
     const selId = this.synthesisSelectedId;
 
     add(this.add.text(left, top, `【已有法宝】${all.length} 件 · 点击查看后续合成`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '12px',
       color: colorToStr(COLORS.TEXT_GOLD),
       fontStyle: 'bold',
@@ -2202,7 +2227,7 @@ export class UIScene extends Phaser.Scene {
       c.add(this.add.image(0, -slotSize * 0.14, treasureIconTexture(this, id))
         .setDisplaySize(iconSize, iconSize));
       c.add(this.add.text(0, slotSize * 0.22, t.name.slice(0, 4), {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: slotSize >= 46 ? '9px' : '8px',
         color: id === selId ? '#ffffff' : '#cfd8dc',
       }).setOrigin(0.5));
@@ -2246,7 +2271,7 @@ export class UIScene extends Phaser.Scene {
       detailRoot.setMask(maskG.createGeometryMask());
 
       const hint = this.add.text(right, bottom - 4, '↕ 上下拖动查看更多', {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#9b9b94',
+        fontFamily: FONT_SANS, fontSize: '10px', color: '#9b9b94',
       }).setOrigin(1, 1);
       frame.add(hint);
       this.synthesisSlots.push(hint);
@@ -2297,7 +2322,7 @@ export class UIScene extends Phaser.Scene {
     const selEntry = selId ? byId.get(selId) : null;
     if (!selEntry) {
       addScroll(this.add.text(0, y + 24, '（暂无已有法宝）', {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: '#78909c',
+        fontFamily: FONT_SANS, fontSize: '12px', color: '#78909c',
       }).setOrigin(0.5));
       finishPage(y + 48);
       return;
@@ -2308,17 +2333,17 @@ export class UIScene extends Phaser.Scene {
     const descWrapped = wrapByChars(selT.desc ?? '', descCpl).replace(/\n$/, '');
     const descH = descWrapped.split('\n').length * 15;
     addScroll(this.add.text(left + 2, y + 2, selT.name, {
-      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '15px', color: colorToStr(selColor), fontStyle: 'bold',
+      fontFamily: FONT_SANS, fontSize: '15px', color: colorToStr(selColor), fontStyle: 'bold',
     }));
     addScroll(this.add.text(left + 2 + Math.max(70, selT.name.length * 15 + 10), y + 6,
       `${GRADE_NAMES[selT.grade as keyof typeof GRADE_NAMES] ?? ''}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: colorToStr(selColor),
+        fontFamily: FONT_SANS, fontSize: '11px', color: colorToStr(selColor),
       }));
     addScroll(this.add.text(right, y + 5, `持有 ×${selEntry.count}`, {
-      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#f0d49a',
+      fontFamily: FONT_SANS, fontSize: '11px', color: '#f0d49a',
     }).setOrigin(1, 0));
     addScroll(this.add.text(left + 2, y + 24, descWrapped, {
-      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#9fa8a8', lineSpacing: 4,
+      fontFamily: FONT_SANS, fontSize: '11px', color: '#9fa8a8', lineSpacing: 4,
     }));
     y += 24 + descH + 8;
 
@@ -2327,17 +2352,17 @@ export class UIScene extends Phaser.Scene {
     const recipes = [...RECIPES, ...pendantSubstituteRecipes(all, selId)]
       .filter(r => r.materials.some(m => m.id === selId));
     addScroll(this.add.text(left + 2, y, '后 续 合 成', {
-      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '12px', color: colorToStr(COLORS.TEXT_GOLD), fontStyle: 'bold',
+      fontFamily: FONT_SANS, fontSize: '12px', color: colorToStr(COLORS.TEXT_GOLD), fontStyle: 'bold',
     }));
     if (this.synthesisMsg) {
       addScroll(this.add.text(right, y + 1, this.synthesisMsg, {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#ffd54f', fontStyle: 'bold',
+        fontFamily: FONT_SANS, fontSize: '11px', color: '#ffd54f', fontStyle: 'bold',
       }).setOrigin(1, 0));
     }
     y += 20;
     if (recipes.length === 0) {
       addScroll(this.add.text(left + 2, y + 4, '这件法宝暂无可继续合成的配方', {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '11px', color: '#78909c',
+        fontFamily: FONT_SANS, fontSize: '11px', color: '#78909c',
       }));
       finishPage(y + 24);
       return;
@@ -2396,7 +2421,7 @@ export class UIScene extends Phaser.Scene {
       });
       addScroll(cg);
       const titleT = addScroll(this.add.text(left + 10, y + 5, `→ ${r.resultName}`, {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '13px', color: colorToStr(pColor), fontStyle: 'bold',
+        fontFamily: FONT_SANS, fontSize: '13px', color: colorToStr(pColor), fontStyle: 'bold',
       }));
       // 替代路线直接在成色标签后挂「聚灵佩替代」，避免和「3 个同门」的老路线混淆
       const prodTag = prod
@@ -2404,7 +2429,7 @@ export class UIScene extends Phaser.Scene {
         : '';
       if (prodTag) {
         addScroll(this.add.text(titleT.x + titleT.width + 8, y + 8, prodTag, {
-          fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#90a4ae',
+          fontFamily: FONT_SANS, fontSize: '10px', color: '#90a4ae',
         }));
       }
 
@@ -2426,7 +2451,7 @@ export class UIScene extends Phaser.Scene {
       paintBtn(false);
       addScroll(btnG);
       addScroll(this.add.text(bx, by, can ? '合 成' : '材料不足', {
-        fontFamily: 'Microsoft YaHei, sans-serif', fontSize: can ? '11px' : '9px',
+        fontFamily: FONT_SANS, fontSize: can ? '11px' : '9px',
         color: can ? '#f0d49a' : '#6a6f6a', fontStyle: 'bold',
       }).setOrigin(0.5));
       if (can) {
@@ -2441,14 +2466,14 @@ export class UIScene extends Phaser.Scene {
       // 材料数量预览：已有 / 需要，够的亮绿、缺的暗红
       for (const ch of chunks) {
         addScroll(this.add.text(left + 12 + ch.x, y + 26 + ch.line * 15, ch.label, {
-          fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10.5px',
+          fontFamily: FONT_SANS, fontSize: '10.5px',
           color: ch.ok ? '#8fd694' : '#e57373',
         }));
       }
       if (subBase) {
         addScroll(this.add.text(left + 12, y + 26 + matLines * 15,
           `可用 1 个聚灵佩顶替 1 个${subBase.name}（仅手动合成）`, {
-            fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '9.5px', color: '#c9a86a',
+            fontFamily: FONT_SANS, fontSize: '9.5px', color: '#c9a86a',
           }));
       }
       if (downstream.length) {
@@ -2459,7 +2484,7 @@ export class UIScene extends Phaser.Scene {
             const dl = wrapByChars(`可继续合成：${downstream.join(' / ')}`, Math.max(10, Math.floor((areaW - 24) / 10.5))).split('\n');
             return dl[0] + (dl.length > 1 ? '…' : '');
           })(), {
-            fontFamily: 'Microsoft YaHei, sans-serif', fontSize: '10px', color: '#8a8f8a',
+            fontFamily: FONT_SANS, fontSize: '10px', color: '#8a8f8a',
           }));
       }
       y += cardH + 8;
@@ -2491,7 +2516,7 @@ export class UIScene extends Phaser.Scene {
 
     // 面板高度：标题带 70 + 每行 (名称 18 + 间距 6 + 描述 + 上下内边距 20) + 行距 + 底部提示 30
     const probe = this.add.text(0, 0, '', {
-      fontFamily: 'Microsoft YaHei, sans-serif', fontSize: `${descFont}px`, lineSpacing: 5,
+      fontFamily: FONT_SANS, fontSize: `${descFont}px`, lineSpacing: 5,
     }).setVisible(false);
     /**
      * 按真实像素宽折行：wrapByChars 按「全角 1 / 半角 0.5」估宽，数字与 % 这类
@@ -2548,7 +2573,7 @@ export class UIScene extends Phaser.Scene {
       // 位置相对面板顶部（-hh+94），与 subtitle（-hh+54）和底部 hint（+hh-16）
       // 都留出固定间距，窄屏被压高度时也不会互相压字。
       frame.add(this.add.text(0, -hh + 94, '在红色坊市可用业值兑换', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '15px',
         color: '#8f8979',
       }).setOrigin(0.5));
@@ -2578,7 +2603,7 @@ export class UIScene extends Phaser.Scene {
     measured.forEach((r, idx) => {
       const rowH = rowHeights[idx];
       const desc = this.add.text(textX, 0, r.wrapped, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: `${descFont}px`,
         color: '#a8a396',
         lineSpacing: 5,
@@ -2592,7 +2617,7 @@ export class UIScene extends Phaser.Scene {
       }
 
       const name = this.add.text(textX, 0, r.t.name, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: `${nameFont}px`,
         color: colorToStr(COLORS.TEXT_GOLD),
         fontStyle: 'bold',
@@ -2715,13 +2740,28 @@ export class UIScene extends Phaser.Scene {
     // 右侧正中：磁场转动按钮
     this.magneticBtn.setPosition(right - 52, (top + bottom) / 2);
 
-    // 顶部中央：boss 血条 / 神使血条（容器整体移动，子对象用局部坐标）
-    // 名牌比旧血条高约 20px，Boss / 神使条随之下移，避免压住名牌下沿
-    this.bossBar?.setPosition(cx, top + (portrait ? 98 : 92));
-    this.envoyBar?.setPosition(cx, top + (portrait ? 118 : 112));
-    // 逻辑宽度 500 + 两侧端帽约 20，窄屏手机按比例缩小避免两端伸出屏幕外
-    const fixedBarScale = Math.min(1, (view.width - 28) / 530);
-    this.envoyBar?.setScale(fixedBarScale);
+    // 顶部中央：boss 血条 / 神使（神之手）血条统一走纵向堆叠组件，条间距 8px 净距
+    this.layoutTargetBars();
+  }
+
+  /**
+   * 顶部目标血条纵向堆叠：统领在上（古铜副条），神使/神之手在下（亮金主条）。
+   * 局部坐标框体 y 为 0..H（Boss H=14 / 神使 H=18）外加 2px 投影；
+   * 只有一条可见时单条自动回到首位槽，不留半空；避开左上 debuff 区与天劫倒计时牌。
+   */
+  private layoutTargetBars(): void {
+    const view = getSafeViewport(this.scale);
+    const portrait = view.width < 520;
+    const cx = view.x + view.width / 2;
+    const slotY = view.y + (portrait ? 110 : 96);
+    const bossScale = Math.min(1, (view.width - 32) / 430);
+    const envoyScale = Math.min(1, (view.width - 28) / 530);
+    const bossVisH = 16 * bossScale;
+    const gap = 8;
+    const bossY = slotY;
+    const envoyY = this.bossBar?.visible ? bossY + bossVisH + gap : slotY;
+    this.bossBar?.setScale(bossScale).setPosition(cx, bossY);
+    this.envoyBar?.setScale(envoyScale).setPosition(cx, envoyY);
   }
 
   /**
@@ -2746,7 +2786,7 @@ export class UIScene extends Phaser.Scene {
     };
 
     const txt = this.add.text(0, 0, '统计 · 灵宝 · 法宝 · 属性', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '11px',
       color: '#ffe9a8',
       stroke: '#1a1a2e',
@@ -2778,12 +2818,12 @@ export class UIScene extends Phaser.Scene {
     this.envoyBufferGfx = this.add.graphics();
     this.envoyFillGfx = this.add.graphics();
     this.envoyBarText = this.add.text(0, 9, '', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '13px',
+      fontFamily: FONT_SERIF,
+      fontSize: '14px',
       color: COLOR_STR.WHITE,
       fontStyle: 'bold',
       stroke: '#000',
-      strokeThickness: 2,
+      strokeThickness: 3,
     }).setOrigin(0.5);
 
     this.envoyBar = this.add.container(
@@ -2807,7 +2847,7 @@ export class UIScene extends Phaser.Scene {
       color: COLOR_STR.WHITE,
       fontStyle: 'bold',
       stroke: '#000',
-      strokeThickness: 2,
+      strokeThickness: 3,
     }).setOrigin(0.5);
 
     this.bossBar = this.add.container(
@@ -2835,14 +2875,14 @@ export class UIScene extends Phaser.Scene {
     g.fillStyle(0x14090a, 0.95);
     traceChamfer(g, W, H, cut, 0, H / 2);
     g.fillPath();
-    g.lineStyle(1.3, 0xc9a86a, 0.85);
+    g.lineStyle(1.2, 0x8f7a52, 0.72);
     traceChamfer(g, W - 0.6, H - 0.6, cut, 0, H / 2);
     g.strokePath();
     g.lineStyle(1, 0x05080a, 0.9);
     traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, H / 2);
     g.strokePath();
-    // 两端鎏金菱形端帽
-    g.fillStyle(0xd8b474, 0.92);
+    // 两端古铜菱形端帽（统领副条用古铜，主目标神之手/神使保留亮金框以拉开层级）
+    g.fillStyle(0x9e7c4e, 0.88);
     for (const sx of [-1, 1]) {
       const dx = sx * (hw + 8);
       g.fillPoints([
@@ -2871,7 +2911,7 @@ export class UIScene extends Phaser.Scene {
       bg.fillRect(-inner / 2, 3, b, H - 6);
     }
     if (w > 2) {
-      fg.fillStyle(0xc63924, 1);
+      fg.fillStyle(0xb82d20, 1);
       fg.fillRect(-inner / 2, 3, w, H - 6);
       fg.fillStyle(0xff9a7a, 0.35);
       fg.fillRect(-inner / 2, 3, w, 2.5);
@@ -2937,7 +2977,7 @@ export class UIScene extends Phaser.Scene {
       bg.fillRect(-inner / 2, 3.5, b, H - 7);
     }
     if (w > 2) {
-      fg.fillStyle(color, 0.62);
+      fg.fillStyle(color, this.envoyElement ? 0.62 : 0.88);
       fg.fillRect(-inner / 2, 3.5, w, H - 7);
       fg.fillStyle(COLORS.WHITE, 0.22);
       fg.fillRect(-inner / 2, 3.5, w, 3);
@@ -2968,6 +3008,7 @@ export class UIScene extends Phaser.Scene {
 
   private showBossBar(): void {
     this.bossBar?.setVisible(true);
+    this.layoutTargetBars();
   }
 
   private hideBossBar(): void {
@@ -2978,6 +3019,7 @@ export class UIScene extends Phaser.Scene {
     this.lastBossBufW = -1;
     this.paintBossFill();
     this.bossBar?.setVisible(false);
+    this.layoutTargetBars();
   }
 
   private updateUI(data: UIData): void {
@@ -3025,6 +3067,7 @@ export class UIScene extends Phaser.Scene {
         this.envoyRatio = 1;
         this.envoyElement = null;
       }
+      this.layoutTargetBars();
       return;
     }
 
@@ -3052,6 +3095,7 @@ export class UIScene extends Phaser.Scene {
     this.envoyBarText?.setText(
       `${bar.name}  ${Math.round(bar.hp)}/${Math.round(bar.maxHp)}${wolf}`,
     );
+    this.layoutTargetBars();
   }
 
   update(time: number, delta: number): void {

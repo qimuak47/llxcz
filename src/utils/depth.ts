@@ -88,11 +88,16 @@ export const UI_DEPTH = {
   CONTENT_2: 103,
   CONTENT_3: 110,
 
-  /** 大字播报（台词、警告） */
-  ANNOUNCE: 150,
+  /**
+   * 大字播报（世界公告）：低于弹窗遮罩 MASK(99)，弹窗打开时既被遮罩挡住，
+   * 又可由 `clearWorldAnnounces` 统一回收；高于 HUD（GUIDE/WIDGET ≤ 62）与 TOAST(80)。
+   */
+  ANNOUNCE: 95,
+  /** 自带全屏遮罩的模态演出（如开箱）：高于普通弹窗 OVERLAY(100)，低于 ESC 暂停 TOP(200) */
+  MODAL_FX: 140,
   /** 暂停等最高层覆盖 */
   TOP: 200,
 
-  /** 虚拟摇杆（只在触屏显示） */
-  INPUT: 1000,
+  /** 虚拟摇杆（只在触屏显示）：低于弹窗遮罩 MASK(99)，弹窗打开时由 GameScene 显式挂起隐藏 */
+  INPUT: 96,
 } as const;

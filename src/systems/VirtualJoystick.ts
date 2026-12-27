@@ -20,6 +20,7 @@ export class VirtualJoystick {
   private centerY = 0;
   private active = false;
   private visible = false;
+  private suspended = false;
 
   /** 摇杆输出向量（归一化方向 × 强度 0~1） */
   public vx = 0;
@@ -48,10 +49,11 @@ export class VirtualJoystick {
     this.centerX = view.x + 130 * k;
     this.centerY = view.y + view.height - 130 * k;
 
-    this.base = scene.add.circle(this.centerX, this.centerY, this.BASE_R, COLORS.WHITE, 0.08)
-      .setStrokeStyle(2, COLORS.WHITE, 0.25);
-    this.stick = scene.add.circle(this.centerX, this.centerY, this.STICK_R, COLORS.PLAYER, 0.5)
-      .setStrokeStyle(2, COLORS.PLAYER_AURA, 0.8);
+    // 墨金配色：去原青色摇杆头（原全屏饱和度最高的青色块在宣纸暗纱上极抢戏）
+    this.base = scene.add.circle(this.centerX, this.centerY, this.BASE_R, 0x1a1712, 0.26)
+      .setStrokeStyle(2, 0xc9a85c, 0.45);
+    this.stick = scene.add.circle(this.centerX, this.centerY, this.STICK_R, 0xd8b26a, 0.45)
+      .setStrokeStyle(2, 0xf0d08a, 0.75);
 
     this.container = scene.add.container(0, 0, [this.base, this.stick]);
     this.container.setDepth(UI_DEPTH.INPUT);
@@ -93,9 +95,28 @@ export class VirtualJoystick {
   /** 判断是否触屏设备 */
   private checkTouchDevice(): void {
     const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-    if (isTouch) {
+    if (isTouch && !this.suspended) {
       this.visible = true;
       this.container.setVisible(true);
+    }
+  }
+
+  /**
+   * 弹窗 / 暂停期间挂起摇杆：立即清零方向输出、复位摇杆头并隐藏容器。
+   * 深度上 INPUT 已低于弹窗 MASK，这里再关掉显示与触控响应，双保险。
+   */
+  public setSuspended(suspended: boolean): void {
+    if (!this.base.scene) return;
+    this.suspended = suspended;
+    if (suspended) {
+      this.touchId = null;
+      this.active = false;
+      this.vx = 0;
+      this.vy = 0;
+      this.stick.setPosition(this.centerX, this.centerY);
+      this.container.setVisible(false);
+    } else {
+      this.checkTouchDevice();
     }
   }
 
@@ -116,7 +137,7 @@ export class VirtualJoystick {
   private bindEvents(): void {
     // 触屏开始：左半屏区域触发摇杆
     this.scene.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      if (!this.visible) return;
+      if (this.suspended || !this.visible) return;
       if (this.touchId !== null) return;
       const p = this.screenPoint(pointer);
       // 仅响应左半屏（屏幕坐标，与视口宽度同空间）
@@ -132,7 +153,7 @@ export class VirtualJoystick {
     });
 
     this.scene.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
-      if (!this.active || pointer.id !== this.touchId) return;
+      if (this.suspended || !this.active || pointer.id !== this.touchId) return;
       const p = this.screenPoint(pointer);
       const dx = p.x - this.centerX;
       const dy = p.y - this.centerY;
@@ -166,6 +187,6 @@ export class VirtualJoystick {
 
   /** 是否启用（触屏设备） */
   isEnabled(): boolean {
-    return this.visible;
+    return this.visible && !this.suspended;
   }
 }

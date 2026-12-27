@@ -8,6 +8,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
+import { trackWorldAnnounce } from '../ui/WorldAnnounce';
 import { Enemy } from '../entities/Enemy';
 import { Disciple } from '../entities/Disciple';
 import { Envoy } from '../entities/Envoy';
@@ -28,6 +29,7 @@ import { xpPerGem } from './XpDropTable';
 import { FxSystem } from './FxSystem';
 import { ThunderMarkSystem } from './ThunderMarkSystem';
 
+import { FONT_SANS } from '../ui/LacquerStyle';
 /** 妖兽统领死亡爆发的五行伤害基础值 */
 const BOSS_DEATH_BURST_BASE = 50;
 /** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
@@ -358,13 +360,14 @@ export class DeathRewardSystem {
       const { cx, cy } = this.h.getCameraCenter();
       const text = this.h.add.text(cx, cy - 80,
         `神使陨落 · 余 ${5 - this.h.envoyRoundKills} 位`, {
-          fontFamily: 'Microsoft YaHei, sans-serif',
+          fontFamily: FONT_SANS,
           fontSize: '24px',
           color: '#ffd54f',
           fontStyle: 'bold',
           stroke: '#000',
           strokeThickness: 4,
         }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+      trackWorldAnnounce(text.scene, text, 'notice');
       this.h.tweens.add({
         targets: text,
         alpha: 1,
@@ -466,15 +469,17 @@ export class DeathRewardSystem {
 
     const { cx, cy } = this.h.getCameraCenter();
     const title = this.h.add.text(cx, cy - 150, `神使馈赠 · ${reward.name}`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '22px', color: '#ffd54f', fontStyle: 'bold',
       stroke: '#000', strokeThickness: 5,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
     const sub = this.h.add.text(cx, cy - 118, reward.desc, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '14px', color: '#efe8d8',
       stroke: '#000', strokeThickness: 4,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(title.scene, title);
+    trackWorldAnnounce(sub.scene, sub);
     this.h.tweens.add({
       targets: [title, sub],
       alpha: 1,

@@ -1054,12 +1054,14 @@ export function paintSwordTombKeyArt(
   const m = Math.min(w, h);
 
   // 构图锚点（桌面右侧黄金视觉区；竖屏放在四张按钮下方的整片留白区，完全不压标题与按钮）
-  const swordTipX = w * (portrait ? 0.52 : 0.745);
-  const swordTipY = h * (portrait ? 0.988 : 0.815);
-  const tilt = portrait ? 0.12 : -0.15; // 桌面剑首微向左倾入蚀日中心；竖屏微向右倾
+  // 竖屏主视觉舞台：标题金线在 ~0.296H、按钮上沿在 ~0.507H，二者之间 y∈[0.31H, 0.495H] 整块让给黑日+巨剑，
+  // 不再把剑尖压到 0.988H（那里会被第 4 颗按钮和底部版本号挡住）
+  const swordTipX = w * (portrait ? 0.50 : 0.745);
+  const swordTipY = h * (portrait ? 0.472 : 0.815);
+  const tilt = portrait ? 0.10 : -0.15; // 桌面剑首微向左倾入蚀日中心；竖屏微向右倾
 
-  const bladeLen = h * (portrait ? 0.163 : 0.46);
-  const bladeHalfW = portrait ? w * 0.029 : h * 0.027;
+  const bladeLen = h * (portrait ? 0.092 : 0.46);
+  const bladeHalfW = portrait ? w * 0.026 : h * 0.027;
   const hiltLen = bladeHalfW * 4.15;
   // 由世界剑尖精确反推剑格锚点：worldTipX = guardX - bladeLen*sin(tilt)
   const guardX = swordTipX + bladeLen * Math.sin(tilt);
@@ -1069,8 +1071,8 @@ export function paintSwordTombKeyArt(
   const pomWorldY = guardY + pomCYLocal * Math.cos(tilt);
 
   const sunX = portrait ? pomWorldX + m * 0.006 : pomWorldX + m * 0.01;
-  const sunY = portrait ? h * 0.848 : pomWorldY - m * 0.006;
-  const sunR = portrait ? w * 0.168 : m * 0.168;
+  const sunY = portrait ? h * 0.402 : pomWorldY - m * 0.006;
+  const sunR = portrait ? w * 0.135 : m * 0.168;
 
   // ================= 1. 夜空天幕 =================
   const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -1135,33 +1137,33 @@ export function paintSwordTombKeyArt(
   paintBirds(ctx, sunX - sunR * 1.2, sunY + sunR * 0.85, sunR * 1.4, random);
 
   // ================= 3. 劈理山脉（大气透视由远及近；竖屏压低到下半屏衬托剑冢） =================
-  paintCragLayer(ctx, w, h, h * (portrait ? 0.925 : 0.46), h * (portrait ? 0.045 : 0.13), 6,
+  paintCragLayer(ctx, w, h, h * (portrait ? 0.458 : 0.46), h * (portrait ? 0.022 : 0.13), 6,
     '#294048', '#16252c', 'rgba(190,222,228,$A)', 0.42, sunX, random);
-  paintCragLayer(ctx, w, h, h * (portrait ? 0.94 : 0.55), h * (portrait ? 0.055 : 0.15), 6,
+  paintCragLayer(ctx, w, h, h * (portrait ? 0.470 : 0.55), h * (portrait ? 0.026 : 0.15), 6,
     '#21343c', '#101d23', 'rgba(172,210,220,$A)', 0.45, sunX, random);
 
   // 远山峰间山寺尺度点
-  paintPagoda(ctx, w * (portrait ? 0.17 : 0.585), h * (portrait ? 0.885 : 0.535), m * 0.032);
+  paintPagoda(ctx, w * (portrait ? 0.19 : 0.585), h * (portrait ? 0.438 : 0.535), m * (portrait ? 0.024 : 0.032));
 
   // 山间冷雾过渡
-  glowPuff(ctx, w * 0.66, h * (portrait ? 0.91 : 0.57), w * 0.45, h * 0.08, 'rgba(142,182,192,$A)', 0.18);
-  paintCragLayer(ctx, w, h, h * (portrait ? 0.965 : 0.65), h * (portrait ? 0.055 : 0.17), 6,
+  glowPuff(ctx, w * 0.66, h * (portrait ? 0.474 : 0.57), w * 0.45, h * (portrait ? 0.035 : 0.08), 'rgba(142,182,192,$A)', 0.18);
+  paintCragLayer(ctx, w, h, h * (portrait ? 0.483 : 0.65), h * (portrait ? 0.028 : 0.17), 6,
     '#18272d', '#0b1418', 'rgba(150,196,208,$A)', 0.38, sunX, random);
-  paintCragLayer(ctx, w, h, h * (portrait ? 0.985 : 0.76), h * (portrait ? 0.055 : 0.18), 6,
+  paintCragLayer(ctx, w, h, h * (portrait ? 0.493 : 0.76), h * (portrait ? 0.030 : 0.18), 6,
     '#101c21', '#070d10', 'rgba(130,176,190,$A)', 0.32, sunX, random);
 
   // ================= 4. 天门残阙（左侧巨柱 + 断梁，右侧残柱构成画框） =================
-  const gateBaseY = h * (portrait ? 0.995 : 0.86);
-  const leftPillarX = w * (portrait ? 0.12 : 0.545);
-  const rightPillarX = w * (portrait ? 0.95 : 0.955);
-  const pillarH = h * (portrait ? 0.24 : 0.47);
-  const pillarW = Math.max(12, m * (portrait ? 0.048 : 0.058));
+  const gateBaseY = h * (portrait ? 0.492 : 0.86);
+  const leftPillarX = w * (portrait ? 0.11 : 0.545);
+  const rightPillarX = w * (portrait ? 0.89 : 0.955);
+  const pillarH = h * (portrait ? 0.115 : 0.47);
+  const pillarW = Math.max(10, m * (portrait ? 0.042 : 0.058));
   // 左侧背光柱（月光在其右侧，受光面朝右）
   paintRuinPillar(ctx, leftPillarX, gateBaseY, pillarH, pillarW, false, false);
   paintBrokenLintel(
     ctx,
     leftPillarX - pillarW * 0.85,
-    leftPillarX + w * (portrait ? 0.16 : 0.135),
+    leftPillarX + w * (portrait ? 0.12 : 0.135),
     gateBaseY - pillarH * 0.94,
     pillarW * 0.95,
   );
@@ -1172,53 +1174,53 @@ export function paintSwordTombKeyArt(
     ctx,
     leftPillarX + w * (portrait ? 0.06 : 0.08), gateBaseY - pillarH * 0.88,
     leftPillarX + w * (portrait ? 0.075 : 0.095), gateBaseY - pillarH * 0.58,
-    0, m * 0.012, 0.72,
+      0, m * (portrait ? 0.007 : 0.012), 0.72,
   );
 
   // ================= 5. 峰下翻涌云海 =================
   for (let i = 0; i < 40; i++) {
     const cx = w * (0.35 + random() * 0.75);
-    const cy = h * (portrait ? (0.92 + random() * 0.09) : (0.76 + random() * 0.14));
+    const cy = h * (portrait ? (0.465 + random() * 0.028) : (0.76 + random() * 0.14));
     const r = w * (0.06 + random() * 0.10);
     glowPuff(ctx, cx, cy - r * 0.12, r, r * 0.32, 'rgba(164,196,202,$A)', 0.13);
     glowPuff(ctx, cx, cy + r * 0.06, r * 1.05, r * 0.30, 'rgba(20,34,40,$A)', 0.32);
   }
 
   // ================= 6. 中央镇魔绝壁岩峰与剑冢祭坛 =================
-  const cragPeakY = swordTipY - h * (portrait ? 0.006 : 0.012);
+  const cragPeakY = swordTipY - h * (portrait ? 0.003 : 0.012);
   paintSummitRock(
     ctx, swordTipX, cragPeakY,
-    w * (portrait ? 1.05 : 0.50), h * (portrait ? 0.075 : 0.22), random,
+    w * (portrait ? 0.72 : 0.50), h * (portrait ? 0.032 : 0.22), random,
   );
   // 祭坛刻印贴在剑尖入岩处
-  paintThunderSeal(ctx, swordTipX, swordTipY + bladeHalfW * 0.6, bladeHalfW * (portrait ? 6.8 : 5.6));
+  paintThunderSeal(ctx, swordTipX, swordTipY + bladeHalfW * 0.5, bladeHalfW * (portrait ? 4.8 : 5.6));
 
   // 两侧残柱与剑格之间的玄铁锁链（先画链，巨剑压在最前）
   paintChain(
     ctx,
     leftPillarX + pillarW * 0.45, gateBaseY - pillarH * 0.66,
     guardX - bladeHalfW * 2.7, guardY - bladeHalfW * 0.4,
-    h * (portrait ? 0.025 : 0.055), m * 0.011, 0.88,
+    h * (portrait ? 0.012 : 0.055), m * (portrait ? 0.006 : 0.011), 0.88,
   );
   paintChain(
     ctx,
     guardX + bladeHalfW * 2.7, guardY - bladeHalfW * 0.4,
     rightPillarX - pillarW * 0.4, gateBaseY - pillarH * 0.56,
-    h * (portrait ? 0.022 : 0.05), m * 0.011, 0.85,
+    h * (portrait ? 0.011 : 0.05), m * (portrait ? 0.006 : 0.011), 0.85,
   );
 
   // ================= 7. 悬浮剑阵（环绕镇魔天剑的 8 把古剑，前后景深错落） =================
   // 远层 4 把（画在主剑之后、半透明偏冷）
   const formationCx = swordTipX + (guardX - swordTipX) * 0.52;
   const formationCy = swordTipY - bladeLen * 0.50;
-  const rx = portrait ? m * 0.31 : w * 0.155;
-  const ry = bladeLen * (portrait ? 0.44 : 0.52);
+  const rx = portrait ? m * 0.25 : w * 0.155;
+  const ry = bladeLen * (portrait ? 0.50 : 0.52);
   // 先画椭圆上半圈远剑
   for (let i = 0; i < 4; i++) {
     const a = Math.PI * (1.06 + i * 0.29);
     const sx = formationCx + Math.cos(a) * rx * 1.10;
     const sy = formationCy + Math.sin(a) * ry * 1.08;
-    const len = m * (portrait ? 0.135 : 0.135) * (0.84 + (i % 3) * 0.16);
+    const len = m * (portrait ? 0.092 : 0.135) * (0.84 + (i % 3) * 0.16);
     // 剑尖斜指主剑形成剑阵围困之势
     const inwardAng = Math.atan2(formationCy - sy, formationCx - sx) - Math.PI * 0.5 + Math.PI * 0.5;
     void inwardAng;
@@ -1239,7 +1241,7 @@ export function paintSwordTombKeyArt(
     const a = Math.PI * (0.08 + idx * 0.28);
     const sx = formationCx + Math.cos(a) * rx;
     const sy = formationCy + Math.sin(a) * ry * 0.86;
-    const len = m * 0.148 * (0.86 + (idx % 2) * 0.22);
+    const len = m * (portrait ? 0.10 : 0.148) * (0.86 + (idx % 2) * 0.22);
     // 沿椭圆切线方向旋斩，形成剑阵环绕动势
     const swordAng = a + Math.PI * 0.5 + (idx % 2 === 0 ? -0.28 : 0.24);
     paintFloatingSword(ctx, sx, sy, len, swordAng, 0.95, 'rgba(122,220,226,$A)');

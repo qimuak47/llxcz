@@ -214,6 +214,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   /** 本体（烘焙纹理，替代原先每帧约 40 次 fillRect） */
   private bodyArt: Phaser.GameObjects.Image;
+  /** 本体墨线外描边底衬（同纹理 tintFill 放大，跟随 bodyArt 位置/形变，不碰物理圈） */
+  private bodyRim: Phaser.GameObjects.Image;
   /** 脚下软投影（不随身体呼吸上下浮动） */
   private shadow: Phaser.GameObjects.Image;
   /** 当前纹理 key / 闪白状态，避免每帧重复设置 */
@@ -274,6 +276,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 磁场领域：贴地椭圆双环（只画线不填充，见 drawAura）
     this.auraGfx = scene.add.graphics();
     this.auraGfx.setDepth(WORLD_DEPTH.GROUND_AURA);
+
+    // 墨线外描边底衬：置于本体下一层、普通敌人 UI 之上，让黑衣角色在暗场与场域线里也有干净轮廓
+    this.bodyRim = scene.add.image(x, y, playerFrameTexture(scene, -1))
+      .setDepth(WORLD_DEPTH.PLAYER - 0.05)
+      .setTintFill(0x140f0a)
+      .setAlpha(0.88);
 
     // 本体：6 帧行走 + 2 帧待机（64×64 画布，显示 1:1，本体约 34×46）
     this.bodyArt = scene.add.image(x, y, playerFrameTexture(scene, -1));
@@ -1015,6 +1023,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       if (flashing) this.bodyArt.setTintFill(COLORS.WHITE);
       else this.applyBodyTint();
     }
+    this.bodyRim.setTexture(tex);
+    this.bodyRim.setPosition(this.bodyArt.x, this.bodyArt.y + 0.5);
+    this.bodyRim.setScale(this.bodyArt.scaleX * 1.14, this.bodyArt.scaleY * 1.12);
+    this.bodyRim.setAlpha(flashing ? 0 : 0.88);
 
     // 护盾
     this.shieldGfx.setPosition(this.x, this.y);
@@ -1127,12 +1139,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const ry = r * 0.42;
     const color = this.auraColor();
 
-    this.drawAuraRing(g, r * 0.8, ry * 0.8, this.auraSpin * 0.6, color, 0.30, 1.8);
-    this.drawAuraRing(g, r, ry, -this.auraSpin * 0.9, color, 0.22, 1.6);
+    this.drawAuraRing(g, r * 0.8, ry * 0.8, this.auraSpin * 0.6, color, 0.18, 1.4);
+    this.drawAuraRing(g, r, ry, -this.auraSpin * 0.9, color, 0.12, 1.3);
 
     // 径向刻线：长度随光环半径缩放，不会在小屏上糊成一点
     const tick = Math.max(3, r * 0.075);
-    g.lineStyle(1.6, color, 0.30);
+    g.lineStyle(1.3, color, 0.20);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * TAU + this.auraSpin * 0.18;
       const ca = Math.cos(a);
@@ -1142,6 +1154,16 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       g.lineTo(this.x + ca * (r + tick), cy + sa * (ry + tick * 0.45));
       g.strokePath();
     }
+
+    // 主角贴身暖金足环（极淡暖晕 + 墨线底衬 + 实金线）：固定贴脚小半径，不随磁吸范围变大，10% 缩略图下作暖亮锚点
+    const footRx = 20;
+    const footRy = 8.5;
+    g.fillStyle(0xffd56a, 0.14);
+    g.fillEllipse(this.x, cy, footRx * 2.4, footRy * 2.4);
+    g.lineStyle(4.5, 0x17120b, 0.82);
+    g.strokeEllipse(this.x, cy, footRx * 2, footRy * 2);
+    g.lineStyle(2.2, 0xffd56a, 0.96);
+    g.strokeEllipse(this.x, cy, footRx * 2, footRy * 2);
   }
 
   /** 一条带状椭圆弧（Phaser 没有椭圆弧，按参数方程采样成折线） */
@@ -1763,6 +1785,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     this.auraGfx.destroy();
     this.shadow.destroy();
     this.bodyArt.destroy();
+    this.bodyRim.destroy();
     this.glowGfx.destroy();
     this.shieldGfx.destroy();
     this.magicBellArt.destroy();

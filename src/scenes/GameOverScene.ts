@@ -1,5 +1,5 @@
 import { viewW, viewH, applyRenderScale } from '../utils/render';
-import { FONT_SERIF } from '../ui/LacquerStyle';
+import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
 /**
  * GameOverScene - 死亡 / 通关结算
  *
@@ -112,7 +112,7 @@ export class GameOverScene extends Phaser.Scene {
     // ---- 背景 ----
     const bg = this.add.graphics().setDepth(0);
     if (isVictory) {
-      bg.fillGradientStyle(0x1a2a00, 0x1a2a00, COLORS.BG_DARK, COLORS.BG_DARK, 1);
+      bg.fillGradientStyle(0x241a0c, 0x241a0c, COLORS.BG_DARK, COLORS.BG_DARK, 1);
     } else {
       bg.fillGradientStyle(0x1a0000, 0x1a0000, COLORS.BG_DARK, COLORS.BG_DARK, 1);
     }
@@ -180,7 +180,7 @@ export class GameOverScene extends Phaser.Scene {
     this.add.text(W / 2, bestY,
       `历史最佳：Lv.${save.bestLevel}  ·  ${formatTime(save.bestTime)}`,
       {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '14px',
         color: COLOR_STR.DIM,
       }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY);
@@ -224,18 +224,18 @@ export class GameOverScene extends Phaser.Scene {
   private createDamageSummary(W: number, H: number, total: number): void {
     const margin = W < 520 ? 12 : 20;
     const label = this.add.text(0, 0, '总伤害', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '10px',
       color: '#90a4ae',
     });
     const value = this.add.text(0, 0, fmtNum(Math.round(total)), {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '20px',
       color: COLOR_STR.GOLD,
       fontStyle: 'bold',
     });
     const link = this.add.text(0, 0, '明细 ›', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '10px',
       color: colorToStr(COLORS.PLAYER),
     });
@@ -331,14 +331,14 @@ export class GameOverScene extends Phaser.Scene {
       fontFamily: FONT_SERIF,
       fontSize: `${big}px`,
       letterSpacing: 10,
-      color: isVictory ? '#ffd54f' : '#ef5350',
+      color: isVictory ? '#f2c968' : '#ef5350',
       fontStyle: 'bold',
-      stroke: isVictory ? '#4a3300' : '#000000',
+      stroke: isVictory ? '#1a1208' : '#000000',
       strokeThickness: 5,
       // 阴影模糊需要额外留白，否则会被文字纹理边界裁成一块硬边矩形
       padding: { x: 40, y: 26 },
     }).setOrigin(0.5)
-      .setShadow(0, 0, isVictory ? '#ffd54f' : '#ef5350', 22, true, true)
+      .setShadow(0, 0, isVictory ? '#e8bc58' : '#ef5350', isVictory ? 10 : 12, true, true)
       .setDepth(UI_DEPTH.OVERLAY)
       .setScale(0);
 
@@ -346,7 +346,7 @@ export class GameOverScene extends Phaser.Scene {
 
     const sub = this.add.text(W / 2, title.y + title.height / 2 + 12,
       isVictory ? '神之手陨落，东南山脉重归太平……' : '磁场溃散，老雷倒在了群山之间……', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '17px',
         color: '#b0bec5',
       }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY).setAlpha(0);
@@ -386,13 +386,20 @@ export class GameOverScene extends Phaser.Scene {
     const g = this.add.graphics().setDepth(1);
     const hx = W * 0.5;
     const hy = H * 0.46;
-    // 日轮：8 层同心圆叠出柔光（Graphics 无真渐变）
-    for (let i = 8; i >= 1; i--) {
-      g.fillStyle(COLORS.TEXT_GOLD, 0.035 * (9 - i));
-      g.fillCircle(hx, hy, 26 + i * 17);
-    }
-    g.fillStyle(COLORS.WHITE, 0.9);
-    g.fillCircle(hx, hy, 24);
+    // 日轮柔光：Graphics 叠同心圆会留下一圈硬边阶梯（且白圆心卡在卡顶上沿很突兀），
+    // 改用 bakeCanvasTexture 真径向渐变一次性烘出暖金柔光，外缘精确收 0
+    const haloKey = bakeCanvasTexture(this, 'ui/gameover-sun-halo-v2', 256, 256, (ctx, w, h) => {
+      const cx = w / 2, cy = h / 2, r = w / 2;
+      const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      rg.addColorStop(0, 'rgba(255,232,176,0.42)');
+      rg.addColorStop(0.18, 'rgba(244,206,120,0.28)');
+      rg.addColorStop(0.45, 'rgba(232,188,88,0.12)');
+      rg.addColorStop(0.75, 'rgba(214,164,70,0.035)');
+      rg.addColorStop(1, 'rgba(214,164,70,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, w, h);
+    });
+    this.add.image(hx, hy, haloKey).setDisplaySize(360, 360).setDepth(1);
     // 霞光：12 道从日轮向外发散的淡金射线
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + 0.12;

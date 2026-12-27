@@ -25,10 +25,10 @@ import {
   createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW, CINE, cineRarityColor,
 } from './CinematicCard';
 import { coinTexture } from './ShopPanel';
-import { FONT_SERIF } from './LacquerStyle';
+import { FONT_SERIF, FONT_SANS } from './LacquerStyle';
 import { emblemTexture } from '../entities/ElementEmblem';
 
-const SANS = 'Microsoft YaHei, sans-serif';
+const SANS = FONT_SANS;
 const GOLD = 0xc9a86a;
 const GOLD_BRIGHT = 0xf0d49a;
 
@@ -77,45 +77,44 @@ function chamferPoints(
 function elementWellTexture(
   scene: Phaser.Scene, element: Element | null, r: number, tint: number,
 ): string {
-  const color = element ? ELEMENT_COLORS[element] : tint;
   const ss = RENDER_SCALE >= 2 ? 2 : 1;
   const pad = 10;
   const size = r * 2 + pad * 2;
-  const hexColor = hex(color);
   return bakeCanvasTexture(
-    scene, `shop/well/${element ?? 't'}/${tint}/${r}/${ss}`,
+    scene, `shop/well2/${element ?? 't'}/${tint}/${r}/${ss}`,
     Math.round(size * ss), Math.round(size * ss),
     (ctx) => {
       ctx.scale(ss, ss);
       ctx.translate(pad + r, pad + r);
+      // 深墨底托（0x101314 alpha 0.55）代替高饱和元素色光圈，图标法器本身的颜色成为唯一主色
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      g.addColorStop(0, hexColor + '55');
-      g.addColorStop(0.55, hexColor + '22');
-      g.addColorStop(1, hexColor + '00');
+      g.addColorStop(0, 'rgba(16,19,20,0.55)');
+      g.addColorStop(0.62, 'rgba(16,19,20,0.38)');
+      g.addColorStop(1, 'rgba(16,19,20,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      // 内盘：压一点暗底，让图标从光环里浮出来
-      ctx.fillStyle = 'rgba(8,11,12,0.42)';
+      // 内盘：压暗底让图标从墨托里浮出来
+      ctx.fillStyle = 'rgba(8,11,12,0.50)';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.74, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2);
       ctx.fill();
-      // 细环
-      ctx.strokeStyle = hexColor + 'a8';
-      ctx.lineWidth = 1.4;
+      // 暖金低透明细环（线宽 1.2，alpha 0.35）
+      ctx.strokeStyle = 'rgba(201,168,106,0.35)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.86, 0, Math.PI * 2);
       ctx.stroke();
       // 顶 / 底 小菱形刻记
-      ctx.fillStyle = hexColor + 'd0';
+      ctx.fillStyle = 'rgba(201,168,106,0.45)';
       for (const sy of [-1, 1]) {
         const cy = sy * r * 0.88;
         ctx.beginPath();
-        ctx.moveTo(0, cy - 2.4);
-        ctx.lineTo(2.4, cy);
-        ctx.lineTo(0, cy + 2.4);
-        ctx.lineTo(-2.4, cy);
+        ctx.moveTo(0, cy - 2);
+        ctx.lineTo(2, cy);
+        ctx.lineTo(0, cy + 2);
+        ctx.lineTo(-2, cy);
         ctx.closePath();
         ctx.fill();
       }

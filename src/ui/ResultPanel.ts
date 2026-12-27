@@ -13,7 +13,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { PanelFrame } from './PanelFrame';
-import { traceChamfer } from './LacquerStyle';
+import { traceChamfer, FONT_SANS } from './LacquerStyle';
 import { drawInkGoldRule } from './InkMenuDecor';
 
 export interface ResultRow {
@@ -105,7 +105,7 @@ export function createResultPanel(
       // 左对齐时它会比上面几行的标签列（left+50）还靠左，宽屏上读作“没对齐”；
       // 居中后与卡片标题、历史最佳等共享同一条中轴。
       frame.content.add(scene.add.text(0, ry, row.value, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '13px',
         color: row.color ?? '#ffffff',
         fontStyle: 'bold',
@@ -126,13 +126,13 @@ export function createResultPanel(
       frame.content.add(icon);
 
       frame.content.add(scene.add.text(left + 50, ry, row.label, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '14px',
         color: '#c8bfa8',
       }).setOrigin(0, 0.5));
 
       frame.content.add(scene.add.text(right - 24, ry, row.value, {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '18px',
         color: '#ffffff',
         fontStyle: 'bold',

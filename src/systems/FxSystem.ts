@@ -10,6 +10,7 @@ import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { SHAKE_TIERS, ShakeTier, tierForLegacyShake } from './ImpactTuning';
 
+import { FONT_SANS } from '../ui/LacquerStyle';
 /**
  * 纯色雷纹（暴击飘字的红色闪电）。
  *
@@ -268,7 +269,7 @@ export class FxSystem {
     if (this.floatTexts.length >= FLOAT_TEXT_MAX) return;
     const size = opts.size ?? 13;
     const txt = this.floatTextPool.pop() ?? this.scene.add.text(0, 0, '', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(WORLD_DEPTH.FX_OVERLAY);
 

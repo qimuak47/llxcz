@@ -47,6 +47,7 @@ HEAD 实测 **LF**：`Player / GameScene / DebuffSystem / SaveSystem / SpellEffe
 
 ## 美术
 墨线（`#ded5c2`）+ `Art2D` 不透明填充；静态图烘焙一次；元素色唯一 `ELEMENT_COLORS`，专用色另开常量；同屏敌人主色亮度阶梯 ≥ 12%。
+- **`bakeCanvasTexture` 返回的 key 自带 `art/` 前缀**，`add.image/mesh` 必须接返回值（或自己补 `art/`），传原 key 会静默拿到 `__MISSING` 绿黑棋盘，拉大后就是荧光绿框/灰黑涂抹。
 - **需要渐变 / 阴影的整幅美术不能用 `bakeArt`**：它内部 `Graphics.generateTexture()` 走 Canvas，`fillGradientStyle` 是 WebGL 指令、**静默丢失**（v0.5 黑底事故、0.8.1 横幅与绶带）→ 用 `bakeCanvasTexture`。
 - 烘焙画布必须**等于最终宽高比**，否则 `setDisplaySize` 会把内容压扁（横幅曾是 620×92 内容画进 256²，渲染成 21.6 px 细条）。
 - 同一物体只能有一个缩放来源：容器 `setScale` 与子对象 `setDisplaySize` 二选一；`setScale` 会覆盖先前的 `setDisplaySize`。

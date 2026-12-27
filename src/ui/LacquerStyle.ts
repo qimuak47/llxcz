@@ -18,7 +18,7 @@ import { EMBEDDED_SERIF_STACK } from './EmbeddedFont';
 /** 标题 / 名号宋体栈：首选内嵌思源宋体 Bold 子集（各平台一致），缺字再回退系统宋体 */
 export const FONT_SERIF = EMBEDDED_SERIF_STACK;
 /** 正文无衬线栈 */
-export const FONT_SANS = 'Microsoft YaHei, "PingFang SC", "Noto Sans CJK SC", sans-serif';
+export const FONT_SANS = '"PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif';
 
 /** 纹理外扩：投影 / 柔光需要的留白 */
 export const PLATE_PAD = 10;

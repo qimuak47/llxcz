@@ -10,8 +10,8 @@ import type { EnemyKind } from './Enemy';
 
 export const LIVELY_TUNING = {
   /** 环境暗纱（battleDim）：空场基础 alpha、满怪潮额外 alpha、天劫/魔化目标 alpha、每秒收敛速率 */
-  dimBaseAlpha: 0.20,
-  dimCrowdExtra: 0.10,
+  dimBaseAlpha: 0.16,
+  dimCrowdExtra: 0.09,
   dimCrowdRefCount: 110,
   dimCrisisAlpha: 0.36,
   dimSmoothRate: 1.8,

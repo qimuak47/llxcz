@@ -6,7 +6,7 @@
  * 通过 host 读写注入 —— HUD、存档等原有读写路径不用改。
  */
 import Phaser from 'phaser';
-import { viewW } from '../utils/render';
+import { viewW, viewH } from '../utils/render';
 
 import { UI_DEPTH } from '../utils/depth';
 import {
@@ -17,7 +17,7 @@ import {
 } from '../ui/CinematicCard';
 import { PlayerStats, Upgrade, rollUpgrades, applyUpgrade } from './UpgradeSystem';
 import { Player } from '../entities/Player';
-import { FONT_SERIF } from '../ui/LacquerStyle';
+import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
 
 interface UpgradeChoice {
   upgrade: Upgrade;
@@ -46,7 +46,11 @@ export class LevelUpSystem {
   calcCardSize(): { cardW: number; cardH: number; gap: number } {
     const screenW = viewW(this.h.scene);
     if (screenW < 500) {
-      return { cardW: Math.min(150, screenW * 0.28), cardH: 220, gap: 12 };
+      // 手机三选一：两侧各留 14px、卡间距 10px，卡宽可达 120~124px；卡高按屏高 33% 弹性伸缩（225~285）
+      const gap = 10;
+      const cardW = Math.min(124, Math.floor((screenW - 28 - gap * 2) / 3));
+      const cardH = Math.round(Math.min(285, Math.max(225, viewH(this.h.scene) * 0.33)));
+      return { cardW, cardH, gap };
     } else if (screenW < 800) {
       return { cardW: 180, cardH: 260, gap: 16 };
     }
@@ -108,38 +112,40 @@ export class LevelUpSystem {
     const { cx, cy, w, h: viewHgt } = h.getCameraCenter();
 
     const { cardW, cardH, gap } = this.calcCardSize();
-    const blockH = 96 + 52 + cardH + 56;
+    const compact = w < 500;
+    const headerH = compact ? 110 : 148;
+    const blockH = headerH + cardH + (compact ? 62 : 56);
     const blockTop = cy - blockH / 2;
 
     // 遮罩：比旧版更深更冷，贴近主菜单的底色（0x020405），不抢卡片
     const mask = h.add.rectangle(cx, cy, w, viewHgt, 0x020405, 0.82);
 
     // 标题：米白大字 + Georgia 小注脚，下面一道金细线（主菜单的标题组同款）
-    const title = h.add.text(cx, blockTop + 10, `境界突破 · 筑基 ${h.level} 层`, {
+    const title = h.add.text(cx, blockTop + (compact ? 22 : 10), `境界突破 · 筑基 ${h.level} 层`, {
       fontFamily: FONT_SERIF,
-      fontSize: '34px',
+      fontSize: compact ? '28px' : '34px',
       color: CINE.ivory,
       fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
-    const caption = h.add.text(cx, blockTop + 44, `BREAKTHROUGH · LEVEL ${h.level}`, {
+    const caption = h.add.text(cx, blockTop + (compact ? 50 : 44), `BREAKTHROUGH · LEVEL ${h.level}`, {
       fontFamily: 'Georgia, serif',
       fontSize: '11px',
       color: CINE.muted,
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
-    const rule = cineRule(h.scene, cx - 120, blockTop + 60, 240, 0.22);
+    const rule = cineRule(h.scene, cx - 120, blockTop + (compact ? 65 : 60), 240, 0.22);
     rule.setDepth(UI_DEPTH.OVERLAY_2);
 
-    const subtitle = h.add.text(cx, blockTop + 76, '三选其一，凝练磁场之道', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+    const subtitle = h.add.text(cx, blockTop + (compact ? 85 : 76), '三选其一，凝练磁场之道', {
+      fontFamily: FONT_SANS,
       fontSize: '14px',
       color: CINE.muted,
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
     const totalW = cardW * 3 + gap * 2;
     const startX = cx - totalW / 2 + cardW / 2;
-    const cardY = blockTop + 148 + cardH / 2;
+    const cardY = blockTop + headerH + cardH / 2;
     const cards: UpgradeChoice[] = [];
     let freeRefreshAvailable = true;
 
@@ -164,7 +170,7 @@ export class LevelUpSystem {
 
     const refreshBtn = createCineButton(
       h.scene,
-      cx, blockTop + 148 + cardH + 30,
+      cx, blockTop + headerH + cardH + 30,
       Math.min(240, w - 40), w < 500 ? 38 : 42,
       '免费刷新 (1)',
       () => {

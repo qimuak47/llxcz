@@ -4,8 +4,8 @@
  * 设计边界（美术品质诊断 §1 方案 B 窄范围版）：
  * - 白名单窄触发：只挂九霄雷引落雷（strike）、烈焰爆裂（火属性 aoe）、巨门暗爆（mark 暗门塌缩）；
  *   持续场域与全法术不挂，避免地面常亮降低预警圈对比度；
- * - 纯地面层：scrollFactor(1) 世界坐标，depth = 0.07（环境暗纱 battleDim 0.05 与墨渍 0.06 之上、
- *   天劫朱罩 0.08 / 末法层 0.1 与 GROUND_AURA 1 之下），ADD 暖色混合只照地面、不洗白角色剪影；
+ * - 纯地面层：scrollFactor(1) 世界坐标，depth = 0.055（环境暗纱 battleDim 0.05 之上、墨渍 0.06 之下，
+ *   让墨渍 MULTIPLY 最后压在暖光上：墨在暖光里仍是黑墨；天劫朱罩 0.08 / GROUND_AURA 1 之下），ADD 暖光不洗白角色；
  * - 全预分配：固定 12 槽 Image 池，静态烘焙 3 张径向光斑（bakeCanvasTexture 128×128），
  *   运行期只改 position / scale / alpha，零烘焙、零 tween，update(dt) 手动积分；
  *   暂停与 hitstop 时随 GameScene.update 一起冻结（hitstop 停顿时光斑凝在冲击帧，正好增强落点感）。
@@ -17,12 +17,12 @@ export type GroundLightKind = 'thunder' | 'fire' | 'dark';
 
 export const GROUND_LIGHT_TUNING = {
   poolSize: 12,
-  depth: 0.07,
+  depth: 0.055,
   ySquash: 0.88,
   riseRatio: 0.2,          // 前 20% 时间升到峰值亮度
   specs: {
-    thunder: { life: 0.45, peakAlpha: 0.24, scaleMin: 0.86, scaleMax: 1.06, minD: 150, maxD: 340, radiusMul: 2.2 },
-    fire:    { life: 0.52, peakAlpha: 0.22, scaleMin: 0.85, scaleMax: 1.08, minD: 160, maxD: 480, radiusMul: 2.15 },
+    thunder: { life: 0.45, peakAlpha: 0.17, scaleMin: 0.86, scaleMax: 1.06, minD: 150, maxD: 340, radiusMul: 2.2 },
+    fire:    { life: 0.52, peakAlpha: 0.16, scaleMin: 0.85, scaleMax: 1.08, minD: 160, maxD: 480, radiusMul: 2.15 },
     dark:    { life: 0.60, peakAlpha: 0.18, scaleMin: 0.80, scaleMax: 1.10, minD: 170, maxD: 480, radiusMul: 2.3 },
   },
 } as const;
@@ -54,11 +54,12 @@ export function drawGroundLight(ctx: CanvasRenderingContext2D, w: number, h: num
   // 光色：蓝分量刻意压低，ADD 到宣纸上呈暖琥珀而不烧白；dark 用幽冥冷青贴合暗门冷光
   const rgb = kind === 'thunder' ? '255,198,96' : kind === 'fire' ? '255,158,42' : '110,200,220';
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
-  g.addColorStop(0, `rgba(${rgb},1)`);
-  g.addColorStop(0.22, `rgba(${rgb},0.78)`);
-  g.addColorStop(0.48, `rgba(${rgb},0.36)`);
-  g.addColorStop(0.74, `rgba(${rgb},0.10)`);
-  g.addColorStop(1, `rgba(${rgb},0)`);
+  // 按幂次曲线 (1-t)^2.4 取 10 级密集色标：外圈柔散无分段硬边，圆盘感消掉
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const a = Math.pow(1 - t, 2.4);
+    g.addColorStop(t, `rgba(${rgb},${a.toFixed(4)})`);
+  }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
 }

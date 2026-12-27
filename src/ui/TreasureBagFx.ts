@@ -20,7 +20,8 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 /** 演出总时长（毫秒）—— 与「暂停 2 秒」一致 */
 export const BAG_FX_MS = 2000;
 
-const DEPTH = UI_DEPTH.ANNOUNCE;
+// 自带全屏遮罩的模态开箱演出：走独立 MODAL_FX(140)，不随世界播报 ANNOUNCE(95) 降到弹窗之下
+const DEPTH = UI_DEPTH.MODAL_FX;
 
 /** 储物袋（闭合 / 张开两种状态） */
 function bagTexture(scene: Phaser.Scene, open: boolean): string {

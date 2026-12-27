@@ -17,7 +17,8 @@ import {
   DamageTargetClass,
 } from '../systems/DamageStats';
 
-const FONT = 'Microsoft YaHei, sans-serif';
+import { FONT_SANS } from './LacquerStyle';
+const FONT = FONT_SANS;
 
 /** 目标维度专用色：不能沿用法术来源色，否则一个颜色会表达两个维度。 */
 const TARGET_COLORS = { boss: COLORS.DANGER, nonBoss: 0x546e7a } as const;
@@ -72,7 +73,7 @@ export function layoutDamagePanel(
   const compact = availH < 350;
   const totalBlockH = compact ? 34 : 46;
   const barBlockH = compact ? 0 : 24;
-  const targetBlockH = compact ? 30 : 42;
+  const targetBlockH = compact ? 30 : 52;
   const rowH = compact
     ? Phaser.Math.Clamp(
       Math.floor((availH - HEADER_H - totalBlockH - barBlockH - targetBlockH - BOTTOM_PAD) / rowCount),
@@ -212,15 +213,16 @@ export function drawDamageBreakdown(
   const bossValue = snap.byTarget.boss.total;
   const nonBossValue = snap.byTarget.nonBoss.total;
   if (!compact) {
-    const labelY = targetY + 22;
+    // 页签底 targetY+19 → 标签顶 targetY+23（净距 4px）→ 标签底 ≈targetY+36 → 条顶 targetY+40（净距 ≥4px）
+    const labelY = targetY + 23;
     frame.add(scene.add.text(left, labelY, `Boss ${fmtNum(snap.total > 0 ? bossValue / snap.total * 100 : 0, 1)}%`, {
-      fontFamily: FONT, fontSize: '10px', color: TARGET_COLOR_STR.boss,
+      fontFamily: FONT, fontSize: '11px', color: TARGET_COLOR_STR.boss,
     }));
     frame.add(scene.add.text(left + rowW, labelY, `非Boss ${fmtNum(snap.total > 0 ? nonBossValue / snap.total * 100 : 0, 1)}%`, {
-      fontFamily: FONT, fontSize: '10px', color: TARGET_COLOR_STR.nonBoss,
+      fontFamily: FONT, fontSize: '11px', color: TARGET_COLOR_STR.nonBoss,
     }).setOrigin(1, 0));
   }
-  const targetBarY = targetY + (compact ? 18 : 33);
+  const targetBarY = targetY + (compact ? 18 : 40);
   paintTargetBar(targetG, left, targetBarY, rowW, compact ? 5 : 7, bossValue, snap.total);
 
   // ---- 五类来源行 ----
@@ -345,7 +347,7 @@ export function drawDamageDetailList(
   const clsBoss = items.reduce((sum, item) => sum + item.boss, 0);
   const clsNonBoss = items.reduce((sum, item) => sum + item.nonBoss, 0);
   const bossPct = clsTotal > 0 ? clsBoss / clsTotal * 100 : 0;
-  const targetLabelY = top + (compact ? 54 : 58);
+  const targetLabelY = top + (compact ? 52 : 56);
   header.add(scene.add.text(left, targetLabelY, `Boss ${fmtNum(bossPct, 1)}%`, {
     fontFamily: FONT, fontSize: '10px', color: TARGET_COLOR_STR.boss,
   }));
@@ -353,7 +355,7 @@ export function drawDamageDetailList(
     fontFamily: FONT, fontSize: '10px', color: TARGET_COLOR_STR.nonBoss,
   }).setOrigin(1, 0));
   const targetG = scene.add.graphics();
-  paintTargetBar(targetG, left, targetLabelY + 13, rowW, compact ? 5 : 6, clsBoss, clsTotal);
+  paintTargetBar(targetG, left, targetLabelY + 16, rowW, compact ? 5 : 6, clsBoss, clsTotal);
   header.add(targetG);
   const divY = top + (compact ? 77 : 86);
   const divG = scene.add.graphics();

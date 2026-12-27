@@ -45,6 +45,7 @@ import {
 } from '../systems/EnemyStats';
 import { SPIRIT_TREASURE_POOL, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
 import { UPGRADE_POOL, SHOP_SPELL_POOL } from '../systems/UpgradeSystem';
+import type { Upgrade } from '../systems/UpgradeSystem';
 import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import { treasureIconTexture } from '../entities/TreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
@@ -67,6 +68,8 @@ type CodexCategory = 'enemy' | 'item' | 'spirit' | 'spell';
 
 interface CodexEntry {
   id: string;
+  /** 法术对应的升级定义（含 unlockSpell）：图鉴列表与详情据此取专属法器图标 */
+  upg?: Upgrade;
   name: string;
   category: CodexCategory;
   details: string[];
@@ -477,6 +480,7 @@ export class CodexScene extends Phaser.Scene {
 
         this.entries.push({
           id: 'spell_' + u.id,
+          upg: u,
           name: spell.name,
           category: 'spell',
           element: spell.element,
@@ -769,9 +773,17 @@ export class CodexScene extends Phaser.Scene {
 
       // v1.2.41：有五行归属的条目直接挂统一五行纹章（与坊市 / 伤害明细同源）；
       // 无五行的条目（精英 / 灵宝 / 神之手等）继续用分类色点兜底。
+      const spellUpg = entry.category === 'spell' ? entry.upg : undefined;
       const entryEmblem = entry.element && entry.element !== 'none'
         ? emblemTexture(this, entry.element) : null;
-      if (entryEmblem) {
+      if (spellUpg) {
+        // 法术列表直接用与三选一/详情同源的专属法器图标（不再整列只挂五行纹章）
+        const icon = this.add.image(ix + 16, iy + ROW_H / 2, upgradeIcon(this, spellUpg).tex)
+          .setDisplaySize(20, 20)
+          .setAlpha(selected ? 1 : 0.86)
+          .setDepth(UI_DEPTH.CONTENT_2);
+        this.elements.push(icon);
+      } else if (entryEmblem) {
         const seal = this.add.image(ix + 14, iy + ROW_H / 2, entryEmblem)
           .setDisplaySize(15, 15)
           .setAlpha(selected ? 1 : 0.72)
@@ -784,7 +796,7 @@ export class CodexScene extends Phaser.Scene {
         this.elements.push(dot);
       }
 
-      const t = this.add.text(ix + 24, iy + ROW_H / 2, entry.name, {
+      const t = this.add.text(spellUpg ? ix + 30 : ix + 24, iy + ROW_H / 2, entry.name, {
         fontFamily: CINE_FONT,
         fontSize: cols > 1 ? '12px' : '13px',
         color: selected ? CINE_BRIGHT_GOLD : '#c9c4b5',
@@ -883,20 +895,22 @@ export class CodexScene extends Phaser.Scene {
       shadow: false,
     });
     // 底部元素色地台
-    pv.fillStyle(accent, onPaper ? 0.26 : 0.16);
+    pv.fillStyle(accent, onPaper ? 0.12 : 0.16);
     pv.fillEllipse(pvX + previewSize / 2, pvY + previewSize - 16, previewSize * 0.62, 12);
     // 左上角一道元素色短饰线：五行身份的唯一彩色锚点
     pv.fillStyle(accent, 0.8);
     pv.fillRect(pvX + 1, pvY + 8, 2.2, previewSize * 0.34);
     this.elements.push(pv);
 
-    // 展示台淡墨远山底座（铺在图标之下、切角底板之上，inset 留出底板金边与左竖条）
-    const pedSize = previewSize - 8;
-    const pedKey = bakeInkMountainTexture(this, 'ui/codex-pedestal-ink-v1', 192, 192, 'pedestal');
-    const ped = this.add.image(pvX + previewSize / 2 + 1, pvY + previewSize / 2, pedKey)
-      .setDisplaySize(pedSize, pedSize)
-      .setDepth(UI_DEPTH.CONTENT);
-    this.elements.push(ped);
+    // 展示台淡墨远山底座：只铺深色图标底；宣纸妖兽框不铺深色墨山，避免「浅底+黑三角山+萌兽」三层打架
+    if (!onPaper) {
+      const pedSize = previewSize - 8;
+      const pedKey = bakeInkMountainTexture(this, 'ui/codex-pedestal-ink-v1', 192, 192, 'pedestal');
+      const ped = this.add.image(pvX + previewSize / 2 + 1, pvY + previewSize / 2, pedKey)
+        .setDisplaySize(pedSize, pedSize)
+        .setDepth(UI_DEPTH.CONTENT);
+      this.elements.push(ped);
+    }
 
     const pvCenterX = pvX + previewSize / 2;
     const art = this.previewArt(entry);
@@ -1269,7 +1283,7 @@ export class CodexScene extends Phaser.Scene {
     if (entry.category === 'spell') {
       // 法术详情图与三选一卡面同源：墨金专属法器图标，不再用单色五行纹样
       return {
-        texture: upgradeIcon(this, { id: entry.id.slice('spell_'.length) }).tex,
+        texture: upgradeIcon(this, entry.upg ?? { id: entry.id.slice('spell_'.length) }).tex,
         tint: 0xffffff, isArt: true,
       };
     }

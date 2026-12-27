@@ -163,7 +163,7 @@ export class BattleAtmosphere {
       for (let i = 0; i < perSide; i++) {
         const u = (i + 0.5) * segLen;
         const north = side === 0;
-        const inset = north ? 176 + (i % 2) * 10 : 92 + (i % 2) * 20;
+        const inset = north ? 156 + (i % 2) * 10 : 92 + (i % 2) * 20;
         const pos = this.sidePoint(side, u, inset);
         const img = this.scene.add.image(pos.x, pos.y, this.tex.mist)
           .setDepth(2.6)
@@ -171,7 +171,7 @@ export class BattleAtmosphere {
           .setAlpha(0)
           .setDisplaySize(north ? 780 : 660, north ? 136 : 175);
         if (side % 2 === 1) img.setAngle(90);
-        this.mists.push({ img, side, u, phase: i * 1.9 + side * 0.7, baseAlpha: north ? 0.82 : 0.56 });
+        this.mists.push({ img, side, u, phase: i * 1.9 + side * 0.7, baseAlpha: north ? 0.56 : 0.56 });
       }
     }
   }
@@ -187,7 +187,7 @@ export class BattleAtmosphere {
     const reach = 430;
     for (const m of this.mists) {
       const along = m.u + Math.sin(this.time * 0.11 + m.phase) * 46;
-      const inset = (m.side === 0 ? 176 : 92) + Math.sin(this.time * 0.17 + m.phase) * (m.side === 0 ? 10 : 14);
+      const inset = (m.side === 0 ? 156 : 92) + Math.sin(this.time * 0.17 + m.phase) * (m.side === 0 ? 10 : 14);
       const p = this.sidePoint(m.side, along, inset);
       m.img.setPosition(p.x, p.y);
 

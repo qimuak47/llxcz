@@ -16,6 +16,7 @@ import {
   FONT_SANS, FONT_SERIF, PLATE_INK, PLATE_PAD,
   createLacquerPlate, traceChamfer,
 } from './LacquerStyle';
+import { trackWorldAnnounce } from './WorldAnnounce';
 
 export interface AcquireBannerOptions {
   /** 眉题（如「获得 · 凡品法宝」），建议带品阶色 */
@@ -87,6 +88,7 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
     .setScale(0.94)
     .setScrollFactor(0);
   root.setData('acquireBanner', true);
+  trackWorldAnnounce(scene, root, 'acquire');
 
   // 漆板底（带投影 / 金边 / 内金线）。获得法宝提示底图压到约 0.3 透明度减少遮挡，文字不加透明。
   const plateAlpha = opts.bgAlpha ?? (opts.placement === 'topLeft' ? 0.3 : 1);

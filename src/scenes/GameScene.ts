@@ -26,6 +26,8 @@ import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { PullField } from '../entities/PullField';
 import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
+import { GodHandFireFx } from '../systems/GodHandFireFx';
+import { ENVOY_PILLAR_SPEED, ENVOY_PILLAR_RANGE } from '../systems/EnvoyTuning';
 import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef, getSpellDamage } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { createVictoryRecord } from '../systems/VictoryRecord';
@@ -78,6 +80,7 @@ import { showAcquireBanner, showSynthesisBanner } from '../ui/AcquireBanner';
 import { CINE, cineRule } from '../ui/CinematicCard';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
+import { trackWorldAnnounce, clearWorldAnnounces } from '../ui/WorldAnnounce';
 import { playTreasureBagOpen } from '../ui/TreasureBagFx';
 import { emblemTexture } from '../entities/ElementEmblem';
 
@@ -327,7 +330,7 @@ interface ShopArrow {
 }
 
 /** v1.2.39 条目3：战场压暗与天劫色罩强度 */
-const BATTLE_DIM_COLOR = 0x1e1712; // 暖墨褐压地面，比纯黑压暗更像陈年古绢而不发死灰
+const BATTLE_DIM_COLOR = 0x241b10; // 暖墨褐压地面，比纯黑压暗更像陈年古绢而不发死灰
 const TRIB_TINT_ALPHA = 0.11;
 
 export class GameScene extends Phaser.Scene {
@@ -390,6 +393,8 @@ export class GameScene extends Phaser.Scene {
   private battleSky: BattleAtmosphere | null = null;
   /** 局部地面光照池：只挂雷击落点、烈焰爆裂、巨门暗爆三类白名单 */
   private groundLights: GroundLightPool | null = null;
+  /** 神之手火行拟真火环池（4 槽固定预分配，update(dt) 驱动，shutdown 销毁） */
+  private godHandFireFx: GodHandFireFx | null = null;
   /** 命中停顿（hitstop）专用状态：独立于 paused 布尔值，不触发 HUD 暂停判断与面板切换 */
   private hitstopActive = false;
   private lastHitstopAt = -1e9;
@@ -840,6 +845,9 @@ export class GameScene extends Phaser.Scene {
     // 玩家（生成在地图中心）
     this.deathAftermath = new DeathAftermathPool(this);
     this.groundLights = new GroundLightPool(this);
+    this.godHandFireFx = new GodHandFireFx(this, {
+      groundLight: (gx, gy, r) => this.groundLights?.spawn(gx, gy, 'fire', r),
+    });
     this.player = new Player(this, W / 2, H / 2, this.stats);
     // 放电伤害按境界等级成长（见 systems/PlayerGrowth.ts）；升级时在 gainXP 里同步
     this.player.level = this.level;
@@ -913,6 +921,8 @@ export class GameScene extends Phaser.Scene {
       this.battleSky = null;
       this.groundLights?.destroy();
       this.groundLights = null;
+      this.godHandFireFx?.destroy();
+      this.godHandFireFx = null;
       this.hitstopTimer?.remove(false);
       this.hitstopTimer = null;
       this.hitstopActive = false;
@@ -2111,17 +2121,17 @@ export class GameScene extends Phaser.Scene {
         { size: 15, life: 1.15, vy: -32 });
     });
 
-    // 土：发射石柱（撞击高额伤害不重复，飞1秒后爆裂碎片）
+    // 土：发射石柱（撞击高额伤害不重复；弹速 390 = 原 300×1.3，引信按 300/速度反算保持 300px 射程）
     this.events.on('envoy-pillar', (x: number, y: number, element: Element, dmg: number, tx: number, ty: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
-      const speed = 300;
+      const speed = ENVOY_PILLAR_SPEED;
       const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'earth', 0, 0);
       (proj as any).fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
       proj.enemyAttackLabel = ATTACK.envoyPillar;
       (proj as any).isPillar = true;
       (proj as any).pillarImpactDmg = dmg;
-      (proj as any).pillarBreakTime = 1.0;
+      (proj as any).pillarBreakTime = ENVOY_PILLAR_RANGE / speed;
       (proj as any).pillarBreakDmg = dmg * 0.3;
       (proj as any).applyStun = true;
       (proj as any).stunDuration = 1.5;  // 撞击眩晕1.5秒
@@ -2496,19 +2506,10 @@ export class GameScene extends Phaser.Scene {
     });
     // 火：一圈火焰扩散到半屏后缩回（高额+燃烧5秒）
     this.events.on('godhand-fire', (x: number, y: number, dmg: number) => {
-      // 扩散环（固定450距离）
-      // 朱砂细线 + 低 alpha 填充（替换原 8px 黄白粗边 + 0.5 色饼），扩散参数与伤害逻辑不变
-      const ring = this.add.circle(x, y, 10, ENEMY_WARNING_STYLE.color, ENEMY_WARNING_STYLE.fillAlpha)
-        .setStrokeStyle(2.4, ENEMY_WARNING_STYLE.color, 0.92);
-      ring.setDepth(WORLD_DEPTH.FX);
+      // 拟真火焰扩散（多层火浪环 + 火舌前锋 + 余烟火星）：视觉半径与伤害 fireRange 一致，
+      // 由 GameScene.update(dt) 推进（暂停 / hitstop 冻结），伤害与燃烧结算口径保持不变。
       const fireRange = 380;  // 火行扩散距离380
-      this.tweens.add({
-        targets: ring,
-        scale: fireRange / 10,
-        duration: 800,
-        yoyo: true,
-        onComplete: () => ring.destroy(),
-      });
+      this.godHandFireFx?.spawn(x, y, fireRange);
       // 范围伤害+燃烧
       const dist = Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y);
       if (dist < fireRange) {
@@ -2589,13 +2590,14 @@ export class GameScene extends Phaser.Scene {
         .setDepth(WORLD_DEPTH.FX);
       this.tweens.add({ targets: ring, scale: 4, alpha: 0, duration: 700, onComplete: () => ring.destroy() });
       const label = this.add.text(x, y - 46, '同生共死', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '15px',
         color: COLOR_STR.PURPLE,
         fontStyle: 'bold',
         stroke: '#000',
         strokeThickness: 3,
       }).setOrigin(0.5).setDepth(UI_DEPTH.ANNOUNCE).setAlpha(0);
+      trackWorldAnnounce(this, label);
       this.tweens.add({
         targets: label, alpha: 1, y: y - 62,
         duration: 280, yoyo: true, hold: 480, onComplete: () => label.destroy(),
@@ -3539,13 +3541,14 @@ export class GameScene extends Phaser.Scene {
     const { cx, cy } = this.getCameraCenter();
     const text = this.add.text(cx, cy - 80,
       '⚠ 宗门老祖出关 · 前来复仇 ⚠', {
-        fontFamily: 'Microsoft YaHei, sans-serif',
+        fontFamily: FONT_SANS,
         fontSize: '28px',
         color: '#b388ff',
         fontStyle: 'bold',
         stroke: '#000',
         strokeThickness: 5,
       }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(this, text, 'notice');
     this.tweens.add({
       targets: text,
       alpha: 1,
@@ -3650,7 +3653,7 @@ export class GameScene extends Phaser.Scene {
     // 同时改变相机背景色为深色
     this.cameras.main.setBackgroundColor('#0a0a1a');
     showEventBanner(this, {
-      title: '末法时代降临 · 敌人魔化', subtitle: '妖邪沾染魔气，谨慎应对', color: COLORS.DANGER, yOffset: 80,
+      title: '末法时代降临 · 敌人魔化', subtitle: '妖邪沾染魔气，谨慎应对', color: COLORS.DANGER,
     });
     this.tribulationTimer = this.getTribulationInterval();
     this.time.delayedCall(2500, () => this.showTribulationReward());
@@ -3664,7 +3667,7 @@ export class GameScene extends Phaser.Scene {
     this.deathStrifeTime = 0;
     this.deathStrifeStacks = 0;
     showEventBanner(this, {
-      title: '末法终章 · 最终决战', subtitle: '五行齐至，了结此局', color: COLORS.TEXT_GOLD, yOffset: 80,
+      title: '末法终章 · 最终决战', subtitle: '五行齐至，了结此局', color: COLORS.TEXT_GOLD,
     });
     this.scheduleGodHandShops(gh.x, gh.y);
     // 3秒后5个五行神使一起出现
@@ -3925,7 +3928,7 @@ export class GameScene extends Phaser.Scene {
     // 同屏并列时横幅像「贴在游戏外面的一张海报」。
     const titleY = cy - 200;
     const title = this.add.text(cx, titleY, '天劫馈赠 · 仙法抉择', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '34px',
       color: CINE.ivory,
       fontStyle: 'bold',
@@ -3937,7 +3940,7 @@ export class GameScene extends Phaser.Scene {
     }).setOrigin(0.5);
     const rule = cineRule(this, cx - 120, titleY + 50, 240, 0.22);
     const subtitle = this.add.text(cx, titleY + 66, '神使陨落，天道降下仙法秘卷', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '14px',
       color: CINE.muted,
     }).setOrigin(0.5);
@@ -4048,7 +4051,7 @@ export class GameScene extends Phaser.Scene {
   /** 法宝触发提示（玩家位置，1秒淡出） */
   private showTreasureTriggerTip(text: string): void {
     const tip = this.add.text(this.player.x, this.player.y - 40, text, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '14px',
       color: '#ffd54f',
       backgroundColor: '#000000',
@@ -4094,7 +4097,7 @@ export class GameScene extends Phaser.Scene {
   /** 合成提示（主角位置，2秒淡出） */
   private showSynthesisTip(name: string): void {
     const tip = this.add.text(this.player.x, this.player.y - 50, `★ 法宝合成：${name}`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '14px',
       color: '#b388ff',
       backgroundColor: '#000000',
@@ -4616,7 +4619,7 @@ export class GameScene extends Phaser.Scene {
       ? `Lv.${fromLevel} → Lv.${toLevel}`
       : `Lv.${toLevel}`;
     const txt = this.add.text(x, y - 34, label, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '20px',
       color: '#ffd54f',
       fontStyle: 'bold',
@@ -4736,13 +4739,14 @@ export class GameScene extends Phaser.Scene {
     // 台词显示在屏幕上方
     const { cx, cy } = this.getCameraCenter();
     const line = this.add.text(cx, cy - 100, '他妈的25万匹力量！给我强化普通攻击！', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '20px',
       color: '#ff5252',
       fontStyle: 'bold',
       stroke: '#000',
       strokeThickness: 4,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(this, line, 'notice');
     this.tweens.add({
       targets: line, alpha: 1, duration: 300, yoyo: true, hold: 1700,
       onComplete: () => line.destroy(),
@@ -4860,6 +4864,8 @@ export class GameScene extends Phaser.Scene {
     // 恢复时再装回同一个数，画面无跳变（相机只是"陪着一起暂停"）。
     this.cameras.main.setLerp(0, 0);
     this.pauseCtl.pauseForOverlay();
+    this.joystick?.setSuspended(true);
+    clearWorldAnnounces(this);
   }
 
   /**
@@ -4877,6 +4883,7 @@ export class GameScene extends Phaser.Scene {
   private resumeGame(): void {
     this.cameras.main.setLerp(CAMERA_FOLLOW_LERP, CAMERA_FOLLOW_LERP);
     this.pauseCtl.resumeGame();
+    this.joystick?.setSuspended(false);
   }
 
   /** 切换暂停 */
@@ -4888,13 +4895,14 @@ export class GameScene extends Phaser.Scene {
   private showIntro(): void {
     const { cx, cy } = this.getCameraCenter();
     const text = this.add.text(cx, cy - 80, '群山之中，妖兽来袭……', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
-      fontSize: '28px',
-      color: COLOR_STR.CYAN,
+      fontFamily: FONT_SERIF,
+      fontSize: '26px',
+      color: '#f0dfb0',
       fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
+      stroke: '#14110d',
+      strokeThickness: 3,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(this, text, 'notice');
 
     this.tweens.add({
       targets: text,
@@ -5079,13 +5087,14 @@ export class GameScene extends Phaser.Scene {
     // 入场提示：执事是"值得优先处理"的目标，必须有名字飘出来
     const { cx, cy } = this.getCameraCenter();
     const text = this.add.text(cx, cy - 70, '⚠ 内门执事现身 ⚠', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '22px',
       color: '#8fd6ff',
       fontStyle: 'bold',
       stroke: '#000',
       strokeThickness: 5,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(this, text, 'notice');
     this.tweens.add({ targets: text, alpha: 1, duration: 400, yoyo: true, hold: 1200, onComplete: () => text.destroy() });
   }
 
@@ -5133,13 +5142,14 @@ export class GameScene extends Phaser.Scene {
     // boss 入场提示（跟随相机）
     const cam = this.cameras.main;
     const text = this.add.text(cam.scrollX + viewW(this) / 2, cam.scrollY + viewH(this) / 2 - 100, '⚠ 妖兽统领降临 ⚠', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SANS,
       fontSize: '32px',
       color: '#ff5252',
       fontStyle: 'bold',
       stroke: '#000',
       strokeThickness: 5,
     }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
+    trackWorldAnnounce(this, text, 'notice');
     this.tweens.add({
       targets: text,
       alpha: 1,
@@ -5185,7 +5195,7 @@ export class GameScene extends Phaser.Scene {
     // 神使入场提示（横幅自带屏幕居中，不再需要 getCameraCenter）
     showEventBanner(this, {
       title: `天劫降临 · ${ELEMENT_NAMES[element]}行神使`,
-      subtitle: envoy.name, color: ELEMENT_COLORS[element], yOffset: 60,
+      subtitle: envoy.name, color: ELEMENT_COLORS[element],
     });
 
     this.events.emit('envoy-spawn', { name: envoy.name, hp: envoy.hp, maxHp: envoy.maxHp, element });
@@ -5430,6 +5440,7 @@ export class GameScene extends Phaser.Scene {
     this.updateAtmosphere(dt);
     this.deathAftermath?.update(dt);
     this.groundLights?.update(dt);
+    this.godHandFireFx?.update(dt);
     this.sceneryStacks?.update(this.cameras.main);
     this.pushHudUpdate(dt);
   }
@@ -6358,3 +6369,5 @@ import { COLOR_STR } from '../utils/colors';
 
 import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
 import { getSpiritTreasurePassive } from '../systems/SpiritTreasureSystem';
+
+import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';

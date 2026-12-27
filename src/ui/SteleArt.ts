@@ -92,7 +92,7 @@ export const STELE_PANEL_TUNING = {
 };
 
 /** 面板纹理 key 的版本号 */
-export const STELE_PANEL_ART_VERSION = 'p1';
+export const STELE_PANEL_ART_VERSION = 'p2';
 
 /** 石板投影留白（设计像素）：阴影模糊 14 + 下偏 5，再留一点余量 */
 export const STELE_SHADOW_PAD = 26;
