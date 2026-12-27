@@ -13,8 +13,10 @@ import Phaser from 'phaser';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { RENDER_SCALE } from '../utils/render';
 
-/** 标题 / 名号宋体栈（与主菜单、HUD 名牌同一谱系） */
-export const FONT_SERIF = '"Noto Serif CJK SC", "Noto Serif SC", "Songti SC", SimSun, STSong, serif';
+import { EMBEDDED_SERIF_STACK } from './EmbeddedFont';
+
+/** 标题 / 名号宋体栈：首选内嵌思源宋体 Bold 子集（各平台一致），缺字再回退系统宋体 */
+export const FONT_SERIF = EMBEDDED_SERIF_STACK;
 /** 正文无衬线栈 */
 export const FONT_SANS = 'Microsoft YaHei, "PingFang SC", "Noto Sans CJK SC", sans-serif';
 

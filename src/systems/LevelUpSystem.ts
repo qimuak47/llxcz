@@ -17,6 +17,7 @@ import {
 } from '../ui/CinematicCard';
 import { PlayerStats, Upgrade, rollUpgrades, applyUpgrade } from './UpgradeSystem';
 import { Player } from '../entities/Player';
+import { FONT_SERIF } from '../ui/LacquerStyle';
 
 interface UpgradeChoice {
   upgrade: Upgrade;
@@ -115,7 +116,7 @@ export class LevelUpSystem {
 
     // 标题：米白大字 + Georgia 小注脚，下面一道金细线（主菜单的标题组同款）
     const title = h.add.text(cx, blockTop + 10, `境界突破 · 筑基 ${h.level} 层`, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SERIF,
       fontSize: '34px',
       color: CINE.ivory,
       fontStyle: 'bold',
@@ -123,8 +124,8 @@ export class LevelUpSystem {
 
     const caption = h.add.text(cx, blockTop + 44, `BREAKTHROUGH · LEVEL ${h.level}`, {
       fontFamily: 'Georgia, serif',
-      fontSize: '10px',
-      color: CINE.faint,
+      fontSize: '11px',
+      color: CINE.muted,
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
     const rule = cineRule(h.scene, cx - 120, blockTop + 60, 240, 0.22);
@@ -165,7 +166,7 @@ export class LevelUpSystem {
       h.scene,
       cx, blockTop + 148 + cardH + 30,
       Math.min(240, w - 40), w < 500 ? 38 : 42,
-      '↻ 免费刷新 (1)',
+      '免费刷新 (1)',
       () => {
         if (!freeRefreshAvailable || !h.upgradeOverlay) return;
         const next = rollUpgrades(h.takenUpgrades, initialChoices.length);

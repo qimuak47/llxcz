@@ -18,9 +18,10 @@ import { spellElementOf } from '../systems/UpgradeSystem';
 import { GRADE_NAMES } from '../systems/TreasureSystem';
 import { formatTime } from '../utils/format';
 import { GAME_VERSION_LABEL } from '../version';
+import { FONT_SERIF } from '../ui/LacquerStyle';
 
 const FONT = 'Microsoft YaHei, PingFang SC, sans-serif';
-const DISPLAY_FONT = 'STKaiti, KaiTi, Noto Serif CJK SC, serif';
+const DISPLAY_FONT = FONT_SERIF;
 const IVORY = '#e8e0cf';
 const MUTED = '#9b9b94';
 const GOLD = '#c9a86a';

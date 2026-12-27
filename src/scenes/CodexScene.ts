@@ -50,6 +50,7 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+import { upgradeIcon } from '../ui/UpgradeIcon';
 import { emblemTexture } from '../entities/ElementEmblem';
 import {
   CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
@@ -1254,6 +1255,13 @@ export class CodexScene extends Phaser.Scene {
     // 五行使者：各自一套形象（甲色 + 兵器 + 法相轮都不同）
     if (entry.id.startsWith('envoy_') && entry.element) {
       return { texture: envoyCodexTexture(this, entry.element), tint: 0xffffff, isArt: true };
+    }
+    if (entry.category === 'spell') {
+      // 法术详情图与三选一卡面同源：墨金专属法器图标，不再用单色五行纹样
+      return {
+        texture: upgradeIcon(this, { id: entry.id.slice('spell_'.length) }).tex,
+        tint: 0xffffff, isArt: true,
+      };
     }
     if (entry.category === 'item') {
       // 法宝（`treasure_<id>`）用专属器物图标；其余 item 仍走五行纹样

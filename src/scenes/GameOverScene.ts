@@ -136,10 +136,10 @@ export class GameOverScene extends Phaser.Scene {
     // ---- 战绩卡 ----
     const save = SaveSystem.load();
     const rows: ResultRow[] = [
-      { tex: iconTexture(this, 'stats'), tint: COLORS.TEXT_CYAN, label: '境界', value: `Lv.${data.level}` },
+      { tex: iconTexture(this, 'stats'), tint: 0xffffff, label: '境界', value: `Lv.${data.level}` },
       { tex: glyphTexture(this, 'beast'), tint: COLORS.DANGER, label: '击杀', value: `${data.kills} 只妖兽` },
-      { tex: iconTexture(this, 'clock'), tint: COLORS.TEXT_GOLD, label: '存活', value: formatTime(data.time) },
-      { tex: iconTexture(this, 'spirit'), tint: COLORS.GEM, label: '灵石', value: `${data.gems} 颗` },
+      { tex: iconTexture(this, 'clock'), tint: 0xffffff, label: '存活', value: formatTime(data.time) },
+      { tex: iconTexture(this, 'spirit'), tint: 0xffffff, label: '灵石', value: `${data.gems} 颗` },
     ];
     // 失败页多一行死因：放进卡内做通栏行，而不是标题下方 —— 540 高的横屏里
     // 副标题本来就被卡面盖住，标题区再加一行必然看不见。
@@ -446,7 +446,7 @@ export class GameOverScene extends Phaser.Scene {
     // 层级：胜利页的日轮 / 远山是 depth 1，绶带若留在 0 会被山体压成一层暗色
     const root = this.add.container(x, y - 30).setAlpha(0).setDepth(UI_DEPTH.OVERLAY);
     root.add(this.add.image(0, 0, key));
-    root.add(this.add.text(0, -1, '✦ 新纪录 ✦', {
+    root.add(this.add.text(0, -1, '★ 新纪录 ★', {
       fontFamily: FONT_SERIF,
       fontSize: '16px',
       color: COLOR_STR.GOLD,

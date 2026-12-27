@@ -60,7 +60,8 @@ import {
   createHudNameplate, createTribWidget, HudNameplateHandle, TribWidgetHandle,
 } from '../ui/HudBeautify';
 import { PanelFrame, colorToStr } from '../ui/PanelFrame';
-import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
+import { glyphTexture } from '../ui/Glyphs';
+import { spellIconTexture } from '../ui/ArtifactIcons';
 import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
@@ -376,32 +377,33 @@ export class UIScene extends Phaser.Scene {
 
   // ===== debuff 条目 =====
 
-  /** 创建单个 debuff 条目：底板 + 左端分类色点 + 名称 + 剩余秒数 + 底部时间条 */
+  /** 创建单个 debuff 条目：切角墨金牌 + 左端分类色签 + 名称 + 剩余秒数 + 底部时间条 */
   private createDebuffChip(name: string, color: number): DebuffChip {
     const container = this.add.container(0, 0);
-    const label = this.add.text(16, 8, name, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+    const label = this.add.text(15, 8, name, {
+      fontFamily: FONT_SANS,
       fontSize: '12px',
-      color: '#ffffff',
+      color: '#f5ecd6',
       fontStyle: 'bold',
       stroke: '#0a0e1a',
       strokeThickness: 2,
     }).setOrigin(0, 0.5);
 
     // 宽度：左内边距 + 名称 + 间隔 + 秒数栏（预留 24px，避免每秒变宽抖动）
-    const width = Math.max(62, 16 + label.width + 6 + 24 + 6);
+    const width = Math.max(62, 15 + label.width + 6 + 24 + 6);
     const gfx = this.add.graphics();
-    gfx.fillStyle(COLORS.BLACK, 0.45);
-    gfx.fillRoundedRect(0, 0, width, 20, 9);
-    gfx.fillStyle(color, 0.16);
-    gfx.fillRoundedRect(0, 0, width, 20, 9);
-    gfx.lineStyle(1.2, color, 0.8);
-    gfx.strokeRoundedRect(0.6, 0.6, width - 1.2, 18.8, 9);
-    // 分类色点
+    gfx.fillStyle(COLORS.BLACK, 0.42);
+    traceChamfer(gfx, width, 20, 5, width / 2, 10.5);
+    gfx.fillPath();
+    gfx.fillStyle(0x15191b, 0.94);
+    traceChamfer(gfx, width, 20, 5, width / 2, 10);
+    gfx.fillPath();
+    gfx.lineStyle(1, 0xc9a86a, 0.55);
+    traceChamfer(gfx, width - 1, 19, 5, width / 2, 10);
+    gfx.strokePath();
+    // 左端分类色签（方签替圆点，呼应墨金牌）
     gfx.fillStyle(color, 1);
-    gfx.fillCircle(9, 8, 3.4);
-    gfx.fillStyle(COLORS.WHITE, 0.35);
-    gfx.fillCircle(8, 7, 1.2);
+    gfx.fillRect(4.5, 4.5, 3, 11);
 
     const num = this.add.text(width - 7, 8, '', {
       fontFamily: 'Microsoft YaHei, sans-serif',
@@ -446,11 +448,11 @@ export class UIScene extends Phaser.Scene {
       const bw = chip.width - 10;
       const g = chip.barGfx;
       g.clear();
-      g.fillStyle(COLORS.BLACK, 0.5);
-      g.fillRoundedRect(5, 15, bw, 3, 1.5);
+      g.fillStyle(COLORS.BLACK, 0.6);
+      g.fillRect(5, 15, bw, 2.6);
       if (ratio > 0) {
         g.fillStyle(chip.color, 0.95);
-        g.fillRoundedRect(5, 15, Math.max(1.5, bw * ratio), 3, 1.5);
+        g.fillRect(5, 15, Math.max(1.5, bw * ratio), 2.6);
       }
 
       const secs = Math.max(1, Math.ceil(d.time));
@@ -1031,8 +1033,8 @@ export class UIScene extends Phaser.Scene {
         const fullName = sp.name + (sp.evolved ? ' ★' : '');
         if (short) {
           // 压缩档（横屏）：名称与数值挤在同一行，22 高的卡才排得进 3 行
-          content.add(this.add.image(x + 10, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
-            .setDisplaySize(11, 11).setTint(ec));
+          content.add(this.add.image(x + 11, y + CARD_H / 2, spellIconTexture(this, sp.id))
+            .setDisplaySize(14, 14));
           // 压缩档里「伤害 23」这四个字太占宽：只留数字，含义交给颜色与详情弹窗
           const dmgShort = dmg === null
             ? (sp.damageKind === 'heal' ? `治${fmtNum(getSpellHeal(sp, stats))}` : '盾')
@@ -1044,32 +1046,32 @@ export class UIScene extends Phaser.Scene {
             fontSize: '10px',
             color: brightenHex(ec, 0.55),
           }).setOrigin(1, 0.5));
-          content.add(this.add.text(x + 18, y + CARD_H / 2,
-            ellipsize(fullName, 11, cardW - 24 - tailW), {
+          content.add(this.add.text(x + 20, y + CARD_H / 2,
+            ellipsize(fullName, 11, cardW - 28 - tailW), {
               fontFamily: 'Microsoft YaHei, sans-serif',
               fontSize: '11px',
               color: '#e8eef5',
             }).setOrigin(0, 0.5));
         } else {
-          content.add(this.add.image(x + 12, y + CARD_H / 2, glyphTexture(this, toGlyphKind(sp.element)))
-            .setDisplaySize(13, 13).setTint(ec));
+          content.add(this.add.image(x + 13, y + CARD_H / 2, spellIconTexture(this, sp.id))
+            .setDisplaySize(18, 18));
 
           // 三要素分三级视觉重量，和上方数值格同一套读法：
           //   名称 11px 亮白独占一行（不再被等级挤掉）+ 等级 10px 灰（挂件）+ 数值 12px 粗亮色（主信息）
           // 4 列窄卡时若把等级塞进第一行右侧，5 字法术名会被截成「青木…」，所以等级下移到第二行行首。
-          content.add(this.add.text(x + 24, y + 5, ellipsize(fullName, 11, cardW - 32), {
+          content.add(this.add.text(x + 26, y + 5, ellipsize(fullName, 11, cardW - 34), {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '11px',
             color: '#e8eef5',
           }));
           const lvW = estWidth(lvLabel, 10);
-          content.add(this.add.text(x + 24, y + 19, lvLabel, {
+          content.add(this.add.text(x + 26, y + 19, lvLabel, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: '10px',
             color: '#8fa6b8',
           }));
-          const dmgFs = estWidth(dmgLabel, 12) + lvW + 30 > cardW ? 11 : 12;
-          content.add(this.add.text(x + 24 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
+          const dmgFs = estWidth(dmgLabel, 12) + lvW + 32 > cardW ? 11 : 12;
+          content.add(this.add.text(x + 26 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
             fontFamily: 'Microsoft YaHei, sans-serif',
             fontSize: `${dmgFs}px`,
             color: brightenHex(ec, 0.5),
@@ -1279,18 +1281,24 @@ export class UIScene extends Phaser.Scene {
 
     const g = this.add.graphics();
     g.fillStyle(COLORS.BLACK, 0.55);
-    g.fillRoundedRect(-boxW / 2 + 2, -boxH / 2 + 4, boxW, boxH, 10);
-    g.fillGradientStyle(0x1b2740, 0x1b2740, 0x0b111c, 0x0b111c, 0.99, 0.99, 0.99, 0.99);
-    g.fillRoundedRect(-boxW / 2, -boxH / 2, boxW, boxH, 10);
-    g.lineStyle(2, color, 0.85);
-    g.strokeRoundedRect(-boxW / 2, -boxH / 2, boxW, boxH, 10);
-    // 顶部色条
-    g.fillStyle(color, 0.16);
-    g.fillRoundedRect(-boxW / 2, -boxH / 2, boxW, 26, 10);
+    traceChamfer(g, boxW, boxH, 11, 0, 4);
+    g.fillPath();
+    g.fillStyle(0x1b2123, 0.99);
+    traceChamfer(g, boxW, boxH, 11);
+    g.fillPath();
+    g.lineStyle(1.6, 0xc9a86a, 0.85);
+    traceChamfer(g, boxW - 1, boxH - 1, 11);
+    g.strokePath();
+    // 内沿墨线与顶部标题分隔金线
+    g.lineStyle(1, 0x05080a, 0.85);
+    traceChamfer(g, boxW - 6, boxH - 6, 9);
+    g.strokePath();
+    g.fillStyle(0xc9a86a, 0.35);
+    g.fillRect(-boxW / 2 + 16, -boxH / 2 + 27, boxW - 32, 1);
     c.add(g);
 
-    c.add(this.add.text(-boxW / 2 + 24, -boxH / 2 + 7, title, {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+    c.add(this.add.text(-boxW / 2 + 24, -boxH / 2 + 6, title, {
+      fontFamily: FONT_SERIF,
       fontSize: '15px',
       color: colorToStr(color),
       fontStyle: 'bold',
@@ -1512,12 +1520,15 @@ export class UIScene extends Phaser.Scene {
       const bg = this.add.graphics();
       const paintBulk = (hover: boolean): void => {
         bg.clear();
-        bg.fillStyle(COLORS.BLACK, 0.4);
-        bg.fillRoundedRect(bx - bw / 2 + 1, by - bh / 2 + 2, bw, bh, 7);
-        bg.fillStyle(COLORS.DANGER, hover ? 0.9 : 0.62);
-        bg.fillRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 7);
-        bg.lineStyle(1, COLORS.TEXT_GOLD, hover ? 0.9 : 0.5);
-        bg.strokeRoundedRect(bx - bw / 2, by - bh / 2, bw, bh, 7);
+        bg.fillStyle(COLORS.BLACK, 0.45);
+        traceChamfer(bg, bw, bh, 5, bx, by + 1.5);
+        bg.fillPath();
+        bg.fillStyle(hover ? 0x7c1d12 : 0x54160e, 0.95);
+        traceChamfer(bg, bw, bh, 5, bx, by);
+        bg.fillPath();
+        bg.lineStyle(1, 0xd8b474, hover ? 0.95 : 0.65);
+        traceChamfer(bg, bw - 1, bh - 1, 5, bx, by);
+        bg.strokePath();
       };
       paintBulk(false);
       this.treasureSlots.push(bg);
@@ -2791,7 +2802,7 @@ export class UIScene extends Phaser.Scene {
     this.bossBufferGfx = this.add.graphics();
     this.bossFillGfx = this.add.graphics();
     this.bossBarText = this.add.text(0, 7, '妖兽统领', {
-      fontFamily: 'Microsoft YaHei, sans-serif',
+      fontFamily: FONT_SERIF,
       fontSize: '12px',
       color: COLOR_STR.WHITE,
       fontStyle: 'bold',
@@ -2809,28 +2820,29 @@ export class UIScene extends Phaser.Scene {
     this.paintBossFill();
   }
 
-  /** Boss 血条静态框体（局部坐标：x 以中心为 0，y 从 0 到 H） */
+  /** Boss 血条静态框体（切角墨金框 + 朱砂细边，局部坐标：x 以中心为 0，y 从 0 到 H） */
   private paintBossFrame(): void {
     const g = this.bossFrameGfx;
     if (!g) return;
     const W = 400;
     const H = 14;
     const hw = W / 2;
+    const cut = 4;
     g.clear();
-    // 投影
     g.fillStyle(COLORS.BLACK, 0.45);
-    g.fillRoundedRect(-hw, 2, W, H, 7);
-    // 内轨
-    g.fillStyle(0x140508, 0.95);
-    g.fillRoundedRect(-hw, 0, W, H, 7);
-    // 顶部高光
-    g.fillStyle(COLORS.WHITE, 0.05);
-    g.fillRoundedRect(-hw + 2, 1, W - 4, 5, { tl: 5, tr: 5, bl: 0, br: 0 });
-    // 描边
-    g.lineStyle(1.4, 0xe53935, 0.9);
-    g.strokeRoundedRect(-hw + 0.7, 0.7, W - 1.4, H - 1.4, 6.3);
-    // 两端菱形端帽
-    g.fillStyle(COLORS.TEXT_GOLD, 0.85);
+    traceChamfer(g, W, H, cut, 0, H / 2 + 2);
+    g.fillPath();
+    g.fillStyle(0x14090a, 0.95);
+    traceChamfer(g, W, H, cut, 0, H / 2);
+    g.fillPath();
+    g.lineStyle(1.3, 0xc9a86a, 0.85);
+    traceChamfer(g, W - 0.6, H - 0.6, cut, 0, H / 2);
+    g.strokePath();
+    g.lineStyle(1, 0x05080a, 0.9);
+    traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, H / 2);
+    g.strokePath();
+    // 两端鎏金菱形端帽
+    g.fillStyle(0xd8b474, 0.92);
     for (const sx of [-1, 1]) {
       const dx = sx * (hw + 8);
       g.fillPoints([
@@ -2849,49 +2861,60 @@ export class UIScene extends Phaser.Scene {
     if (!bg || !fg) return;
     const W = 400;
     const H = 14;
-    const inner = W - 4;
+    const inner = W - 6;
     const b = Math.max(0, Math.round(inner * this.bossBuffer));
     const w = Math.max(0, Math.round(inner * this.bossRatio));
     bg.clear();
     fg.clear();
     if (b > 2) {
-      bg.fillStyle(COLORS.WHITE, 0.45);
-      bg.fillRoundedRect(-W / 2 + 2, 2, b, H - 4, 5);
+      bg.fillStyle(0xf0d49a, 0.4);
+      bg.fillRect(-inner / 2, 3, b, H - 6);
     }
     if (w > 2) {
-      fg.fillStyle(0xe53935, 1);
-      fg.fillRoundedRect(-W / 2 + 2, 2, w, H - 4, 5);
-      fg.fillStyle(COLORS.BLACK, 0.16);
-      fg.fillRoundedRect(-W / 2 + 2, 2 + (H - 4) * 0.52, w, (H - 4) * 0.48, { tl: 0, tr: 0, bl: 5, br: 5 });
+      fg.fillStyle(0xc63924, 1);
+      fg.fillRect(-inner / 2, 3, w, H - 6);
+      fg.fillStyle(0xff9a7a, 0.35);
+      fg.fillRect(-inner / 2, 3, w, 2.5);
     }
   }
 
-  /** 神使血条静态框体（颜色随五行） */
+  /** 神使血条静态框体（切角墨金框 + 五行色内沿，颜色随五行） */
   private paintEnvoyFrame(color: number): void {
     const g = this.envoyFrameGfx;
     if (!g) return;
     const W = 500;
     const H = 18;
     const hw = W / 2;
+    const cut = 5;
     g.clear();
-    // 固定血条底板半透明，减少遮挡下方战场；文字保持不透明
-    g.fillStyle(COLORS.BLACK, 0.18);
-    g.fillRoundedRect(-hw, 3, W, H, 9);
-    g.fillStyle(0x0a0e1a, 0.25);
-    g.fillRoundedRect(-hw, 0, W, H, 9);
-    g.fillStyle(COLORS.WHITE, 0.05);
-    g.fillRoundedRect(-hw + 2, 1, W - 4, 7, { tl: 6, tr: 6, bl: 0, br: 0 });
-    g.lineStyle(1.6, color, 0.68);
-    g.strokeRoundedRect(-hw + 0.8, 0.8, W - 1.6, H - 1.6, 8.2);
-    // 端帽
-    g.fillStyle(color, 0.65);
+    g.fillStyle(COLORS.BLACK, 0.24);
+    traceChamfer(g, W, H, cut, 0, H / 2 + 2);
+    g.fillPath();
+    g.fillStyle(0x101416, 0.82);
+    traceChamfer(g, W, H, cut, 0, H / 2);
+    g.fillPath();
+    g.lineStyle(1.5, 0xc9a86a, 0.72);
+    traceChamfer(g, W - 0.6, H - 0.6, cut, 0, H / 2);
+    g.strokePath();
+    g.lineStyle(1, color, 0.7);
+    traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, H / 2);
+    g.strokePath();
+    // 两端菱形端帽（外金内五行色）
     for (const sx of [-1, 1]) {
       const dx = sx * (hw + 9);
+      g.fillStyle(0xc9a86a, 0.85);
       g.fillPoints([
         new Phaser.Geom.Point(dx - 6, H / 2),
         new Phaser.Geom.Point(dx, H / 2 - 6),
         new Phaser.Geom.Point(dx + 6, H / 2),
         new Phaser.Geom.Point(dx, H / 2 + 6),
+      ], true);
+      g.fillStyle(color, 1);
+      g.fillPoints([
+        new Phaser.Geom.Point(dx - 3.2, H / 2),
+        new Phaser.Geom.Point(dx, H / 2 - 3.2),
+        new Phaser.Geom.Point(dx + 3.2, H / 2),
+        new Phaser.Geom.Point(dx, H / 2 + 3.2),
       ], true);
     }
   }
@@ -2903,21 +2926,21 @@ export class UIScene extends Phaser.Scene {
     if (!bg || !fg) return;
     const W = 500;
     const H = 18;
-    const inner = W - 4;
+    const inner = W - 6;
     const color = this.envoyElement ? ELEMENT_COLORS[this.envoyElement] : COLORS.DANGER;
     const b = Math.max(0, Math.round(inner * this.envoyBuffer));
     const w = Math.max(0, Math.round(inner * this.envoyRatio));
     bg.clear();
     fg.clear();
     if (b > 2) {
-      bg.fillStyle(COLORS.WHITE, 0.22);
-      bg.fillRoundedRect(-W / 2 + 2, 2, b, H - 4, 7);
+      bg.fillStyle(0xf0d49a, 0.32);
+      bg.fillRect(-inner / 2, 3.5, b, H - 7);
     }
     if (w > 2) {
-      fg.fillStyle(color, 0.52);
-      fg.fillRoundedRect(-W / 2 + 2, 2, w, H - 4, 7);
-      fg.fillStyle(COLORS.BLACK, 0.16);
-      fg.fillRoundedRect(-W / 2 + 2, 2 + (H - 4) * 0.52, w, (H - 4) * 0.48, { tl: 0, tr: 0, bl: 7, br: 7 });
+      fg.fillStyle(color, 0.62);
+      fg.fillRect(-inner / 2, 3.5, w, H - 7);
+      fg.fillStyle(COLORS.WHITE, 0.22);
+      fg.fillRect(-inner / 2, 3.5, w, 3);
     }
   }
 

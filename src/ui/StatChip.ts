@@ -1,20 +1,18 @@
 /**
- * StatChip —— 两段式信息胶囊（左主值 / 右次值）。
+ * StatChip —— 两段式信息牌（切角墨底鎏金细框：左主值 / 右次值）
  *
- * 主线竖屏用它装「计时 ×击杀」，竞技场用它装「岁铢 · 敌人」。
- * 抽出来的原因：两处都需要同一套「投影 + 深底 + 顶部高光 + 描边 + 中缝」，
- * 而此前竞技场那边是**没有底板的裸文字**（10px、无描边），
- * 同一款游戏出现两种信息密度。
+ * v1.2.56 起替换胶囊圆角：切角 + 1px 暗金外框 + 墨线内沿 + 金色中缝。
  */
 import Phaser from 'phaser';
 
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
+import { FONT_SANS, traceChamfer } from './LacquerStyle';
 
 export interface StatChipConfig {
   width?: number;
   height?: number;
-  /** 注入色（描边），默认主游戏青色 */
+  /** 注入色（左侧短签），默认暗金 */
   accent?: number;
   depth?: number;
 }
@@ -38,41 +36,44 @@ export function createStatChip(
   const H = cfg.height ?? 20;
   const hw = W / 2;
   const hh = H / 2;
-  const accent = cfg.accent ?? COLORS.PLAYER_GLOW;
-  const r = Math.min(7, H / 3);
+  const accent = cfg.accent ?? 0xc9a86a;
+  const cut = Math.min(5, Math.max(3, Math.round(H * 0.26)));
 
   const container = scene.add.container(x, y).setDepth(cfg.depth ?? UI_DEPTH.GUIDE);
 
   const g = scene.add.graphics();
-  // 投影
-  g.fillStyle(COLORS.BLACK, 0.42);
-  g.fillRoundedRect(-hw, -hh + 1.5, W, H, r);
-  // 主体（深色玻璃）
-  g.fillStyle(0x0b1220, 0.92);
-  g.fillRoundedRect(-hw, -hh, W, H, r);
-  // 顶部高光
-  g.fillStyle(COLORS.WHITE, 0.06);
-  g.fillRoundedRect(-hw + 1, -hh + 1, W - 2, H * 0.42, { tl: 5, tr: 5, bl: 0, br: 0 });
-  // 描边
-  g.lineStyle(1.2, accent, 0.5);
-  g.strokeRoundedRect(-hw + 0.6, -hh + 0.6, W - 1.2, H - 1.2, r - 0.6);
-  // 中缝：左侧主值 / 右侧次值
+  g.fillStyle(COLORS.BLACK, 0.45);
+  traceChamfer(g, W, H, cut, 0, 2);
+  g.fillPath();
+  g.fillStyle(0x14191b, 0.94);
+  traceChamfer(g, W, H, cut);
+  g.fillPath();
+  g.lineStyle(1.2, 0xc9a86a, 0.78);
+  traceChamfer(g, W - 1, H - 1, cut);
+  g.strokePath();
+  g.lineStyle(1, 0x05080a, 0.85);
+  traceChamfer(g, W - 4, H - 4, Math.max(2, cut - 1));
+  g.strokePath();
+  // 左端朱砂/主题色小方签
+  g.fillStyle(accent, 0.9);
+  g.fillRect(-hw + 3, -3, 2.4, 6);
+  // 中缝
   const split = hw - Math.round(W * 0.36);
-  g.fillStyle(COLORS.WHITE, 0.12);
+  g.fillStyle(0xc9a86a, 0.32);
   g.fillRect(split, -hh + 4, 1, H - 8);
   container.add(g);
 
-  const left = scene.add.text(-hw + 8, 0, '', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+  const left = scene.add.text(-hw + 9, 0, '', {
+    fontFamily: FONT_SANS,
     fontSize: `${Math.max(10, Math.round(H * 0.6))}px`,
     color: COLOR_STR.WHITE,
     fontStyle: 'bold',
   }).setOrigin(0, 0.5);
 
-  const right = scene.add.text(hw - 8, 0, '', {
-    fontFamily: 'Microsoft YaHei, sans-serif',
+  const right = scene.add.text(hw - 7, 0, '', {
+    fontFamily: FONT_SANS,
     fontSize: `${Math.max(9, Math.round(H * 0.55))}px`,
-    color: COLOR_STR.DIM,
+    color: '#d8c7a2',
     fontStyle: 'bold',
   }).setOrigin(1, 0.5);
 

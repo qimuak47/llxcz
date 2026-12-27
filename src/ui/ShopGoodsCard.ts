@@ -388,7 +388,7 @@ export function createShopGoodsCard(
 
     // 图标井
     const wellR = 42;
-    const iconSize = 50;
+    const iconSize = 62;
     const wellY = -h * 0.13;
     const wellSize = (wellR + 10) * 2;
     children.push(

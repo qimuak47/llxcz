@@ -13,6 +13,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { PanelFrame } from './PanelFrame';
+import { traceChamfer } from './LacquerStyle';
 
 export interface ResultRow {
   /** 已烘焙的图标/纹样纹理 key（通栏行可不给） */
@@ -90,7 +91,8 @@ export function createResultPanel(
 
     // 图标底座 + 图标
     const plate = scene.add.graphics();
-    const accent = row.tint ?? COLORS.PLAYER;
+    const coloredTint = row.tint !== undefined && row.tint !== 0xffffff ? row.tint : undefined;
+    const accent = coloredTint ?? 0xc9a86a;
     if (row.wide === true) {
       // 通栏行：一句长文本（死因），居中于卡宽。
       // 左对齐时它会比上面几行的标签列（left+50）还靠左，宽屏上读作“没对齐”；
@@ -104,14 +106,16 @@ export function createResultPanel(
         wordWrap: { width: frameW - 44, useAdvancedWrap: true },
       }).setOrigin(0.5, 0.5));
     } else {
-      plate.fillStyle(COLORS.BLACK, 0.32);
-      plate.fillRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);
-      plate.lineStyle(1, accent, 0.42);
-      plate.strokeRoundedRect(left + 22 - PLATE / 2, ry - PLATE / 2, PLATE, PLATE, 9);
+      plate.fillStyle(COLORS.BLACK, 0.42);
+      traceChamfer(plate, PLATE, PLATE, 6, left + 22, ry);
+      plate.fillPath();
+      plate.lineStyle(1, 0xc9a86a, 0.42);
+      traceChamfer(plate, PLATE - 1, PLATE - 1, 6, left + 22, ry);
+      plate.strokePath();
       frame.content.add(plate);
 
       const icon = scene.add.image(left + 22, ry, row.tex).setDisplaySize(ICON, ICON);
-      if (row.tint !== undefined) icon.setTint(row.tint);
+      if (coloredTint !== undefined) icon.setTint(coloredTint);
       frame.content.add(icon);
 
       frame.content.add(scene.add.text(left + 50, ry, row.label, {

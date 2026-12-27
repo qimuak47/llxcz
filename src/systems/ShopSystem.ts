@@ -271,7 +271,7 @@ export class ShopSystem {
       this.closeSpecialShop(shop);
     };
     const leaveBtn = createShopButton(this.host.scene, cx + step, panel.footerY, {
-      label: '✕ 离开坊市', width: bw, fontSize: btnFont, color: COLORS.ENEMY_WOLF,
+      label: '× 离开坊市', width: bw, fontSize: btnFont, color: COLORS.ENEMY_WOLF,
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);
@@ -527,7 +527,7 @@ export class ShopSystem {
       this.closeSpecialShop(shop);
     };
     const leaveBtn = createShopButton(this.host.scene, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '✕ 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
+      label: '× 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);
@@ -1148,7 +1148,7 @@ export class ShopSystem {
     const gapB = 12;
     const refreshBtn = createShopButton(this.host.scene, cx - (bw + gapB) / 2, panel.footerY, {
       // 免费刷新只给一次，且跨「离开 → 再进」保留（挂在 shop 上），否则重进就能白嫖
-      label: shop.freeRefreshUsed ? `↻ 刷新 (${refreshCost})` : '↻ 免费刷新 (1)',
+      label: shop.freeRefreshUsed ? `刷新 (${refreshCost})` : '免费刷新 (1)',
       width: bw,
       color: COLORS.INFO,
       primary: true,
@@ -1163,7 +1163,7 @@ export class ShopSystem {
         shop.stock = next;
         if (freeRefresh) {
           shop.freeRefreshUsed = true;
-          refreshBtn.setLabel(`↻ 刷新 (${refreshCost})`);
+          refreshBtn.setLabel(`刷新 (${refreshCost})`);
         } else {
           this.host.coin -= refreshCost;
           this.addShopIntervalPenalty();
@@ -1193,7 +1193,7 @@ export class ShopSystem {
       this.host.shopTipCooldown = 1.5;
     };
     const closeBtn = createShopButton(this.host.scene, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '✕ 离开坊市',
+      label: '× 离开坊市',
       width: bw,
       color: COLORS.ENEMY_WOLF,
       onClick: closeShop,

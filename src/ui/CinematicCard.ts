@@ -359,14 +359,14 @@ export function createCineCard(
   children.push(rarityText);
 
   // 图标：背后一圈极淡暖光，代替旧卡的色块底座
-  const iconSize = isSmall ? w * 0.44 : 58;
+  const iconSize = isSmall ? Math.min(w * 0.5, 56) : 68;
   // 内容整体略偏下：卡底要留给「已修习」那行，上方则是品阶与细线
   const iconY = -h * 0.03;
   const halo = scene.add.graphics();
-  halo.fillStyle(0xc9a86a, 0.05);
-  halo.fillCircle(0, iconY, iconSize * 0.72);
-  halo.lineStyle(1, 0xc9a86a, 0.22);
-  halo.strokeCircle(0, iconY, iconSize * 0.62);
+  halo.fillStyle(0xc9a86a, 0.045);
+  halo.fillCircle(0, iconY, iconSize * 0.74);
+  halo.lineStyle(1, 0xc9a86a, 0.12);
+  halo.strokeCircle(0, iconY, iconSize * 0.66);
   children.push(halo);
 
   const iconRef = upgradeIcon(scene, upg);
