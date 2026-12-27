@@ -556,7 +556,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       (ctx, w, h) => drawStackHalo(ctx, w, h));
     bakeCanvasTexture(scene, STACK_SLAP_RING_KEY, 200, 200, (ctx, w, h) => drawSlapRing(ctx, w, h));
 
-    // 五彩神光：比手掌略大一圈，画在切片层之下；运行时慢速旋转让颜色流转
+    // 淡金墨线法轮：比手掌略大一圈，画在切片层之下；运行时慢速旋转（第三批 #13 去五彩）
     this.halo = scene.add.image(x, y, haloKey).setDepth(WORLD_DEPTH.PLAYER);
     this.halo.setScale(HAND_STACK_TUNING.haloDisplaySize / this.halo.width);
     const mesh = scene.add.mesh(x, y, atlasKey).setDepth(WORLD_DEPTH.PLAYER);
@@ -623,7 +623,7 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
     this.slapWaveFired = false;
   }
 
-  /** 拍击落掌：放一圈向外扩散的五彩冲击环（一次性补间，不走每帧重绘） */
+  /** 拍击落掌：放一圈向外扩散的暖金冲击环（一次性补间，不走每帧重绘） */
   private spawnSlapWave(pose: HandPoseState): void {
     if (!this.useStackMesh) return;
     this.slapWave?.destroy();
@@ -735,14 +735,14 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
 
     if (this.halo) {
       this.halo.setPosition(ax + pose.lungeX * 0.8, ay + pose.lungeY * 0.8 + 7);
-      // 五彩神光慢速流转；拍击命中瞬间神光暴涨（slap 包络从 1 快速衰减）
+      // 淡金法轮慢速旋转；拍击命中瞬间法轮放大（slap 包络从 1 快速衰减）
       this.halo.setRotation(this.phase * HAND_STACK_TUNING.haloSpinSpeed);
       // setScale 会覆盖 setDisplaySize，故始终以纹理像素宽为分母显式换算目标像素直径
       const pxSize = HAND_STACK_TUNING.haloDisplaySize
         * HAND_STACK_TUNING.haloBaseScale
         * (1 + Math.sin(this.phase * 2) * 0.05 + (pose.scaleMul - 1) * 2.2 + pose.slap * HAND_STACK_TUNING.haloSlapScaleBoost);
       this.halo.setScale(pxSize / this.halo.width);
-      this.halo.setAlpha(flashNow ? 0.7 : 1);
+      this.halo.setAlpha(flashNow ? 0.6 : 0.85);
     }
   }
 

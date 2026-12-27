@@ -78,6 +78,10 @@ interface FloatText {
    */
   sym?: Phaser.GameObjects.Image;
   vy: number; drift: number; life: number; maxLife: number;
+  /** 小额伤害合并键（同一目标引用）：同键浮字在 0.5s 窗口内累加数值而不新建 Text */
+  mergeKey?: unknown;
+  mergeAmount?: number;
+  mergeLeft?: number;
   /** 剩余抖动时间（秒）。暴击数字会在 0.3 秒内持续震动 */
   shake: number;
   /** 上一帧施加的抖动偏移，下一帧先减掉再叠新值，避免随机游走把数字带跑 */
@@ -264,8 +268,21 @@ export class FxSystem {
        * 纯色雷纹贴图，颜色由纹理本身决定。
        */
       boltColor?: number;
+      /** 小额跳字合并：同 mergeKey 且剩余合并窗口 > 0 时直接累加到已有数字上 */
+      mergeKey?: unknown; mergeAmount?: number;
     } = {},
   ): void {
+    if (opts.mergeKey !== undefined) {
+      const addAmt = opts.mergeAmount ?? 0;
+      for (let i = 0; i < this.floatTexts.length; i++) {
+        const f = this.floatTexts[i];
+        if (f.mergeKey === opts.mergeKey && (f.mergeLeft ?? 0) > 0) {
+          f.mergeAmount = (f.mergeAmount ?? 0) + addAmt;
+          f.txt.setText(`${f.mergeAmount}`);
+          return;
+        }
+      }
+    }
     if (this.floatTexts.length >= FLOAT_TEXT_MAX) return;
     const size = opts.size ?? 13;
     const txt = this.floatTextPool.pop() ?? this.scene.add.text(0, 0, '', {
@@ -308,6 +325,9 @@ export class FxSystem {
       shake: opts.shake ?? 0,
       shx: 0,
       shy: 0,
+      mergeKey: opts.mergeKey,
+      mergeAmount: opts.mergeKey !== undefined ? (opts.mergeAmount ?? 0) : undefined,
+      mergeLeft: opts.mergeKey !== undefined ? 0.5 : undefined,
     });
   }
 
@@ -317,6 +337,7 @@ export class FxSystem {
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
       f.life -= dt;
+      if (f.mergeLeft !== undefined) f.mergeLeft -= dt;
       if (f.life <= 0) {
         f.txt.setVisible(false).setActive(false);
         this.floatTextPool.push(f.txt);

@@ -109,16 +109,21 @@ const ENEMY_ANIM: Record<EnemyKind, { frames: number; freq: number }> = {
 
 /**
  * 图鉴 / 菜单用：取某类妖兽的静态形象纹理。
- * 与局内共用同一份烘焙缓存（key 为 `enemy/<kind>/0`），不会重复占显存。
+ * 与局内共用同一份烘焙缓存（key 为 `enemy-v3/<kind>/<frame>`，第三批 #14 兔毛与描边版本号 +1），不会重复占显存。
  */
+/** 外圈墨描边宽度（画布像素）：兔毛描边收细 12%（0.9×0.88 = 0.792），其余保持不变 */
+function enemyOutlinePx(kind: EnemyKind): number {
+  return (kind === 'rabbit' ? 0.792 : 0.9) * ENEMY_BAKE_SS;
+}
+
 export function enemyPreviewTexture(scene: Phaser.Scene, kind: EnemyKind): string {
   const def = ENEMY_DEFS[kind];
   const size = enemyArtSize(def.radius);
-  const base = bakeCanvasTexture(scene, `enemy-v2/${kind}/0`, size, size, (ctx, w, h) => {
+  const base = bakeCanvasTexture(scene, `enemy-v3/${kind}/0`, size, size, (ctx, w, h) => {
     drawEnemyArt(ctx, w / 2, h / 2, 0, kind, def.radius, def.element);
   });
   // 与局内共用同一条墨线（2× 超采样画布上 1.8px = 世界 0.9px），图鉴按内容包围盒自适应缩放
-  return addInkOutline(scene, base, 0.9 * ENEMY_BAKE_SS);
+  return addInkOutline(scene, base, enemyOutlinePx(kind));
 }
 
 export class Enemy extends Phaser.Physics.Arcade.Sprite {
@@ -235,14 +240,14 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     const size = enemyArtSize(this.radius);
     const base = bakeCanvasTexture(
       this.scene,
-      `enemy-v2/${this.kind}/${index}`,
+      `enemy-v3/${this.kind}/${index}`,
       size,
       size,
       (ctx, w, h) => {
         drawEnemyArt(ctx, w / 2, h / 2, index / anim.frames, this.kind, this.radius, this.element);
       },
     );
-    return addInkOutline(this.scene, base, 0.9 * ENEMY_BAKE_SS);
+    return addInkOutline(this.scene, base, enemyOutlinePx(this.kind));
   }
 
   /** 每帧更新：朝目标移动 + 状态效果 */

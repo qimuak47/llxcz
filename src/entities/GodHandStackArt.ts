@@ -18,7 +18,7 @@ import { COLORS } from '../utils/colors';
 const TAU = Math.PI * 2;
 
 /** 图集版本：截面形状、俯角或超采样倍数变化时递增 */
-export const STACK_ART_VERSION = 'v6';
+export const STACK_ART_VERSION = 'v7';
 export const STACK_ATLAS_KEY = `godhand/stack-atlas-${STACK_ART_VERSION}`;
 export const STACK_HALO_KEY = `godhand/stack-halo-${STACK_ART_VERSION}`;
 export const STACK_SLAP_RING_KEY = `godhand/stack-slap-ring-${STACK_ART_VERSION}`;
@@ -86,19 +86,19 @@ export const HAND_STACK_TUNING = {
   /** 五彩霞光显示直径（像素，直接作为每帧 setScale 的基准，不会被覆盖）、常态缩放与拍击膨胀倍率 */
   haloDisplaySize: 236,
   haloBaseScale: 1,
-  /** 五彩霞光慢转速度（弧度/秒）与拍击命中时的额外放大比例 */
+  /** 淡金法轮慢转速度（弧度/秒）与拍击命中时的额外放大比例 */
   haloSpinSpeed: 0.85,
   haloSlapScaleBoost: 0.6,
-  /** 拍击扩散五彩光环的基准直径与扩散倍率 */
+  /** 拍击扩散暖金冲击环的基准直径与扩散倍率 */
   slapWaveSize: 250,
 } as const;
 
-const HAND_COL = { top: '#fff8e1', wall: '#f2dcb2', ink: 'rgba(26,18,8,0.88)' };
+const HAND_COL = { top: '#fff8e1', wall: '#f2dcb2', ink: 'rgba(26,18,8,1)' }; // 第三批 #13：切片外轮廓墨线加深约 15%
 /** 烘焙进图集的参数：改动后必须递增 STACK_ART_VERSION */
 const FINGER_TAPER = 0.24;
 const INK_LINE_W = 1.0;
 const WALL_INK_W = 0.95;
-const WALL_INK = 'rgba(26,18,8,0.80)';
+const WALL_INK = 'rgba(26,18,8,0.92)'; // 第三批 #13：侧壁墨线同步加深 15%
 const WALL_MUL = 1.25;
 const SIGIL_COL = { line: '#ffd54f', spoke: '#ff8f00' };
 const INK_RGB = { r: 26, g: 18, b: 8 };
@@ -306,102 +306,123 @@ export function drawStackAtlas(ctx: CanvasRenderingContext2D, _width: number, _h
   ctx.restore();
 }
 
-const HALO_COLORS = ['#ffc21c', '#00d4f0', '#4a8cff', '#d96bff', '#ff6238', '#4be36a'];
+/** 法轮外圈五枚极小五行色符文点的矿物低饱和配色（金木水火土） */
+const HALO_RUNE_COLORS = ['#e8c468', '#6fa87c', '#5f8fb5', '#cf5b45', '#c49858'];
+const HALO_GOLD = 'rgba(232,196,104,0.55)';
+const HALO_INK = 'rgba(26,18,8,0.34)';
 
 /**
- * 五彩霞光（外圈 12 道弧形霞带 + 内层 6 团饱和柔光）：
- * - 旧版只有六团淡 alpha 圆雾，旋转不可见且被宣纸亮底冲淡；这里外圈加「两端尖、中间宽」的弧形霞带，
- *   半径落在手掌轮廓之外，慢转时能直接看到彩色霞带环绕流转；
- * - 内层柔光 alpha 提高约一倍，为掌底垫一层浓郁彩晕；中心少加暖白，避免六色叠加后发白失色。
+ * 淡金墨线法轮（第三批 #13）：
+ * - 不再用高饱和五彩扇面与加色柔光，改用 source-over 正常混合的「墨线勾底 + 淡金覆面」法轮，
+ *   放在亮宣纸上金线依然干净、不洗白；
+ * - 外圈等距 5 枚极小的五行色符文点（墨底小金圈 + 矿物色芯 + 中心刻点），随法轮慢转，
+ *   保留五行点缀而不再像彩虹摩天轮；手掌几何与旋转机制完全不改。
  */
 export function drawStackHalo(ctx: CanvasRenderingContext2D, width: number, height: number): void {
   const cx = width / 2, cy = height / 2;
   const rMax = Math.min(width, height) * 0.5;
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
 
-  // 1) 六色外环柔光底晕：光心外推到 0.46R、单团半径收紧到 0.5R，环绕手掌一圈而不在掌心叠成白球
-  for (let i = 0; i < HALO_COLORS.length; i++) {
-    const a = (i / HALO_COLORS.length) * TAU + 0.26;
-    const bx = cx + Math.cos(a) * rMax * 0.46;
-    const by = cy + Math.sin(a) * rMax * 0.46;
-    const br = rMax * 0.5;
-    const g = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-    g.addColorStop(0, hexToRgba(HALO_COLORS[i], 0.55));
-    g.addColorStop(0.5, hexToRgba(HALO_COLORS[i], 0.24));
-    g.addColorStop(1, hexToRgba(HALO_COLORS[i], 0));
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(bx, by, br, 0, TAU);
-    ctx.fill();
-  }
+  // 极淡暖金底晕：只为把金线从亮地面微微托起来，不叠白
+  const g = ctx.createRadialGradient(cx, cy, rMax * 0.2, cx, cy, rMax * 0.96);
+  g.addColorStop(0, 'rgba(232,196,104,0.05)');
+  g.addColorStop(0.75, 'rgba(232,196,104,0.08)');
+  g.addColorStop(1, 'rgba(232,196,104,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(cx, cy, rMax * 0.96, 0, TAU);
+  ctx.fill();
 
-  // 2) 12 道修长放射霞光：从手掌外缘附近射出的细长三角扇面（相邻互不重叠，故永不叠白），
-  //    沿半径方向「根部淡 → 中段饱和 → 尾端散尽」，旋转时呈清晰的五彩霞光流转。
-  const rays = 12;
-  const r0 = rMax * 0.26;
-  const r1 = rMax * 0.97;
-  for (let i = 0; i < rays; i++) {
-    const col = HALO_COLORS[i % HALO_COLORS.length];
-    const aMid = (i / rays) * TAU;
-    const halfAng = 0.16; // 半角宽（rad）：根部窄、端部略展，细长的霞光光束
-    const steps = 8;
-    const grad = ctx.createRadialGradient(cx, cy, r0 * 0.7, cx, cy, r1);
-    grad.addColorStop(0, hexToRgba(col, 0.0));
-    grad.addColorStop(0.22, hexToRgba(col, 0.62));
-    grad.addColorStop(0.55, hexToRgba(col, 0.46));
-    grad.addColorStop(1, hexToRgba(col, 0));
-    ctx.fillStyle = grad;
+  const strokeCircle = (r: number, lw: number) => {
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(aMid - halfAng * 0.35) * r0, cy + Math.sin(aMid - halfAng * 0.35) * r0);
-    for (let k = 1; k <= steps; k++) {
-      const t = k / steps;
-      const a = aMid - halfAng * (0.35 + 0.65 * t);
-      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    }
-    ctx.lineTo(cx + Math.cos(aMid + halfAng * 0.35) * r0, cy + Math.sin(aMid + halfAng * 0.35) * r0);
-    for (let k = steps - 1; k >= 0; k--) {
-      const t = k / steps;
-      const a = aMid + halfAng * (0.35 + 0.65 * t);
-      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  // 3) 外圈一道细彩光环托住霞光边界（12 段彩弧，细而亮，不填实心）
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 12; i++) {
-    const a0 = (i / 12) * TAU;
-    const a1 = a0 + (TAU / 12) * 0.68;
-    ctx.beginPath();
-    ctx.arc(cx, cy, rMax * 0.72, a0, a1);
-    ctx.strokeStyle = hexToRgba(HALO_COLORS[i % HALO_COLORS.length], 0.72);
-    ctx.lineWidth = 2.6;
+    ctx.arc(cx, cy, r, 0, TAU);
+    ctx.strokeStyle = HALO_INK;
+    ctx.lineWidth = lw + 1.4;
     ctx.stroke();
+    ctx.strokeStyle = HALO_GOLD;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  };
+
+  // 法轮外辋双环与内毂双环
+  strokeCircle(rMax * 0.92, 1.5);
+  strokeCircle(rMax * 0.80, 1.0);
+  strokeCircle(rMax * 0.32, 1.2);
+  strokeCircle(rMax * 0.22, 0.9);
+
+  // 8 根辐条（墨底金面）与辐辋端点小金珠
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const x0 = cx + Math.cos(a) * rMax * 0.32, y0 = cy + Math.sin(a) * rMax * 0.32;
+    const x1 = cx + Math.cos(a) * rMax * 0.80, y1 = cy + Math.sin(a) * rMax * 0.80;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = HALO_INK;
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+    ctx.strokeStyle = HALO_GOLD;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x1, y1, 2.1, 0, TAU);
+    ctx.fillStyle = HALO_GOLD;
+    ctx.fill();
+  }
+
+  // 轮缘内一圈细刻点，增加法相法器的精密感（极淡，不成彩色扇面）
+  ctx.fillStyle = 'rgba(232,196,104,0.42)';
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * TAU + 0.05;
+    ctx.beginPath();
+    ctx.arc(cx + Math.cos(a) * rMax * 0.56, cy + Math.sin(a) * rMax * 0.56, 0.95, 0, TAU);
+    ctx.fill();
+  }
+
+  // 外圈等距 5 枚极小的五行色符文点（代替五个大色扇）
+  for (let i = 0; i < 5; i++) {
+    const a = -Math.PI / 2 + (i / 5) * TAU;
+    const rx = cx + Math.cos(a) * rMax * 0.86, ry = cy + Math.sin(a) * rMax * 0.86;
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5.2, 0, TAU);
+    ctx.fillStyle = 'rgba(20,14,6,0.62)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(rx, ry, 3.3, 0, TAU);
+    ctx.fillStyle = hexToRgba(HALO_RUNE_COLORS[i], 0.88);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(rx, ry, 1.05, 0, TAU);
+    ctx.fillStyle = 'rgba(26,18,8,0.78)';
+    ctx.fill();
   }
 
   ctx.restore();
 }
 
-/** 拍击冲击环：一圈柔边彩色光带（落掌瞬间向外扩散淡出） */
+/** 拍击冲击环：暖金铜色冲击环（落掌瞬间向外扩散淡出；第三批 #13 去五彩，收进墨金主色） */
 export function drawSlapRing(ctx: CanvasRenderingContext2D, width: number, height: number): void {
   const cx = width / 2, cy = height / 2;
   const r = Math.min(width, height) * 0.36;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const n = 12;
-  for (let i = 0; i < n; i++) {
-    const a0 = (i / n) * TAU;
-    const col = HALO_COLORS[i % HALO_COLORS.length];
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, a0 - 0.02, a0 + (TAU / n) + 0.03);
-    ctx.strokeStyle = hexToRgba(col, 0.95);
-    ctx.lineWidth = 15;
-    ctx.shadowColor = col;
-    ctx.shadowBlur = 14;
-    ctx.stroke();
-  }
+  // 外层柔金晕
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, TAU);
+  ctx.strokeStyle = 'rgba(232,196,104,0.32)';
+  ctx.lineWidth = 20;
+  ctx.shadowColor = 'rgba(232,196,104,0.7)';
+  ctx.shadowBlur = 14;
+  ctx.stroke();
+  // 主金环 + 内亮金细线
+  ctx.shadowBlur = 8;
+  ctx.strokeStyle = 'rgba(226,178,86,0.85)';
+  ctx.lineWidth = 7;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = 'rgba(255,232,170,0.75)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
   ctx.restore();
 }
 

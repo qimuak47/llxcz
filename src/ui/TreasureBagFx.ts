@@ -236,7 +236,10 @@ export function playTreasureBagOpen(scene: Phaser.Scene, opts: BagFxOptions): vo
   const glow = keep(scene.add.image(cx, cy + 6, glowTex).setDepth(DEPTH + 1).setScale(0.4).setAlpha(0).setTint(gradeColor));
   const rays = keep(scene.add.image(cx, cy - 44, raysTex).setDepth(DEPTH + 2).setScale(0.3).setAlpha(0));
   const bag = keep(scene.add.image(cx, cy - 6, closedTex).setDepth(DEPTH + 3).setScale(0.2).setAlpha(0));
-  const icon = keep(scene.add.image(cx, cy - 4, treasureIconTexture(scene, treasureId)).setDepth(DEPTH + 4).setScale(0.1).setAlpha(0));
+  const iconImg = scene.add.image(cx, cy - 4, treasureIconTexture(scene, treasureId)).setDepth(DEPTH + 4).setAlpha(0);
+  // 新图标贴图为 128px（旧版 96px），按纹理像素宽折算倍率，屏幕上最终大小与旧版完全一致
+  const iconK = 96 / Math.max(1, iconImg.width);
+  const icon = keep(iconImg.setScale(0.1 * iconK));
   const flash = keep(scene.add.circle(cx, cy - 24, 26, 0xffffff, 1).setAlpha(0).setDepth(DEPTH + 5));
   const ring = keep(scene.add.circle(cx, cy - 44, 40, 0xffffff, 0)
     .setStrokeStyle(5, 0xffe082, 1).setAlpha(0).setDepth(DEPTH + 5));
@@ -267,8 +270,8 @@ export function playTreasureBagOpen(scene: Phaser.Scene, opts: BagFxOptions): vo
     scene.tweens.add({ targets: rays, angle: 210, duration: 1100, ease: 'Linear' });
     scene.tweens.add({ targets: glow, alpha: 0.85, scale: 1.9, duration: 300, ease: 'Cubic.easeOut' });
 
-    scene.tweens.add({ targets: icon, alpha: 1, scale: 2.2, y: cy - 50, duration: 380, ease: 'Back.easeOut' });
-    scene.tweens.add({ targets: icon, scale: 1.9, duration: 200, delay: 380, ease: 'Sine.easeInOut' });
+    scene.tweens.add({ targets: icon, alpha: 1, scale: 2.2 * iconK, y: cy - 50, duration: 380, ease: 'Back.easeOut' });
+    scene.tweens.add({ targets: icon, scale: 1.9 * iconK, duration: 200, delay: 380, ease: 'Sine.easeInOut' });
     scene.tweens.add({ targets: icon, y: cy - 60, duration: 650, delay: 520, yoyo: true, ease: 'Sine.easeInOut' });
 
     for (let i = 0; i < 20; i++) {

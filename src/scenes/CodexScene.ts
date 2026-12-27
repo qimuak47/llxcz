@@ -93,7 +93,7 @@ const TABS: { key: CodexCategory; label: string; color: number; glyph: GlyphKind
   { key: 'spell', label: '法术', color: COLORS.MAGNETIC, glyph: 'metal' },
 ];
 
-const ROW_H = 26;
+const ROW_H = 30; // 第三批 #14：列表行高 26 → 30，图标清晰不糊
 
 /**
  * 进「2 列 × 3 行」属性网格的短字段。
@@ -778,25 +778,26 @@ export class CodexScene extends Phaser.Scene {
         ? emblemTexture(this, entry.element) : null;
       if (spellUpg) {
         // 法术列表直接用与三选一/详情同源的专属法器图标（不再整列只挂五行纹章）
-        const icon = this.add.image(ix + 16, iy + ROW_H / 2, upgradeIcon(this, spellUpg).tex)
+        const icon = this.add.image(ix + 17, iy + ROW_H / 2, upgradeIcon(this, spellUpg).tex)
           .setDisplaySize(20, 20)
-          .setAlpha(selected ? 1 : 0.86)
+          .setAlpha(selected ? 1 : 0.88)
           .setDepth(UI_DEPTH.CONTENT_2);
         this.elements.push(icon);
       } else if (entryEmblem) {
-        const seal = this.add.image(ix + 14, iy + ROW_H / 2, entryEmblem)
-          .setDisplaySize(15, 15)
-          .setAlpha(selected ? 1 : 0.72)
+        // 第三批 #14：行高提至 30 后五行纹章由 15px 提到 18px（报告推荐规格）
+        const seal = this.add.image(ix + 15, iy + ROW_H / 2, entryEmblem)
+          .setDisplaySize(18, 18)
+          .setAlpha(selected ? 1 : 0.78)
           .setDepth(UI_DEPTH.CONTENT_2);
         this.elements.push(seal);
       } else {
         const dot = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
         dot.fillStyle(this.entryColor(entry), selected ? 0.95 : 0.5);
-        dot.fillCircle(ix + 14, iy + ROW_H / 2, 3);
+        dot.fillCircle(ix + 15, iy + ROW_H / 2, 3);
         this.elements.push(dot);
       }
 
-      const t = this.add.text(spellUpg ? ix + 30 : ix + 24, iy + ROW_H / 2, entry.name, {
+      const t = this.add.text(spellUpg ? ix + 31 : ix + 28, iy + ROW_H / 2, entry.name, {
         fontFamily: CINE_FONT,
         fontSize: cols > 1 ? '12px' : '13px',
         color: selected ? CINE_BRIGHT_GOLD : '#c9c4b5',

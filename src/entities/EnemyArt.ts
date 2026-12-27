@@ -47,8 +47,8 @@ interface Skin {
 }
 
 const SKIN: Record<EnemyKind, Skin> = {
-  // 蛤粉白：暖白绒感，朱砂眼与金线点缀
-  rabbit: { base: 0xede8dd, light: 0xfbf8f0, dark: 0xbfb4a0, eye: 0xb3261e },
+  // 宣纸白 #f0eadc：暖白微旧不塑料，朱砂眼与金线点缀（第三批 #14）
+  rabbit: { base: 0xf0eadc, light: 0xfaf6ec, dark: 0xc4b9a4, eye: 0xb3261e },
   // 铁灰青：狼毫铁鬃，银青冷调
   wolf: { base: 0x647887, light: 0x90a8b8, dark: 0x384650, eye: 0xe8453a },
   // 石绿：矿物石绿蟒身，暗鳞金脊
@@ -332,13 +332,13 @@ export function drawEnemyArt(
 
 // ==================== 妖兔：矮胖 + 长直耳 ====================
 
-// ==================== 妖兔：蛤粉白绒团 + 朱砂眼 + 金铃木缘 ====================
+// ==================== 妖兔：宣纸白绒团 + 朱砂眼 + 金铃木缘 ====================
 
 function drawRabbit(
   ctx: CanvasRenderingContext2D, cx: number, cy: number, phase: number, r: number,
 ): void {
   const s = SKIN.rabbit;
-  const lw = Math.max(0.8, r * 0.075);
+  const lw = Math.max(0.7, r * 0.075 * 0.88); // 第三批 #14：内部墨线同步收细约 12%
   const breathe = Math.sin(phase * TAU) * 0.5;
   const by = breathe * 0.4;
 

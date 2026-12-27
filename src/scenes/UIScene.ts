@@ -1948,7 +1948,7 @@ export class UIScene extends Phaser.Scene {
 
     if (treasure) {
       // 每件法宝一张专属器物图标（`entities/TreasureArt`）。
-      // **不要 setTint**：图标主色就是品阶色，再染一遍会把渐变与高光压平成一块色板。
+      // **不要 setTint**：图标自带材质渐变与深墨勾边，染色会把金属/玉石高光压平。
       const iconSize = Math.max(18, size * 0.5);
       const icon = this.add.image(0, -size * 0.13,
         treasureIconTexture(this, treasure.id as string))

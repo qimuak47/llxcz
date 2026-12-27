@@ -1,4 +1,4 @@
-import { viewW, viewH, applyRenderScale, snapFollowCamera, setFollowBounds } from '../utils/render';
+import { viewW, viewH, applyRenderScale, snapFollowCamera, setFollowBounds, RENDER_SCALE } from '../utils/render';
 /**
  * GameScene - 主战斗场景
  * 负责：玩家、敌人、投射物、灵石的生成与碰撞
@@ -43,7 +43,11 @@ import { GroundLightPool } from '../systems/GroundLightPool';
 import { ENEMY_WARNING_STYLE } from '../systems/SpellConstants';
 import { DeathAftermathPool } from '../entities/DeathAftermath';
 import { battleDimTargetAlpha, LIVELY_TUNING } from '../entities/LivelyMotion';
-import { HITSTOP_TUNING } from '../systems/ImpactTuning';
+import { HITSTOP_TUNING, tierForLegacyShake } from '../systems/ImpactTuning';
+import {
+  CAMERA_PACK_TUNING, lookAheadTarget, stepLookAhead, ultZoomMultiplier,
+  isHeavyShakeEffect, composeFollowOffset,
+} from '../systems/CameraPack';
 import { SceneryStackGroup } from '../entities/SceneryStackGroup';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
@@ -2699,12 +2703,100 @@ export class GameScene extends Phaser.Scene {
    * 新增自动法术时请走这里，不要再直接调 cameras.main.shake —— 否则会漏掉衰减。
    */
   private shakeSpell(durationMs: number, intensity: number): void {
+    const tier = tierForLegacyShake(durationMs, intensity);
+    if (tier === 'heavy' || tier === 'ultimate') {
+      this.lastHeavyShakeAt = this.time.now;
+      this.camUltPushStartAt = -1e9;
+    }
     this.fx.shakeSpell(durationMs, intensity);
   }
 
+  /** 镜头可选包（第三批 #15）运行态 */
+  private camLook: { x: number; y: number } = { x: 0, y: 0 };
+  private camUltPushStartAt = -1e9;
+  private lastHeavyShakeAt = -1e9;
+  private camPackActive = false;
+
   /** 按统一分级震屏表播放震屏（参数集中在 ImpactTuning.SHAKE_TIERS） */
   private playShakeTier(tier: 'light' | 'heavy' | 'ultimate'): void {
+    if (tier === 'heavy' || tier === 'ultimate') {
+      this.lastHeavyShakeAt = this.time.now;
+      this.camUltPushStartAt = -1e9; // 与 heavy 及以上震屏互斥
+    }
     this.fx.playShakeTier(tier);
+  }
+
+  /** 当前是否处于 heavy 档及以上震屏或互斥冷却窗内 */
+  private isHeavyShakeNow(): boolean {
+    const cam = this.cameras.main;
+    const se = cam.shakeEffect as unknown as
+      { isRunning?: boolean; intensity?: { x?: number }; duration?: number } | undefined;
+    const liveHeavy = se
+      ? isHeavyShakeEffect(!!se.isRunning, se.intensity?.x ?? 0, se.duration ?? 0)
+      : false;
+    return liveHeavy || (this.time.now - this.lastHeavyShakeAt < CAMERA_PACK_TUNING.shakeSuppressWindowMs);
+  }
+
+  /** 大招释放推近请求：震屏强度 ≥ heavy 时跳过；400ms 正弦 1 → 1.03 → 1 */
+  public triggerUltimateZoomPush(): void {
+    if (!CAMERA_PACK_TUNING.ultZoomPushEnabled || this.paused || this.gameOver) return;
+    if (this.isHeavyShakeNow()) return;
+    this.camUltPushStartAt = this.time.now;
+  }
+
+  /**
+   * 每帧驱动镜头可选包（放在 GameScene.update 最前，暂停/死亡帧也会进入复位分支）。
+   * 弹窗暂停时 `setLerp(0,0)` 冻住 scroll，本复位只把 followOffset/zoom 收回超采样基准，
+   * 因此 getCameraCenter()（scrollX + viewW/2）保持不变，世界坐标弹窗零漂移。
+   */
+  private updateCameraPack(deltaMs: number): void {
+    const cam = this.cameras.main;
+    const S = RENDER_SCALE;
+    const baseZoom = S;
+    const baseOffX = S === 1 ? 0 : viewW(this) / 2;
+    const baseOffY = S === 1 ? 0 : viewH(this) / 2;
+    const cfg = CAMERA_PACK_TUNING;
+    if ((!cfg.lookAheadEnabled && !cfg.ultZoomPushEnabled) || this.paused || this.gameOver) {
+      if (this.camPackActive || this.camLook.x !== 0 || this.camLook.y !== 0) {
+        this.camLook.x = 0;
+        this.camLook.y = 0;
+        this.camUltPushStartAt = -1e9;
+        cam.followOffset.set(baseOffX, baseOffY);
+        if (Math.abs(cam.zoom - baseZoom) > 1e-4) cam.setZoom(baseZoom);
+        this.camPackActive = false;
+      }
+      return;
+    }
+
+    // 1) 移动方向前瞻：读玩家刚体速度，键盘与摇杆同源；低速回中，指数阻尼 + 残差吸附
+    const body = this.player?.body as Phaser.Physics.Arcade.Body | undefined;
+    const vx = body && body.enable !== false ? body.velocity.x : 0;
+    const vy = body && body.enable !== false ? body.velocity.y : 0;
+    const target = cfg.lookAheadEnabled
+      ? lookAheadTarget(vx, vy, cfg.lookAheadMaxPx, cfg.lookAheadMinSpeed)
+      : { x: 0, y: 0 };
+    this.camLook = stepLookAhead(
+      this.camLook, target, Math.min(100, Math.max(0, deltaMs)) / 1000,
+      cfg.lookAheadDamping, cfg.lookAheadSnapPx,
+    );
+
+    // 2) 大招轻推近：正弦 1 → peak → 1，途中遇 heavy 震屏立即中止回 1
+    let zMul = 1;
+    if (cfg.ultZoomPushEnabled && this.camUltPushStartAt > -1e8) {
+      const elapsed = this.time.now - this.camUltPushStartAt;
+      if (this.isHeavyShakeNow() || elapsed >= cfg.ultZoomDurationMs) {
+        this.camUltPushStartAt = -1e9;
+      } else {
+        zMul = ultZoomMultiplier(elapsed, cfg.ultZoomDurationMs, cfg.ultZoomPeak);
+      }
+    }
+
+    // 3) 写回超采样安全的 followOffset 与 zoom
+    const off = composeFollowOffset(baseOffX, baseOffY, this.camLook.x, this.camLook.y, zMul);
+    cam.followOffset.set(off.x, off.y);
+    const targetZoom = baseZoom * zMul;
+    if (Math.abs(cam.zoom - targetZoom) > 1e-4) cam.setZoom(targetZoom);
+    this.camPackActive = true;
   }
 
   /**
@@ -2732,7 +2824,7 @@ export class GameScene extends Phaser.Scene {
     x: number, y: number, content: string, color: number,
     opts: {
       size?: number; life?: number; vy?: number; drift?: number; shake?: number;
-      boltColor?: number;
+      boltColor?: number; mergeKey?: unknown; mergeAmount?: number;
     } = {},
   ): void {
     this.fx.emitFloatText(x, y, content, color, opts);
@@ -3041,6 +3133,9 @@ export class GameScene extends Phaser.Scene {
           vy: big ? -66 : -50,
           shake: critHit ? 0.3 : 0,
           boltColor: critHit ? COLORS.CRIT_SYMBOL : undefined,
+          // 第三批 #16：普通小额跳字（DoT 等）同目标 0.5s 合并累计，暴击/克制大字保持单次醒目
+          mergeKey: big ? undefined : e,
+          mergeAmount: Math.round(dealt),
         },
       );
       if (advantage) {
@@ -4736,6 +4831,8 @@ export class GameScene extends Phaser.Scene {
     this.player.hp -= this.player.hp * MAGNETIC_BURST_COST_RATIO;
     this.player.magneticBoost = true;
     this.player.magneticBoostTimer = MAGNETIC_BURST_DURATION;
+    // 氪命爆种（磁场转动）玩家主动大招：触发 400ms 轻推近（若伴随 heavy 震屏会自动互斥）
+    this.triggerUltimateZoomPush();
     // 台词显示在屏幕上方
     const { cx, cy } = this.getCameraCenter();
     const line = this.add.text(cx, cy - 100, '他妈的25万匹力量！给我强化普通攻击！', {
@@ -4864,6 +4961,7 @@ export class GameScene extends Phaser.Scene {
     // 恢复时再装回同一个数，画面无跳变（相机只是"陪着一起暂停"）。
     this.cameras.main.setLerp(0, 0);
     this.pauseCtl.pauseForOverlay();
+    this.updateCameraPack(0); // 暂停瞬间收回前瞻/推近基准，scroll 保持不动，弹窗居中不漂
     this.joystick?.setSuspended(true);
     clearWorldAnnounces(this);
   }
@@ -5411,6 +5509,7 @@ export class GameScene extends Phaser.Scene {
    *   · 磁场光环最后结算，避免与各实体自身的 update 抢同一帧的血量。
    */
   update(time: number, delta: number): void {
+    this.updateCameraPack(delta);
     if (this.paused || this.gameOver) return;
     if (this.hitstopActive) return;
     const dt = delta / 1000;

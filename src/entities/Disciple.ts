@@ -20,6 +20,8 @@ import { WORLD_DEPTH } from '../utils/depth';
 
 /** 碰撞半径（也是美术比例的唯一基准）；执事整体大一圈 */
 const DISCIPLE_RADIUS = 14;
+/** 弟子外观放大倍率（+20%）：只放大美术贴图与画幅，物理碰撞圆 setCircle(this.radius) 保持原值 */
+const DISCIPLE_ART_SCALE_MUL = 1.2;
 const INNER_DISCIPLE_RADIUS = 17;
 
 /** 内门执事：罡气护盾的恢复间隔与占最大生命的比例 */
@@ -57,11 +59,11 @@ export const INNER_DISCIPLE_STATS = {
  * 与局内共用同一份烘焙缓存（key 含 tier + element），不会重复占显存。
  */
 export function disciplePreviewTexture(scene: Phaser.Scene, element: Element, tier: DiscipleTier = 'outer'): string {
-  const radius = tier === 'inner' ? INNER_DISCIPLE_RADIUS : DISCIPLE_RADIUS;
+  const radius = (tier === 'inner' ? INNER_DISCIPLE_RADIUS : DISCIPLE_RADIUS) * DISCIPLE_ART_SCALE_MUL;
   const size = eliteArtSize(radius);
   const base = bakeCanvasTexture(
     scene,
-    `elite-v2/disciple/${tier}/${element}`,
+    `elite-v3/disciple/${tier}/${element}`,
     size, size,
     (ctx, w, h) => drawDiscipleArt(ctx, w / 2, h / 2, radius, element, tier),
   );

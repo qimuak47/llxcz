@@ -177,16 +177,24 @@ export class GameOverScene extends Phaser.Scene {
     const isNewBestLevel = data.level >= save.bestLevel && save.bestLevel > 0;
     const isNewBestTime = data.time >= save.bestTime && save.bestTime > 0;
     const bestY = frameY + frameH / 2 + 30;
-    this.add.text(W / 2, bestY,
-      `历史最佳：Lv.${save.bestLevel}  ·  ${formatTime(save.bestTime)}`,
+    const hasBestRecord = save.bestTime > 0;
+    const bestText = hasBestRecord
+      ? `历史最佳：Lv.${save.bestLevel}  ·  ${formatTime(save.bestTime)}`
+      : '尚无战绩 · 且待此行';
+    // 第三批 #16：0x0b0d0e alpha 0.45 圆角暗底托，让这一行不再直接压在远山轮廓上
+    const bestPlateW = hasBestRecord ? 236 : 196;
+    const bestPlate = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
+    bestPlate.fillStyle(0x0b0d0e, 0.45);
+    bestPlate.fillRoundedRect(W / 2 - bestPlateW / 2, bestY - 12, bestPlateW, 24, 6);
+    this.add.text(W / 2, bestY, bestText,
       {
         fontFamily: FONT_SANS,
         fontSize: '14px',
-        color: COLOR_STR.DIM,
+        color: hasBestRecord ? COLOR_STR.DIM : '#c4bcae',
       }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY);
 
     if (isNewBestLevel || isNewBestTime) {
-      this.createRecordBadge(W / 2, bestY + 26);
+      this.createRecordBadge(W / 2, bestY + 35);
     }
 
     // ---- 按钮 ----
