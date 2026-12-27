@@ -35,6 +35,8 @@ import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../sys
 import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { paintSceneryGround } from '../systems/SceneryArt';
+import { paintInkHorizon } from '../systems/InkHorizonArt';
+import { BattleAtmosphere } from '../systems/BattleAtmosphere';
 import { DeathAftermathPool } from '../entities/DeathAftermath';
 import { battleDimTargetAlpha, LIVELY_TUNING } from '../entities/LivelyMotion';
 import { HITSTOP_TUNING } from '../systems/ImpactTuning';
@@ -382,6 +384,8 @@ export class GameScene extends Phaser.Scene {
   private battleDimVisual: number = LIVELY_TUNING.dimBaseAlpha;
   /** 死亡击飞残影与地面墨渍贴花池（固定容量环形复用，shutdown 清理） */
   private deathAftermath: DeathAftermathPool | null = null;
+  /** 地图纵深与天象：流雾遮边 + 薄云/落叶视差 + 天劫/死战天色与边缘特效 */
+  private battleSky: BattleAtmosphere | null = null;
   /** 命中停顿（hitstop）专用状态：独立于 paused 布尔值，不触发 HUD 暂停判断与面板切换 */
   private hitstopActive = false;
   private lastHitstopAt = -1e9;
@@ -414,6 +418,7 @@ export class GameScene extends Phaser.Scene {
     this.battleDim?.setPosition(vw / 2, vh / 2).setDisplaySize(vw, vh);
     this.tribTint?.setPosition(vw / 2, vh / 2).setDisplaySize(vw, vh);
     this.screenVignette?.setPosition(vw / 2, vh / 2).setDisplaySize(vw, vh);
+    this.battleSky?.resize();
   };
   private cursors!: Phaser.Types.Input.Keyboard.CursorKeys;
   private wasd!: Record<string, Phaser.Input.Keyboard.Key>;
@@ -898,6 +903,8 @@ export class GameScene extends Phaser.Scene {
       this.sceneryStacks = null;
       this.deathAftermath?.destroy();
       this.deathAftermath = null;
+      this.battleSky?.destroy();
+      this.battleSky = null;
       this.hitstopTimer?.remove(false);
       this.hitstopTimer = null;
       this.hitstopActive = false;
@@ -1095,15 +1102,17 @@ export class GameScene extends Phaser.Scene {
     // 走 Canvas2D（bakeCanvasTexture）而不是 Graphics.generateTexture：
     // 底色是一次线性渐变，而 generateTexture 用的是 Canvas 渲染器，
     // 渐变是 WebGL-only 指令 → 那一笔会静默丢失，整幅纸面变全透明（v0.5 黑底事故）。
-    const key = bakeCanvasTexture(this, 'bg/world', W, H, (ctx) => this.paintArena(ctx, W, H));
+    const key = bakeCanvasTexture(this, 'bg/world-ink5', W, H, (ctx) => this.paintArena(ctx, W, H));
     this.add.image(0, 0, key).setOrigin(0, 0).setDepth(WORLD_DEPTH.BASE);
+    this.battleSky?.destroy();
+    this.battleSky = new BattleAtmosphere(this, W, H);
   }
 
   /**
    * 绘制战场背景（只执行一次，烘焙成整幅纹理）。
    *
-   * 自下而上分 9 层：纸底 → 纸帘纹 → 低频墨晕 → 三重远山（含湿边）→ 溪流
-   * → 地面笔触（碎石 / 草丛 / 枯枝 / 树影）→ 地图边缘压暗 → 世界边界墨线。
+   * 自下而上：纸底 → 纸帘纹 → 低频墨晕 → 溪流 → 地面笔触 →
+   * 北边水墨远山（只画远方地平线，山脚在 y≤226 收净）→ 石塔碑林地刻与投影（压在远山之上）。
    *
    * 全部叠加层 alpha ≤ 0.34：背景只提供**材质与景深**，不参与信息传达，
    * 任何一处细节都不该比场上的妖兽更抢眼。
@@ -1163,88 +1172,7 @@ export class GameScene extends Phaser.Scene {
       ctx.fillRect(bx - r, by - r, r * 2, r * 2);
     }
 
-    // ===== 4. 三重远山 =====
-    // 山体自山脊向上渐隐（越往上越淡 = 越远越入雾），山脊再补一道湿边。
-    // 湿边是「山」与「雾」的分界：没有它，三层山只会糊成一片灰。
-    // 每层三个谐波（低频定走势 + 中频定山头 + 高频定碎石边），只有一个谐波时
-    // 波长 2000px 以上，一屏内看到的就是"一个沙丘"。
-    const layers = [
-      { y: 0.22, a1: 78, f1: 0.0029, a2: 30, f2: 0.0101, a3: 9, f3: 0.027, ph: 0.0, rgb: '150,148,132', body: 0.22, wet: 1.8, trees: 0 },
-      { y: 0.32, a1: 60, f1: 0.0046, a2: 26, f2: 0.0126, a3: 8, f3: 0.023, ph: 1.2, rgb: '106,104,86', body: 0.24, wet: 2.2, trees: 46 },
-      { y: 0.42, a1: 44, f1: 0.0068, a2: 19, f2: 0.0171, a3: 6, f3: 0.031, ph: 2.6, rgb: '58,54,38', body: 0.24, wet: 2.6, trees: 60 },
-    ];
-    for (const L of layers) {
-      const baseY = H * L.y;
-      const bottom = baseY + L.a1 + L.a2 + L.a3;
-      const ys: number[] = [];
-      for (let x = 0; x <= W; x += 6) {
-        ys.push(
-          baseY
-          + Math.sin(x * L.f1 + L.ph) * L.a1
-          + Math.sin(x * L.f2 + L.ph * 1.7) * L.a2
-          + Math.sin(x * L.f3 + L.ph * 2.9) * L.a3,
-        );
-      }
-
-      const grad = ctx.createLinearGradient(0, 0, 0, bottom);
-      grad.addColorStop(0, `rgba(${L.rgb},${L.body * 0.10})`);
-      grad.addColorStop(0.58, `rgba(${L.rgb},${L.body * 0.44})`);
-      grad.addColorStop(1, `rgba(${L.rgb},${L.body})`);
-
-      ctx.beginPath();
-      ctx.moveTo(0, ys[0]);
-      for (let i = 1; i < ys.length; i++) ctx.lineTo(i * 6, ys[i]);
-      ctx.lineTo(W, 0);
-      ctx.lineTo(0, 0);
-      ctx.closePath();
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.moveTo(0, ys[0]);
-      for (let i = 1; i < ys.length; i++) ctx.lineTo(i * 6, ys[i]);
-      ctx.strokeStyle = `rgba(${L.rgb},${L.body * 0.6})`;
-      ctx.lineWidth = L.wet;
-      ctx.stroke();
-
-      // 山脊上的远树：几笔向上的小竖线，把"平滑色带"读成"山"
-      for (let i = 0; i < L.trees; i++) {
-        const idx = Math.floor(rnd() * ys.length);
-        const x = idx * 6 + pick(-2, 2);
-        const y = ys[idx] - 1;
-        const th = pick(3, 8);
-        ctx.fillStyle = `rgba(${L.rgb},${pick(0.1, 0.22)})`;
-        if (rnd() > 0.45) {
-          // 针叶：一个细三角
-          ctx.beginPath();
-          ctx.moveTo(x - 1.6, y);
-          ctx.lineTo(x, y - th);
-          ctx.lineTo(x + 1.6, y);
-          ctx.closePath();
-          ctx.fill();
-        } else {
-          // 圆冠：一小团
-          ctx.beginPath();
-          ctx.arc(x, y - th * 0.5, th * 0.35, 0, TAU);
-          ctx.fill();
-        }
-      }
-
-      // 山体皴纹：山脊下方一片短横笔（披麻皴的极简化）。
-      // 纯渐变的山体远看就是一块色板，加几十笔短线才有"岩面"的质感。
-      for (let i = 0; i < Math.round(W / 26); i++) {
-        const idx = Math.floor(rnd() * ys.length);
-        const x = idx * 6;
-        const y = ys[idx] - pick(6, 110);
-        const len = pick(5, 20);
-        ctx.strokeStyle = `rgba(${L.rgb},${pick(0.05, 0.13)})`;
-        ctx.lineWidth = pick(0.8, 1.8);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.quadraticCurveTo(x + len * 0.5, y - pick(0, 2.5), x + len, y + pick(-1.5, 1.5));
-        ctx.stroke();
-      }
-    }
+    // ===== 4. 远山挪到地面笔触之后、石塔地刻之前绘制（只画北边地平线，见第 7.4 节）=====
 
     // ===== 5. 中景墨点：压扁的径向渐变，像宣纸上落下的墨团 =====
     for (let i = 0; i < 18; i++) {
@@ -1360,44 +1288,11 @@ export class GameScene extends Phaser.Scene {
       ctx.restore();
     }
 
-    // ===== 7.5 无碰撞石塔 / 碑林装饰（直接烘进地面纹理，0 draw call、自动吃压暗与氛围罩） =====
+    // ===== 7.4 北边多层水墨远山（只画远方地平线，y≤110 收净；左右下三边不画山）=====
+    paintInkHorizon(ctx, W, H);
+
+    // ===== 7.5 无碰撞石塔 / 碑林装饰（画在远山之后：地刻、石础、投影干净落在山前地面上） =====
     paintSceneryGround(ctx, W, H, this.sys.renderer.type !== Phaser.WEBGL);
-
-    // ===== 8. 地图四边压暗 =====
-    // 注意这是**地图边界**的暗角，不是相机暗角：相机在大地图里移动，
-    // 屏幕级暗角会变成"一块跟着人走的脏斑"。
-    const edge = 150;
-    const strip = (
-      g: CanvasGradient, x: number, y: number, w: number, h: number,
-    ): void => { ctx.fillStyle = g; ctx.fillRect(x, y, w, h); };
-
-    let eg = ctx.createLinearGradient(0, 0, 0, edge);
-    eg.addColorStop(0, 'rgba(58,48,36,0.34)');
-    eg.addColorStop(1, 'rgba(58,48,36,0)');
-    strip(eg, 0, 0, W, edge);
-
-    eg = ctx.createLinearGradient(0, H, 0, H - edge);
-    eg.addColorStop(0, 'rgba(58,48,36,0.30)');
-    eg.addColorStop(1, 'rgba(58,48,36,0)');
-    strip(eg, 0, H - edge, W, edge);
-
-    eg = ctx.createLinearGradient(0, 0, edge, 0);
-    eg.addColorStop(0, 'rgba(58,48,36,0.30)');
-    eg.addColorStop(1, 'rgba(58,48,36,0)');
-    strip(eg, 0, 0, edge, H);
-
-    eg = ctx.createLinearGradient(W, 0, W - edge, 0);
-    eg.addColorStop(0, 'rgba(58,48,36,0.30)');
-    eg.addColorStop(1, 'rgba(58,48,36,0)');
-    strip(eg, W - edge, 0, edge, H);
-
-    // ===== 9. 世界边界：一道墨线（原来是品红发光框，在纸面上像 UI 溢出） =====
-    ctx.strokeStyle = 'rgba(38,30,20,0.40)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(3, 3, W - 6, H - 6);
-    ctx.strokeStyle = 'rgba(232,224,208,0.16)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(9, 9, W - 18, H - 18);
   }
 
   /**
@@ -5294,6 +5189,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 召唤神之手（5神使一轮后） */
   private spawnGodHand(): void {
+    this.battleSky?.triggerLightningFlash(0.85);
     const cam = this.cameras.main;
     const x = Phaser.Math.Clamp(this.player.x, 100, WORLD_W - 100);
     const y = Phaser.Math.Clamp(cam.scrollY + 100, 100, WORLD_H - 100);
@@ -5530,7 +5426,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 天劫色罩与地面动态暗纱平滑过渡（暗纱压地面不提角色/法术，让法术在暗底上发亮） */
   private updateAtmosphere(dt: number): void {
-    // 地面暗纱：放在 tribVisual 提前 return 之前，保证任何时候都能平滑收敛
+    // 地面暗纱：放在 tribVisual 分支之前，保证任何时候都能平滑收敛
     const dimTarget = battleDimTargetAlpha({
       enemyCount: this.enemies ? this.enemies.getChildren().length : 0,
       tribulation: this.tribulationActive,
@@ -5541,16 +5437,31 @@ export class GameScene extends Phaser.Scene {
       this.battleDim?.setAlpha(this.battleDimVisual);
     }
 
+    // 第三批 ①②③ 天象层：必须在任何提前 return 之前每帧推进（流雾/薄云/落叶靠它驱动）
+    const vw = viewW(this), vh = viewH(this);
+    this.battleSky?.update(dt, {
+      camX: this.cameras.main.scrollX + vw * 0.5,
+      camY: this.cameras.main.scrollY + vh * 0.5,
+      camW: vw,
+      camH: vh,
+      tribulation: this.tribulationActive,
+      finalBattle: this.finalPhase === 'finalBattle',
+      strifeStacks: this.deathStrifeStacks,
+      strifeMaxStacks: DEATH_STRIFE.maxStacks,
+      desolation: this.magicDesolation,
+    });
+
+    // 地面朱红色罩平滑过渡（无提前 return，保持分支清晰）
     const target = this.tribulationActive ? TRIB_TINT_ALPHA : 0;
     if (Math.abs(this.tribVisual - target) < 0.002) {
       if (this.tribVisual !== target) {
         this.tribVisual = target;
         this.tribTint?.setAlpha(target);
       }
-      return;
+    } else {
+      this.tribVisual = Phaser.Math.Linear(this.tribVisual, target, Math.min(1, dt * 3.2));
+      this.tribTint?.setAlpha(this.tribVisual);
     }
-    this.tribVisual = Phaser.Math.Linear(this.tribVisual, target, Math.min(1, dt * 3.2));
-    this.tribTint?.setAlpha(this.tribVisual);
   }
 
   /**

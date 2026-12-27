@@ -582,7 +582,7 @@ export function getSceneryLayout(W: number, H: number): SceneryLayout {
 
   // 1. 外围塔簇
   const clusters: Array<[number, number, number]> = [];
-  for (const x of [210, 590, 1050, 1740, 2220, 2680]) clusters.push([x, 158 + rnd() * 22, 1.06]);
+  for (const x of [210, 590, 1050, 1740, 2220, 2680]) clusters.push([x, 300 + rnd() * 24, 1.06]);
   for (const y of [370, 700, 1080, 1410]) {
     clusters.push([74 + rnd() * 30, y, 0.92]);
     clusters.push([W - 74 - rnd() * 30, y + 90, 0.92]);
