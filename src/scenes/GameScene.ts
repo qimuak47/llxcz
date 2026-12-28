@@ -2131,7 +2131,7 @@ export class GameScene extends Phaser.Scene {
         { size: 15, life: 1.15, vy: -32 });
     });
 
-    // 土：发射石柱（撞击高额伤害不重复；弹速 390 = 原 300×1.3，引信按 300/速度反算保持 300px 射程）
+    // 土：发射石柱（撞击高额伤害不重复；弹速 450，引信 1 秒，射程 450px）
     this.events.on('envoy-pillar', (x: number, y: number, element: Element, dmg: number, tx: number, ty: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = ENVOY_PILLAR_SPEED;
@@ -3605,17 +3605,21 @@ export class GameScene extends Phaser.Scene {
     if (targets.length === 0) return;
 
     const share = amount / targets.length;
-    for (const t of targets) {
-      if (!t.active) continue;
-      const dead = t.takeDamage(share);
-      if (t instanceof GodHand) {
-        // 神之手的死亡由 update 里的 isDead 检测接管，这里只补飘字反馈
-        continue;
+    // 同生共死转嫁期间关闭吸血：受让方照常掉血与记账，但玩家不能借这层转嫁吸血
+    // （草根汲取本身按「目标血量差」回血，空血神使差值为 0；这里兜住吞食天地等统一吸血）
+    damageStats.withoutLifesteal(() => {
+      for (const t of targets) {
+        if (!t.active) continue;
+        const dead = t.takeDamage(share);
+        if (t instanceof GodHand) {
+          // 神之手的死亡由 update 里的 isDead 检测接管，这里只补飘字反馈
+          continue;
+        }
+        this.onEnemyHit(t as unknown as Enemy, COLORS.MAGNETIC);
+        // 受让方也可能被这一击打到空血 → 由它自己的 takeDamage 转入同生共死
+        if (dead) this.onEnvoyDeath();
       }
-      this.onEnemyHit(t as unknown as Enemy, COLORS.MAGNETIC);
-      // 受让方也可能被这一击打到空血 → 由它自己的 takeDamage 转入同生共死
-      if (dead) this.onEnvoyDeath();
-    }
+    });
   }
 
   /**

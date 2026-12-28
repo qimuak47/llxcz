@@ -36,9 +36,9 @@ const DRAGON_R = 12;
 export const WOOD_DRAGON_STATS = {
   defense: 5,
   baseHp: 600,
-  hpPerSecond: 1.3,
+  hpPerSecond: 2.08,
   baseDamage: 10,
-  damagePerSecond: 0.1,
+  damagePerSecond: 0.16,
 } as const;
 
 /** 按战局时间结算游龙的生命与冲撞伤害 */

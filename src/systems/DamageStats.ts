@@ -188,6 +188,22 @@ export class DamageStats {
   public lifestealRatio = 0;
   /** 吸血回调：参数为本次应回复的生命（已乘系数）。无回调时只累加不生效。 */
   public onLifesteal: ((heal: number) => void) | null = null;
+  /**
+   * 吸血抑制深度（>0 时不触发吸血，伤害统计照常记录）。
+   * 用于「同生共死」转嫁：打在已空血神使身上的伤害被等分转给同门 / 神之手，
+   * 受让方的 takeDamage 会正常记账，但这不是玩家直接打出的伤害，不能借此吸血。
+   */
+  private lifestealSuppressDepth = 0;
+
+  /** 在 fn 执行期间临时关闭吸血（可嵌套），结束后恢复 */
+  withoutLifesteal<T>(fn: () => T): T {
+    this.lifestealSuppressDepth++;
+    try {
+      return fn();
+    } finally {
+      this.lifestealSuppressDepth--;
+    }
+  }
 
   constructor() {
     // 先注册每类的 unknown：保证任何没带 key 的伤害都有落点，
@@ -386,8 +402,10 @@ export class DamageStats {
    */
   private addDealt(dealt: number, tag: DamageSource, slot: number, target: DamageTargetClass): void {
     this.add(dealt, tag, slot, target);
-    // 高频路径：ratio 为 0 时只多一次浮点比较
-    if (this.lifestealRatio > 0 && this.onLifesteal) this.onLifesteal(dealt * this.lifestealRatio);
+    // 高频路径：ratio 为 0 或处于转嫁抑制期间时只多一次浮点比较
+    if (this.lifestealSuppressDepth === 0 && this.lifestealRatio > 0 && this.onLifesteal) {
+      this.onLifesteal(dealt * this.lifestealRatio);
+    }
   }
 
   private add(dealt: number, tag: DamageSource, slot: number, target: DamageTargetClass): void {
