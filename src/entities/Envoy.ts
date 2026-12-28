@@ -316,7 +316,7 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
       const patrolX = targetX + Math.cos(this.patrolAngle) * idealDist;
       const patrolY = targetY + Math.sin(this.patrolAngle) * idealDist;
       const angle = Phaser.Math.Angle.Between(this.x, this.y, patrolX, patrolY);
-      const sp = this.config.speed * this.slowMul;
+      const sp = (this.config.speed + this.speedBonus) * this.slowMul;
       this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
     }
 
@@ -730,6 +730,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
   public grievousTimer = 0;
   /** 末法魔化 */
   public magicDesolation = false;
+  /** 末法魔化的移速加成（+50） */
+  public speedBonus = 0;
   /** 防御属性 */
   public defense: IDefensible = DefenseSystem.createDefense();
   /** 五行减伤率 */

@@ -222,6 +222,10 @@ const UI_EMIT_INTERVAL = 0.05;
  */
 const MAX_ACTIVE_ENEMIES = 200;
 const MAX_ACTIVE_DISCIPLES = 60;
+/** 末法魔化后所有敌人（含神使、神之手、游龙）增加的移速（px/s） */
+const DESOLATION_SPEED_BONUS = 50;
+/** 末法魔化前刷怪方向：上 → 右 → 下 → 左（顺时针）轮流，每个方向持续 5 秒 */
+const SPAWN_SECTOR_SECONDS = 5;
 /**
  * 灵石软上限。超过后全部强制吸附飞向玩家（经验不损失，只是不再原地等待），
  * 使同屏灵石数量快速回落。灵石本身已有 20 秒生命周期，此上限只防瞬时堆积。
@@ -279,6 +283,7 @@ const CUSTOM_SCENE_EVENTS = [
   'player-storm', 'disciple-fire', 'disciple-talisman',
   'envoy-fire', 'envoy-fire-counter', 'envoy-pillar', 'envoy-summon-dragon', 'pillar-break', 'enemy-shot', 'inner-disciple-shield',
   'envoy-crush-windup', 'envoy-crush-start', 'envoy-crush-trail', 'envoy-crush-end',
+  'godhand-crush-start', 'godhand-crush-trail', 'godhand-crush-end',
   'spawn-fire-vortex', 'godhand-metal', 'godhand-wood', 'godhand-water',
   'godhand-fire', 'godhand-rock-launch', 'godhand-slap-impact',
   'spell-effects',
@@ -2107,6 +2112,7 @@ export class GameScene extends Phaser.Scene {
       const sy = y + Math.sin(a) * 46;
       const dragon = new WoodDragon(this, sx, sy, hp, damage, x, y, this.emitParticle, 'water');
       dragon.magicDesolation = this.magicDesolation;
+      dragon.speedBonus = this.magicDesolation ? DESOLATION_SPEED_BONUS : 0;
       this.woodDragons.push(dragon);
       // 出水特效：水色冲击环（与神之手木行召唤同款，只换色）
       const ring = this.add.circle(sx, sy, 10, ELEMENT_COLORS.water, 0.5).setStrokeStyle(3, COLORS.WHITE, 1);
@@ -2201,6 +2207,42 @@ export class GameScene extends Phaser.Scene {
       ring.setDepth(WORLD_DEPTH.FX_LOW);
       this.tweens.add({
         targets: ring, scale: 2.6, alpha: 0, duration: 320,
+        onComplete: () => ring.destroy(),
+      });
+    });
+
+    // ===== 神之手土行冲撞（释放巨石时附带，1 秒 600 速、不造成伤害） =====
+    this.events.on('godhand-crush-start', (x: number, y: number, dx: number, dy: number) => {
+      this.cameras.main.shake(140, 0.006);
+      const back = Math.atan2(dy, dx) + Math.PI;
+      for (let i = 0; i < 10; i++) {
+        const a = back + (Math.random() - 0.5) * 1.6;
+        const d = 22 + Math.random() * 30;
+        const puff = this.add.circle(x, y, 4 + Math.random() * 4, ELEMENT_COLORS.earth, 0.55);
+        puff.setDepth(WORLD_DEPTH.FX_LOW);
+        this.tweens.add({
+          targets: puff, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d,
+          alpha: 0, scale: 0.4, duration: 340, ease: 'Cubic.out',
+          onComplete: () => puff.destroy(),
+        });
+      }
+    });
+
+    this.events.on('godhand-crush-trail', (x: number, y: number) => {
+      const puff = this.add.circle(x, y, 6 + Math.random() * 5, ELEMENT_COLORS.earth, 0.32);
+      puff.setDepth(WORLD_DEPTH.FX_LOW);
+      this.tweens.add({
+        targets: puff, alpha: 0, scale: 1.9, duration: 300,
+        onComplete: () => puff.destroy(),
+      });
+    });
+
+    this.events.on('godhand-crush-end', (x: number, y: number) => {
+      const ring = this.add.circle(x, y, 16, ELEMENT_COLORS.earth, 0.18)
+        .setStrokeStyle(2, ELEMENT_COLORS.earth, 0.7);
+      ring.setDepth(WORLD_DEPTH.FX_LOW);
+      this.tweens.add({
+        targets: ring, scale: 3, alpha: 0, duration: 360,
         onComplete: () => ring.destroy(),
       });
     });
@@ -2454,6 +2496,7 @@ export class GameScene extends Phaser.Scene {
         const sy = y + Math.sin(a) * 80;
         const dragon = new WoodDragon(this, sx, sy, dragonHp, dragonDmg, x, y, this.emitParticle);
         dragon.magicDesolation = this.magicDesolation;
+        dragon.speedBonus = this.magicDesolation ? DESOLATION_SPEED_BONUS : 0;
         this.woodDragons.push(dragon);
       }
       // 召唤特效
@@ -3628,7 +3671,7 @@ export class GameScene extends Phaser.Scene {
     // 攻击成长与妖兽一致：每 ENEMY_ATK_STEP_SECONDS 秒 ×1.2（见 systems/EnemyStats.ts）
     ancestor.damage = Math.round(ancestor.damage * enemyAtkScale(this.elapsed));
     // 移速随时间成长（见 EnemyStats.SPEED_STEP_ADD）
-    ancestor.moveSpeed += speedBonusAt(this.elapsed);
+    ancestor.moveSpeed += speedBonusAt(this.elapsed) + (this.magicDesolation ? DESOLATION_SPEED_BONUS : 0);
     ancestor.defense.defense += defenseBonusAt(this.elapsed);
     this.ancestors.add(ancestor);
 
@@ -3737,10 +3780,35 @@ export class GameScene extends Phaser.Scene {
     else if (this.godHandKills >= 3) this.winRun();
   }
 
+  /** 末法魔化开启时，给场上已存在的所有敌人加上移速加成（只调用一次） */
+  private applyDesolationSpeedBonus(): void {
+    const bonus = DESOLATION_SPEED_BONUS;
+    for (const e of this.enemies.getChildren() as Enemy[]) {
+      if (e.active) e.moveSpeed += bonus;
+    }
+    for (const d of this.disciples.getChildren() as Disciple[]) {
+      if (d.active) d.moveSpeed += bonus;
+    }
+    for (const a of this.ancestors.getChildren() as Ancestor[]) {
+      if (a.active) a.moveSpeed += bonus;
+    }
+    for (const en of this.envoys.getChildren() as Envoy[]) {
+      if (en.active) en.speedBonus += bonus;
+    }
+    if (this.godHand && this.godHand.active && !this.godHand.isDead) {
+      this.godHand.speedBonus += bonus;
+    }
+    for (const d of this.woodDragons) {
+      if (d.active && !d.isDead) d.speedBonus += bonus;
+    }
+  }
+
   /** 第一个神之手被击杀：开启末法魔化 + 特殊坊市 + 天劫奖励 */
   private enterDesolationAge(gh: GodHand): void {
     // 第一个神之手被击杀：开启末法魔化 + 特殊坊市
     this.magicDesolation = true;
+    // 末法魔化：场上所有敌人移速 +50（之后刷出的敌人按 magicDesolation 在生成时补上）
+    this.applyDesolationSpeedBonus();
     // 背景变暗渐变（2秒过渡）
     if (this.desolationOverlay) {
       this.tweens.add({ targets: this.desolationOverlay, alpha: 0.7, duration: 2000, ease: 'Sine.easeInOut' });
@@ -3787,6 +3855,7 @@ export class GameScene extends Phaser.Scene {
       envoy.defense.defense += this.envoyRoundKills * ENVOY_KILL_DEFENSE_BONUS;
       envoy.defense.defense += defenseBonusAt(this.elapsed);
       envoy.magicDesolation = this.magicDesolation;
+      envoy.speedBonus = this.magicDesolation ? DESOLATION_SPEED_BONUS : 0;
       // 死战 BUFF 继承：这 5 只比「最终决战」晚 6 秒才生成，若等下一个 11 秒节拍再补，
       // 它们会从 +0% 直接跳到 +20%（中间整整哑掉一档）。生成时就对齐当前层数。
       // 五行减伤同理，否则这一批会比先出生的神之手「皮薄」一档。
@@ -3812,6 +3881,7 @@ export class GameScene extends Phaser.Scene {
     const y = Phaser.Math.Clamp(cam.scrollY + 100, 100, WORLD_H - 100);
     this.godHand = new GodHand(this, x, y, hp);
     this.godHand.magicDesolation = this.magicDesolation;
+    this.godHand.speedBonus = this.magicDesolation ? DESOLATION_SPEED_BONUS : 0;
     this.godHand.damage = Math.round(this.godHand.damage * timeScale);
     this.godHand.finalBattleDamageMul = this.deathStrifeMul();
     // 决战神之手基础减伤 60%，再叠当前死战层数（生成时可能已经有 1 层）
@@ -5081,7 +5151,11 @@ export class GameScene extends Phaser.Scene {
   private spawnPosAtEdge(): { x: number; y: number } {
     const view = this.getCameraView();
     const margin = 40;
-    const side = Math.floor(Math.random() * 4);
+    // 末法魔化前：上(0) → 右(1) → 下(2) → 左(3) 顺时针轮流，每个方向持续 5 秒；
+    // 末法魔化后：恢复原有的四边随机刷怪
+    const side = this.magicDesolation
+      ? Math.floor(Math.random() * 4)
+      : Math.floor(this.elapsed / SPAWN_SECTOR_SECONDS) % 4;
     let x = 0, y = 0;
     switch (side) {
       case 0: x = view.x + Math.random() * view.w; y = view.y - margin; break;
@@ -5141,7 +5215,7 @@ export class GameScene extends Phaser.Scene {
     // 小怪攻击力按 ENEMY_ATK_STEP_SECONDS 台阶成长（×1.4/台阶）
     const atkScale = enemyAtkScale(this.elapsed);
     enemy.damage = Math.round(enemy.damage * atkScale);
-    enemy.moveSpeed += speedBonus;
+    enemy.moveSpeed += speedBonus + (this.magicDesolation ? DESOLATION_SPEED_BONUS : 0);
     // 防御随存活时间成长：每 DEFENSE_STEP_SECONDS 秒 +1（生成时快照）
     enemy.defense.defense += defenseBonusAt(this.elapsed);
     this.enemies.add(enemy);
@@ -5159,7 +5233,7 @@ export class GameScene extends Phaser.Scene {
     // 攻击成长与妖兽一致：每 ENEMY_ATK_STEP_SECONDS 秒 ×1.2（见 systems/EnemyStats.ts）
     disciple.damage = Math.round(disciple.damage * enemyAtkScale(this.elapsed));
     // 移速随时间成长（见 EnemyStats.SPEED_STEP_ADD）
-    disciple.moveSpeed += speedBonusAt(this.elapsed);
+    disciple.moveSpeed += speedBonusAt(this.elapsed) + (this.magicDesolation ? DESOLATION_SPEED_BONUS : 0);
     // 防御随时间成长（每 50 秒 +1）
     disciple.defense.defense += defenseBonusAt(this.elapsed);
     this.disciples.add(disciple);
@@ -5179,7 +5253,7 @@ export class GameScene extends Phaser.Scene {
     const inner = new Disciple(this, pos.x, pos.y, hpScale, 'inner');
     inner.magicDesolation = this.magicDesolation;
     inner.damage = Math.round(inner.damage * enemyAtkScale(this.elapsed));
-    inner.moveSpeed += speedBonusAt(this.elapsed);
+    inner.moveSpeed += speedBonusAt(this.elapsed) + (this.magicDesolation ? DESOLATION_SPEED_BONUS : 0);
     inner.defense.defense += defenseBonusAt(this.elapsed);
     this.disciples.add(inner);
     // 入场提示：执事是"值得优先处理"的目标，必须有名字飘出来
@@ -5231,7 +5305,7 @@ export class GameScene extends Phaser.Scene {
     const pos = this.spawnPosAtEdge();
     const boss = new Enemy(this, pos.x, pos.y, 'boss', bossHpScale(this.elapsed));
     // 移速随时间成长（见 EnemyStats.SPEED_STEP_ADD）
-    boss.moveSpeed += speedBonusAt(this.elapsed);
+    boss.moveSpeed += speedBonusAt(this.elapsed) + (this.magicDesolation ? DESOLATION_SPEED_BONUS : 0);
     this.enemies.add(boss);
     this.currentBoss = boss;
     this.bossSpawned = true;
@@ -5282,6 +5356,7 @@ export class GameScene extends Phaser.Scene {
     // 防御随存活时间成长（每 50 秒 +1）：神使越晚出现越硬
     envoy.defense.defense += defenseBonusAt(this.elapsed);
     envoy.magicDesolation = this.magicDesolation;
+    envoy.speedBonus = this.magicDesolation ? DESOLATION_SPEED_BONUS : 0;
     this.envoys.add(envoy);
     this.currentEnvoy = envoy;
     this.tribulationActive = true;
@@ -5318,6 +5393,7 @@ export class GameScene extends Phaser.Scene {
     );
     this.godHand = new GodHand(this, x, y, hp);
     this.godHand.magicDesolation = this.magicDesolation;
+    this.godHand.speedBonus = this.magicDesolation ? DESOLATION_SPEED_BONUS : 0;
     // 应用时间缩放到伤害
     this.godHand.damage = Math.round(this.godHand.damage * timeScale);
     this.tribulationActive = true;

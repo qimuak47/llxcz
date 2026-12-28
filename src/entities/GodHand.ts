@@ -43,7 +43,20 @@ export const GOD_HAND_STATS = {
   /** 狂暴伤害倍率（+100%，即在基础攻击上翻倍） */
   enrageDamageMul: 2.0,
   /** 每秒回血比例 */
-  regenRatio: 0.02,
+  regenRatio: 0.03,
+} as const;
+
+/**
+ * 神之手：土行技能「释放巨石」时的附带冲撞。
+ *
+ * 参考土行神使的泰山压顶（起手锁向 → 直线冲撞），但这里是**释放石头的同一瞬间**
+ * 立刻起冲、持续 1 秒、速度 600 px/s；与神使不同，这次冲撞**不造成任何伤害**，
+ * 只作为走位压力与视觉压迫（冲撞速度不吃减速，和泰山压顶同一口径）。
+ */
+const GOD_HAND_CRUSH = {
+  speed: 600,
+  duration: 1,
+  trailInterval: 0.07,
 } as const;
 
 /**
@@ -212,10 +225,17 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
   /** 巨石列表（土行技能） */
   private rocks: { angle: number; dist: number; spin: number; shape: number[] }[] = [];
   private rockTimer = 0;
+  /** 土行冲撞（释放石头同时触发；1 秒 600 速直线冲撞，不造成伤害） */
+  private crushTimer = 0;
+  private crushDirX = 1;
+  private crushDirY = 0;
+  private crushTrailTimer = 0;
 
   public isDead = false;
   /** 末法魔化 */
   public magicDesolation = false;
+  /** 末法魔化的移速加成（+50），追击移速 = 基础 + 本项 */
+  public speedBonus = 0;
 
   // ===== 减益状态（与弟子 / 神使同一套语义，见 Envoy.cleanseTimer）=====
   /** 减速剩余时间与倍率 */
@@ -427,14 +447,33 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
       this.pullVy = 0;
     }
 
-    // 缓慢移动追踪玩家
-    const angle = Phaser.Math.Angle.Between(this.x, this.y, targetX, targetY);
-    const dist = Phaser.Math.Distance.Between(this.x, this.y, targetX, targetY);
-    if (dist > 250) {
-      const sp = GOD_HAND_STATS.moveSpeed * this.slowMul;
-      this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
+    if (this.crushTimer > 0) {
+      // 冲撞接管位移：方向在触发瞬间锁定、不再修正；速度不吃减速（同泰山压顶）
+      this.crushTimer -= dt;
+      this.crushTrailTimer -= dt;
+      if (this.crushTrailTimer <= 0) {
+        this.crushTrailTimer = GOD_HAND_CRUSH.trailInterval;
+        this.scene.events.emit('godhand-crush-trail', this.x, this.y);
+      }
+      this.setVelocity(
+        this.crushDirX * GOD_HAND_CRUSH.speed,
+        this.crushDirY * GOD_HAND_CRUSH.speed,
+      );
+      if (this.crushTimer <= 0) {
+        this.crushTimer = 0;
+        this.setVelocity(0, 0);
+        this.scene.events.emit('godhand-crush-end', this.x, this.y);
+      }
     } else {
-      this.setVelocity(0, 0);
+      // 缓慢移动追踪玩家
+      const angle = Phaser.Math.Angle.Between(this.x, this.y, targetX, targetY);
+      const dist = Phaser.Math.Distance.Between(this.x, this.y, targetX, targetY);
+      if (dist > 250) {
+        const sp = (GOD_HAND_STATS.moveSpeed + this.speedBonus) * this.slowMul;
+        this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
+      } else {
+        this.setVelocity(0, 0);
+      }
     }
 
     // 攻击空档回血（重伤时压到 20%，与木行神使的重伤口径一致）
@@ -520,8 +559,23 @@ export class GodHand extends Phaser.Physics.Arcade.Sprite {
         break;
       case 'earth':
         this.summonRocks(6, this.attackDamage);
+        // 释放土行石头的同时发起一次 1 秒 600 速直线冲撞（不造成伤害）
+        this.startEarthCrush(tx, ty);
         break;
     }
+  }
+
+  /**
+   * 土行冲撞：朝玩家方向锁定一条直线，持续 1 秒、600 px/s。
+   * 只负责位移与表现（事件由 GameScene 播尘土），不接触碰撞、不结算任何伤害。
+   */
+  private startEarthCrush(tx: number, ty: number): void {
+    const a = Math.atan2(ty - this.y, tx - this.x);
+    this.crushDirX = Math.cos(a);
+    this.crushDirY = Math.sin(a);
+    this.crushTimer = GOD_HAND_CRUSH.duration;
+    this.crushTrailTimer = 0;
+    this.scene.events.emit('godhand-crush-start', this.x, this.y, this.crushDirX, this.crushDirY);
   }
 
   /** 召唤巨石围绕旋转 */

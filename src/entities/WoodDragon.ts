@@ -35,7 +35,7 @@ const DRAGON_R = 12;
 /** 龙形召唤物基础参数（木行游龙 / 水行蛟龙共用；图鉴与局内同一份数） */
 export const WOOD_DRAGON_STATS = {
   defense: 5,
-  baseHp: 400,
+  baseHp: 600,
   hpPerSecond: 1.3,
   baseDamage: 10,
   damagePerSecond: 0.1,
@@ -209,6 +209,8 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
   public isDead = false;
   /** 末法魔化 */
   public magicDesolation = false;
+  /** 末法魔化的移速加成（+50） */
+  public speedBonus = 0;
   public defense: IDefensible = DefenseSystem.createDefense();
   /** 引雷印状态；五行反应仍只挂妖兽 */
   public marks: MarkState = createMarkState();
@@ -290,7 +292,8 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
       case 'charging': {
         // 朝主角冲撞（受减速影响）
         const angle = Phaser.Math.Angle.Between(this.x, this.y, targetX, targetY);
-        this.setVelocity(Math.cos(angle) * this.speed * this.slowMul, Math.sin(angle) * this.speed * this.slowMul);
+        const sp = (this.speed + this.speedBonus) * this.slowMul;
+        this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
         // 命中玩家后切换返回状态（伤害由 GameScene 处理）
         const dist = Phaser.Math.Distance.Between(this.x, this.y, targetX, targetY);
         if (dist < 20) {
@@ -305,7 +308,8 @@ export class WoodDragon extends Phaser.Physics.Arcade.Sprite {
       }
       case 'returning': {
         const angle = Phaser.Math.Angle.Between(this.x, this.y, this.homeX, this.homeY);
-        this.setVelocity(Math.cos(angle) * this.speed * this.slowMul, Math.sin(angle) * this.speed * this.slowMul);
+        const sp = (this.speed + this.speedBonus) * this.slowMul;
+        this.setVelocity(Math.cos(angle) * sp, Math.sin(angle) * sp);
         const dist = Phaser.Math.Distance.Between(this.x, this.y, this.homeX, this.homeY);
         if (dist < 40) {
           this.state = 'waiting';
