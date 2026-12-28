@@ -4,7 +4,8 @@
  * 重做口径（替代旧 v1.1.18 品阶整件染色版）：
  * - 风格对齐项目「墨与金」与 `ArtifactIconArt`：深墨勾边 `#18120c`、鎏金 / 寒钢 / 美玉 / 朱砂 / 古铜材质渐变，
  *   五行与品阶色只做局部宝石、灵纹、印泥点缀，不再把整件器物染成一块紫或黄；
- * - 不画外圈大色雾底盘（底框、品阶金框由 UI 格子承担），器物主剪影饱满（约 ±24~26 逻辑 px）；
+ * - 器物主剪影饱满（约 ±24~26 逻辑 px），**稀有度识别内置到图标自身**：器物下层烘入品阶灵气底色与专属背环
+ *   （凡品暖石灰哑光薄托 / 人品翠青双环灵晕 / 地品紫晶菱形灵环 / 天品鎏金佛光日轮放射背光），单独拿出或放任何底色上都认得出品阶；
  * - 坐标以器物中心为原点，逻辑画布 64×64；由 `TreasureArt.ts` 以 2× 超采样烘成 128×128。
  */
 
@@ -1274,13 +1275,88 @@ const DRAWERS: Record<string, (ctx: TCtx) => void> = {
   t6: drawT6, t7: drawT7, t8: drawT8, t9: drawT9, t10: drawT10, t11: drawT11,
 };
 
+export type TreasureGradeName = 'mortal' | 'human' | 'earth' | 'heaven';
+
+export function treasureGradeOfId(id: string): TreasureGradeName {
+  const c = id.charAt(0);
+  if (c === 'm') return 'mortal';
+  if (c === 'h') return 'human';
+  if (c === 'e') return 'earth';
+  return 'heaven';
+}
+
+/**
+ * 稀有度内置底衬（画在器物之下，半径收在 ±30 内不裁切）：
+ * 不用平涂色块盖住器物材质，而是用「光晕浓度 + 背环几何制式 + 明度差」三重信号区分四档，
+ * 即使去掉文字与外部卡框，只看图标也能一眼认出凡/人/地/天。
+ */
+export function drawTreasureGradeAura(ctx: TCtx, grade: TreasureGradeName): void {
+  ctx.save();
+  if (grade === 'mortal') {
+    // 凡品：暖石灰/哑光素托，无强光，单圈细暖灰环（低饱和，与翠青的人品拉开色度差）
+    circ(ctx, 0, 0, 27.5, rg(ctx, 0, 0, 2, 0, 0, 28, [
+      [0, 'rgba(214,207,190,0.34)'], [0.65, 'rgba(190,183,166,0.22)'], [1, 'rgba(170,164,148,0)'],
+    ]), 0, null);
+    circ(ctx, 0, 0, 27, undefined, 1.3, 'rgba(20,16,12,0.55)');
+    circ(ctx, 0, 0, 27, undefined, 0.85, 'rgba(206,198,180,0.72)');
+    // 底部一道素石弧托
+    ctx.beginPath();
+    ctx.arc(0, 0, 24.5, Math.PI * 0.22, Math.PI * 0.78);
+    ctx.strokeStyle = 'rgba(206,198,180,0.5)'; ctx.lineWidth = 1.1; ctx.stroke();
+  } else if (grade === 'human') {
+    // 人品：翠青碧光晕 + 青玉双环 + 四正位圆灵珠
+    circ(ctx, 0, 0, 30, rg(ctx, 0, 0, 4, 0, 0, 30, [
+      [0, 'rgba(36,214,158,0.30)'], [0.62, 'rgba(36,214,158,0.28)'], [0.86, 'rgba(46,230,168,0.34)'], [1, 'rgba(46,230,168,0)'],
+    ]), 0, null);
+    circ(ctx, 0, 0, 27.5, undefined, 2.4, 'rgba(16,14,10,0.62)');
+    circ(ctx, 0, 0, 27.5, undefined, 1.35, '#3ce6b0');
+    circ(ctx, 0, 0, 24.2, undefined, 2.0, 'rgba(16,14,10,0.5)');
+    circ(ctx, 0, 0, 24.2, undefined, 0.95, 'rgba(135,255,214,0.85)');
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 - Math.PI / 4;
+      circ(ctx, Math.cos(a) * 27.5, Math.sin(a) * 27.5, 2.3, '#7effd2', 1.1);
+    }
+  } else if (grade === 'earth') {
+    // 地品：紫霄灵晕 + 紫金灵环 + 八枚菱形晶座
+    circ(ctx, 0, 0, 30, rg(ctx, 0, 0, 4, 0, 0, 30, [
+      [0, 'rgba(166,86,255,0.34)'], [0.6, 'rgba(166,86,255,0.34)'], [0.86, 'rgba(196,120,255,0.42)'], [1, 'rgba(196,120,255,0)'],
+    ]), 0, null);
+    circ(ctx, 0, 0, 27.2, undefined, 2.6, 'rgba(16,12,20,0.65)');
+    circ(ctx, 0, 0, 27.2, undefined, 1.5, '#c987ff');
+    circ(ctx, 0, 0, 23.8, undefined, 1.0, 'rgba(226,186,255,0.7)');
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+      const x = Math.cos(a) * 27.2, y = Math.sin(a) * 27.2;
+      poly(ctx, [[x, y - 3.1], [x + 3.1, y], [x, y + 3.1], [x - 3.1, y]], '#e2b8ff', 1.05);
+    }
+  } else {
+    // 天品：鎏金日轮佛光背光（造像式放射金芒 + 双金环 + 浓金灵晕）
+    circ(ctx, 0, 0, 31, rg(ctx, 0, 0, 4, 0, 0, 31, [
+      [0, 'rgba(255,196,64,0.34)'], [0.58, 'rgba(255,190,54,0.38)'], [0.85, 'rgba(255,210,92,0.52)'], [1, 'rgba(255,210,92,0)'],
+    ]), 0, null);
+    // 24 道放射佛光短芒（长短相间）
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const r0 = 24.8, r1 = i % 2 === 0 ? 30.2 : 28.0;
+      line(ctx, Math.cos(a) * r0, Math.sin(a) * r0, Math.cos(a) * r1, Math.sin(a) * r1, 'rgba(24,18,12,0.6)', 2.3);
+      line(ctx, Math.cos(a) * r0, Math.sin(a) * r0, Math.cos(a) * r1, Math.sin(a) * r1, i % 2 === 0 ? '#ffd86b' : '#f3b938', 1.2);
+    }
+    circ(ctx, 0, 0, 24.8, undefined, 2.8, 'rgba(24,18,12,0.72)');
+    circ(ctx, 0, 0, 24.8, undefined, 1.7, '#ffd86b');
+    circ(ctx, 0, 0, 22.4, undefined, 1.1, 'rgba(255,234,168,0.85)');
+  }
+  ctx.restore();
+}
+
 /**
  * 在已平移到中心的 64×64 逻辑坐标系中画某件法宝图标。
  * 未知 id 走一个精致的通用金印兜底（绝不返回 `?`）。
  */
-export function drawTreasureIconArt(ctx: TCtx, id: string): void {
+export function drawTreasureIconArt(ctx: TCtx, id: string, grade?: TreasureGradeName): void {
   ctx.save();
   ctx.lineJoin = 'round';
+  // 先铺品阶底色灵晕与专属背环（器物画在上层，器型大小与材质完全不变）
+  drawTreasureGradeAura(ctx, grade ?? treasureGradeOfId(id));
   ctx.lineCap = 'round';
   const fn = DRAWERS[id];
   if (fn) fn(ctx);
