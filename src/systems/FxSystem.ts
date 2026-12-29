@@ -86,6 +86,8 @@ interface FloatText {
   shake: number;
   /** 上一帧施加的抖动偏移，下一帧先减掉再叠新值，避免随机游走把数字带跑 */
   shx: number; shy: number;
+  /** 合并伤害后文本待刷新：同一帧内多次命中只重渲染一次文字 */
+  mergeDirty?: boolean;
 }
 
 export class FxSystem {
@@ -278,7 +280,7 @@ export class FxSystem {
         const f = this.floatTexts[i];
         if (f.mergeKey === opts.mergeKey && (f.mergeLeft ?? 0) > 0) {
           f.mergeAmount = (f.mergeAmount ?? 0) + addAmt;
-          f.txt.setText(`${f.mergeAmount}`);
+          f.mergeDirty = true;   // 实际 setText 延迟到 updateFloatTexts 每帧一次
           return;
         }
       }
@@ -290,11 +292,21 @@ export class FxSystem {
       fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(WORLD_DEPTH.FX_OVERLAY);
 
+    // Phaser 的 setFontSize / setColor / setStroke 每次都会立刻 updateText()（重绘 Canvas 文字贴图），
+    // 池化复用时同一套样式会被重复重渲染 4 次。这里直接改 style 字段缓存样式，再由一次 setText 统一刷新。
+    const hex = '#' + color.toString(16).padStart(6, '0');
+    const strokeW = Math.max(3, Math.round(size * 0.24));
+    const styleKey = `${size}|${hex}|${strokeW}`;
+    const styled = txt as Phaser.GameObjects.Text & { __fxStyle?: string };
+    if (styled.__fxStyle !== styleKey) {
+      styled.__fxStyle = styleKey;
+      txt.style.fontSize = `${size}px`;
+      txt.style.color = hex;
+      txt.style.stroke = '#000000';
+      txt.style.strokeThickness = strokeW;
+    }
     txt.setText(content)
       .setPosition(x, y)
-      .setFontSize(size)
-      .setColor('#' + color.toString(16).padStart(6, '0'))
-      .setStroke('#000000', Math.max(3, Math.round(size * 0.24)))
       .setAlpha(1)
       .setScale(0.7)
       .setVisible(true)
@@ -343,6 +355,10 @@ export class FxSystem {
         this.floatTextPool.push(f.txt);
         f.sym?.destroy();
         continue;
+      }
+      if (f.mergeDirty) {
+        f.mergeDirty = false;
+        f.txt.setText(`${f.mergeAmount}`);
       }
       const age = f.maxLife - f.life;
       const t = f.life / f.maxLife;      // 1 → 0

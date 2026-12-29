@@ -2,9 +2,11 @@
  * 死亡余韵：池化「击飞残影」+ 地面「宣纸洇墨贴花」
  *
  * 性能与生命周期约束：
- * - 完全预分配环形池（残影 80 / 贴花 160 组），运行期不 new Image、不烘焙新纹理、不建 tween；
- * - 贴花用 3 张静态烘焙层（水晕 / 淡墨 / 浓墨）在 update(dt) 里手动改 scale 与 alpha 模拟宣纸化开，
- *   全程严格 5.0s：落墨显色 → 三层差速外扩洇散 → 变淡归零消失；
+ * - 完全预分配环形池（残影 48 / 贴花 64），运行期不 new Image、不烘焙新纹理、不建 tween；
+ * - 贴花：3 层（水晕 / 淡墨 / 浓墨）**烘焙时就合成进一张 128×128 贴图**，运行期每个贴花只有
+ *   1 个 Image（MULTIPLY），在 update(dt) 里手动改 scale 与 alpha 模拟宣纸化开，全程严格 5.0s。
+ *   （旧实现每个贴花是 Container + 3 张 MULTIPLY Image，160 槽全开时 480 次半透明叠底绘制，
+ *   是移动端战斗后期掉帧的主要来源之一；现在同屏最多 64 次，且只做一次 setTexture。）
  * - 贴花环覆盖最老槽位，随场景 shutdown 一次性销毁。
  */
 import Phaser from 'phaser';
@@ -12,8 +14,8 @@ import { bakeCanvasTexture } from '../utils/artCache';
 
 
 export const DEATH_AFTERMATH_TUNING = {
-  ghostPoolSize: 80,
-  decalPoolSize: 160,
+  ghostPoolSize: 48,
+  decalPoolSize: 64,
   ghostLife: 0.46,
   ghostLaunchSpeed: 235,     // px/s 水平击飞初速
   ghostBossLaunchSpeed: 125, // boss 重，飞不远
@@ -96,9 +98,9 @@ function traceBlob(ctx: CanvasRenderingContext2D, cx: number, cy: number, R: num
  * 所有墨团最外半径均 ≤ 60px（画布半宽 64px），绝不碰贴图边缘。
  */
 export function drawInkBleedLayer(
-  ctx: CanvasRenderingContext2D, w: number, h: number, layer: 0 | 1 | 2, variant: number,
+  ctx: CanvasRenderingContext2D, w: number, h: number, layer: 0 | 1 | 2, variant: number, clear = true,
 ): void {
-  ctx.clearRect(0, 0, w, h);
+  if (clear) ctx.clearRect(0, 0, w, h);
   const lobe = lobeProfile(variant);
   const cx = w * 0.5, cy = h * 0.5;
   let seed = 7331 + variant * 104729;
@@ -143,11 +145,28 @@ export function drawInkBleedLayer(
   ctx.fill();
 }
 
+/** 把三层洇墨按峰值叠成一张静态贴花（水晕 → 淡墨 → 浓墨，均不单独 clear） */
+export function drawInkDecalComposite(
+  ctx: CanvasRenderingContext2D, w: number, h: number, variant: number,
+): void {
+  ctx.clearRect(0, 0, w, h);
+  drawInkBleedLayer(ctx, w, h, 0, variant, false);
+  drawInkBleedLayer(ctx, w, h, 1, variant, false);
+  drawInkBleedLayer(ctx, w, h, 2, variant, false);
+}
+
+/** 单层贴花的运行期包络：只改整张贴花的缩放与 alpha（快起慢扩，5.0s 内归零） */
+export function sampleInkDecal(ageSeconds: number): { scale: number; alpha: number } {
+  const T = DEATH_AFTERMATH_TUNING;
+  const t = Math.max(0, Math.min(T.decalLife, ageSeconds));
+  return {
+    scale: lerp(0.60, 1.44, easeOutCubic(t / 3.8)),
+    alpha: 0.92 * smoothstep(0, 0.07, t) * (1 - smoothstep(0.45, T.decalLife, t)),
+  };
+}
+
 interface DecalSlot {
-  container: Phaser.GameObjects.Container;
-  halo: Phaser.GameObjects.Image;
-  wash: Phaser.GameObjects.Image;
-  core: Phaser.GameObjects.Image;
+  img: Phaser.GameObjects.Image;
   age: number; // > decalLife 视为空闲
 }
 
@@ -173,32 +192,24 @@ export class DeathAftermathPool {
   private ghostCursor = 0;
   private decalCursor = 0;
   private destroyed = false;
-  private readonly decalKeys: string[][]; // [layer][variant]，bakeCanvasTexture 返回的真实带前缀 key
+  private readonly decalKeys: string[]; // [variant]，bakeCanvasTexture 返回的真实带前缀 key
 
   constructor(private readonly scene: Phaser.Scene) {
     const T = DEATH_AFTERMATH_TUNING;
-    // 3 层 × 4 变体静态烘焙一次（纹理全局缓存，跨局复用）
-    this.decalKeys = ([0, 1, 2] as const).map((layer) =>
-      [0, 1, 2, 3].map((variant) => bakeCanvasTexture(
-        scene, `fx/ink-bleed-v4-${layer}-${variant}`, 128, 128,
-        (ctx, w, h) => drawInkBleedLayer(ctx, w, h, layer, variant),
-      )),
-    );
+    // 4 变体 × 3 层合成贴图，静态烘焙一次（纹理全局缓存，跨局复用）
+    this.decalKeys = [0, 1, 2, 3].map((variant) => bakeCanvasTexture(
+      scene, `fx/ink-decal-v5-${variant}`, 128, 128,
+      (ctx, w, h) => drawInkDecalComposite(ctx, w, h, variant),
+    ));
 
     for (let i = 0; i < T.decalPoolSize; i++) {
-      const container = scene.add.container(0, 0)
+      // 单张 MULTIPLY Image：正片叠底让宣纸纤维透进墨里，一整张只占一次绘制
+      const img = scene.add.image(0, 0, this.decalKeys[i % 4])
+        .setBlendMode(Phaser.BlendModes.MULTIPLY)
         .setDepth(INK_DECAL_DEPTH)
+        .setAlpha(0)
         .setVisible(false);
-      // 子对象各自设 MULTIPLY：正片叠底让宣纸纤维透进墨里，多层叠压也不发灰
-      const mk = (key: string): Phaser.GameObjects.Image =>
-        scene.add.image(0, 0, key)
-          .setBlendMode(Phaser.BlendModes.MULTIPLY)
-          .setAlpha(0);
-      const halo = mk(this.decalKeys[0][i % 4]);
-      const wash = mk(this.decalKeys[1][i % 4]);
-      const core = mk(this.decalKeys[2][i % 4]);
-      container.add([halo, wash, core]);
-      this.decals.push({ container, halo, wash, core, age: T.decalLife + 1 });
+      this.decals.push({ img, age: T.decalLife + 1 });
     }
     for (let i = 0; i < T.ghostPoolSize; i++) {
       const img = scene.add.image(0, 0, '__DEFAULT')
@@ -220,20 +231,19 @@ export class DeathAftermathPool {
     if (this.destroyed) return;
     const T = DEATH_AFTERMATH_TUNING;
 
-    // 1) 地面洇墨（同一变体三层嵌套，浓墨核心直径 ~55px、最大水晕外扩约 130px，boss 更大）
+    // 1) 地面洇墨（单张合成贴图，浓墨核心直径 ~55px、最大水晕外扩约 130px，boss 更大）
     const ds = this.decals[this.decalCursor];
     this.decalCursor = (this.decalCursor + 1) % T.decalPoolSize;
     const variant = Math.floor(Math.random() * 4) % 4;
     ds.age = 0;
-    ds.halo.setTexture(this.decalKeys[0][variant]);
-    ds.wash.setTexture(this.decalKeys[1][variant]);
-    ds.core.setTexture(this.decalKeys[2][variant]);
     const unitScale = (radius / 20) * (isBoss ? 1.55 : 1.0) * (0.88 + Math.random() * 0.24);
-    ds.container
+    ds.img
+      .setTexture(this.decalKeys[variant])
       .setPosition(x, y + 2)
       .setRotation((Math.random() - 0.5) * 0.9) // 落墨后方向固定，洇散只改缩放不改旋转
-      .setScale(unitScale, unitScale * 0.88)   // 纵向压扁贴合地面透视
       .setVisible(true);
+    // 把基准缩放存进 data：运行期 applyDecalVisual 只乘包络
+    ds.img.setData('baseScale', unitScale);
     this.applyDecalVisual(ds, 0);
 
     // 2) 击飞残影（保持原逻辑不变）
@@ -267,10 +277,9 @@ export class DeathAftermathPool {
   }
 
   private applyDecalVisual(ds: DecalSlot, age: number): void {
-    const s = sampleInkBleed(age);
-    ds.halo.setScale(s.haloScale).setAlpha(s.haloAlpha);
-    ds.wash.setScale(s.washScale).setAlpha(s.washAlpha);
-    ds.core.setScale(s.coreScale).setAlpha(s.coreAlpha);
+    const s = sampleInkDecal(age);
+    const base = (ds.img.getData('baseScale') as number) || 1;
+    ds.img.setScale(base * s.scale, base * s.scale * 0.88).setAlpha(s.alpha);
   }
 
   update(dt: number): void {
@@ -310,9 +319,9 @@ export class DeathAftermathPool {
       ds.age += dt;
       if (ds.age >= T.decalLife) {
         ds.age = T.decalLife + 1;
-        ds.container.setVisible(false);
-        ds.halo.setAlpha(0); ds.wash.setAlpha(0); ds.core.setAlpha(0);
-      } else {
+        ds.img.setVisible(false).setAlpha(0);
+      } else if (ds.age < T.decalLife - 0.3 || ds.img.alpha > 0.004) {
+        // 尾段淡出到几乎不可见即停止逐帧改属性（alpha 包络在尾部已贴近 0）
         this.applyDecalVisual(ds, ds.age);
       }
     }
@@ -322,7 +331,7 @@ export class DeathAftermathPool {
   getDebugCounts(): { activeGhosts: number; visibleDecals: number } {
     let g = 0, d = 0;
     for (const gs of this.ghosts) if (gs.active) g++;
-    for (const ds of this.decals) if (ds.container.visible) d++;
+    for (const ds of this.decals) if (ds.img.visible) d++;
     return { activeGhosts: g, visibleDecals: d };
   }
 
@@ -330,7 +339,7 @@ export class DeathAftermathPool {
     if (this.destroyed) return;
     this.destroyed = true;
     for (const gs of this.ghosts) gs.img.destroy();
-    for (const ds of this.decals) ds.container.destroy(true);
+    for (const ds of this.decals) ds.img.destroy();
     this.ghosts = [];
     this.decals = [];
   }

@@ -235,6 +235,8 @@ export class UIScene extends Phaser.Scene {
   private lastEnvoyBufW = -1;
   /** 当前固定血条对应的角色键（切换神使/神之手时重置缓冲段与框色） */
   private fixedBarKey: string | null = null;
+  /** 神使/神之手固定血条文字缓存（值不变不 setText，避免 20Hz 重渲染文字贴图） */
+  private lastEnvoyBarText = '';
 
   // ===== debuff 条目（图标点 + 名称 + 时间条） =====
   private debuffGroup!: Phaser.GameObjects.Container;
@@ -3063,6 +3065,7 @@ export class UIScene extends Phaser.Scene {
       if (this.envoyBar?.visible) this.envoyBar.setVisible(false);
       if (this.fixedBarKey !== null) {
         this.fixedBarKey = null;
+        this.lastEnvoyBarText = '';
         this.envoyBuffer = 1;
         this.envoyRatio = 1;
         this.envoyElement = null;
@@ -3078,6 +3081,7 @@ export class UIScene extends Phaser.Scene {
     if (switched || this.envoyRatio > this.envoyBuffer) this.envoyBuffer = this.envoyRatio;
     if (switched) {
       this.fixedBarKey = key;
+      this.lastEnvoyBarText = '';
       this.lastEnvoyDrawW = -1;
       this.lastEnvoyBufW = -1;
     }
@@ -3092,9 +3096,11 @@ export class UIScene extends Phaser.Scene {
     }
     this.drawEnvoyBar();
     const wolf = bar.loneWolf ? ` · 独狼×${bar.loneWolf}` : '';
-    this.envoyBarText?.setText(
-      `${bar.name}  ${Math.round(bar.hp)}/${Math.round(bar.maxHp)}${wolf}`,
-    );
+    const barText = `${bar.name}  ${Math.round(bar.hp)}/${Math.round(bar.maxHp)}${wolf}`;
+    if (barText !== this.lastEnvoyBarText) {
+      this.lastEnvoyBarText = barText;
+      this.envoyBarText?.setText(barText);
+    }
     this.layoutTargetBars();
   }
 

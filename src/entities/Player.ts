@@ -231,6 +231,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
 
   /** 视觉元素 */
   private auraGfx: Phaser.GameObjects.Graphics;
+  /** glowGfx 是否留有上一帧命令（没有土盾时不需要每帧 clear 一个空的 Graphics） */
+  private glowDirty = false;
   /** 磁场环自转角（秒） */
   private auraSpin = 0;
   private glowGfx: Phaser.GameObjects.Graphics;
@@ -1085,7 +1087,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
 
     // 土行护盾（商店法术）：棕色光环 + 内圈「反弹冷却」
-    this.glowGfx.clear();
+    if (this.earthShield > 0 || this.glowDirty) {
+      this.glowGfx.clear();
+      this.glowDirty = this.earthShield > 0;
+    }
     if (this.earthShield > 0) {
       const ratio = this.earthShield / this.earthShieldMax;
       this.glowGfx.lineStyle(3, COLORS.ELEMENT_EARTH, 0.7 * ratio);

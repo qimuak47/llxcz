@@ -91,6 +91,9 @@ export class BattleAtmosphere {
   private aFlash = 0;
 
   private wasTrib = false;
+  /** 云 / 叶的 tint 只在状态切换时写入，避免每帧 setTint 触碰着色管线状态 */
+  private cloudTrib = false;
+  private leafWarm = false;
   private flashTimer = 1.2;
   private flashElapsed = -1;
   private flashDur = 0.24;
@@ -125,7 +128,22 @@ export class BattleAtmosphere {
     this.rimTrib = scene.add.image(vw / 2, vh / 2, this.tex.rimTrib).setScrollFactor(0).setDepth(44.0).setAlpha(0);
     this.rimStrife = scene.add.image(vw / 2, vh / 2, this.tex.rimStrife).setScrollFactor(0).setDepth(44.1).setAlpha(0);
     this.flashImg = scene.add.image(vw / 2, vh / 2, this.tex.flash).setScrollFactor(0).setDepth(44.2).setAlpha(0);
+    // 6 张全屏贴图常态 alpha=0：直接不参与渲染（WebGL 下 alpha=0 仍会走一遍全屏片元混合）
+    for (const im of [this.skyDes, this.skyTrib, this.skyStrife, this.rimTrib, this.rimStrife, this.flashImg]) {
+      im.setVisible(false);
+    }
     this.resize();
+  }
+
+  /** 全屏叠加层的统一显隐：alpha→0 时隐藏，非 0 时才可见并写 alpha */
+  private setOverlayAlpha(im: Phaser.GameObjects.Image, a: number): void {
+    if (a < 0.002) {
+      if (im.visible) im.setVisible(false);
+      if (im.alpha !== 0) im.setAlpha(0);
+      return;
+    }
+    if (!im.visible) im.setVisible(true);
+    if (Math.abs(im.alpha - a) > 0.0015) im.setAlpha(a);
   }
 
   /** 视口尺寸变化：全屏贴图重设 displaySize 并居中；云与叶用取模坐标自适应 */
@@ -235,8 +253,10 @@ export class BattleAtmosphere {
       const x = wrap(c.ratioX * spanX - cam.scrollX * 0.88 - this.time * c.drift, spanX) - padX;
       const y = wrap(c.ratioY * spanY - cam.scrollY * 0.88, spanY) - padY;
       c.img.setPosition(x, y);
-      c.img.setAlpha(c.baseAlpha);
-      c.img.setTint(trib ? 0xb6bac2 : 0xffffff);
+    }
+    if (trib !== this.cloudTrib) {
+      this.cloudTrib = trib;
+      for (const c of this.clouds) c.img.setTint(trib ? 0xb6bac2 : 0xffffff);
     }
   }
 
@@ -248,6 +268,8 @@ export class BattleAtmosphere {
         .setScrollFactor(0)
         .setDepth(46)
         .setDisplaySize(size, size);
+      const leafAlpha = 0.42 + (i % 3) * 0.05;
+      img.setAlpha(leafAlpha);
       this.leaves.push({
         img,
         u: (i + 0.37) * 173,
@@ -275,8 +297,10 @@ export class BattleAtmosphere {
       const y = wrap(l.v + this.time * l.vy - cam.scrollY * 1.18, spanY) - pad;
       l.img.setPosition(x, y);
       l.img.setRotation(l.rotBase + this.time * l.rotSpeed);
-      l.img.setAlpha(l.alpha);
-      l.img.setTint(warm ? 0xffc2a0 : 0xffffff);
+    }
+    if (warm !== this.leafWarm) {
+      this.leafWarm = warm;
+      for (const l of this.leaves) l.img.setTint(warm ? 0xffc2a0 : 0xffffff);
     }
   }
 
@@ -303,11 +327,11 @@ export class BattleAtmosphere {
     this.aRimTrib += (rimTribTarget - this.aRimTrib) * k;
     this.aRimStrife += (rimStrifeTarget - this.aRimStrife) * k;
 
-    this.skyTrib.setAlpha(this.aTrib);
-    this.skyStrife.setAlpha(this.aStrife);
-    this.skyDes.setAlpha(this.aDes);
-    this.rimTrib.setAlpha(this.aRimTrib);
-    this.rimStrife.setAlpha(this.aRimStrife);
+    this.setOverlayAlpha(this.skyTrib, this.aTrib);
+    this.setOverlayAlpha(this.skyStrife, this.aStrife);
+    this.setOverlayAlpha(this.skyDes, this.aDes);
+    this.setOverlayAlpha(this.rimTrib, this.aRimTrib);
+    this.setOverlayAlpha(this.rimStrife, this.aRimStrife);
 
     // 天劫柔和雷光外圈脉冲（禁全屏白闪：只在外圈纹理上做正弦包络）
     if (tribOnly && !this.wasTrib) this.flashTimer = 1.1;
@@ -331,7 +355,7 @@ export class BattleAtmosphere {
         this.aFlash = Math.sin(Math.PI * p) * this.flashPeak * 0.42;
       }
     }
-    if (this.flashImg.alpha !== this.aFlash) this.flashImg.setAlpha(this.aFlash);
+    this.setOverlayAlpha(this.flashImg, this.aFlash);
   }
 
   destroy(): void {

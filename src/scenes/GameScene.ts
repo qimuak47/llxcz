@@ -816,7 +816,7 @@ export class GameScene extends Phaser.Scene {
     const vpW = viewW(this);
     const vpH = viewH(this);
     this.desolationOverlay = this.add.rectangle(vpW / 2, vpH / 2, vpW * 3, vpH * 3, COLORS.BLACK, 1);
-    this.desolationOverlay.setAlpha(0);  // 初始透明
+    this.desolationOverlay.setAlpha(0).setVisible(false);  // 初始透明且不参与渲染（全屏 alpha=0 仍会走片元混合）
     this.desolationOverlay.setDepth(WORLD_DEPTH.DESOLATION);
     this.desolationOverlay.setScrollFactor(0);
 
@@ -831,6 +831,7 @@ export class GameScene extends Phaser.Scene {
       .setScrollFactor(0);
     this.tribTint = this.add.rectangle(vpW / 2, vpH / 2, vpW, vpH, 0x7a1a12, 1)
       .setAlpha(0)
+      .setVisible(false)
       .setDepth(0.08)
       .setScrollFactor(0);
     const vignetteKey = bakeCanvasTexture(this, 'bg/screen-vignette-v3', 512, 512, (ctx) => {
@@ -3815,6 +3816,7 @@ export class GameScene extends Phaser.Scene {
     this.applyDesolationSpeedBonus();
     // 背景变暗渐变（2秒过渡）
     if (this.desolationOverlay) {
+      this.desolationOverlay.setVisible(true);
       this.tweens.add({ targets: this.desolationOverlay, alpha: 0.7, duration: 2000, ease: 'Sine.easeInOut' });
     }
     // 同时改变相机背景色为深色
@@ -5657,10 +5659,15 @@ export class GameScene extends Phaser.Scene {
       if (this.tribVisual !== target) {
         this.tribVisual = target;
         this.tribTint?.setAlpha(target);
+        this.tribTint?.setVisible(target > 0);
       }
     } else {
       this.tribVisual = Phaser.Math.Linear(this.tribVisual, target, Math.min(1, dt * 3.2));
-      this.tribTint?.setAlpha(this.tribVisual);
+      if (this.tribTint) {
+        this.tribTint.setAlpha(this.tribVisual);
+        const show = this.tribVisual > 0.002;
+        if (this.tribTint.visible !== show) this.tribTint.setVisible(show);
+      }
     }
   }
 

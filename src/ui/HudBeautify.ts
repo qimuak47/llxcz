@@ -369,6 +369,11 @@ export function createHudNameplate(
   let lastHpDrawW = -1;
   let lastXpDrawW = -1;
   let flowPhase = 0;
+  // 文本缓存：setText 每次都重渲染 Canvas 文字贴图，值没变就不要写
+  let lastHpText = '';
+  let lastTimeText = '';
+  let lastKillsText = '';
+  let lastCoinText = '';
   let lowHp = false;
   let lowTween: Phaser.Tweens.Tween | null = null;
 
@@ -454,7 +459,11 @@ export function createHudNameplate(
         lastHpDrawW = hpW;
         paintHpFill(hpRatio);
       }
-      hpBarText.setText(`${Math.ceil(d.hp)} / ${Math.ceil(d.maxHp)}`);
+      const hpText = `${Math.ceil(d.hp)} / ${Math.ceil(d.maxHp)}`;
+      if (hpText !== lastHpText) {
+        lastHpText = hpText;
+        hpBarText.setText(hpText);
+      }
       setLowHp(hpRatio < 0.3 && hpRatio > 0);
 
       // 经验条
@@ -473,10 +482,22 @@ export function createHudNameplate(
         paintLevelTag();
       }
 
-      // 竖栏三项
-      timeStatText.setText(formatTime(d.time));
-      killStatText.setText(`${d.kills}`);
-      coinStatText.setText(`${d.coin}`);
+      // 竖栏三项（低频变化文本同样只在不同时写）
+      const timeText = formatTime(d.time);
+      if (timeText !== lastTimeText) {
+        lastTimeText = timeText;
+        timeStatText.setText(timeText);
+      }
+      const killsText = `${d.kills}`;
+      if (killsText !== lastKillsText) {
+        lastKillsText = killsText;
+        killStatText.setText(killsText);
+      }
+      const coinText = `${d.coin}`;
+      if (coinText !== lastCoinText) {
+        lastCoinText = coinText;
+        coinStatText.setText(coinText);
+      }
     },
     tick(dt: number): void {
       if (xpRatio > 0.02) {
