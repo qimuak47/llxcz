@@ -746,7 +746,7 @@ export function planSpell(
         damage, element,
         bounces: bounceCountFor(spell, stats),
         rehitCooldown: BOUNCE_SWORD.rehitCooldown,
-        // 进化：玩家触碰也能反弹，且每次反弹伤害 ×1.1
+        // 进化：玩家触碰也能反弹，且每次反弹伤害 ×1.15
         bounceEvolved: spell.evolved === true,
       });
       break;

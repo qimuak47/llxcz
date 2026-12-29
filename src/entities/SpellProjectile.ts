@@ -1293,7 +1293,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
   /** 视觉：旋转的三叶刀轮 */
   public isBouncingSword = false;
   /**
-   * 进化（回旋炎波）：玩家触碰也能把它拍回去，且每次反弹伤害 ×1.1。
+   * 进化（回旋炎波）：玩家触碰也能把它拍回去，且每次反弹伤害 ×1.15。
    * 未进化时这两个字段都不生效，玩家从自己法术中间穿过去不会被弹。
    */
   public bounceEvolved = false;
@@ -1451,13 +1451,13 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     this.bouncesLeft--;
     this.armPostBounceLife();
     this.growBounceDamage();
-    // 接触点 ≈ 本体沿法线往回退一个判定半径（14 px 的圈，取 10 读起来正好贴着目标）
-    this.bounceBurst(this.x - nx * 10, this.y - ny * 10);
+    // 接触点 ≈ 本体沿法线往回退 0.72 个判定半径（随 BOUNCE_SWORD.sizeMul 同步缩放）
+    this.bounceBurst(this.x - nx * BOUNCE_SWORD.hitRadius * 0.72, this.y - ny * BOUNCE_SWORD.hitRadius * 0.72);
     return true;
   }
 
   /**
-   * 进化（回旋炎波）：每次反弹（敌人 / 墙 / 被玩家拍回）伤害 ×1.1。
+   * 进化（回旋炎波）：每次反弹（敌人 / 墙 / 被玩家拍回）伤害 ×1.15。
    *
    * 增长写在**反射**里而不是命中里：反弹是「同一发活得更久」，伤害复利是
    * 这条路径唯一的收益曲线 —— 否则玩家主动去拍它只是帮它续命，读不出正反馈。
@@ -1815,7 +1815,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     if (this.isFlame) return 1.5 * this.flameScale;
     if (this.isBigIce) return 1.4;
     if (this.isIceNeedle) return 0.7;
-    if (this.isBouncingSword) return 1.15;
+    if (this.isBouncingSword) return 1.15 * BOUNCE_SWORD.sizeMul;
     // 飞刃每轮 3~10 枚齐射：光晕再放大就是一片黄雾（10 枚 = 十万像素级的面），
     // 所以「显眼」交给刃体本身（三倍宽的十字轮廓 + 金心），光晕只比普通飞剑略大
     if (this.isVolleyBlade) return 1.0;
@@ -1858,6 +1858,8 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
     // 方天画戟自带贯穿式长杆，3 倍会变成 288px 的巨物；2.2 倍刚好比普通弹体醒目
     if (this.isHalberd) return 2.2;
     if (this.isFlame) return this.flameScale;
+    // 回旋炎波：造型与判定同步放大（BOUNCE_SWORD.sizeMul）
+    if (this.isBouncingSword) return BOUNCE_SWORD.sizeMul;
     return 1;
   }
 

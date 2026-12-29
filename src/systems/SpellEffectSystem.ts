@@ -219,7 +219,7 @@ export class SpellEffectSystem {
         if (effect.bounces && effect.bounces > 0) {
           proj.setHitRadius(BOUNCE_SWORD.hitRadius);
           proj.setBouncing(effect.bounces, effect.rehitCooldown ?? 0, BOUNCE_SWORD.life);
-          // 进化：玩家触碰也能拍回，且每次反弹伤害 ×1.1
+          // 进化：玩家触碰也能拍回，且每次反弹伤害 ×1.15
           proj.bounceEvolved = effect.bounceEvolved === true;
         } else if (effect.hitRadius) {
           proj.setHitRadius(effect.hitRadius);
