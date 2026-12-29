@@ -83,8 +83,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   private attackTimer = 0;
   /** 残影寒潭：距下一块冰面的剩余时间（秒） */
   private frostStepTimer = 0;
-  /** 残影寒潭：已静止时长（秒），到 idleDelay 炸一次霜爆 */
-  private frostIdleTimer = 0;
+  /** 残影寒潭·护命：当前是否生效（静止获得；进化后常驻） */
+  public frostWardActive = false;
+  /** 残影寒潭·护命：当前叠加层数（每帧随法术状态刷新） */
+  public frostWardStacks = 0;
   /** 磁暴计时器（秒） */
   private stormTimer = 0;
   /** 受伤无敌时间 */
@@ -516,6 +518,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       }
     }
 
+    // 残影寒潭·护命状态：静止获得，进化后无需静止也常驻。
+    // 独立于「能否施法」，眩晕时也要照常刷新，避免状态残留。
+    this.updateFrostWardState();
+
     // 五行法术触发（眩晕时无法释放）
     // `trigger !== 'auto'` 同时排除了事件触发型与 `passive`（化镜为刃等常驻规则）法术
     if (!isStunned) {
@@ -538,10 +544,8 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       // 移动即施法（残影寒潭）：节奏由位移状态决定，不看 interval
       this.updateFrostTrail(dt, nearestEnemy);
     } else {
-      // 眩晕期间不积累「静止"计时，否则解控那一帧会立刻炸一发 ——
-      // 那不是玩家站桩换来的，是程序替他攒的。
+      // 眩晕期间不铺冰；解控后按正常的移动节奏重新起步
       this.frostStepTimer = 0;
-      this.frostIdleTimer = 0;
     }
 
     // 更新视觉
@@ -753,40 +757,47 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   }
 
   /**
-   * 残影寒潭的节奏控制：**走位决定形态**。
+   * 残影寒潭·护命状态刷新。
    *
-   * 移动 → 每 `stepInterval` 秒在脚下留一块冰面（零伤害、只减速）；
-   * 静止 → 攒满 `idleDelay` 秒炸一次环形霜爆（吃面板伤害 + 更强减速）。
+   * 静止 → 获得护命（单次实际受伤 > 当前生命 60% 时抵消 30% + 层数 × 6%）；
+   * 进化 → 不需要保持静止，护命常驻。
+   * 层数实时读 `spellStacks`，升级后立刻按新层数结算，不等下一块冰面。
+   */
+  private updateFrostWardState(): void {
+    const spell = this.stats.spells.find(s => s.type === 'frostTrail');
+    if (!spell) {
+      this.frostWardActive = false;
+      this.frostWardStacks = 0;
+      return;
+    }
+    this.frostWardStacks = Math.max(1, Math.floor(this.stats.spellStacks[spell.id] ?? 1));
+    this.frostWardActive = spell.evolved === true || !this.animMoving;
+  }
+
+  /**
+   * 残影寒潭的铺冰节奏：**走位驱动**。
    *
-   * 为什么不用 interval 计时器：它有两套节奏，而且哪一套生效取决于玩家，
-   * 不是取决于时间。写成 auto + interval 等于把它退化成「每 N 秒一次范围伤害」。
+   * 移动 → 每 `stepInterval` 秒在脚下留一块冰面（存活期只减速，融化时按敌人已损失生命值
+   * 结算一次水行伤害）；静止 → 不铺冰，改为由 `updateFrostWardState` 授予护命。
    */
   private updateFrostTrail(dt: number, nearest: Phaser.Math.Vector2 | null): void {
     const spell = this.stats.spells.find(s => s.type === 'frostTrail');
     if (!spell) {
       this.frostStepTimer = 0;
-      this.frostIdleTimer = 0;
       return;
     }
-    if (this.animMoving) {
-      this.frostIdleTimer = 0;
-      this.frostStepTimer -= dt;
-      if (this.frostStepTimer > 0) return;
-      // 起步的第一帧 timer 为 0（或负），会立刻落第一块 —— 这是有意的：
-      // 起步延迟 0.25 秒会让玩家觉得「刚走的那一步漏了」。
-      this.frostStepTimer = FROST_TRAIL.stepInterval;
-      this.castSpell(spell, nearest, 'passive', undefined, {
-        moving: true, yOffset: PLAYER_FOOT_OFFSET,
-      });
+    if (!this.animMoving) {
+      // 静止：重置铺冰节奏（护命状态在 updateFrostWardState 中维护）
+      this.frostStepTimer = 0;
       return;
     }
-    // 静止：重置铺冰节奏，攒霜爆
-    this.frostStepTimer = 0;
-    this.frostIdleTimer += dt;
-    if (this.frostIdleTimer < FROST_TRAIL.idleDelay) return;
-    this.frostIdleTimer = 0;
+    this.frostStepTimer -= dt;
+    if (this.frostStepTimer > 0) return;
+    // 起步的第一帧 timer 为 0（或负），会立刻落第一块 —— 这是有意的：
+    // 起步延迟 0.25 秒会让玩家觉得「刚走的那一步漏了」。
+    this.frostStepTimer = FROST_TRAIL.stepInterval;
     this.castSpell(spell, nearest, 'passive', undefined, {
-      moving: false, yOffset: PLAYER_FOOT_OFFSET,
+      moving: true, yOffset: PLAYER_FOOT_OFFSET,
     });
   }
 
@@ -1445,6 +1456,24 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     }
     // 部分吸收后溢出打到生命的情况（如护盾被打穿）：也先统一结算本条护盾吸收飘字
     flushShieldAbsorb();
+
+    // 残影寒潭·护命：必须排在所有减伤 / 防御 / 护盾之后、濒死救援与扣血之前。
+    // 此时 `amount` 才是这一发**实际将要扣除的生命**；被护盾完全吸收的分支上面已提前
+    // return，不会触发护命，也就不会白白消耗一次抵消。
+    // 触发条件：实际伤害严格大于当前生命的 60%；抵消比例 = 30% + 层数 × 6%。
+    if (this.frostWardActive && this.hp > 0
+      && amount > this.hp * FROST_TRAIL.wardTriggerHpRatio) {
+      const wardRatio = Math.min(
+        0.95,
+        FROST_TRAIL.wardBase
+          + Math.max(1, this.frostWardStacks) * FROST_TRAIL.wardPerStack,
+      );
+      const offset = amount * wardRatio;
+      if (offset > 0) {
+        amount -= offset;
+        this.scene.events.emit('player-frost-ward', this.x, this.y, offset);
+      }
+    }
 
     // 濒死插队（剑灵随行）：这一发能把人打死时，先把献祭回血打进来再结算伤害。
     // 只补「差的那一点」：缺 100 血就只烧到够活下来为止，不会为了挡 100 点伤害

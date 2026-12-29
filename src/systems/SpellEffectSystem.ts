@@ -5,7 +5,7 @@
  *   - 世界效果分发 applySpellEffects / applySpellEffect（SpellRuntime.planSpell 的下游）；
  *   - 四类范围结算落点 damageInRadius / damageCone / damageInRect / damageGodHandIfInRange；
  *   - 派生伤害 emitStorm / splashOverflow / bounceEarthBurst / damageWoodDragons；
- *   - 状态与进化附加 applyRust / applyPlayerDebuff / evolvedCounterBonus / frostBurstBonus；
+ *   - 状态与进化附加 applyRust / applyPlayerDebuff / evolvedCounterBonus；
  *   - 场域与冰面 pushFrostPatch / meltFrostPatch / pullFieldDamage / pullFieldBurst /
  *     playerInEvolvedDrain / tickEvolvedDrainRegen / updatePullFieldDispel；
  *   - 普攻与漩涡联动 evolvedVortexCritBonusAt / isRooted。
@@ -243,12 +243,6 @@ export class SpellEffectSystem {
           targets: ring, scale: effect.radius / 12, alpha: 0, duration: 300, ease: 'Cubic.easeOut',
           onComplete: () => ring.destroy(),
         });
-        // 进化（残影寒潭）：霜爆**造成伤害时**对每个命中目标附加一次
-        // 「命中前缺失血量 ×0.8」的水行伤害。冰面（移动形态）零伤害，不参与进化。
-        // 三类落点共用同一份算法，避免神之手 / 游龙出现「同一次霜爆两种规则」。
-        const frostBonus = effect.frostBurstBonus
-          ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
-          : undefined;
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, pojia: effect.pojia,
           grievous: effect.grievous,
@@ -256,15 +250,13 @@ export class SpellEffectSystem {
           afterDamage: effect.counterEvolved
             ? (e) => this.evolvedCounterBonus(e, effect.spellId, effect.spellName)
             : undefined,
-          bonusDamage: frostBonus,
         });
-        // 神之手不在 SpiritTarget 联合里，单独结算一次（水行寒流 / 火行烈焰爆裂同口径；
-        // 火行没有 slow / grievous / frostBonus，传 undefined 即可）
+        // 神之手不在 SpiritTarget 联合里，单独结算一次（水行寒流 / 火行烈焰爆裂同口径）
         this.damageGodHandIfInRange(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: effect.slow, bonusDamage: frostBonus, grievous: effect.grievous,
+          slow: effect.slow, grievous: effect.grievous,
         });
         this.damageWoodDragons(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
-          slow: effect.slow, knockback: effect.knockback, bonusDamage: frostBonus,
+          slow: effect.slow, knockback: effect.knockback,
         });
         break;
       }
@@ -647,11 +639,11 @@ export class SpellEffectSystem {
         break;
       }
       case 'frostPatch': {
-        // 冰面：贴地场域，存活期零伤害只减速；**融化瞬间**才结算一次霜爆伤害。
-        // 同屏上限由 pushFrostPatch 统一截断，伤害参数随对象带走。
+        // 冰面：贴地场域，存活期只减速；**融化瞬间**按敌人已损失生命值结算一次水行伤害。
+        // 同屏上限由 pushFrostPatch 统一截断，系数随对象快照带走。
         this.pushFrostPatch(new FrostPatch(
           h.scene, effect.x, effect.y, effect.radius, effect.duration, effect.slowMul,
-          effect.damage, effect.evolved === true, effect.spellId, effect.spellName,
+          effect.missingHpMul, effect.spellId, effect.spellName,
         ));
         break;
       }
@@ -711,38 +703,82 @@ export class SpellEffectSystem {
   }
 
   /**
-   * 冰面融化：在原位结算一次霜爆伤害。
+   * 冰面融化：在原位对范围内每个目标结算**一次**水行伤害。
    *
-   * 范围用冰面自身半径（64px）而非静止霜爆的 range：
-   * 稳态每 0.25s 就有一块自然到期，套大圈等于全屏持续伤害。
-   * 伤害、进化附加、减速与三条落点全部与静止霜爆同源，
-   * 避免「同一种法术的两种形态各算各的」；差异只有作用半径。
+   * 伤害 = 目标已损失生命值（`maxHp - hp`，命中前快照）× 冰面生成时快照的
+   * `missingHpMul`（0.40 + 残影寒潭叠加层数 × 0.07）× 水行相克倍率。
+   * 不再有基础伤害、不再施加重伤；满血目标吃 0 伤害，但仍会被冰面的减速覆盖。
    *
-   * 参数由冰面对象携带（生成时快照），不回查当前法术 —— 冰面活 3 秒，
-   * 期间玩家升级会让回查值漂移。`melted` 防止自然到期与淘汰同帧撞车时结算两次。
+   * 目标覆盖与其它范围法术同口径：四类主目标（妖兽 / 弟子 / 老祖 / 神使）+
+   * 神之手 + 木行游龙。每个目标单独取自己的缺失血量，不能复用一个固定 damage 值。
+   * `melted` 防止自然到期与淘汰同帧撞车时结算两次。
    */
   meltFrostPatch(p: FrostPatch): void {
     if (p.melted) return;
     p.melted = true;
     const element: Element = 'water';
-    const damage = p.damage * FROST_TRAIL.meltBurstDamageMul;
-    if (damage <= 0) return;
-
-    const bonus = p.evolved
-      ? (e: unknown, hpBefore: number) => this.frostBurstBonus(e, hpBefore)
-      : undefined;
+    const ratio = p.missingHpMul;
+    if (!(ratio > 0)) return;
+    const h = this.h;
     const slow = { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration };
-    const grievous = FROST_TRAIL.burstGrievousDuration;
+
     const prevTag = damageStats.setTag('spell', p.spellId, p.spellName);
     try {
-      this.damageInRadius(p.x, p.y, p.radius, damage, element, { slow, grievous, bonusDamage: bonus });
-      this.damageGodHandIfInRange(p.x, p.y, p.radius, damage, element, { slow, grievous, bonusDamage: bonus });
-      this.damageWoodDragons(p.x, p.y, p.radius, damage, element, { slow, bonusDamage: bonus });
+      // 四类主目标
+      const all: SpiritTarget[] = h.combat.collectTargets();
+      for (const e of h.combat.snapshotOf(all)) {
+        if (!e.active || (e as unknown as { isDead?: boolean }).isDead) continue;
+        if (Phaser.Math.Distance.Between(p.x, p.y, e.x, e.y) >= p.radius) continue;
+        const raw = e as unknown as { hp?: number; maxHp?: number; element?: Element };
+        const targetEl = raw.element ?? 'none';
+        const mul = elementMultiplier(element, targetEl);
+        const missing = Math.max(0, (raw.maxHp ?? 0) - (raw.hp ?? 0));
+        const amount = missing * ratio * mul;
+        if (amount > 0) {
+          // 神使要记录本次攻击的五行，同属性吸收 / 五行减伤才读得到
+          if (e instanceof Envoy) e.setAttackElement(element);
+          const dead = e.takeDamage(amount);
+          h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
+          (e as unknown as { applySlow?: (m: number, d: number) => void })
+            .applySlow?.(slow.mul, slow.duration);
+          if (dead) h.dispatchDeath(e);
+        } else {
+          (e as unknown as { applySlow?: (m: number, d: number) => void })
+            .applySlow?.(slow.mul, slow.duration);
+        }
+      }
+
+      // 神之手：缺失血量 × 系数（水行对无属性 = 1.0）
+      const gh = h.getGodHand();
+      if (gh && gh.active && !gh.isDead
+        && Phaser.Math.Distance.Between(p.x, p.y, gh.x, gh.y) < p.radius) {
+        const missing = Math.max(0, (gh.maxHp ?? 0) - (gh.hp ?? 0));
+        const amount = missing * ratio;
+        if (amount > 0) {
+          this.damageGodHand(gh, amount, element);
+          h.onEnemyHit(gh, ELEMENT_COLORS[element], 1.0, element);
+        }
+        if (!gh.isDead) gh.applySlow?.(slow.mul, slow.duration);
+      }
+
+      // 木行游龙（水行蛟龙免疫水行，由 takeDamage 内部挡下）
+      for (const d of [...h.getWoodDragons()]) {
+        if (!d.active || d.isDead) continue;
+        if (Phaser.Math.Distance.Between(p.x, p.y, d.x, d.y) >= p.radius) continue;
+        const missing = Math.max(0, d.maxHp - d.hp);
+        const mul = elementMultiplier(element, d.element ?? 'none');
+        const amount = missing * ratio * mul;
+        if (amount > 0) {
+          d.takeDamage(amount, element);
+          if (!d.isDead && !d.isImmuneTo(element)) h.applyThunderMark(d, element);
+        }
+        if (!d.isDead) d.applySlow(slow.mul, slow.duration);
+      }
     } finally {
       damageStats.restoreTag(prevTag);
     }
 
-    playElementCast(this.h.scene, this.h.emitParticle, element, p.x, p.y, p.radius);
+    playElementCast(h.scene, h.emitParticle, element, p.x, p.y, p.radius);
   }
   // ==================== 牵引场域（沧溟引潮） ====================
 
@@ -934,32 +970,6 @@ export class SpellEffectSystem {
     } finally {
       damageStats.restoreTag(prevTag);
     }
-  }
-
-  /**
-   * 进化（残影寒潭）：**寒潭造成伤害时**，按「命中前缺失血量 ×0.8」算一次附加水行伤害。
-   *
-   * 触发点是寒潭自己的伤害命中，不是「敌人掉了多少血」——所以不需要记档位、
-   * 不需要 WeakMap、也不需要防滚雪球：一发霜爆对每个目标只附加一次。
-   * 移动形态的冰面是零伤害场域，自然触发不了「造成伤害」，不参与进化。
-   *
-   * 缺失血量取**命中前**快照：否则这一发主伤害刚打掉的血会被算进「当前缺失」，
-   * 附加伤害会跟着主伤害一起变大，变成隐含的二次加成（同项目「先读后写」的口径）。
-   *
-   * 只返回数值；落地（takeDamage）与击杀合并由 damageInRadius /
-   * damageGodHandIfInRange / damageWoodDragons 统一做，三个落点共用这一份算法。
-   */
-  frostBurstBonus(e: unknown, hpBefore: number): number {
-    const q = e as {
-      maxHp?: number; hp?: number; element?: Element; isDead?: boolean;
-    };
-    const maxHp = q.maxHp ?? 0;
-    if (!(maxHp > 0) || q.isDead) return 0;
-    const missing = Math.max(0, maxHp - Math.max(0, hpBefore));
-    if (missing <= 0) return 0;
-    // 附加的是水行伤害，与其它水行伤害一样吃五行相克
-    return missing * EVOLVED.frostBurstMissingHpMul
-      * elementMultiplier('water', q.element ?? 'none');
   }
 
   /**

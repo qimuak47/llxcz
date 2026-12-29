@@ -272,6 +272,8 @@ export class FxSystem {
       boltColor?: number;
       /** 小额跳字合并：同 mergeKey 且剩余合并窗口 > 0 时直接累加到已有数字上 */
       mergeKey?: unknown; mergeAmount?: number;
+      /** 文字描边颜色；缺省黑色。残影寒潭「护命」用蓝色描边白字 */
+      strokeColor?: number;
     } = {},
   ): void {
     if (opts.mergeKey !== undefined) {
@@ -295,14 +297,15 @@ export class FxSystem {
     // Phaser 的 setFontSize / setColor / setStroke 每次都会立刻 updateText()（重绘 Canvas 文字贴图），
     // 池化复用时同一套样式会被重复重渲染 4 次。这里直接改 style 字段缓存样式，再由一次 setText 统一刷新。
     const hex = '#' + color.toString(16).padStart(6, '0');
-    const strokeW = Math.max(3, Math.round(size * 0.24));
-    const styleKey = `${size}|${hex}|${strokeW}`;
+    const strokeHex = '#' + (opts.strokeColor ?? 0x000000).toString(16).padStart(6, '0');
+    const strokeW = Math.max(3, Math.round(size * (opts.strokeColor !== undefined ? 0.28 : 0.24)));
+    const styleKey = `${size}|${hex}|${strokeW}|${strokeHex}`;
     const styled = txt as Phaser.GameObjects.Text & { __fxStyle?: string };
     if (styled.__fxStyle !== styleKey) {
       styled.__fxStyle = styleKey;
       txt.style.fontSize = `${size}px`;
       txt.style.color = hex;
-      txt.style.stroke = '#000000';
+      txt.style.stroke = strokeHex;
       txt.style.strokeThickness = strokeW;
     }
     txt.setText(content)

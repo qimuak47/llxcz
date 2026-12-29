@@ -57,8 +57,8 @@ export const VOLLEY = {
  * 残影寒潭（A5）参数。
  *
  * 这组数**不能**放进 `SpellDef`：它的节奏由「移动 / 静止」决定，
- * 一旦写成 `interval` 就会被叠加逻辑的 ×0.85 改小，面板与手感脱钩；
- * 而且它有两套节奏（移动落冰面 / 静止炸霜爆），一个 interval 表达不了。
+ * 一旦写成 `interval` 就会被叠加逻辑的 ×0.84 改小，面板与手感脱钩；
+ * 而且它有两套形态（移动落冰面 / 静止获得护命），一个 interval 表达不了。
  */
 export const FROST_TRAIL = {
   /** 移动时每隔多少秒落一块冰面 */
@@ -73,26 +73,20 @@ export const FROST_TRAIL = {
   patchTick: 0.2,
   /** 同屏冰面上限，超出后最老的一块立即融化（防止长时间游走刷屏） */
   maxPatches: 24,
-  /** 静止多久后改为炸一次霜爆 */
-  idleDelay: 1,
-  /** 霜爆的减速（比冰面略弱，但带伤害） */
+  /** 冰面融化时对范围内敌人的减速倍率 */
   burstSlowMul: 0.5,
-  /** 霜爆的减速时长 */
+  /** 冰面融化减速的持续时长 */
   burstSlowDuration: 2,
-  /**
-   * 霜爆命中时施加的重伤时长（秒）。
-   * 与缚苍龙同一种 debuff（`grievousTimer`：压制回血），但短得多 ——
-   * 寒潭是常驻输出法术，冻住的是「回血」而不是「命」。
-   */
-  burstGrievousDuration: 3,
-  /**
-   * 冰面融化时霜爆伤害的倍率（× 该冰面生成时的 `damage`）。
-   * 取 1.0 = 与静止霜爆同一发伤害，是「融化即造成霜爆伤害」的字面实现。
-   * 范围刻意限制在冰面自身半径 64px（而非静止霜爆的 `range`）：
-   * 稳态每 0.25s 就有一块自然到期，用大圈等于全屏持续伤害。
-   * [PLACEHOLDER] 未经 playtest；若走位流 DPS 压过站桩，优先下调此值而非改范围。
-   */
-  meltBurstDamageMul: 1,
+  /** 护命：实际受到的伤害严格大于当前生命的该比例时才触发 */
+  wardTriggerHpRatio: 0.6,
+  /** 护命：基础抵消比例，加上「残影寒潭叠加层数 × wardPerStack」 */
+  wardBase: 0.30,
+  /** 护命：每层叠加提高的抵消比例 */
+  wardPerStack: 0.06,
+  /** 冰面融化：水行伤害系数 = meltMissingHpBase + 叠加层数 × meltMissingHpPerStack */
+  meltMissingHpBase: 0.40,
+  /** 冰面融化：每层叠加提高的已损失生命系数 */
+  meltMissingHpPerStack: 0.07,
 } as const;
 
 /**
@@ -342,11 +336,6 @@ export const EVOLVED = {
    * 而焚血符的产出只跟打出去的伤害有关，用血量做上限会让它在高血量构筑里变成无敌盾。
    */
   sacrificeShieldCapDamageMul: 6,
-  /**
-   * 残影寒潭（进化）：造成伤害时附加一次水行伤害 = 命中前缺失血量 × 该系数。
-   * 不设「每 10% 生命损失」阈值 —— 触发点是寒潭自己造成伤害的那一刻。
-   */
-  frostBurstMissingHpMul: 0.8,
   /** 巨门化暗：进化后每次击杀增加的魔免秒数 */
   darkKillImmunity: 0.2,
   /** 巨门化暗：击杀换来的魔免可叠加的上限（秒）；命中池不走这条上限 */

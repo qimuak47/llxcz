@@ -96,11 +96,10 @@ export class FrostPatch {
   public active = true;
   private readonly slowMul: number;
   /**
-   * 融化时的霜爆参数。由施法效果随对象带下来：冰面存活 3 秒，
-   * 期间玩家可能升级或换装，融化时回查当前法术会让伤害漂移。
+   * 融化时的水行伤害系数（× 敌人已损失生命值）。由施法效果随对象带下来：
+   * 冰面存活 3 秒，期间玩家可能升级，生成时快照避免融化时数值漂移。
    */
-  public readonly damage: number;
-  public readonly evolved: boolean;
+  public readonly missingHpMul: number;
   public readonly spellId?: string;
   public readonly spellName?: string;
   /** 融化结算只走一次（自然到期与被淘汰可能在同一帧撞上） */
@@ -114,14 +113,13 @@ export class FrostPatch {
   constructor(
     scene: Phaser.Scene, x: number, y: number,
     radius: number, duration: number, slowMul: number,
-    damage: number, evolved = false, spellId?: string, spellName?: string,
+    missingHpMul: number, spellId?: string, spellName?: string,
   ) {
     this.x = x;
     this.y = y;
     this.radius = radius;
     this.slowMul = slowMul;
-    this.damage = damage;
-    this.evolved = evolved;
+    this.missingHpMul = missingHpMul;
     this.spellId = spellId;
     this.spellName = spellName;
     this.life = duration;

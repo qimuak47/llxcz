@@ -56,9 +56,8 @@ export interface SpellCastContext {
   lostHp?: number;
   /**
    * 施法者当前是否在移动。
-   * 只有「残影寒潭」这类**形态由走位决定**的法术会读它：
-   * 移动 → 铺冰面，静止 → 炸霜爆。缺省按「移动」处理（铺冰面），
-   * 因为静止形态是特例，而铺冰面是它的常态。
+   * 残影寒潭的「静止护命」已由 Player 每帧单独维护，不再通过 planSpell 分支；
+   * 这里保留字段供其它走位驱动法术使用。缺省按「移动」处理。
    */
   moving?: boolean;
   /**
@@ -181,12 +180,6 @@ type SpellEffectBody =
        * 命中时施加的重伤秒数（残影寒潭的霜爆）：压制目标回血，同缚苍龙。
        */
       grievous?: number;
-      /**
-       * 进化（残影寒潭）：本次 aoe **造成伤害时**对每个命中目标附加一次
-       * 「命中前缺失血量 × EVOLVED.frostBurstMissingHpMul」的水行伤害。
-       * 只有静止霜爆会下发（移动冰面是零伤害场域，触发不了「造成伤害」）。
-       */
-      frostBurstBonus?: boolean;
     }
   | {
       kind: 'cone'; x: number; y: number; angle: number; halfAngle: number;
@@ -310,21 +303,17 @@ type SpellEffectBody =
     }
   /**
    * 冰面（残影寒潭的移动形态）：贴地场域，存活期零伤害、只减速；
-   * 到期融化时在原位结算一次霜爆伤害（由场景消费）。
-   * 单独一种 kind 而不是复用 `aoe`，因为它是**持续 3 秒的地面**，
-   * 而不是一次扩散结算 —— 套 aoe 会让「离开冰面就不再减速」这个关键手感丢失。
+   * 到期融化时在原位按范围内每个敌人的已损失生命值结算一次水行伤害（由场景消费）。
    */
   | {
       kind: 'frostPatch'; x: number; y: number;
       element: Element; radius: number; duration: number; slowMul: number;
       /**
-       * 冰面融化时的霜爆伤害（× 玩家基础伤害）。
+       * 冰面融化时的水行伤害系数（× 敌人已损失生命值）。
        * 随效果下发、再随冰面对象保存 —— 冰面活 3 秒，期间玩家可能升级，
-       * 融化时回查当前法术会让伤害漂移。
+       * 生成时快照避免融化时数值漂移。
        */
-      damage: number;
-      /** 进化标记：融化霜爆同样带「缺失血量 ×0.8」的附加伤害 */
-      evolved?: boolean;
+      missingHpMul: number;
     }
   /**
    * 召唤（剑灵随行）：在施法者身边维持 `count` 只剑灵。
@@ -731,33 +720,19 @@ export function planSpell(
       break;
     }
     case 'frostTrail': {
-      // 同一件法术的两种形态，由**走位**而不是计时器决定：
-      //   移动 → 脚下留一块持续 3 s 的冰面（零伤害，只减速）
-      //   静止 → 一次环形霜爆（吃面板伤害 + 更强减速）
-      // 这就是它「移动即施法」的机制格：节奏来自玩家的走位，不是 interval。
-      if (ctx.moving === false) {
-        world.push({
-          kind: 'aoe',
-          x: ctx.x, y: ctx.y, radius: range,
-          damage, element,
-          slow: { mul: FROST_TRAIL.burstSlowMul, duration: FROST_TRAIL.burstSlowDuration },
-          // 基础效果：被霜爆击中的敌人施加 3 秒重伤（回血被压制，同缚苍龙）
-          grievous: FROST_TRAIL.burstGrievousDuration,
-          // 进化：静止霜爆造成伤害时附加一次「缺失血量 ×0.8」的水行伤害
-          frostBurstBonus: spell.evolved === true,
-        });
-      } else {
-        world.push({
-          kind: 'frostPatch',
-          x: ctx.x, y: ctx.y, element,
-          radius: FROST_TRAIL.patchRadius,
-          duration: FROST_TRAIL.patchDuration,
-          slowMul: FROST_TRAIL.patchSlowMul,
-          // 融化伤害随对象走；范围仍用冰面半径，不用静止霜爆的 `range`
-          damage,
-          evolved: spell.evolved === true,
-        });
-      }
+      // 移动 → 脚下留一块持续 3 s 的冰面；融化时按敌人已损失生命值结算一次水行伤害。
+      // 静止 → 不再原地霜爆，而是由 Player 维护「护命」状态（见 updateFrostWardState），
+      // 因此 frostTrail 不再需要按 moving 分支，planSpell 只负责产出一块冰面。
+      const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
+      world.push({
+        kind: 'frostPatch',
+        x: ctx.x, y: ctx.y, element,
+        radius: FROST_TRAIL.patchRadius,
+        duration: FROST_TRAIL.patchDuration,
+        slowMul: FROST_TRAIL.patchSlowMul,
+        // 融化时的「已损失生命」系数随冰面对象快照，避免活 3 秒期间升级导致数值漂移
+        missingHpMul: FROST_TRAIL.meltMissingHpBase + stacks * FROST_TRAIL.meltMissingHpPerStack,
+      });
       break;
     }
     case 'bounce': {

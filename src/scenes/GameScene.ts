@@ -290,6 +290,8 @@ const CUSTOM_SCENE_EVENTS = [
   'earth-shield-reflect', 'fire-shield-absorb',
   'void-shield-absorb', 'void-shield-broken', 'player-shield-absorb',
   'player-hit', 'player-dead',
+  /** 残影寒潭·护命触发：飘「护命 + 抵消数值」白字蓝描边 */
+  'player-frost-ward',
   /** 法术自损（焚血符）：与 player-hit 分开，避免自损被当成「受伤」触发受击反击 */
   'player-hp-cost',
   'envoy-spawn', 'envoy-update', 'envoy-dead', 'envoy-shared-fate', 'envoy-lone-wolf',
@@ -2607,6 +2609,15 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    // 残影寒潭·护命：触发时用蓝色描边的白色文字提示「护命 + 抵消数值」。
+    // 放在 player-hit 旁边：红字是本发实际掉血（已被护命削减后的值），
+    // 这条独立飘字只负责解释「少掉的那一部分」。
+    this.events.on('player-frost-ward', (x: number, y: number, offset: number) => {
+      this.emitFloatText(x, y - 34, `护命 ${Math.round(offset)}`, COLORS.WHITE, {
+        size: 18, life: 0.95, vy: -46, strokeColor: 0x2f8cff,
+      });
+    });
+
     // 凡品「好甜塔」：护盾被打空 → 法宝碎裂。
     // 判定在 Player.takeDamage 内（护盾值归零的那一帧），这里只负责清槽与重算。
     this.events.on('void-shield-broken', () => {
@@ -2869,6 +2880,7 @@ export class GameScene extends Phaser.Scene {
     opts: {
       size?: number; life?: number; vy?: number; drift?: number; shake?: number;
       boltColor?: number; mergeKey?: unknown; mergeAmount?: number;
+      strokeColor?: number;
     } = {},
   ): void {
     this.fx.emitFloatText(x, y, content, color, opts);
