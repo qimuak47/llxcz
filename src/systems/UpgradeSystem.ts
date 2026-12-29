@@ -6,7 +6,7 @@
 import { Element } from './ElementSystem';
 import { BASE_CRIT_CHANCE } from './CritSystem';
 import { getTreasureSpellBonus } from './TreasureSystem';
-import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE, SWORD_SPIRIT } from './SpellConstants';
+import { SACRIFICE_HP_COST_RATIO, MIRROR_BLADE, SWORD_SPIRIT, FROST_TRAIL } from './SpellConstants';
 import { getSpiritTreasurePassive } from './SpiritTreasureSystem';
 
 export type UpgradeRarity = 'common' | 'rare' | 'epic';
@@ -117,11 +117,15 @@ export interface SpellDef {
    * - `damage`（缺省）：走 `getSpellDamage` 的伤害公式；
    * - `heal`：治疗，施法造成 0 伤害（面板显示治疗量，取 `value`）；
    * - `shield`：护盾，施法造成 0 伤害（面板显示「护盾」）。
+   * - `special`：伤害不按面板系数结算（如残影寒潭按敌人已损失生命），
+   *   面板与图鉴改显示 `damageLabel`，不再展示 `damageMul`。
    *
    * 放在数据上而不是在 UI / 公式里按 id 判 `wood` / `shop_earth`：
    * 新增一个治疗类或护盾类法术时，不用再回来改两处 `if`。
    */
-  damageKind?: 'damage' | 'heal' | 'shield';
+  damageKind?: 'damage' | 'heal' | 'shield' | 'special';
+  /** `damageKind === 'special'` 时面板 / 图鉴显示的伤害说明 */
+  damageLabel?: string;
   /**
    * 每层固定伤害（`90×层数` 里的 90）。
    *
@@ -566,17 +570,19 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
   // ===== 差异化机制批次 · 第三期（设计文档 A5 / A3 / B5 / C3）=====
   // 水：残影寒潭 —— 节奏由**走位**切换，interval 不参与（所以是 passive）。
   // 移动铺冰面（只减速，融化时按敌人已损失生命值结算一次水行伤害）把跑位变成地图控制；
-  // 静止获得护命（高额单次伤害按 30% + 层数×6% 抵消），站桩换生存；
-  // 进化后无需静止，护命常驻。
+  // 静止获得护命（实际单次受伤超过当前生命 60% 时按 60% + 层数×4% 抵消），站桩换生存；
+  // 进化后无需静止，护命常驻。无基础伤害（damageKind: special，不走 damageMul）。
   {
     id: 'shop_water3', name: '残影寒潭', desc: '水行：静则护命，动则斩敌。',
     rarity: 'epic', maxStacks: 8,
     effect: { unlockSpell: {
       id: 'shop_water3', element: 'water', name: '残影寒潭',
       trigger: 'passive', type: 'frostTrail',
-      // range 仅保留给旧面板数据；实际冰面半径与融化系数在 SpellConstants.FROST_TRAIL 里
-      range: 100, damageMul: 1.3,
-      desc: '移动时留下冰面，冰爆按敌人已损失生命值造成一次水行伤害；静止时获得护命：受到可能致死的伤害会被抵消部分；进化后无需静止常驻护命',
+      // 实际判定半径与融化系数在 SpellConstants.FROST_TRAIL 里；这里给图鉴/面板用同一来源
+      range: FROST_TRAIL.patchRadius,
+      damageKind: 'special',
+      damageLabel: '按敌人已损失生命结算水行伤害',
+      desc: '移动时留下冰面，冰爆按敌人已损失生命值造成一次水行伤害；静止时获得护命：单次实际受伤超过当前生命60%时，抵消60%+层数×4%；进化后无需静止常驻护命',
     } },
   },
   // 火：回旋炎波 —— 打破「穿透 = 一次打穿多个」这个唯一的弹道成长方式：

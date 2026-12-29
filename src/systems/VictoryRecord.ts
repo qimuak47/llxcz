@@ -146,7 +146,7 @@ export function createVictoryRecord(input: VictoryRecordInput): VictoryRecord {
     if (dmg === null) {
       valueLabel = sp.damageKind === 'heal'
         ? `治疗 ${roundTo(getSpellHeal(sp, stats), 1)}`
-        : '护盾';
+        : sp.damageKind === 'special' ? (sp.damageLabel ?? '特殊伤害') : '护盾';
     } else {
       valueLabel = `伤害 ${Math.round(dmg)}`;
     }

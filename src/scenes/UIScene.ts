@@ -1046,7 +1046,11 @@ export class UIScene extends Phaser.Scene {
         const dmg = getSpellDamage(sp, stats);
         const dmgLabel = dmg === null
           // 治疗量会随叠加反复乘 1.1 / 1.3，还要吃法宝的木行加成：走同一函数并格式化
-          ? (sp.damageKind === 'heal' ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}` : '护盾')
+          ? (sp.damageKind === 'heal'
+            ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}`
+            : sp.damageKind === 'special'
+              ? (sp.damageLabel ?? '特殊伤害')
+              : '护盾')
           : `伤害 ${Math.round(dmg)}`;
         const ec = ELEMENT_COLORS[sp.element as Element] ?? COLORS.TEXT_CYAN;
         const x = startX + (i % spellCols) * (cardW + GAP);
@@ -1064,7 +1068,9 @@ export class UIScene extends Phaser.Scene {
             .setDisplaySize(14, 14));
           // 压缩档里「伤害 23」这四个字太占宽：只留数字，含义交给颜色与详情弹窗
           const dmgShort = dmg === null
-            ? (sp.damageKind === 'heal' ? `治${fmtNum(getSpellHeal(sp, stats))}` : '盾')
+            ? (sp.damageKind === 'heal'
+              ? `治${fmtNum(getSpellHeal(sp, stats))}`
+              : sp.damageKind === 'special' ? '已损' : '盾')
             : `${Math.round(dmg)}`;
           const tail = `${lvLabel} · ${dmgShort}`;
           const tailW = Math.min(cardW * 0.5, estWidth(tail, 10) + 4);
@@ -1255,6 +1261,8 @@ export class UIScene extends Phaser.Scene {
       parts.push(sp.type === 'sacrifice'
         ? `伤害 ${Math.round(dmg)} + 自损 ×${fmtNum(paidHpMul)}`
         : `伤害 ${Math.round(dmg)}`);
+    } else if (sp.damageKind === 'special') {
+      parts.push(sp.damageLabel ?? '特殊伤害');
     }
     if (sp.damageKind === 'heal') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
     // 罡气反震：额外那一段 = 已损失生命 × 该系数（含法宝伤害加成），

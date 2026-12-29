@@ -446,12 +446,15 @@ export class CodexScene extends Phaser.Scene {
       for (const u of pool) {
         const spell = u.effect.unlockSpell;
         if (!spell) continue;
+        const damageLine = spell.damageKind === 'special'
+          ? `伤害：${spell.damageLabel ?? '特殊结算'}`
+          : `伤害：${spell.damageMul === undefined ? '—' : `${fmtNum(spell.damageMul)}×`}`;
         const details: string[] = [
           `五行：${ELEMENT_NAMES[spell.element]}`,
           `触发：${SPELL_TRIGGER_LABEL[spell.trigger] ?? '特殊'}`,
           `类型：${SPELL_TYPE_LABEL[spell.type] ?? '特殊'}`,
           `间隔：${spell.interval === undefined ? '—' : `${fmtNum(spell.interval)} 秒`}`,
-          `伤害：${spell.damageMul === undefined ? '—' : `${fmtNum(spell.damageMul)}×`}`,
+          damageLine,
         ];
         if (spell.range !== undefined) details.push(`范围：${fmtNum(spell.range)} 像素`);
         if (spell.duration !== undefined) details.push(`持续：${fmtNum(spell.duration)} 秒`);

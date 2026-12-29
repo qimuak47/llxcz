@@ -80,13 +80,13 @@ export const FROST_TRAIL = {
   /** 护命：实际受到的伤害严格大于当前生命的该比例时才触发 */
   wardTriggerHpRatio: 0.6,
   /** 护命：基础抵消比例，加上「残影寒潭叠加层数 × wardPerStack」 */
-  wardBase: 0.30,
+  wardBase: 0.60,
   /** 护命：每层叠加提高的抵消比例 */
-  wardPerStack: 0.06,
+  wardPerStack: 0.04,
   /** 冰面融化：水行伤害系数 = meltMissingHpBase + 叠加层数 × meltMissingHpPerStack */
-  meltMissingHpBase: 0.40,
+  meltMissingHpBase: 0.50,
   /** 冰面融化：每层叠加提高的已损失生命系数 */
-  meltMissingHpPerStack: 0.07,
+  meltMissingHpPerStack: 0.08,
 } as const;
 
 /**
