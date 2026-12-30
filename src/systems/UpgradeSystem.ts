@@ -46,8 +46,8 @@ export interface UpgradeEffect {
   statusResistanceAdd?: number;
   /**
    * 背水一战：每层的**固定**基础伤害（35）。
-   * 只在血量低于一半时计入，且加在 `damageMul` 之后的乘法之外 ——
-   * 它是「独立计算的基础伤害值」，不随任何伤害倍率成长。
+   * 只在血量低于一半时计入。对法术伤害，它并入基础伤害后同样吃
+   * 法宝 / 灵宝的法术增伤（见 `getSpellDamage`）。
    */
   desperateFlatPerStack?: number;
   /** 解锁五行法术 */
@@ -260,10 +260,10 @@ export const UPGRADE_POOL: Upgrade[] = [
     effect: { moveSpeedAdd: 30 },
   },
   {
-    // 残血补偿：血量 < 50% 时按层数给**固定**基础伤害（35/层），
-    // 不吃 damageMul、也不吃法宝增伤 —— 它是「独立计算」的一笔，
-    // 加在 getSpellDamage / basicAttackDamageOf 的乘法之后。
-    id: 'last1', name: '背水一战', desc: '生命低于一半时，基础伤害 +35（可叠加，不受伤害加成影响）',
+    // 残血补偿：血量 < 50% 时按层数给固定基础伤害（35/层）。
+    // 对法术伤害：并入基础伤害后同样吃法宝 / 灵宝的法术增伤；
+    // 对普攻雷弹：仍是独立相加，不吃等级 / 法宝倍率。
+    id: 'last1', name: '背水一战', desc: '生命低于一半时，基础伤害 +35（可叠加，法术伤害吃法术增伤）',
     rarity: 'rare', maxStacks: 3,
     effect: { desperateFlatPerStack: 35 },
   },
@@ -849,8 +849,10 @@ export function getSpellDamage(spell: SpellDef, stats: PlayerStats): number | nu
   const stacks = Math.max(1, Math.floor(stats.spellStacks[spell.id] ?? 1));
   const mul = (spell.damageMul ?? 1) + (stacks - 1) * (spell.damageMulPerStack ?? 0);
   const flat = (spell.flatDamagePerStack ?? 0) * stacks;
-  return (stats.damage * mul + flat) * treasureBonus.damageMul * spiritBonus
-    + stats.desperateDamage;
+  // 背水一战提供的基础伤害也并入法术基础伤害，与倍率、固定项一起乘法宝 / 灵宝增伤；
+  // 不能像普攻那样放在乘法之外，否则「法术伤害 +X%」对它完全不生效。
+  return (stats.damage * mul + flat + stats.desperateDamage)
+    * treasureBonus.damageMul * spiritBonus;
 }
 
 /**

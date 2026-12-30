@@ -110,8 +110,8 @@ export function basicAttackDamageOf(
   treasureMul = 1,
   tempMul = 1,
 ): number {
-  // `desperateDamage`（背水一战）在乘法**之外**相加：它是独立计算的基础伤害，
-  // 不吃等级 / 法宝 / 临时倍率，与 getSpellDamage 同一条口径。
+  // `desperateDamage`（背水一战）对普攻雷弹仍在乘法之外相加：
+  // 不吃等级 / 普攻法宝 / 临时倍率；法术伤害则在 getSpellDamage 里并入基础项吃法术增伤。
   return stats.damage * tempMul * levelDamageScale(level)
     * stats.basicAttackDamageMul * treasureMul
     + (stats.desperateDamage ?? 0);

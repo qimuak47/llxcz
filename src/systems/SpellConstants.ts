@@ -89,6 +89,12 @@ export const FROST_TRAIL = {
   meltMissingHpPerStack: 0.08,
 } as const;
 
+/** 残影寒潭当前叠加层数对应的冰爆「已损失生命」系数（属性栏与实战共用） */
+export function frostMeltRatioForStacks(stacks: number): number {
+  const n = Math.max(1, Math.floor(stacks));
+  return FROST_TRAIL.meltMissingHpBase + n * FROST_TRAIL.meltMissingHpPerStack;
+}
+
 /**
  * 化镜为刃（A2）参数。
  *

@@ -23,7 +23,7 @@ import {
   getSpellDamage, getSpellHeal, getSpellInterval, getSpellRange,
 } from './UpgradeSystem';
 import {
-  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED,
+  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED, frostMeltRatioForStacks,
   SACRIFICE_HP_COST_RATIO, COUNTER_PALM,
 } from './SpellConstants';
 import { getTreasureSpellBonus } from './TreasureSystem';
@@ -731,7 +731,7 @@ export function planSpell(
         duration: FROST_TRAIL.patchDuration,
         slowMul: FROST_TRAIL.patchSlowMul,
         // 融化时的「已损失生命」系数随冰面对象快照，避免活 3 秒期间升级导致数值漂移
-        missingHpMul: FROST_TRAIL.meltMissingHpBase + stacks * FROST_TRAIL.meltMissingHpPerStack,
+        missingHpMul: frostMeltRatioForStacks(stacks),
       });
       break;
     }

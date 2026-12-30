@@ -44,7 +44,7 @@ import {
   PENDANT_TREASURE_ID, Recipe,
 } from '../systems/SynthesisSystem';
 import { SaveSystem } from '../systems/SaveSystem';
-import { COUNTER_PALM } from '../systems/SpellConstants';
+import { COUNTER_PALM, frostMeltRatioForStacks } from '../systems/SpellConstants';
 import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf } from '../systems/SpiritTreasureSystem';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
@@ -1049,7 +1049,9 @@ export class UIScene extends Phaser.Scene {
           ? (sp.damageKind === 'heal'
             ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}`
             : sp.damageKind === 'special'
-              ? (sp.damageLabel ?? '特殊伤害')
+              ? (sp.type === 'frostTrail'
+                ? `斩杀 ${Math.round(frostMeltRatioForStacks(stacks) * 100)}%`
+                : (sp.damageLabel ?? '特殊伤害'))
               : '护盾')
           : `伤害 ${Math.round(dmg)}`;
         const ec = ELEMENT_COLORS[sp.element as Element] ?? COLORS.TEXT_CYAN;
@@ -1070,7 +1072,11 @@ export class UIScene extends Phaser.Scene {
           const dmgShort = dmg === null
             ? (sp.damageKind === 'heal'
               ? `治${fmtNum(getSpellHeal(sp, stats))}`
-              : sp.damageKind === 'special' ? '已损' : '盾')
+              : sp.damageKind === 'special'
+                ? (sp.type === 'frostTrail'
+                  ? `斩${Math.round(frostMeltRatioForStacks(stacks) * 100)}%`
+                  : '已损')
+                : '盾')
             : `${Math.round(dmg)}`;
           const tail = `${lvLabel} · ${dmgShort}`;
           const tailW = Math.min(cardW * 0.5, estWidth(tail, 10) + 4);
@@ -1262,7 +1268,9 @@ export class UIScene extends Phaser.Scene {
         ? `伤害 ${Math.round(dmg)} + 自损 ×${fmtNum(paidHpMul)}`
         : `伤害 ${Math.round(dmg)}`);
     } else if (sp.damageKind === 'special') {
-      parts.push(sp.damageLabel ?? '特殊伤害');
+      parts.push(sp.type === 'frostTrail'
+        ? `斩杀 ${Math.round(frostMeltRatioForStacks(stats.spellStacks[sp.id] ?? 1) * 100)}%`
+        : (sp.damageLabel ?? '特殊伤害'));
     }
     if (sp.damageKind === 'heal') parts.push(`治疗 ${fmtNum(getSpellHeal(sp, stats))}`);
     // 罡气反震：额外那一段 = 已损失生命 × 该系数（含法宝伤害加成），
