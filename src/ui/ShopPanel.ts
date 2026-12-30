@@ -21,7 +21,7 @@ import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import {
-  CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
+  CINE_DIM, CINE_GOLD, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop } from './StelePanel';
 import { FONT_SANS } from './LacquerStyle';
@@ -44,6 +44,12 @@ export interface ShopPanelConfig {
   subtitle?: string;
   /** 右上角币种（如「击杀 12」/「业值 340」） */
   currency?: string;
+  /** 标题文字色（默认 accent；蓝坊可传暖金以免整框荧光青） */
+  titleColor?: string;
+  /** 币种小签描边与图标色（默认 accent） */
+  currencyColorHex?: number;
+  /** 币种文字色（默认 accent） */
+  currencyColor?: string;
   portrait: boolean;
 }
 
@@ -119,7 +125,7 @@ export function createPager(
     const txt = scene.add.text(x, y, label, {
       fontFamily: FONT_SANS,
       fontSize: '17px',
-      color: on ? '#8fd6ff' : '#455a64',
+      color: on ? CINE_GOLD : '#686d68',
       fontStyle: 'bold',
     }).setOrigin(0.5);
     container.add(txt);
@@ -189,7 +195,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const title = scene.add.text(cx, top + 26, cfg.title, {
     fontFamily: HUD_SERIF,
     fontSize: `${titleFontSize}px`,
-    color: '#' + accent.toString(16).padStart(6, '0'),
+    color: cfg.titleColor ?? '#' + accent.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
   }).setOrigin(0.5);
   const ornaments = scene.add.graphics();
@@ -220,11 +226,12 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   }).setOrigin(0, 0.5);
   root.add(subtitle);
 
-  const coin = scene.add.image(0, subY, coinTexture(scene)).setDisplaySize(16, 16).setTint(accent);
+  const currencyTone = cfg.currencyColorHex ?? accent;
+  const coin = scene.add.image(0, subY, coinTexture(scene)).setDisplaySize(16, 16).setTint(currencyTone);
   const currencyText = scene.add.text(0, subY, cfg.currency ?? '', {
     fontFamily: FONT_SANS,
     fontSize: '14px',
-    color: '#' + accent.toString(16).padStart(6, '0'),
+    color: cfg.currencyColor ?? '#' + currencyTone.toString(16).padStart(6, '0'),
     fontStyle: 'bold',
   }).setOrigin(0, 0.5);
   const chipW = cfg.currency ? currencyText.width + 38 : 0;
@@ -236,7 +243,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
     const chipY = subY - 12;
     const chipH = 24;
     const cutC = 5;
-    chip.fillStyle(accent, 0.1);
+    chip.fillStyle(currencyTone, 0.1);
     chip.beginPath();
     chip.moveTo(chipX + cutC, chipY);
     chip.lineTo(chipX + chipW, chipY);
@@ -246,7 +253,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
     chip.lineTo(chipX, chipY + cutC);
     chip.closePath();
     chip.fillPath();
-    chip.lineStyle(1, accent, 0.45);
+    chip.lineStyle(1, currencyTone, 0.45);
     chip.strokePath();
     coin.setPosition(chipX + 14, subY);
     currencyText.setPosition(chipX + 25, subY);
@@ -393,8 +400,8 @@ export function createShopButton(
       lineWidth: hovered ? 1.5 : 1,
       shadow: false,
     });
-    // 左端一条主题色短竖条：与卡片 / 面板同一处强调
-    g.fillStyle(color, hovered ? 1 : 0.7);
+    // 左端短竖条统一暖金：不再跟按钮描边跑出蓝、绿灰、金三种杂色竖线
+    g.fillStyle(CINE_GOLD_HEX, hovered ? 1 : 0.72);
     g.fillRect(-hw + 1.4, -BH / 2 + 8, 1.8, BH - 16);
   };
   paint();

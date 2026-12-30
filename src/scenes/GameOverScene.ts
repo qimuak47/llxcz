@@ -18,9 +18,9 @@ import { formatTime, fmtNum } from '../utils/format';
 import { createResultPanel, ResultRow } from '../ui/ResultPanel';
 import { bakeInkMountainTexture } from '../ui/InkMenuDecor';
 import { createActionButton } from '../ui/ActionButton';
-import { iconTexture } from '../ui/IconButton';
-import { glyphTexture } from '../ui/Glyphs';
-import { PanelFrame, colorToStr } from '../ui/PanelFrame';
+import { resultBadgeTexture } from '../ui/ResultBadges';
+import { paintChamfer } from '../ui/CinematicStyle';
+import { PanelFrame } from '../ui/PanelFrame';
 import { layoutDamagePanel } from '../ui/DamageBreakdown';
 import { DamagePanelView } from '../ui/DamagePanelView';
 import { createEmptyDamageSnapshot, DamageSnapshot } from '../systems/DamageStats';
@@ -137,10 +137,10 @@ export class GameOverScene extends Phaser.Scene {
     // ---- 战绩卡 ----
     const save = SaveSystem.load();
     const rows: ResultRow[] = [
-      { tex: iconTexture(this, 'stats'), tint: 0xffffff, label: '境界', value: `Lv.${data.level}` },
-      { tex: glyphTexture(this, 'beast'), tint: COLORS.DANGER, label: '击杀', value: `${data.kills} 只妖兽` },
-      { tex: iconTexture(this, 'clock'), tint: 0xffffff, label: '存活', value: formatTime(data.time) },
-      { tex: iconTexture(this, 'spirit'), tint: 0xffffff, label: '灵石', value: `${data.gems} 颗` },
+      { tex: resultBadgeTexture(this, 'realm'), label: '境界', value: `Lv.${data.level}` },
+      { tex: resultBadgeTexture(this, 'kills'), label: '击杀', value: `${data.kills} 只妖兽` },
+      { tex: resultBadgeTexture(this, 'time'), label: '存活', value: formatTime(data.time) },
+      { tex: resultBadgeTexture(this, 'spirit'), label: '灵石', value: `${data.gems} 颗` },
     ];
     // 失败页多一行死因：放进卡内做通栏行，而不是标题下方 —— 540 高的横屏里
     // 副标题本来就被卡面盖住，标题区再加一行必然看不见。
@@ -152,54 +152,100 @@ export class GameOverScene extends Phaser.Scene {
       });
     }
 
-    // 五行时把行高压到 40：多一行也不会把「历史最佳」与按钮顶出屏幕
-    const rowH = hasDeathRow ? 40 : 46;
-    const frameH = 64 + rows.length * rowH + 14;
-    const topReserve = H * 0.31;
-    const bottomReserve = 170;
-    const frameY = topReserve + Math.max(0, (H - topReserve - bottomReserve) / 2);
+    // 矮屏（540 横屏）压紧行高与碑底附加区，保证死因行、总伤害、历史最佳与按钮全部同框不溢出
+    const compactScreen = H < 620;
+    const rowH = hasDeathRow ? (compactScreen ? 31 : 40) : (compactScreen ? 35 : 44);
+    const footerH = compactScreen ? 42 : 48;
+    const frameH = 64 + rows.length * rowH + footerH + 14;
+    const topMin = compactScreen ? H * 0.30 : H * 0.275;
+    const maxCardBottom = H - (compactScreen ? 84 : 88);
+    const slack = Math.max(0, maxCardBottom - topMin - frameH);
+    const cardTop = topMin + slack * 0.35;
+    const frameY = cardTop + frameH / 2;
 
-    createResultPanel(this, {
+    const panel = createResultPanel(this, {
       title: isVictory ? '功成身退' : '身死道消',
-      color: isVictory ? COLORS.TEXT_GOLD : COLORS.DANGER,
+      color: isVictory ? 0xd9b46c : 0xc94f3a,
       rows,
       width: 420,
       y: frameY,
       rowHeight: rowH,
+      footerH,
     });
 
-    // ---- 右上：伤害摘要（独立小卡，不参与战绩卡与按钮的垂直排布）----
-    // 放在战绩卡之后创建：同层（OVERLAY）下后创建者绘制在上，
-    // 极矮屏落到右下时不会被卡面压住；打开明细面板时遮罩更晚创建，仍会盖住它。
-    this.createDamageSummary(W, H, this.damageSnap.total);
+    // ---- 碑内底部：总伤害明细入口 + 历史最佳（收进卡内，去掉右上浮空小胶囊与卡外黑托）----
+    const cardBottom = frameY + panel.height / 2;
+    const fw = Math.min(420, W - 48);
+    const left = -fw / 2, right = fw / 2;
+    const rowsEndY = -panel.height / 2 + 58 + rows.length * rowH;
+    const footRule = this.add.graphics();
+    footRule.lineStyle(1, 0xc9a86a, 0.16);
+    footRule.lineBetween(left + 24, rowsEndY + 4, right - 24, rowsEndY + 4);
+    panel.frame.content.add(footRule);
 
-    // ---- 历史最佳 ----
-    const isNewBestLevel = data.level >= save.bestLevel && save.bestLevel > 0;
-    const isNewBestTime = data.time >= save.bestTime && save.bestTime > 0;
-    const bestY = frameY + frameH / 2 + 30;
+    const boxTop = rowsEndY + 9;
+    const boxH = compactScreen ? 24 : 28;
+    const boxCy = boxTop + boxH / 2;
+    const boxG = this.add.graphics();
+    const paintDamageRow = (hover: boolean): void => {
+      boxG.clear();
+      paintChamfer(boxG, left + 20, boxTop, fw - 40, boxH, {
+        cut: 5,
+        fill: hover ? 0x1e1912 : 0x0c0b09,
+        fillAlpha: hover ? 0.72 : 0.55,
+        stroke: 0xc9a86a,
+        strokeAlpha: hover ? 0.58 : 0.24,
+        lineWidth: 1,
+        shadow: false,
+      });
+    };
+    paintDamageRow(false);
+    panel.frame.content.add(boxG);
+
+    const dmgLabel = this.add.text(left + 32, boxCy, '本局总伤害', {
+      fontFamily: FONT_SANS, fontSize: '12px', color: '#b8ae99',
+    }).setOrigin(0, 0.5);
+    const totalDmg = Math.round(this.damageSnap.total);
+    const totalLabel = totalDmg >= 1e8
+      ? `${(totalDmg / 1e8).toFixed(2).replace(/\.?0+$/, '')}亿`
+      : totalDmg >= 1e5
+        ? `${(totalDmg / 1e4).toFixed(1).replace(/\.0$/, '')}万`
+        : totalDmg.toLocaleString('en-US');
+    const dmgValue = this.add.text(left + 98, boxCy, totalLabel, {
+      fontFamily: FONT_SANS, fontSize: compactScreen ? '13px' : '14px', color: '#f0d49a', fontStyle: 'bold',
+    }).setOrigin(0, 0.5);
+    const dmgLink = this.add.text(right - 30, boxCy, '查看明细 ›', {
+      fontFamily: FONT_SANS, fontSize: '12px', color: '#d9b46c',
+    }).setOrigin(1, 0.5);
+    panel.frame.content.add([dmgLabel, dmgValue, dmgLink]);
+
+    const dmgHit = this.add.rectangle(0, boxCy, fw - 40, boxH, 0xffffff, 0)
+      .setInteractive({ useHandCursor: true });
+    dmgHit.on('pointerover', () => { paintDamageRow(true); dmgLink.setColor('#f0d49a'); });
+    dmgHit.on('pointerout', () => { paintDamageRow(false); dmgLink.setColor('#d9b46c'); });
+    dmgHit.on('pointerdown', () => this.showDamageDetail());
+    panel.frame.content.add(dmgHit);
+
     const hasBestRecord = save.bestTime > 0;
     const bestText = hasBestRecord
-      ? `历史最佳：Lv.${save.bestLevel}  ·  ${formatTime(save.bestTime)}`
-      : '尚无战绩 · 且待此行';
-    // 第三批 #16：0x0b0d0e alpha 0.45 圆角暗底托，让这一行不再直接压在远山轮廓上
-    const bestPlateW = hasBestRecord ? 236 : 196;
-    const bestPlate = this.add.graphics().setDepth(UI_DEPTH.OVERLAY);
-    bestPlate.fillStyle(0x0b0d0e, 0.45);
-    bestPlate.fillRoundedRect(W / 2 - bestPlateW / 2, bestY - 12, bestPlateW, 24, 6);
-    this.add.text(W / 2, bestY, bestText,
-      {
-        fontFamily: FONT_SANS,
-        fontSize: '14px',
-        color: hasBestRecord ? COLOR_STR.DIM : '#c4bcae',
-      }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY);
+      ? `历史最佳  Lv.${save.bestLevel} · ${formatTime(save.bestTime)}`
+      : '尚无过往战绩 · 此行首刻碑铭';
+    panel.frame.content.add(this.add.text(0, boxTop + boxH + (compactScreen ? 11 : 12), bestText, {
+      fontFamily: FONT_SERIF,
+      fontSize: '12px',
+      color: hasBestRecord ? '#a8a091' : '#9c9483',
+    }).setOrigin(0.5));
 
+    // 新纪录：改在碑额右上角压一枚小巧朱印（去掉厚描边绶带、无限呼吸缩放与闪光爆圈）
+    const isNewBestLevel = data.level >= save.bestLevel && save.bestLevel > 0;
+    const isNewBestTime = data.time >= save.bestTime && save.bestTime > 0;
     if (isNewBestLevel || isNewBestTime) {
-      this.createRecordBadge(W / 2, bestY + 35);
+      this.createRecordBadge(panel.frame.root.x + right - 48, frameY - panel.height / 2 + 31);
     }
 
     // ---- 按钮 ----
-    // 夹到屏幕内：540 高的横屏里「历史最佳 + 绶带 + 按钮」本来就会溢出十几像素
-    const btnY = Math.min(Math.max(bestY + 92, H * 0.865), H - 30);
+    // 紧贴卡底排布并夹到屏内（按钮半高 26）：保证与卡底留距、下沿始终留在屏幕内
+    const btnY = Math.min(Math.max(cardBottom + (compactScreen ? 42 : 48), H * 0.80), H - 38);
     const btnW = Math.min(190, (W - 56) / 2);
     const gap = Math.min(28, W * 0.03);
 
@@ -216,89 +262,6 @@ export class GameOverScene extends Phaser.Scene {
   }
 
   /**
-   * 右上角伤害摘要（总伤害 + 「明细 ›」入口）。
-   *
-   * 为什么不塞进战绩卡：`createResultPanel` 是定高（64 + rows×rowH + 14），
-   * 多一行会让「历史最佳」与底部按钮在 540 高横屏下被顶出屏幕。
-   * 这里做成独立小卡，只占右上角空白，既有元素坐标完全不动。
-   *
-   * 位置要避开标题的可见字形：标题居中且字号随屏宽收缩，本卡右对齐、
-   * 宽高按文本实测反算，320 宽下也不会压到「陨 落」。
-   *
-   * 极矮视口（H < 420，例如 568×320）里战绩卡本身就已经占满整屏（既有布局限制），
-   * 右上角会与卡面重叠；这时改贴右下：卡底与「历史最佳」之外仍有空白，
-   * 既不加一层遮挡，也不丢明细入口。
-   */
-  private createDamageSummary(W: number, H: number, total: number): void {
-    const margin = W < 520 ? 12 : 20;
-    const label = this.add.text(0, 0, '总伤害', {
-      fontFamily: FONT_SANS,
-      fontSize: '10px',
-      color: '#90a4ae',
-    });
-    const value = this.add.text(0, 0, fmtNum(Math.round(total)), {
-      fontFamily: FONT_SANS,
-      fontSize: '20px',
-      color: COLOR_STR.GOLD,
-      fontStyle: 'bold',
-    });
-    const link = this.add.text(0, 0, '明细 ›', {
-      fontFamily: FONT_SANS,
-      fontSize: '10px',
-      color: colorToStr(COLORS.PLAYER),
-    });
-
-    const padX = 10;
-    const padY = 6;
-    const rowGap = 2;
-    const topRowH = Math.max(label.height, link.height);
-    // 上排「总伤害 + 明细」与下排大数字都要放得下，取两者较宽者
-    const chipW = Math.max(
-      96,
-      Math.ceil(Math.max(label.width + link.width + 14, value.width) + padX * 2),
-    );
-    const chipH = padY + topRowH + rowGap + value.height + padY;
-
-    const chip = this.add.container(
-      W - margin - chipW / 2,
-      // 常规：贴右上；极矮屏：贴右下（见方法注释）
-      H < 420 ? H - margin - chipH / 2 : margin + chipH / 2,
-    ).setDepth(UI_DEPTH.OVERLAY).setName('damageSummary');
-
-    const g = this.add.graphics();
-    const paint = (hover: boolean): void => {
-      g.clear();
-      // 深色玻璃底 + 左侧主题色条，与 HUD 的 IconButton 同一套语言
-      g.fillStyle(COLORS.BLACK, hover ? 0.52 : 0.4);
-      g.fillRoundedRect(-chipW / 2, -chipH / 2, chipW, chipH, 9);
-      g.lineStyle(1.2, COLORS.LIGHTNING, hover ? 0.95 : 0.45);
-      g.strokeRoundedRect(-chipW / 2, -chipH / 2, chipW, chipH, 9);
-      g.fillStyle(COLORS.LIGHTNING, hover ? 1 : 0.7);
-      g.fillRoundedRect(-chipW / 2 + 1, -chipH / 2 + 8, 2, chipH - 16, 1);
-    };
-    paint(false);
-    chip.add(g);
-
-    label.setPosition(-chipW / 2 + padX, -chipH / 2 + padY);
-    link.setPosition(chipW / 2 - padX, -chipH / 2 + padY).setOrigin(1, 0);
-    value.setPosition(-chipW / 2 + padX, -chipH / 2 + padY + topRowH + rowGap);
-    chip.add([label, link, value]);
-
-    const hit = this.add.rectangle(0, 0, chipW, chipH, COLORS.BLACK, 0)
-      .setInteractive({ useHandCursor: true });
-    chip.add(hit);
-    hit.on('pointerover', () => {
-      paint(true);
-      link.setColor('#ffffff');
-    });
-    hit.on('pointerout', () => {
-      paint(false);
-      link.setColor(colorToStr(COLORS.PLAYER));
-    });
-    hit.on('pointerdown', () => this.showDamageDetail());
-  }
-
-  /**
    * 战后伤害明细面板。
    *
    * 本场景没有运行中的 GameScene，**不传 `pauseScene`**；只需要遮罩、
@@ -312,9 +275,9 @@ export class GameOverScene extends Phaser.Scene {
     const frame = new PanelFrame(this, {
       title: '伤害明细',
       subtitle: '本局累计 · 点击分类查看具体来源',
-      color: COLORS.LIGHTNING,
+      color: 0xd9b46c,
       material: 'stele',
-      steleColor: COLORS.PURPLE,
+      steleColor: 0xc9a86a,
       width: Math.min(460, viewW(this) - 40),
       height: layout.height,
       hint: '统计实际落地伤害 · 点击空白处或 ESC 关闭',
@@ -352,7 +315,8 @@ export class GameOverScene extends Phaser.Scene {
 
     this.tweens.add({ targets: title, scale: 1, duration: 800, ease: 'Back.easeOut' });
 
-    const sub = this.add.text(W / 2, title.y + title.height / 2 + 12,
+    const subY = title.y + (H < 620 ? big * 0.56 : title.height / 2) + 10;
+    const sub = this.add.text(W / 2, subY,
       isVictory ? '神之手陨落，东南山脉重归太平……' : '磁场溃散，老雷倒在了群山之间……', {
         fontFamily: FONT_SANS,
         fontSize: '17px',
@@ -425,71 +389,29 @@ export class GameOverScene extends Phaser.Scene {
       .setDisplaySize(W, H * 0.52).setDepth(1);
   }
 
-  /** 新纪录绶带：烘焙底纹 + 落入场 + 一次金色爆闪 */
+  /** 新纪录小朱印：切角朱漆底 + 暖金细线 + 宋体小字，一次性淡入不闪烁 */
   private createRecordBadge(x: number, y: number): void {
-    const w = 156;
-    const h = 34;
-    // 必须走 Canvas 烘焙：绶带主体是竖向渐变，而 `Graphics.generateTexture()` 内部是
-    // Canvas 路径，`fillGradientStyle` 会被静默吞掉 —— 只剩投影与金边，读作一块黑牌。
-    const key = bakeCanvasTexture(this, 'ui/record-badge', w * 2, (h + 8) * 2, (ctx) => {
-      ctx.save();
-      ctx.scale(2, 2);   // 2× 超采样：手机上（RENDER_SCALE=2）不发虚
-      // 投影
-      ctx.fillStyle = cssColor(0x4a3300, 0.55);
-      roundRectPath(ctx, 0, 2, w, h - 2, 8);
-      ctx.fill();
-      // 主体：上亮下暗
-      const grad = ctx.createLinearGradient(0, 1, 0, h - 3);
-      grad.addColorStop(0, '#6b4e08');
-      grad.addColorStop(1, '#2a1d02');
-      ctx.fillStyle = grad;
-      roundRectPath(ctx, 1, 1, w - 2, h - 4, 7);
-      ctx.fill();
-      // 金边
-      ctx.strokeStyle = cssColor(COLORS.TEXT_GOLD, 0.9);
-      ctx.lineWidth = 2;
-      roundRectPath(ctx, 1, 1, w - 2, h - 4, 7);
-      ctx.stroke();
-      // 两端燕尾
-      ctx.fillStyle = '#6b4e08';
-      ctx.beginPath();
-      ctx.moveTo(6, 4);
-      ctx.lineTo(0, h + 6);
-      ctx.lineTo(18, h - 5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(w - 6, 4);
-      ctx.lineTo(w, h + 6);
-      ctx.lineTo(w - 18, h - 5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+    const w = 60;
+    const h = 22;
+    const root = this.add.container(x, y).setAlpha(0).setDepth(UI_DEPTH.OVERLAY + 1);
+    const g = this.add.graphics();
+    paintChamfer(g, -w / 2, -h / 2, w, h, {
+      cut: 5,
+      fill: 0x8a241c,
+      fillAlpha: 0.88,
+      stroke: 0xe2c07c,
+      strokeAlpha: 0.85,
+      lineWidth: 1,
+      shadow: false,
     });
-    // 层级：胜利页的日轮 / 远山是 depth 1，绶带若留在 0 会被山体压成一层暗色
-    const root = this.add.container(x, y - 30).setAlpha(0).setDepth(UI_DEPTH.OVERLAY);
-    root.add(this.add.image(0, 0, key));
-    root.add(this.add.text(0, -1, '★ 新纪录 ★', {
+    root.add(g);
+    root.add(this.add.text(0, 0.5, '新纪录', {
       fontFamily: FONT_SERIF,
-      fontSize: '16px',
-      color: COLOR_STR.GOLD,
+      fontSize: '11px',
+      color: '#f3d8a0',
       fontStyle: 'bold',
-      stroke: '#4a3300',
-      strokeThickness: 3,
     }).setOrigin(0.5));
-    this.tweens.add({ targets: root, y, alpha: 1, duration: 420, ease: 'Back.easeOut' });
-    this.tweens.add({
-      targets: root, scale: 1.06, duration: 900, yoyo: true, repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-    // 一次性爆闪
-    const flash = this.add.circle(x, y, 20, COLORS.TEXT_GOLD, 0.6)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(UI_DEPTH.OVERLAY);
-    this.tweens.add({
-      targets: flash, scale: 3.2, alpha: 0, duration: 520,
-      ease: 'Quad.easeOut', onComplete: () => flash.destroy(),
-    });
+    this.tweens.add({ targets: root, alpha: 1, duration: 320, delay: 320, ease: 'Sine.easeOut' });
   }
 
   /** 失败页背景：地面裂纹 + 断剑剪影（一次性绘制，不进每帧循环） */

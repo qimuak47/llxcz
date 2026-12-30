@@ -43,10 +43,11 @@ const ACCENT = 0xa9a391;
 
 /** 品阶的**电影风**配色：比原卡的低饱和一档，避免在暗金底上跳成塑料色 */
 export function cineRarityColor(upg: Upgrade): number {
+  // 凡品：温润米金石褐；灵品：低饱和青玉（原 0x8fb3bd 灰青会把裂纹和雾染成冷白青色）。
   if (upg.rarity === 'epic') {
     return upg.maxStacks > 0 && upg.maxStacks <= 4 ? 0xb79bd6 : LINE_GOLD;
   }
-  return upg.rarity === 'rare' ? 0x8fb3bd : ACCENT;
+  return upg.rarity === 'rare' ? 0x7ba69b : 0xa89878;
 }
 
 /** 切角矩形路径：左上、右下各切一刀（主菜单按钮的做法，不做圆角） */
@@ -185,7 +186,7 @@ export interface SteleBackdrop {
 
 export function createSteleBackdrop(
   scene: Phaser.Scene, w: number, h: number, tint: number, index: number,
-  opts: { mistPad?: number; style?: 'card' | 'panel' } = {},
+  opts: { mistPad?: number; style?: 'card' | 'panel'; mistAlpha?: number; crackAlpha?: number } = {},
 ): SteleBackdrop {
   const variants = Math.max(1, STELE_TUNING.variants);
   const variant = ((index % variants) + variants) % variants;
@@ -205,6 +206,8 @@ export function createSteleBackdrop(
   // 雾气在最底下：石板盖住板内部分，所以雾不会压到卡内文字
   const mistImg = scene.add.image(0, 0, tex.mist).setDisplaySize(w + mp * 2, h + mp * 2);
   const mistWrap = scene.add.container(0, 0, [mistImg]);
+  // 容器 alpha 与内部雾层呼吸 alpha 相乘：只调外雾浓度，不改石碑本体石纹
+  if (opts.mistAlpha !== undefined) mistWrap.setAlpha(opts.mistAlpha);
   const stoneImg = scene.add.image(0, 0, tex.stone).setDisplaySize(w + sp * 2, h + sp * 2);
   const crackImg = scene.add.image(0, 0, tex.crack).setDisplaySize(w, h);
   // hover 额外叠的一层裂缝光：复用同一张纹理，不额外占内存
@@ -247,8 +250,11 @@ export function createSteleBackdrop(
     hoverGlow = undefined;
   };
 
+  const crackWrap = scene.add.container(0, 0, [crackImg, glowBoost]);
+  if (opts.crackAlpha !== undefined) crackWrap.setAlpha(opts.crackAlpha);
+
   return {
-    parts: [mistWrap, stoneImg, crackImg, glowBoost],
+    parts: [mistWrap, stoneImg, crackWrap],
     setHover(on: boolean): void {
       stopHover();
       const s = on ? STELE_TUNING.hoverMistScale : 1;
@@ -293,7 +299,10 @@ export function createCineCard(
   let hovered = false;
 
   if (stele) {
-    backdrop = createSteleBackdrop(scene, w, h, tint, index);
+    // 保留石碑材质本体，压低外雾晕与亮裂纹辉光浓度，避免灰雾糊卡和亮裂纹横穿名字。
+    backdrop = createSteleBackdrop(scene, w, h, tint, index, {
+      mistPad: isSmall ? 22 : 30, mistAlpha: 0.5, crackAlpha: 0.34,
+    });
     children.push(...backdrop.parts);
   } else {
     plate = scene.add.graphics();
@@ -325,50 +334,62 @@ export function createCineCard(
   const repaintPlate = (): void => { hovered = true; paintPlate?.(); };
   const restPlate = (): void => { hovered = false; paintPlate?.(); };
 
-  // 品阶标签 + 分隔线
-  const rarityY = -h * 0.39;
-  const ruleY = -h * 0.345;
+  // 品阶标签 + 分隔线（细线放在顶部徽章下方，避免穿过徽章与印章）
+  const rarityY = -h * 0.385;
+  const ruleY = rarityY + (isSmall ? 20 : 23);
 
   // v1.2.41：五行法术卡左上角统一五行纹章角标（形状 + 颜色双区分），
   // 只给带五行的法术卡；通用 / 悟性等卡片保持原样。有纹章时细线让出左侧位置。
   const spellEl: Element | null =
     (upg.effect?.unlockSpell?.element as Element | undefined)
     ?? ((upg.id.match(/^(?:spell|shop)_(metal|wood|water|fire|earth)/)?.[1] as Element | undefined) ?? null);
-  const sealSize = isSmall ? 18 : 21;
+  const sealSize = isSmall ? 20 : 23;
   if (spellEl && spellEl !== 'none') {
     const tex = emblemTexture(scene, spellEl);
     if (tex) {
-      const seal = scene.add.image(-w / 2 + 22, rarityY, tex).setDisplaySize(sealSize, sealSize);
+      const seal = scene.add.image(-w / 2 + 20, rarityY, tex).setDisplaySize(sealSize, sealSize);
       if (stele) seal.setAlpha(0.96);
       children.push(seal);
     }
   }
 
   const dexRule = scene.add.graphics();
-  dexRule.lineStyle(1, 0xc9a86a, 0.16);
-  const ruleLeft = spellEl && spellEl !== 'none' ? -w / 2 + 37 : -w / 2 + 26;
+  dexRule.lineStyle(1, 0xc9a86a, 0.3);
+  const ruleLeft = -w / 2 + 12;
   dexRule.lineBetween(ruleLeft, ruleY, w / 2 - 14, ruleY);
-  diamond(dexRule, ruleLeft - 8, ruleY, 2.4, tint, 0.85);
+  diamond(dexRule, ruleLeft - 6, ruleY, 2.4, tint, 0.85);
   children.push(dexRule);
 
-  const rarityText = scene.add.text(w / 2 - 14, rarityY, rarityLabel(upg), {
+  // 品质小切角墨底牌：浅灰「凡品」直接压在浅灰石纹上几乎看不见，垫墨牌后四档字色清晰分明。
+  const rarityTextColor = upg.rarity === 'epic'
+    ? (upg.maxStacks > 0 && upg.maxStacks <= 4 ? '#dcc8ff' : '#f0d49a')
+    : (upg.rarity === 'rare' ? '#a8dec9' : '#e2d8c0');
+  const rarityText = scene.add.text(0, 0, rarityLabel(upg), {
     fontFamily: FONT_SANS,
     fontSize: isSmall ? '10px' : '11px',
-    color: '#' + tint.toString(16).padStart(6, '0'),
-    ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
-  }).setOrigin(1, 0.5);
-  children.push(rarityText);
+    color: rarityTextColor,
+    fontStyle: 'bold',
+  }).setOrigin(0.5);
+  const badgeW = Math.ceil(rarityText.width) + 14;
+  const badgeH = isSmall ? 18 : 20;
+  const badgeBg = scene.add.graphics();
+  badgeBg.fillStyle(0x12100d, 0.92);
+  notchRect(badgeBg, badgeW, badgeH, 4);
+  badgeBg.fillPath();
+  badgeBg.lineStyle(1, tint, 0.65);
+  notchRect(badgeBg, badgeW, badgeH, 4);
+  badgeBg.strokePath();
+  const badgeBox = scene.add.container(w / 2 - 11 - badgeW / 2, rarityY, [badgeBg, rarityText]);
+  children.push(badgeBox);
 
-  // 图标：背后一圈极淡暖光，代替旧卡的色块底座
-  // 图标贴图四周有约 16% 透明留白：60px 显示尺寸对应画面有效法器约 42px（比原 ~34px 清晰一档）
-  const iconSize = isSmall ? Math.min(w * 0.52, 60) : 68;
-  // 内容整体略偏下：卡底要留给「已修习」那行，上方则是品阶与细线
-  const iconY = -h * (isSmall ? 0.045 : 0.03);
+  // 图标：放大到约 80px 显示尺寸（有效器物约 55px），背后一圈紧致暖金细环收束视觉重心
+  const iconSize = isSmall ? Math.min(w * 0.66, h * 0.285, 80) : Math.min(w * 0.44, 86);
+  const iconY = -h * 0.085;
   const halo = scene.add.graphics();
-  halo.fillStyle(0xc9a86a, 0.045);
-  halo.fillCircle(0, iconY, iconSize * 0.74);
-  halo.lineStyle(1, 0xc9a86a, 0.12);
-  halo.strokeCircle(0, iconY, iconSize * 0.66);
+  halo.fillStyle(0xc9a86a, 0.04);
+  halo.fillCircle(0, iconY, iconSize * 0.47);
+  halo.lineStyle(1, 0xc9a86a, 0.2);
+  halo.strokeCircle(0, iconY, iconSize * 0.47);
   children.push(halo);
 
   const iconRef = upgradeIcon(scene, upg);
@@ -377,7 +398,7 @@ export function createCineCard(
   children.push(iconImg);
 
   // 名称
-  const nameY = h * 0.16;
+  const nameY = h * 0.15;
   const nameText = scene.add.text(0, nameY, upg.name, {
     fontFamily: FONT_SERIF,
     fontSize: isSmall ? '16px' : '21px',
@@ -394,7 +415,7 @@ export function createCineCard(
   // 以前在小卡上被硬切成三行还带半句省略号，读起来像没分行。
   // 小卡（竖屏 109px 宽）高度只有 220：把描述区的上下留白再收一点、字号下限放到 8，
   // 「背水一战」这类 30 字描述才放得下四行，不至于被截成半句。
-  const descTop = nameY + (isSmall ? 19 : 24);
+  const descTop = nameY + (isSmall ? 21 : 26);
   const descBottom = h / 2 - (taken > 0 ? (isSmall ? 30 : 34) : (isSmall ? 10 : 14));
   // 窄卡字号下限 9px（不再压到 8px 微字），优先 11px 排满卡内剩余高度，放不下再逐级缩到 9px
   const minFont = isSmall ? 9 : 11;
@@ -482,40 +503,45 @@ export function createCineButton(
   scene: Phaser.Scene,
   x: number, y: number, width: number, height: number,
   label: string, onClick: () => void,
+  opts: { centered?: boolean } = {},
 ): Phaser.GameObjects.Container {
+  const centered = !!opts.centered;
   const c = scene.add.container(x, y).setSize(width, height);
   const plate = scene.add.graphics();
   let hovered = false;
   const paint = (): void => {
     plate.clear();
-    plate.fillStyle(hovered ? 0x332b1e : 0x11171a, hovered ? 0.96 : 0.82);
+    plate.fillStyle(hovered ? 0x332b1e : 0x11171a, hovered ? 0.96 : 0.86);
     notchRect(plate, width, height, 10);
     plate.fillPath();
-    plate.lineStyle(hovered ? 1.5 : 1, hovered ? LINE_GOLD : LINE, hovered ? 0.85 : 0.4);
+    plate.lineStyle(hovered ? 1.5 : 1, hovered ? LINE_GOLD : LINE, hovered ? 0.85 : (centered ? 0.5 : 0.4));
     notchRect(plate, width, height, 10);
     plate.strokePath();
-    plate.fillStyle(hovered ? 0xe1bd78 : ACCENT, hovered ? 1 : 0.6);
-    plate.fillRect(-width / 2, -height / 2 + 8, 2, height - 16);
+    if (!centered) {
+      plate.fillStyle(hovered ? 0xe1bd78 : ACCENT, hovered ? 1 : 0.6);
+      plate.fillRect(-width / 2, -height / 2 + 8, 2, height - 16);
+    }
   };
   paint();
 
-  const text = scene.add.text(-width / 2 + 22, 0, label, {
+  const text = scene.add.text(centered ? 0 : -width / 2 + 22, 0, label, {
     fontFamily: FONT_SANS,
     fontSize: `${Math.round(Phaser.Math.Clamp(height * 0.34, 13, 16))}px`,
-    color: CINE.ivory,
-  }).setOrigin(0, 0.5);
+    color: centered ? CINE.brightGold : CINE.ivory,
+    fontStyle: centered ? 'bold' : 'normal',
+  }).setOrigin(centered ? 0.5 : 0, 0.5);
 
   const arrow = scene.add.text(width / 2 - 18, -1, '›', {
     fontFamily: 'Georgia, serif',
     fontSize: '22px',
-    color: hovered ? CINE.brightGold : CINE.gold,
+    color: CINE.gold,
   }).setOrigin(0.5);
 
-  c.add([plate, text, arrow]);
+  c.add(centered ? [plate, text] : [plate, text, arrow]);
   const hit = scene.add.zone(0, 0, width, height).setInteractive({ useHandCursor: true });
   c.add(hit);
-  hit.on('pointerover', () => { hovered = true; paint(); text.setColor(CINE.brightIvory); arrow.setColor(CINE.brightGold); });
-  hit.on('pointerout', () => { hovered = false; paint(); text.setColor(CINE.ivory); arrow.setColor(CINE.gold); });
+  hit.on('pointerover', () => { hovered = true; paint(); text.setColor(centered ? CINE.brightGold : CINE.brightIvory); arrow.setColor(CINE.brightGold); });
+  hit.on('pointerout', () => { hovered = false; paint(); text.setColor(centered ? CINE.brightGold : CINE.ivory); arrow.setColor(CINE.gold); });
   hit.on('pointerdown', onClick);
   return c;
 }

@@ -537,32 +537,65 @@ function drawInner(ctx: CanvasRenderingContext2D, kind: ArtifactKind): void {
 
     /* ==================== 16 通用强化 ==================== */
     case 'u_dmg': {
-      // 雷霆万钧：八棱紫金锤 + 雷光
-      strokeLine(ctx, [[0, 2], [0, 22]], '#6e4726', 5, 2);
-      poly(ctx, [[-15, -18], [15, -18], [19, -10], [19, -2], [15, 4], [-15, 4], [-19, -2], [-19, -10]], gold(ctx), 2.4);
-      strokeLine(ctx, [[0, -17], [0, 3]], GOLD_D, 2, 1);
-      gem(ctx, 0, -7, 3.6, CIN);
-      drawLightning(ctx, -17, 14, 0.5, GOLD_L);
-      drawLightning(ctx, 17, 14, 0.5, GOLD_L);
+      // 雷霆万钧：八棱金瓜雷锤（鼓腹瓜棱弧面 + 吞口金箍 + 朱砂顶珠 + 红缨雷火）
+      ctx.save();
+      ctx.translate(3, -2);
+      ctx.rotate(-0.38);
+      strokeLine(ctx, [[0, 4], [0, 25]], '#7a4e29', 4.6, 2);
+      curve(ctx, [0, 20], [9, 23], [7, 29], CIN, 2.4, 1.3);
+      poly(ctx, [[0, 23], [4.2, 26], [0, 29.5], [-4.2, 26]], gold(ctx), 1.6);
+      ctx.beginPath();
+      ctx.moveTo(-14, -20);
+      ctx.quadraticCurveTo(-23, -8, -14, 4);
+      ctx.lineTo(14, 4);
+      ctx.quadraticCurveTo(23, -8, 14, -20);
+      ctx.closePath();
+      ctx.fillStyle = gold(ctx, -20, -20, 20, 4);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      curve(ctx, [-11, -19], [-16, -8], [-11, 3.5], GOLD_D, 1.5, 0.7);
+      curve(ctx, [-5, -20], [-7, -8], [-5, 4], GOLD_L, 1.3, 0.6);
+      curve(ctx, [5, -20], [7, -8], [5, 4], GOLD_D, 1.5, 0.7);
+      curve(ctx, [11, -19], [16, -8], [11, 3.5], GOLD_D, 1.5, 0.7);
+      poly(ctx, [[-14.5, -22], [14.5, -22], [15.5, -18.5], [-15.5, -18.5]], gold(ctx), 1.8);
+      poly(ctx, [[-15.5, 3.5], [15.5, 3.5], [14.5, 6.5], [-14.5, 6.5]], gold(ctx), 1.8);
+      gem(ctx, 0, -24, 3.2, CIN);
+      ctx.restore();
+      drawLightning(ctx, -19, 13, 0.56, GOLD_L);
+      drawLightning(ctx, 20, 11, 0.46, '#fff3c4');
       break;
     }
     case 'u_spd': {
-      // 电光石火：疾风金梭 + 三道流风尾迹
-      strokeLine(ctx, [[-22, -11], [-6, -11]], GOLD_L, 2.2, 1.3);
-      strokeLine(ctx, [[-24, 0], [-9, 0]], GOLD_M, 2.2, 1.3);
-      strokeLine(ctx, [[-22, 11], [-6, 11]], GOLD_L, 2.2, 1.3);
-      poly(ctx, [[20, -2], [2, -13], [-8, -2], [2, 9]], gold(ctx), 2.3);
-      poly(ctx, [[-4, -2], [10, -2], [2, 3]], CIN, 1.4);
+      // 电光石火：鎏金疾风飞梭（流线梭身 + 双翼尾鳍 + 三缕弧形风尾）
+      curve(ctx, [-22, -10], [-14, -13], [-7, -8], GOLD_L, 2.2, 1.2);
+      curve(ctx, [-24, 1], [-15, -2], [-8, 0], GOLD_M, 2.4, 1.2);
+      curve(ctx, [-20, 12], [-12, 8], [-6, 7], GOLD_L, 2.0, 1.2);
+      ctx.save();
+      ctx.translate(3, -1);
+      ctx.rotate(0.62);
+      poly(ctx, [[-4, 8], [-14, 17], [-4, 15]], gold(ctx), 1.8);
+      poly(ctx, [[4, 8], [14, 17], [4, 15]], gold(ctx), 1.8);
+      ctx.beginPath();
+      ctx.moveTo(0, -23);
+      ctx.bezierCurveTo(10, -10, 11, 5, 0, 19);
+      ctx.bezierCurveTo(-11, 5, -10, -10, 0, -23);
+      ctx.closePath();
+      ctx.fillStyle = gold(ctx, -10, -22, 10, 18);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.3;
+      ctx.stroke();
+      strokeLine(ctx, [[0, -17], [0, 12]], CIN, 2.1, 1.0);
+      ctx.restore();
       break;
     }
     case 'u_proj': {
-      // 磁暴分流：中军金丹分化三路
-      strokeLine(ctx, [[0, 10], [-14, -7]], GOLD_M, 2.4, 1.5);
-      strokeLine(ctx, [[0, 10], [14, -7]], GOLD_M, 2.4, 1.5);
-      gem(ctx, 0, 14, 5.5, GOLD_M);
-      gem(ctx, -15, -9, 5, '#8fdcff');
-      gem(ctx, 15, -9, 5, '#8fdcff');
-      gem(ctx, 0, -18, 4.5, '#8fdcff');
+      // 磁暴分流：三才御剑扇面（三柄金铁飞剑分三路齐出）
+      swordShape(ctx, -13, 3, 34, -0.52, gold(ctx, -10, -20, 10, 10), CIN);
+      swordShape(ctx, 13, 3, 34, 0.52, gold(ctx, -10, -20, 10, 10), CIN);
+      swordShape(ctx, 0, -1, 40, 0, steel(ctx), GOLD_M);
       break;
     }
     case 'u_chain': {
@@ -585,11 +618,25 @@ function drawInner(ctx: CanvasRenderingContext2D, kind: ArtifactKind): void {
       break;
     }
     case 'u_def': {
-      // 超厚脸皮：玄铁重盾（厚金边 + 竖脊 + 四铆钉）
-      poly(ctx, [[0, -21], [18, -14], [17, 4], [0, 21], [-17, 4], [-18, -14]], steel(ctx), 2.5);
-      poly(ctx, [[0, -16], [12, -11], [11, 2], [0, 15], [-11, 2], [-12, -11]], gold(ctx, -12, -16, 12, 14), 1.8);
-      strokeLine(ctx, [[0, -13], [0, 12]], INK, 2.2, 0);
-      for (const [x, y] of [[-7, -8], [7, -8], [-7, 3], [7, 3]]) disc(ctx, x, y, 1.6, IVORY, 1);
+      // 超厚脸皮：鎏金玄铁龟盾（弧面厚金包边 + 玄漆盾心 + 朱砂护心宝镜）
+      ctx.beginPath();
+      ctx.moveTo(-14, -19);
+      ctx.quadraticCurveTo(0, -24, 14, -19);
+      ctx.quadraticCurveTo(22, -15, 20, -2);
+      ctx.quadraticCurveTo(17, 12, 0, 22);
+      ctx.quadraticCurveTo(-17, 12, -20, -2);
+      ctx.quadraticCurveTo(-22, -15, -14, -19);
+      ctx.closePath();
+      ctx.fillStyle = gold(ctx, -20, -22, 20, 22);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      poly(ctx, [[-11, -14], [0, -17], [11, -14], [13, -2], [0, 16], [-13, -2]], '#263036', 1.6);
+      curve(ctx, [-15, -16], [-19, -6], [-10, 11], GOLD_L, 1.6, 0);
+      ring(ctx, 0, -2, 5.8, 3.4, GOLD_M, 1.4);
+      gem(ctx, 0, -2, 4.2, CIN);
+      for (const [x, y] of [[-13, -11], [13, -11], [0, 15]]) disc(ctx, x, y, 1.5, GOLD_L, 1);
       break;
     }
     case 'u_resist': {
@@ -620,30 +667,67 @@ function drawInner(ctx: CanvasRenderingContext2D, kind: ArtifactKind): void {
       break;
     }
     case 'u_regen': {
-      // 生生不息：青玉灵丹 + 上升三缕丹气
-      curve(ctx, [-10, -9], [-14, -15], [-8, -21], JADE, 2.2, 1.2);
-      curve(ctx, [0, -11], [-3, -17], [1, -23], GOLD_L, 2.2, 1.2);
-      curve(ctx, [10, -9], [6, -15], [11, -20], JADE, 2.2, 1.2);
-      poly(ctx, [[-18, 11], [18, 11], [12, 20], [-12, 20]], gold(ctx), 2);
-      gem(ctx, 0, 5, 10.5, JADE);
+      // 生生不息：青玉灵丹坐金莲托 + 三缕升腾丹气（莲瓣环抱代替平底盘）
+      // 三缕丹气悬空缭绕（与丹顶留出空隙，不成樱桃柄）
+      curve(ctx, [-11, -10], [-17, -17], [-12, -23], JADE, 1.7, 0.9);
+      curve(ctx, [0, -15], [-3, -20], [1, -26], GOLD_L, 1.7, 0.9);
+      curve(ctx, [11, -10], [17, -16], [13, -22], JADE, 1.7, 0.9);
+      disc(ctx, 0, -28, 1.4, GOLD_L, 0.8);
+      poly(ctx, [[-13, 17], [13, 17], [10, 22], [-10, 22]], gold(ctx), 1.8);
+      poly(ctx, [[-2, 15], [-20, 5], [-17, -1], [-7, 6]], gold(ctx), 1.9);
+      poly(ctx, [[2, 15], [20, 5], [17, -1], [7, 6]], gold(ctx), 1.9);
+      gem(ctx, 0, 1, 10.8, JADE);
+      poly(ctx, [[-14, 7], [0, 16], [14, 7], [8, 17], [-8, 17]], gold(ctx), 1.8);
+      disc(ctx, 0, 11, 2.1, CIN, 1.1);
       break;
     }
     case 'u_fist': {
-      // 拳头强化：鎏金雷纹拳套
-      poly(ctx, [[-13, 10], [13, 10], [11, 20], [-11, 20]], gold(ctx), 2.2);
-      poly(ctx, [[-14, -6], [14, -6], [15, 10], [-15, 10]], gold(ctx, -14, -8, 14, 10), 2.3);
-      for (const x of [-8, -2.6, 2.8, 8.4]) {
-        poly(ctx, [[x - 2.6, -13], [x + 2.6, -13], [x + 3, -6], [x - 3, -6]], steel(ctx), 1.5);
+      // 拳头强化：雷纹护指金甲拳套（握拳弧面 + 四枚钢金护指节 + 朱砂缠腕绳）
+      ctx.save();
+      ctx.rotate(-0.16);
+      poly(ctx, [[-11, 11], [11, 11], [12, 22], [-12, 22]], cinnabar(ctx), 2.2);
+      strokeLine(ctx, [[-10, 14], [10, 16]], GOLD_M, 1.6, 0.8);
+      strokeLine(ctx, [[-10, 19], [10, 20]], GOLD_M, 1.4, 0.8);
+      poly(ctx, [[-12, 9.5], [12, 9.5], [12, 12.5], [-12, 12.5]], gold(ctx), 1.6);
+      ctx.beginPath();
+      ctx.moveTo(-13, -6);
+      ctx.quadraticCurveTo(-14, 9, -11, 10);
+      ctx.lineTo(12, 10);
+      ctx.quadraticCurveTo(15, 3, 13, -7);
+      ctx.closePath();
+      ctx.fillStyle = gold(ctx, -14, -8, 14, 10);
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      poly(ctx, [[-13, -4], [-19, -1], [-19, 6], [-13, 8], [-12, 2]], gold(ctx), 1.9);
+      for (const [x, top] of [[-11.5, -14], [-5.5, -16], [0.5, -16], [6.5, -14]] as [number, number][]) {
+        ctx.beginPath();
+        ctx.moveTo(x, 2);
+        ctx.lineTo(x, top + 3);
+        ctx.quadraticCurveTo(x + 2.8, top - 1, x + 5.6, top + 3);
+        ctx.lineTo(x + 5.6, 2);
+        ctx.closePath();
+        ctx.fillStyle = steel(ctx, x, top, x + 5.6, 2);
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
       }
-      poly(ctx, [[-16, -4], [-20, 3], [-14, 10]], gold(ctx), 1.9);
-      drawLightning(ctx, 0, 2, 0.36, CIN_D);
+      drawLightning(ctx, 0, 5, 0.34, CIN);
+      ctx.restore();
       break;
     }
     case 'u_move': {
-      // 御风而行：青玉风佩 + 两条风带
-      curve(ctx, [-20, 13], [-4, 20], [17, 11], GOLD_L, 2.6, 1.4);
-      curve(ctx, [-19, 2], [-4, 9], [18, 0], IVORY, 2.2, 1.2);
-      ring(ctx, 0, -5, 8.5, 4.5, '#6bd39a', 2);
+      // 御风而行：卷云青玉风佩（鎏金云头扣 + 玉环 + 三缕流风垂缨）
+      curve(ctx, [-4, 4], [-19, 11], [-12, 22], GOLD_L, 2.4, 1.2);
+      curve(ctx, [4, 4], [19, 10], [14, 21], IVORY, 2.2, 1.2);
+      ring(ctx, 0, -4, 9.6, 5, JADE, 1.9);
+      ring(ctx, 0, -4, 9.6, 1.8, '#a6e3c2', 0);
+      disc(ctx, 0, -4, 4.6, '#1e2420', 1.5);
+      poly(ctx, [[-6, -14], [-4, -19], [0, -22], [4, -19], [6, -14]], gold(ctx), 1.9);
+      disc(ctx, 0, -18.5, 1.6, CIN, 1);
+      disc(ctx, 0, 10, 3.2, gold(ctx), 1.5);
       break;
     }
     case 'u_last': {
@@ -680,13 +764,32 @@ function drawInner(ctx: CanvasRenderingContext2D, kind: ArtifactKind): void {
       break;
     }
     case 'u_xp': {
-      // 悟道通明：金简玉册 + 灵光珠
-      for (let i = -2; i <= 2; i++) {
-        poly(ctx, [[i * 5.6 - 2.4, -16], [i * 5.6 + 2.4, -16], [i * 5.6 + 2.4, 14], [i * 5.6 - 2.4, 14]], i % 2 ? GOLD_M : gold(ctx), 1.4);
+      // 悟道通明：展开的金轴玉简书卷（圆轴金头 + 墨书简字 + 朱砂束绳）
+      ctx.beginPath();
+      ctx.moveTo(-14, -11);
+      ctx.quadraticCurveTo(0, -8, 14, -11);
+      ctx.lineTo(14, 15);
+      ctx.quadraticCurveTo(0, 18, -14, 15);
+      ctx.closePath();
+      ctx.fillStyle = '#efe3c2';
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+      for (const x of [-5, 4]) strokeLine(ctx, [[x, -9], [x, 14]], rgba(GOLD_D, 0.45), 0.9, 0);
+      for (const x of [-10, -1, 8]) {
+        strokeLine(ctx, [[x, -5], [x + 3, -5]], INK, 1.3, 0);
+        strokeLine(ctx, [[x, 0], [x + 3, 0]], INK, 1.3, 0);
+        strokeLine(ctx, [[x, 5], [x + 2.5, 5]], INK, 1.3, 0);
       }
-      strokeLine(ctx, [[-15, -8], [15, -8]], CIN, 2.2, 1.2);
-      strokeLine(ctx, [[-15, 6], [15, 6]], CIN, 2.2, 1.2);
-      gem(ctx, 0, -20, 4.6, '#ffe08a');
+      for (const x of [-15.5, 15.5]) {
+        poly(ctx, [[x - 3, -13], [x + 3, -13], [x + 3, 16], [x - 3, 16]], gold(ctx), 1.8);
+        disc(ctx, x, -13, 3.8, gold(ctx), 1.6);
+        disc(ctx, x, 16, 3.8, gold(ctx), 1.6);
+      }
+      poly(ctx, [[-17, -2], [17, 2], [17, 5], [-17, 1]], cinnabar(ctx), 1.4);
+      curve(ctx, [1, 2], [8, -8], [13, -18], CIN, 2.1, 1.1);
+      gem(ctx, 14, -20, 4.4, '#ffe08a');
       break;
     }
     case 'u_elem': {

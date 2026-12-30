@@ -13,71 +13,71 @@ import { UI_DEPTH } from '../utils/depth';
 
 /** 箭头本体：朝 +x，48×36 画布 */
 function arrowTexture(scene: Phaser.Scene, color: number): string {
-  const key = `ui/shop-arrow/${color.toString(16)}`;
+  const key = `ui/shop-arrow/v4/${color.toString(16)}`;
   return bakeArt(scene, key, 48, (g, cx, cy) => {
-    // 外发光：同形状放大一圈
-    g.fillStyle(color, 0.2);
-    g.fillPoints([
-      new Phaser.Geom.Point(cx + 24, cy),
-      new Phaser.Geom.Point(cx - 12, cy - 16),
-      new Phaser.Geom.Point(cx - 12, cy + 16),
-    ], true);
-    // 墨线底（宣纸底上立得住）
-    g.fillStyle(0x1a1208, 0.6);
-    g.fillPoints([
-      new Phaser.Geom.Point(cx + 21, cy),
-      new Phaser.Geom.Point(cx - 12, cy - 13),
-      new Phaser.Geom.Point(cx - 4, cy),
-      new Phaser.Geom.Point(cx - 12, cy + 13),
-    ], true);
-    // 主体（尾端内凹的五边形）
-    const body = [
-      new Phaser.Geom.Point(cx + 19, cy),
-      new Phaser.Geom.Point(cx - 11, cy - 11),
-      new Phaser.Geom.Point(cx - 3, cy),
-      new Phaser.Geom.Point(cx - 11, cy + 11),
-    ];
-    // 外圈描边：深墨粗线，**先描边后填充**。
-    // 三种坊市（金 / 蓝 / 红）的箭头都贴在世界层，底下随时可能压着同色系的法术特效
-    // （烈焰爆裂的红、霜爆的蓝、引雷印的黄），只靠同色填充会被整片吃掉。
-    // 近黑描边不吃任何元素色，能在亮特效上把轮廓「抠」出来。
-    // 顺序不能反：描边是居中线，先画后填充只会外露 1.6 px 的黑边；
-    // 反过来（填充后描边）黑线会盖进箭头内部，把窄处的彩色整条吃掉。
-    g.lineStyle(3.2, 0x120c06, 0.95);
+    const P = (dx: number, dy: number): Phaser.Geom.Point => new Phaser.Geom.Point(cx + dx, cy + dy);
+    // 近黑墨线托底（所有部件先画墨底/描边再填色，能在宣纸亮底与同色法术特效上抠出轮廓）
+    g.lineStyle(5.5, 0x120c06, 0.92);
+    g.beginPath(); g.moveTo(cx - 19, cy); g.lineTo(cx + 5, cy); g.strokePath();
+    // 燕尾双箭羽：深墨描边后填主题色，再勾一道暖金线
+    const featherTop = [P(-19.5, -2.4), P(-13, -9.2), P(-3.5, -6.8), P(-4.5, -2)];
+    const featherBot = [P(-19.5, 2.4), P(-13, 9.2), P(-3.5, 6.8), P(-4.5, 2)];
+    for (const f of [featherTop, featherBot]) {
+      g.lineStyle(3.4, 0x120c06, 0.95);
+      g.strokePoints(f, true, true);
+      g.fillStyle(color, 1);
+      g.fillPoints(f, true);
+      g.lineStyle(0.9, 0xf0d49a, 0.65);
+      g.strokePoints(f, true, true);
+    }
+    // 鎏金箭杆（墨底托金线）
+    g.lineStyle(4.2, 0x120c06, 1);
+    g.beginPath(); g.moveTo(cx - 19, cy); g.lineTo(cx + 7, cy); g.strokePath();
+    g.lineStyle(2.2, 0xd8b574, 1);
+    g.beginPath(); g.moveTo(cx - 19, cy); g.lineTo(cx + 7, cy); g.strokePath();
+    // 尾部朱砂穗珠（金圈包边）
+    g.lineStyle(2.4, 0x120c06, 1);
+    g.strokeCircle(cx - 20.5, cy, 2.9);
+    g.fillStyle(0xc94f3a, 1);
+    g.fillCircle(cx - 20.5, cy, 2.1);
+    // 修长古箭簇（锋尖 x=26，箭肩 x=8.5，内收腰至 x=5.5）：先墨描边后填色
+    const body = [P(26, 0), P(8.5, -6.8), P(5.5, -2.1), P(5.5, 2.1), P(8.5, 6.8)];
+    g.lineStyle(3, 0x120c06, 0.95);
     g.strokePoints(body, true, true);
     g.fillStyle(color, 1);
     g.fillPoints(body, true);
-    // 高光：上半片亮色，读出厚度
-    g.fillStyle(COLORS.WHITE, 0.38);
-    g.fillPoints([
-      new Phaser.Geom.Point(cx + 19, cy),
-      new Phaser.Geom.Point(cx - 11, cy - 11),
-      new Phaser.Geom.Point(cx - 3, cy),
-    ], true);
+    // 上半金属切面高光 + 中央鎏金脊线 + 镞根金箍
+    g.fillStyle(0xffe7b0, 0.3);
+    g.fillPoints([P(25, 0), P(8.5, -6), P(5.5, -1.8), P(5.5, 0)], true);
+    g.lineStyle(1.1, 0xf5e0aa, 0.8);
+    g.beginPath(); g.moveTo(cx + 23, cy); g.lineTo(cx - 17, cy); g.strokePath();
+    g.lineStyle(2, 0xe8c982, 0.95);
+    g.beginPath(); g.moveTo(cx + 6.5, cy - 3.6); g.lineTo(cx + 6.5, cy + 3.6); g.strokePath();
   });
 }
 
 /** 尾迹：朝 +x 的一枚双人字折线 */
 function trailTexture(scene: Phaser.Scene, color: number): string {
-  const key = `ui/shop-trail/${color.toString(16)}`;
+  const key = `ui/shop-trail/v2/${color.toString(16)}`;
   return bakeArt(scene, key, 48, (g, cx, cy) => {
-    // 尾迹同样压一道暗底：它比箭头更细，落在同色特效里最先消失
-    g.lineStyle(5.4, 0x120c06, 0.55);
+    // 流金羽纹人字折线：墨底 + 主题色 + 细金芯
+    g.lineStyle(4.8, 0x120c06, 0.58);
     g.beginPath();
-    g.moveTo(cx - 16, cy - 8);
-    g.lineTo(cx + 2, cy);
-    g.lineTo(cx - 16, cy + 8);
-    g.strokePath();
-    g.lineStyle(3, color, 0.62);
-    g.beginPath();
-    g.moveTo(cx - 16, cy - 8);
-    g.lineTo(cx + 2, cy);
-    g.lineTo(cx - 16, cy + 8);
-    g.strokePath();
-    g.lineStyle(1.2, COLORS.WHITE, 0.35);
-    g.beginPath();
-    g.moveTo(cx - 14, cy - 6);
+    g.moveTo(cx - 15, cy - 7);
     g.lineTo(cx, cy);
+    g.lineTo(cx - 15, cy + 7);
+    g.strokePath();
+    g.lineStyle(2.6, color, 0.75);
+    g.beginPath();
+    g.moveTo(cx - 15, cy - 7);
+    g.lineTo(cx, cy);
+    g.lineTo(cx - 15, cy + 7);
+    g.strokePath();
+    g.lineStyle(1, 0xf0d49a, 0.55);
+    g.beginPath();
+    g.moveTo(cx - 12.5, cy - 5.6);
+    g.lineTo(cx - 1.5, cy);
+    g.lineTo(cx - 12.5, cy + 5.6);
     g.strokePath();
   });
 }
@@ -89,12 +89,14 @@ function trailTexture(scene: Phaser.Scene, color: number): string {
  * 会让玩家以为那个方向还指了一次。
  */
 function ringTexture(scene: Phaser.Scene, color: number): string {
-  const key = `ui/shop-ring/${color.toString(16)}`;
+  const key = `ui/shop-ring/v2/${color.toString(16)}`;
   return bakeArt(scene, key, 48, (g, cx, cy) => {
-    g.lineStyle(3, color, 1);
+    g.lineStyle(4.2, 0x120c06, 0.55);
     g.strokeCircle(cx, cy, 19);
-    // 内沿高光：一道细白圈让圆环在宣纸上立得住
-    g.lineStyle(1, COLORS.WHITE, 0.5);
+    g.lineStyle(2.4, color, 1);
+    g.strokeCircle(cx, cy, 19);
+    g.lineStyle(1, 0xf0d49a, 0.65);
+    g.strokeCircle(cx, cy, 15.5);
     g.strokeCircle(cx, cy, 19);
   });
 }
@@ -116,8 +118,8 @@ export function createShopArrow(
 ): ShopArrowHandle {
   const root = scene.add.container(0, 0).setDepth(UI_DEPTH.GUIDE);
   const arrow = scene.add.image(0, 0, arrowTexture(scene, color)).setDisplaySize(52, 39);
-  const trailA = scene.add.image(-28, 0, trailTexture(scene, color)).setDisplaySize(34, 26).setAlpha(0.7);
-  const trailB = scene.add.image(-52, 0, trailTexture(scene, color)).setDisplaySize(26, 20).setAlpha(0.4);
+  const trailA = scene.add.image(-34, 0, trailTexture(scene, color)).setDisplaySize(32, 24).setAlpha(0.68);
+  const trailB = scene.add.image(-58, 0, trailTexture(scene, color)).setDisplaySize(25, 19).setAlpha(0.38);
   const ring = scene.add.image(0, 0, ringTexture(scene, color))
     .setScale(RING_BASE / RING_TEX).setAlpha(0.25).setVisible(false);
   root.add([trailB, trailA, arrow, ring]);

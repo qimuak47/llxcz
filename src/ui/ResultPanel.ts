@@ -42,6 +42,8 @@ export interface ResultPanelOptions {
   /** 面板垂直中心 */
   y: number;
   rowHeight?: number;
+  /** 卡内底部附加区高度（如结算页把总伤害入口与历史最佳收进碑内）；由调用方在 frame.content 内绘制 */
+  footerH?: number;
 }
 
 export interface ResultPanelHandle {
@@ -60,7 +62,7 @@ export function createResultPanel(
   const W = viewW(scene);
   const rowH = opts.rowHeight ?? 46;
   const frameW = Math.min(opts.width ?? 420, W - 48);
-  const frameH = 64 + opts.rows.length * rowH + 14;
+  const frameH = 64 + opts.rows.length * rowH + (opts.footerH ?? 0) + 14;
 
   const frame = new PanelFrame(scene, {
     title: opts.title,
@@ -134,7 +136,7 @@ export function createResultPanel(
       frame.content.add(scene.add.text(right - 24, ry, row.value, {
         fontFamily: FONT_SANS,
         fontSize: '18px',
-        color: '#ffffff',
+        color: '#f2ead8',
         fontStyle: 'bold',
       }).setOrigin(1, 0.5));
     }

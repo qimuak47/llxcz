@@ -23,7 +23,7 @@ function mulberry(seed: number): () => number {
   };
 }
 
-/** 连绵远山脊线：主峰群包络 + 微弱岩石折笔（线性插值折角，非圆滑正弦波） */
+/** 连绵远山脊线：主峰群圆柔包络 + 极低频山势起伏（去掉高频正弦锯齿，避免读成黑色剪纸尖三角） */
 function ridgeFn(rnd: () => number, count: number, widthScale = 1): (u: number) => number {
   // u ∈ [0, 1] → 峰高权重 0..1
   const peaks: { x: number; h: number; w: number }[] = [];
@@ -31,7 +31,7 @@ function ridgeFn(rnd: () => number, count: number, widthScale = 1): (u: number) 
     peaks.push({
       x: ((i + 0.15 + rnd() * 0.7) / count),
       h: 0.45 + rnd() * 0.55,
-      w: (0.06 + rnd() * 0.08) * widthScale,
+      w: (0.085 + rnd() * 0.09) * widthScale,
     });
   }
   return (u: number): number => {
@@ -39,11 +39,12 @@ function ridgeFn(rnd: () => number, count: number, widthScale = 1): (u: number) 
     for (const p of peaks) {
       const d = Math.abs(u - p.x) / p.w;
       if (d < 1) {
-        const v = p.h * (1 - d);
+        // 圆顶峰形 (1-d^2)^1.35：峰顶导数为 0 不扎眼，山腰坡势自然舒缓
+        const v = p.h * Math.pow(1 - d * d, 1.35);
         if (v > h) h = v;
       }
     }
-    return h + Math.sin(u * 170) * 0.018 + Math.sin(u * 61) * 0.015;
+    return h + Math.sin(u * 47) * 0.006 + Math.sin(u * 19) * 0.008;
   };
 }
 
@@ -123,7 +124,15 @@ export function drawInkMountainScroll(
     }
   }
 
-  // 极淡的暗金细雨/山道点苔不做，保持底纹干净
+  // 山脚水墨留雾：底部 36% 渐隐部分墨色，避免近山在近黑底上压成一排硬黑底边（尤其结算按钮背后）
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  const footFade = ctx.createLinearGradient(0, h * 0.62, 0, h);
+  footFade.addColorStop(0, 'rgba(0,0,0,0)');
+  footFade.addColorStop(1, 'rgba(0,0,0,0.52)');
+  ctx.fillStyle = footFade;
+  ctx.fillRect(0, h * 0.62, w, h * 0.38);
+  ctx.restore();
 }
 
 function buildGoldRuleGeometry(cx: number, y: number, halfSpan: number) {

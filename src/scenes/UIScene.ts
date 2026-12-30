@@ -3,7 +3,7 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
  * UIScene - HUD 覆盖层
  * 显示：血条、经验条、等级、计时、击杀数、boss 血条、五行法术、天劫倒计时、神使血条
  */
-import { paintChamfer } from '../ui/CinematicStyle';
+import { paintChamfer, CINE_GOLD, CINE_GOLD_HEX, CINE_BRIGHT_GOLD, CINE_IVORY } from '../ui/CinematicStyle';
 
 /**
  * 电影风小底板：数值格 / 法术卡 / 法宝格 / 详情块共用同一配方。
@@ -15,14 +15,14 @@ import { paintChamfer } from '../ui/CinematicStyle';
 function paintCinePlate(
   g: Phaser.GameObjects.Graphics,
   x: number, y: number, w: number, h: number,
-  opts: { color?: number; cut?: number; selected?: boolean; bar?: boolean } = {},
+  opts: { color?: number; cut?: number; selected?: boolean; selectedStroke?: number; bar?: boolean } = {},
 ): void {
   const cut = Math.min(opts.cut ?? 6, Math.min(w, h) / 3);
   paintChamfer(g, x, y, w, h, {
     cut,
     fill: 0x0b0f10,
     fillAlpha: 0.72,
-    stroke: opts.selected ? 0xffffff : 0xc9a86a,
+    stroke: opts.selected ? (opts.selectedStroke ?? 0xffffff) : 0xc9a86a,
     strokeAlpha: opts.selected ? 0.85 : 0.16,
     lineWidth: opts.selected ? 1.4 : 1,
     shadow: false,
@@ -45,7 +45,8 @@ import {
 } from '../systems/SynthesisSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { COUNTER_PALM, frostMeltRatioForStacks } from '../systems/SpellConstants';
-import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf } from '../systems/SpiritTreasureSystem';
+import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
+import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
 } from '../systems/UpgradeSystem';
@@ -66,6 +67,7 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
 import { FONT_SERIF, FONT_SANS, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer, PlateStyle } from '../ui/LacquerStyle';
+import { bakeArt } from '../utils/artCache';
 
 /**
  * 竖屏断点：小于此宽度改用竖屏 HUD（玄墨金漆名牌窄版 + 紧凑天劫牌）。
@@ -97,6 +99,54 @@ const PLATE_BURST_COOLDOWN: PlateStyle = {
   fill: ['#2e2c2a', '#232120', '#1a1917'],
   sheen: 0.03,
 };
+
+/** 爆种篆刻雷印纹章（96px 高清白描，运行时沿用 magneticIcon 的暖金 setTint，替代缩小后发虚的旧闪电图标） */
+function burstRuneTexture(scene: Phaser.Scene): string {
+  return bakeArt(scene, 'ui/burst-rune/v1', 96, (g, cx, cy) => {
+    // 外切角印框 + 内细框
+    const c = 4;
+    const box = (half: number, lw: number, alpha: number): void => {
+      const pts = [
+        new Phaser.Geom.Point(cx - half + c, cy - half),
+        new Phaser.Geom.Point(cx + half - c, cy - half),
+        new Phaser.Geom.Point(cx + half, cy - half + c),
+        new Phaser.Geom.Point(cx + half, cy + half - c),
+        new Phaser.Geom.Point(cx + half - c, cy + half),
+        new Phaser.Geom.Point(cx - half + c, cy + half),
+        new Phaser.Geom.Point(cx - half, cy + half - c),
+        new Phaser.Geom.Point(cx - half, cy - half + c),
+      ];
+      g.lineStyle(lw, 0xffffff, alpha);
+      g.strokePoints(pts, true, true);
+    };
+    box(35, 2.8, 0.95);
+    box(30, 1.4, 0.55);
+    // 篆意「雷」字：上雨下双田
+    g.lineStyle(3.2, 0xffffff, 0.96);
+    g.beginPath();
+    g.moveTo(cx - 18, cy - 14); g.lineTo(cx + 18, cy - 14);   // 雨顶横
+    g.moveTo(cx, cy - 19); g.lineTo(cx, cy - 2);              // 雨脊中竖
+    g.moveTo(cx - 18, cy - 14); g.lineTo(cx - 18, cy - 3);    // 左垂
+    g.moveTo(cx + 18, cy - 14); g.lineTo(cx + 18, cy - 3);    // 右垂
+    g.strokePath();
+    g.lineStyle(2.5, 0xffffff, 0.92);
+    g.beginPath();
+    g.moveTo(cx - 12, cy - 8); g.lineTo(cx - 5, cy - 8);
+    g.moveTo(cx + 5, cy - 8); g.lineTo(cx + 12, cy - 8);
+    g.strokePath();
+    // 下部双田（外框 + 十字格）
+    for (const ox of [-9.5, 9.5]) {
+      const bx = cx + ox, by = cy + 10, h = 7;
+      g.lineStyle(2.6, 0xffffff, 0.96);
+      g.strokeRect(bx - h, by - h, h * 2, h * 2);
+      g.lineStyle(1.8, 0xffffff, 0.88);
+      g.beginPath();
+      g.moveTo(bx - h, by); g.lineTo(bx + h, by);
+      g.moveTo(bx, by - h); g.lineTo(bx, by + h);
+      g.strokePath();
+    }
+  });
+}
 const PANEL_GAP = 10;
 const PANEL_MARGIN = 16;
 /**
@@ -542,8 +592,8 @@ export class UIScene extends Phaser.Scene {
     this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.DANGER, 1);
 
     // 闪电图标 + 令牌名（宋体，和 HUD 名号同谱系）
-    this.magneticIcon = this.add.image(0, -11, iconTexture(this, 'bolt'))
-      .setDisplaySize(25, 25)
+    this.magneticIcon = this.add.image(0, -11, burstRuneTexture(this))
+      .setDisplaySize(26, 26)
       .setTint(0xfff0d6);
 
     this.magneticBtnText = this.add.text(0, 16, '爆种', {
@@ -804,29 +854,32 @@ export class UIScene extends Phaser.Scene {
       stats, level, player ? player.treasureBasicAttackDamageMul : 1,
     ));
 
+    // 数值统一暖象牙白、核心攻击项用亮鎏金；左侧短竖条只用朱砂/青玉/暗金三种低饱和色，
+    // 不再用 HP 红/土黄/蓝灰/亮黄/青蓝/绿/紫一整排彩虹色。
+    const GOLD_BAR = CINE_GOLD_HEX;
     const chips = [
-      { label: '生命', value: `${curHp}/${maxHp}`, color: COLORS.HP_FILL },
-      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', color: COLORS.ELEMENT_EARTH },
-      { label: '防御', value: String(defense), color: 0x90a4ae },
+      { label: '生命', value: `${curHp}/${maxHp}`, bar: 0xc94f3a, text: CINE_IVORY },
+      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', bar: 0x6fa89e, text: CINE_IVORY },
+      { label: '防御', value: String(defense), bar: GOLD_BAR, text: CINE_IVORY },
       // 背水一战（残血固定基础伤害）算进这一格：它每次都加在最终伤害上，
       // 只显示裸 stats.damage 会让玩家以为残血时那张卡没生效。
       {
         label: '伤害',
         value: String(Math.round(stats.damage + (stats.desperateDamage ?? 0))),
-        color: COLORS.LIGHTNING,
+        bar: GOLD_BAR, text: CINE_BRIGHT_GOLD,
       },
-      { label: '普攻伤害', value: String(basicAtk), color: COLORS.LIGHTNING },
+      { label: '普攻伤害', value: String(basicAtk), bar: GOLD_BAR, text: CINE_BRIGHT_GOLD },
       {
         label: '攻速',
         // 含法宝的普攻攻速（造化玉碟）：面板与 `Player` 的实际开火间隔同源
         value: `${(stats.attackSpeed * (player ? player.treasureBasicAttackSpeedMul : 1)).toFixed(1)}/s`,
-        color: COLORS.LIGHTNING,
+        bar: GOLD_BAR, text: CINE_BRIGHT_GOLD,
       },
-      { label: '暴击率', value: `${Math.round((stats.critChance ?? 0) * 100)}%`, color: COLORS.LIGHTNING },
-      { label: '移速', value: String(moveSpeed), color: COLORS.PLAYER },
-      { label: '生命回复', value: `${hpRegen}/s`, color: COLORS.GREEN },
-      { label: '五行减伤', value: `${elemReduce}%`, color: COLORS.MAGNETIC },
-      { label: '状态抗性', value: `${statusResist}%`, color: COLORS.INFO },
+      { label: '暴击率', value: `${Math.round((stats.critChance ?? 0) * 100)}%`, bar: GOLD_BAR, text: CINE_BRIGHT_GOLD },
+      { label: '移速', value: String(moveSpeed), bar: GOLD_BAR, text: CINE_IVORY },
+      { label: '生命回复', value: `${hpRegen}/s`, bar: GOLD_BAR, text: CINE_IVORY },
+      { label: '五行减伤', value: `${elemReduce}%`, bar: GOLD_BAR, text: CINE_IVORY },
+      { label: '状态抗性', value: `${statusResist}%`, bar: GOLD_BAR, text: CINE_IVORY },
     ];
 
     const spellsAll = stats.spells as any[];
@@ -882,7 +935,7 @@ export class UIScene extends Phaser.Scene {
     const frame = new PanelFrame(this, {
       title: '老雷 · 修行录',
       subtitle: `境界 Lv.${level} · 击杀 ${kills} · 存活 ${formatTime(elapsed)}`,
-      color: COLORS.PLAYER,
+      color: 0xd9b46c,
       material: 'stele',
       width: frameW0,
       height: panelH,
@@ -915,14 +968,14 @@ export class UIScene extends Phaser.Scene {
     chips.forEach((c, i) => {
       const cx = startX + (i % chipCols) * (cellW + GAP);
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
-      paintCell(cx, cy, CHIP_H, c.color);
+      paintCell(cx, cy, CHIP_H, c.bar);
     });
 
     // 第 12 格：五行相克（金→木→土→水→火，相克 ×2）
     const guideIdx = chips.length;
     const gcx = startX + (guideIdx % chipCols) * (cellW + GAP);
     const gcy = chipTop + Math.floor(guideIdx / chipCols) * (CHIP_H + GAP);
-    paintCell(gcx, gcy, CHIP_H, COLORS.MAGNETIC);
+    paintCell(gcx, gcy, CHIP_H, CINE_GOLD_HEX);
     content.add(chipsG);
 
     chips.forEach((c, i) => {
@@ -931,12 +984,12 @@ export class UIScene extends Phaser.Scene {
       content.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
         fontFamily: FONT_SANS,
         fontSize: '10px',
-        color: '#78909c',
+        color: '#a39c8d',
       }));
       content.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
         fontFamily: FONT_SANS,
         fontSize: chipValueFont,
-        color: colorToStr(c.color),
+        color: c.text,
         fontStyle: 'bold',
       }));
     });
@@ -945,7 +998,7 @@ export class UIScene extends Phaser.Scene {
     content.add(this.add.text(gcx + 10, gcy + chipLabelDy, '五行相克 ×2', {
       fontFamily: FONT_SANS,
       fontSize: '10px',
-      color: '#9fa8da',
+      color: '#a39c8d',
     }));
     const ELEM_ROW: { el: Element; ch: string }[] = [
       { el: 'metal', ch: '金' },
@@ -969,7 +1022,7 @@ export class UIScene extends Phaser.Scene {
         orbG.strokeCircle(ox, oy, R);
         // 相克箭头：两珠之间一道短横，读作「A 克 B」
         if (i < ELEM_ROW.length - 1) {
-          orbG.lineStyle(1.2, 0xc5cae9, 0.45);
+          orbG.lineStyle(1.2, CINE_GOLD_HEX, 0.45);
           orbG.beginPath();
           orbG.moveTo(ox + R + 2, oy);
           orbG.lineTo(ox + step - R - 2, oy);
@@ -988,7 +1041,7 @@ export class UIScene extends Phaser.Scene {
     // ===== 分隔线 =====
     const divY = chipTop + chipRows * (CHIP_H + GAP) + DIV / 2;
     const divG = this.add.graphics();
-    divG.lineStyle(1, COLORS.PLAYER, 0.16);
+    divG.lineStyle(1, CINE_GOLD_HEX, 0.26);
     divG.beginPath();
     divG.moveTo(startX, divY);
     divG.lineTo(hw - padX, divY);
@@ -998,9 +1051,9 @@ export class UIScene extends Phaser.Scene {
     // ===== 五行法术：两行式卡片 =====
     let cursor = divY + DIV / 2 + 4;
     content.add(this.add.text(startX, cursor, '五行法术', {
-      fontFamily: FONT_SANS,
-      fontSize: '13px',
-      color: colorToStr(COLORS.TEXT_CYAN),
+      fontFamily: FONT_SERIF,
+      fontSize: '14px',
+      color: CINE_GOLD,
       fontStyle: 'bold',
     }));
     cursor += SECTION;
@@ -1026,7 +1079,7 @@ export class UIScene extends Phaser.Scene {
 
     if (spellsAll.length === 0) {
       content.add(this.add.text(startX + 6, cursor + 2, '（暂无）', {
-        fontFamily: FONT_SANS, fontSize: '12px', color: '#546e7a',
+        fontFamily: FONT_SANS, fontSize: '12px', color: '#7d7a72',
       }));
     } else {
       // 不再按剩余高度截断：超出部分靠拖动 / 滚轮查看（见函数末尾的滚动配置）
@@ -1083,13 +1136,13 @@ export class UIScene extends Phaser.Scene {
           content.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
             fontFamily: FONT_SANS,
             fontSize: '10px',
-            color: brightenHex(ec, 0.55),
+            color: CINE_BRIGHT_GOLD,
           }).setOrigin(1, 0.5));
           content.add(this.add.text(x + 20, y + CARD_H / 2,
             ellipsize(fullName, 11, cardW - 28 - tailW), {
               fontFamily: FONT_SANS,
               fontSize: '11px',
-              color: '#e8eef5',
+              color: CINE_IVORY,
             }).setOrigin(0, 0.5));
         } else {
           content.add(this.add.image(x + 13, y + CARD_H / 2, spellIconTexture(this, sp.id))
@@ -1101,19 +1154,19 @@ export class UIScene extends Phaser.Scene {
           content.add(this.add.text(x + 26, y + 5, ellipsize(fullName, 11, cardW - 34), {
             fontFamily: FONT_SANS,
             fontSize: '11px',
-            color: '#e8eef5',
+            color: CINE_IVORY,
           }));
           const lvW = estWidth(lvLabel, 10);
           content.add(this.add.text(x + 26, y + 19, lvLabel, {
             fontFamily: FONT_SANS,
             fontSize: '10px',
-            color: '#8fa6b8',
+            color: '#a39c8d',
           }));
           const dmgFs = estWidth(dmgLabel, 12) + lvW + 32 > cardW ? 11 : 12;
           content.add(this.add.text(x + 26 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
             fontFamily: FONT_SANS,
             fontSize: `${dmgFs}px`,
-            color: brightenHex(ec, 0.5),
+            color: CINE_BRIGHT_GOLD,
             fontStyle: 'bold',
           }));
         }
@@ -1220,9 +1273,9 @@ export class UIScene extends Phaser.Scene {
     const frame = new PanelFrame(this, {
       title: '伤害统计',
       subtitle: '本局累计 · 五类互斥，合计等于总伤害',
-      color: COLORS.LIGHTNING,
+      color: 0xd9b46c,
       material: 'stele',
-      steleColor: COLORS.PURPLE,
+      steleColor: 0xc9a86a,
       width: Math.min(460, viewW(this) - 40),
       height: layout.height,
       pauseScene: 'Game',
@@ -1395,7 +1448,7 @@ export class UIScene extends Phaser.Scene {
     const frame = new PanelFrame(this, {
       title: '法宝 · 装备栏',
       subtitle: autoOn ? '点击栏位查看详情 · 再点其它栏位交换' : '自动合成已关闭 · 点击法宝进入手动合成',
-      color: COLORS.TEXT_GOLD,
+      color: 0xd9b46c,
       material: 'stele',
       width: frameW,
       height: panelH,
@@ -1475,7 +1528,7 @@ export class UIScene extends Phaser.Scene {
     this.treasureSlots.push(this.add.text(-hw + 22, top, '【装备中】生效中', {
       fontFamily: FONT_SANS,
       fontSize: '13px',
-      color: colorToStr(COLORS.TEXT_GOLD),
+      color: '#d9b46c',
       fontStyle: 'bold',
     }));
     // 业值常驻在这一行右端：熔铸的产物要有地方"落账"，
@@ -1483,7 +1536,7 @@ export class UIScene extends Phaser.Scene {
     this.treasureSlots.push(this.add.text(hw - 22, top, `业值 ${stats.karma ?? 0}`, {
       fontFamily: FONT_SANS,
       fontSize: '13px',
-      color: '#ffd54f',
+      color: '#e8c37a',
       fontStyle: 'bold',
     }).setOrigin(1, 0));
 
@@ -1545,7 +1598,7 @@ export class UIScene extends Phaser.Scene {
     this.treasureSlots.push(this.add.text(-hw + 22, bagTitleY, `【背包】${bag.length} 件`, {
       fontFamily: FONT_SANS,
       fontSize: '13px',
-      color: colorToStr(COLORS.TEXT_CYAN),
+      color: '#d9b46c',
       fontStyle: 'bold',
     }));
 
@@ -1836,7 +1889,7 @@ export class UIScene extends Phaser.Scene {
     const g = this.add.graphics();
     const accent = t ? GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS] : COLORS.HP_BG;
     paintCinePlate(g, -blockW / 2, cy - blockH / 2, blockW, blockH, {
-      color: accent, cut: 8, bar: !!t,
+      color: CINE_GOLD_HEX, cut: 8, bar: !!t,
     });
     this.treasureSlots.push(g);
 
@@ -1852,6 +1905,7 @@ export class UIScene extends Phaser.Scene {
     const left = -blockW / 2 + 14;
     const gradeName = GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES];
     const elemName = ELEMENT_NAMES[(t.element ?? 'none') as Element] ?? '无';
+    const elemLabel = !t.element || t.element === 'none' ? '无相' : `${elemName}行`;
     const isEquipped = equipped.includes(t);
     // 详情里这件 == 当前选中件时，右侧那一列归熔铸按钮，文字全部让开；
     // 自动合成关闭时熔铸按钮左边再多一个「合成」按钮，预留双列
@@ -1868,7 +1922,7 @@ export class UIScene extends Phaser.Scene {
     this.treasureSlots.push(this.add.text(left, cy - blockH / 2 + 9, t.name, {
       fontFamily: FONT_SANS,
       fontSize: '15px',
-      color: colorToStr(accent),
+      color: CINE_BRIGHT_GOLD,
       fontStyle: 'bold',
     }));
     // 右侧状态行：平时报品级 / 五行 / 所在处，刚熔铸过就顶一条金色结果（点下一个栏位即清）
@@ -1878,10 +1932,10 @@ export class UIScene extends Phaser.Scene {
     if (statusX - left > estNameW + 56) {
       this.treasureSlots.push(this.add.text(
         statusX, cy - blockH / 2 + 12,
-        this.treasureMeltMsg ?? `${gradeName} · ${elemName}行${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
+        this.treasureMeltMsg ?? `${gradeName} · ${elemLabel}${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
           fontFamily: FONT_SANS,
           fontSize: '11px',
-          color: this.treasureMeltMsg ? '#ffd54f' : '#90a4ae',
+          color: this.treasureMeltMsg ? '#f0d49a' : '#a39c8d',
         }).setOrigin(1, 0));
     }
 
@@ -1893,7 +1947,7 @@ export class UIScene extends Phaser.Scene {
       wrapByChars(t.desc ?? '', charsPerLine).replace(/\n$/, ''), {
         fontFamily: FONT_SANS,
         fontSize: '11px',
-        color: '#cfd8dc',
+        color: '#d8d2c4',
         lineSpacing: 3,
       }));
 
@@ -2095,13 +2149,16 @@ export class UIScene extends Phaser.Scene {
     this.synthesisMsg = null;
     this.synthesisSlots = [];
 
+    // 按当前已有法宝与默认选中项的真实行高预估内容净高，让面板高度贴合内容：
+    // 材料少 / 后续配方少时不再在下半部空出一大截；条目很多时仍封顶并走原有滚动区。
+    const estH = this.estimateSynthesisHeight(stats);
     const frame = new PanelFrame(this, {
       title: '法宝 · 手动合成',
       subtitle: '点击已有法宝查看后续合成 · 材料齐全后点击「合成」',
-      color: COLORS.TEXT_GOLD,
+      color: 0xd9b46c,
       material: 'stele',
       width: Math.min(600, viewW(this) - 40),
-      height: Math.min(580, viewH(this) - 40),
+      height: estH,
       pauseScene: 'Game',
       onClose: () => {
         this.synthesisCleanup?.();
@@ -2120,6 +2177,76 @@ export class UIScene extends Phaser.Scene {
     this.synthesisFrame = frame;
     this.synthesisSelectedId = initialId ?? null;
     this.renderSynthesisPage(stats);
+  }
+
+  /** 与 renderSynthesisPage 同口径预估手动合成面板高度（局部坐标 endY = -hh + 68 + C → 2*hh >= C + 118） */
+  private estimateSynthesisHeight(stats: any): number {
+    const maxH = Math.min(580, viewH(this) - 40);
+    const frameW = Math.min(600, viewW(this) - 40);
+    const areaW = frameW - 40;
+    const equipped = (stats.equippedTreasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
+    const bag = (stats.treasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
+    const all = [...equipped, ...bag];
+    const byId = new Map<string, { treasure: any; count: number }>();
+    const order: string[] = [];
+    for (const t of all) {
+      const cur = byId.get(t.id);
+      if (cur) cur.count++;
+      else { byId.set(t.id, { treasure: t, count: 1 }); order.push(t.id); }
+    }
+    const countOf = (id: string): number => byId.get(id)?.count ?? 0;
+    const hasInitial = !!this.synthesisSelectedId && byId.has(this.synthesisSelectedId);
+    const selId = hasInitial
+      ? this.synthesisSelectedId
+      : (order.find(id => RECIPES.some(r => r.materials.some(m => m.id === id)
+          && r.materials.every(m => countOf(m.id) >= m.count)))
+        ?? order.find(id => RECIPES.some(r => r.materials.some(m => m.id === id)))
+        ?? order[0] ?? null);
+
+    const gap = 6;
+    let slotSize = 52;
+    let cols = 1;
+    let rows = 1;
+    for (; slotSize >= 36; slotSize -= 4) {
+      cols = Math.max(1, Math.floor((areaW + gap) / (slotSize + gap)));
+      rows = Math.max(1, Math.ceil(order.length / cols));
+      if (rows <= 4) break;
+    }
+    const gridH = rows * slotSize + (rows - 1) * gap;
+    let c = 22 + gridH + 10;
+
+    const selEntry = selId ? byId.get(selId) : null;
+    if (!selEntry) {
+      return Math.round(Math.max(270, Math.min(maxH, c + 60 + 118)));
+    }
+    const descCpl = Math.max(10, Math.floor((areaW - 24) / 11));
+    const descLines = wrapByChars(selEntry.treasure.desc ?? '', descCpl).replace(/\n$/, '').split('\n').length;
+    c += 24 + descLines * 15 + 8 + 20;
+
+    const recipes = [...RECIPES, ...pendantSubstituteRecipes(all, selId ?? undefined)]
+      .filter(r => r.materials.some(m => m.id === selId));
+    if (recipes.length === 0) return Math.round(Math.max(270, Math.min(maxH, c + 24 + 118)));
+
+    const btnW = 74;
+    const matMaxX = areaW - btnW - 40;
+    for (const r of recipes) {
+      const downstream = Array.from(new Set(
+        RECIPES.filter(rr => rr.materials.some(m => m.id === r.resultId)).map(rr => rr.resultName),
+      ));
+      const subBase = r.substituteBaseId ? TREASURE_POOL.find(t => t.id === r.substituteBaseId) : undefined;
+      const subNoteH = subBase ? 14 : 0;
+      let mx = 2;
+      let line = 0;
+      for (const m of r.materials) {
+        const name = TREASURE_POOL.find(t => t.id === m.id)?.name ?? m.id;
+        const w = `${name} ${countOf(m.id)}/${m.count}`.length * 10.2 + 10;
+        if (mx + w > matMaxX && mx > 2) { mx = 2; line++; }
+        mx += w + 4;
+      }
+      const cardH = 24 + (line + 1) * 15 + (downstream.length ? 15 : 0) + subNoteH + 10;
+      c += cardH + 8;
+    }
+    return Math.round(Math.max(300, Math.min(maxH, c + 118)));
   }
 
   /** 渲染手动合成页（选择变化 / 合成成功后整体重绘） */
@@ -2182,12 +2309,25 @@ export class UIScene extends Phaser.Scene {
     }
     const selId = this.synthesisSelectedId;
 
-    add(this.add.text(left, top, `【已有法宝】${all.length} 件 · 点击查看后续合成`, {
-      fontFamily: FONT_SANS,
-      fontSize: '12px',
-      color: colorToStr(COLORS.TEXT_GOLD),
-      fontStyle: 'bold',
+    const capBar = this.add.graphics();
+    capBar.fillStyle(0xc94f3a, 0.9);
+    capBar.fillRect(left, top + 1, 2, 12);
+    add(capBar);
+    add(this.add.text(left + 8, top - 1, '已有法宝', {
+      fontFamily: FONT_SERIF,
+      fontSize: '13px',
+      color: '#d9b46c',
     }).setOrigin(0, 0));
+    add(this.add.text(left + 82, top + 1.5, `共 ${all.length} 件`, {
+      fontFamily: FONT_SANS,
+      fontSize: '11px',
+      color: '#9b9588',
+    }).setOrigin(0, 0));
+    add(this.add.text(right, top + 2, '点击法宝查看后续合成', {
+      fontFamily: FONT_SANS,
+      fontSize: '10.5px',
+      color: '#8f8a7c',
+    }).setOrigin(1, 0));
 
     // ---- 已有法宝网格（按 id 归并 + ×数量角标） ----
     const gap = 6;
@@ -2219,8 +2359,13 @@ export class UIScene extends Phaser.Scene {
         color: undefined,
         cut: 6,
         selected: id === selId,
+        selectedStroke: 0xd9b46c,
         bar: false,
       });
+      if (id === selId) {
+        g.fillStyle(0xd9b46c, 0.09);
+        g.fillRect(-hs + 3, -hs + 4, slotSize - 6, slotSize - 7);
+      }
       g.fillStyle(gradeColor, id === selId ? 0.95 : 0.65);
       g.fillRect(-hs + 6, -hs + 2, slotSize - 12, 1.5);
       c.add(g);
@@ -2247,7 +2392,7 @@ export class UIScene extends Phaser.Scene {
       c.add(this.add.text(0, slotSize * 0.22, t.name.slice(0, 4), {
         fontFamily: FONT_SANS,
         fontSize: slotSize >= 46 ? '9px' : '8px',
-        color: id === selId ? '#ffffff' : '#cfd8dc',
+        color: id === selId ? '#f0d49a' : '#cfc6b4',
       }).setOrigin(0.5));
       c.add(this.add.text(hs - 4, -hs + 3, `×${entry.count}`, {
         fontFamily: 'Georgia, Microsoft YaHei, serif',
@@ -2361,7 +2506,7 @@ export class UIScene extends Phaser.Scene {
       fontFamily: FONT_SANS, fontSize: '11px', color: '#f0d49a',
     }).setOrigin(1, 0));
     addScroll(this.add.text(left + 2, y + 24, descWrapped, {
-      fontFamily: FONT_SANS, fontSize: '11px', color: '#9fa8a8', lineSpacing: 4,
+      fontFamily: FONT_SANS, fontSize: '11px', color: '#a8a296', lineSpacing: 4,
     }));
     y += 24 + descH + 8;
 
@@ -2369,12 +2514,16 @@ export class UIScene extends Phaser.Scene {
     // 且按当前选中的法宝优先，所以面板上最多多出一条，不会把五个方向一次性摊开
     const recipes = [...RECIPES, ...pendantSubstituteRecipes(all, selId)]
       .filter(r => r.materials.some(m => m.id === selId));
-    addScroll(this.add.text(left + 2, y, '后 续 合 成', {
-      fontFamily: FONT_SANS, fontSize: '12px', color: colorToStr(COLORS.TEXT_GOLD), fontStyle: 'bold',
+    const subBar = this.add.graphics();
+    subBar.fillStyle(0xc9a86a, 0.8);
+    subBar.fillRect(left + 2, y + 3, 2, 10);
+    addScroll(subBar);
+    addScroll(this.add.text(left + 9, y, '后续合成', {
+      fontFamily: FONT_SERIF, fontSize: '12.5px', color: '#d9b46c',
     }));
     if (this.synthesisMsg) {
       addScroll(this.add.text(right, y + 1, this.synthesisMsg, {
-        fontFamily: FONT_SANS, fontSize: '11px', color: '#ffd54f', fontStyle: 'bold',
+        fontFamily: FONT_SANS, fontSize: '11px', color: '#f0d49a',
       }).setOrigin(1, 0));
     }
     y += 20;
@@ -2447,7 +2596,7 @@ export class UIScene extends Phaser.Scene {
         : '';
       if (prodTag) {
         addScroll(this.add.text(titleT.x + titleT.width + 8, y + 8, prodTag, {
-          fontFamily: FONT_SANS, fontSize: '10px', color: '#90a4ae',
+          fontFamily: FONT_SANS, fontSize: '10px', color: '#9b9588',
         }));
       }
 
@@ -2485,7 +2634,7 @@ export class UIScene extends Phaser.Scene {
       for (const ch of chunks) {
         addScroll(this.add.text(left + 12 + ch.x, y + 26 + ch.line * 15, ch.label, {
           fontFamily: FONT_SANS, fontSize: '10.5px',
-          color: ch.ok ? '#8fd694' : '#e57373',
+          color: ch.ok ? '#8fbf9a' : '#d97b66',
         }));
       }
       if (subBase) {
@@ -2520,7 +2669,7 @@ export class UIScene extends Phaser.Scene {
     if (!stats) return;
 
     const ids = (stats.spiritTreasures ?? []) as string[];
-    const wrapW0 = Math.min(520, viewW(this) - 40) - 44 - 82; // 与 PanelFrame 同口径的先验宽度
+    const wrapW0 = Math.min(520, viewW(this) - 40) - 44 - 88; // 与 PanelFrame 同口径的先验宽度
     const items = ids
       .map(id => SPIRIT_TREASURE_POOL.find((s2: any) => s2.id === id))
       .filter((t): t is NonNullable<typeof t> => !!t);
@@ -2574,7 +2723,8 @@ export class UIScene extends Phaser.Scene {
       subtitle: ids.length > 0
         ? `已获 ${ids.length} 件 · 不占法宝栏位，永久生效`
         : '尚未寻得先天灵宝',
-      color: COLORS.DANGER,
+      color: 0xd9b46c,
+      steleColor: 0xc94f3a,
       material: 'stele',
       width: 520,
       height: wantH,
@@ -2602,9 +2752,9 @@ export class UIScene extends Phaser.Scene {
     const cardLeft = -hw + 22;
     const cardRight = hw - 22;
     const cardW = cardRight - cardLeft;
-    const badgeX = cardLeft + 34;
-    const textX = cardLeft + 66;
-    const wrapW = cardW - 82;
+    const badgeX = cardLeft + 36;
+    const textX = cardLeft + 70;
+    const wrapW = cardW - 88;
     const topMost = -hh + 74;
     const bottomMost = hh - 30;
     const availH = bottomMost - topMost;
@@ -2623,7 +2773,7 @@ export class UIScene extends Phaser.Scene {
       const desc = this.add.text(textX, 0, r.wrapped, {
         fontFamily: FONT_SANS,
         fontSize: `${descFont}px`,
-        color: '#a8a396',
+        color: '#b5afa2',
         lineSpacing: 5,
       });
       // 描述比行内可用高度还高（极端压缩）：按行数裁掉多余行并加省略号
@@ -2637,7 +2787,7 @@ export class UIScene extends Phaser.Scene {
       const name = this.add.text(textX, 0, r.t.name, {
         fontFamily: FONT_SANS,
         fontSize: `${nameFont}px`,
-        color: colorToStr(COLORS.TEXT_GOLD),
+        color: CINE_BRIGHT_GOLD,
         fontStyle: 'bold',
       });
 
@@ -2652,20 +2802,22 @@ export class UIScene extends Phaser.Scene {
         lineWidth: 1,
         shadow: false,
       });
-      g.fillStyle(COLORS.DANGER, 0.75);
+      g.fillStyle(CINE_GOLD_HEX, 0.65);
       g.fillRect(cardLeft + 1.5, y + 10, 1.8, rowH - 20);
       frame.add(g);
 
-      // 纹样圆牌（垂直居中）
+      // 专属灵宝器物圆牌（与图鉴 / 红坊同源 spiritTreasureIconTexture，不再用通用粉圆牌）
       const badgeG = this.add.graphics();
       const badgeCy = y + rowH / 2;
-      badgeG.fillStyle(COLORS.DANGER, 0.10);
-      badgeG.fillCircle(badgeX, badgeCy, 19);
-      badgeG.lineStyle(1, COLORS.DANGER, 0.5);
-      badgeG.strokeCircle(badgeX, badgeCy, 19);
+      badgeG.fillStyle(0x171310, 0.94);
+      badgeG.fillCircle(badgeX, badgeCy, 22);
+      badgeG.lineStyle(1.2, CINE_GOLD_HEX, 0.78);
+      badgeG.strokeCircle(badgeX, badgeCy, 22);
+      badgeG.lineStyle(1, 0xc94f3a, 0.38);
+      badgeG.strokeCircle(badgeX, badgeCy, 18.5);
       frame.add(badgeG);
-      frame.add(this.add.image(badgeX, badgeCy, glyphTexture(this, 'none'))
-        .setDisplaySize(22, 22).setTint(0xff8a80));
+      frame.add(this.add.image(badgeX, badgeCy, spiritTreasureIconTexture(this, r.t.id as SpiritTreasureId))
+        .setDisplaySize(34, 34));
 
       // 文字块整体垂直居中：名称在上、描述在下
       const textH = name.height + 6 + desc.height;

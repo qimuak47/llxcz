@@ -18,19 +18,24 @@ import {
 } from '../systems/DamageStats';
 
 import { FONT_SANS } from './LacquerStyle';
+import { CINE_GOLD, CINE_GOLD_HEX, CINE_BRIGHT_GOLD, paintChamfer } from './CinematicStyle';
 const FONT = FONT_SANS;
 
-/** 目标维度专用色：不能沿用法术来源色，否则一个颜色会表达两个维度。 */
-const TARGET_COLORS = { boss: COLORS.DANGER, nonBoss: 0x546e7a } as const;
-const TARGET_COLOR_STR = { boss: '#ff5252', nonBoss: '#78909c' } as const;
+/** 目标维度专用色：朱砂 / 素灰，避免荧光红与冷蓝灰跳色。 */
+const TARGET_COLORS = { boss: 0xc94f3a, nonBoss: 0x7d7a72 } as const;
+const TARGET_COLOR_STR = { boss: '#d98a78', nonBoss: '#a39c8d' } as const;
 
-/** 五类固定顺序与展示色（颜色取自各来源在战斗中的主色） */
+/**
+ * 五类来源展示色：墨金谱系的五色（鎏金 / 青玉 / 紫晶 / 朱砂 / 素灰）。
+ * 旧版用了 LIGHTNING(0xffeb3b 柠檬黄)、MAGNETIC(0x7c4dff 电光紫)、DANGER(0xff5252 荧光红)，
+ * 在石碑暗底上又亮又刺眼，与鎏金标题和切角金线不同频。
+ */
 const ROWS: { key: DamageSource; color: number }[] = [
-  { key: 'basic', color: COLORS.LIGHTNING },
-  { key: 'spell', color: COLORS.MAGNETIC },
-  { key: 'treasure', color: COLORS.TEXT_GOLD },
-  { key: 'spirit', color: COLORS.DANGER },
-  { key: 'other', color: 0x90a4ae },
+  { key: 'basic', color: 0xd4aa5c },
+  { key: 'spell', color: 0x6fa89e },
+  { key: 'treasure', color: 0xb68cc9 },
+  { key: 'spirit', color: 0xd4624c },
+  { key: 'other', color: 0xa8a092 },
 ];
 
 export type DamageTargetFilter = 'all' | DamageTargetClass;
@@ -100,18 +105,17 @@ function paintTargetBar(
   boss: number,
   targetTotal: number,
 ): void {
-  g.fillStyle(COLORS.BLACK, 0.45);
-  g.fillRoundedRect(x, y, w, h, h / 2);
-  if (targetTotal <= 0) return;
-  const bossW = Phaser.Math.Clamp(w * boss / targetTotal, 0, w);
-  g.fillStyle(TARGET_COLORS.boss, 0.95);
-  g.fillRoundedRect(x, y, Math.max(0, bossW), h, h / 2);
-  if (bossW < w) {
-    g.fillStyle(TARGET_COLORS.nonBoss, 0.95);
-    g.fillRoundedRect(x + bossW, y, w - bossW, h, h / 2);
+  g.fillStyle(0x05080a, 0.6);
+  g.fillRect(x, y, w, h);
+  if (targetTotal > 0) {
+    const bossW = Phaser.Math.Clamp(w * boss / targetTotal, 0, w);
+    g.fillStyle(TARGET_COLORS.boss, 0.92);
+    if (bossW > 0) g.fillRect(x, y, bossW, h);
+    g.fillStyle(TARGET_COLORS.nonBoss, 0.85);
+    if (w - bossW > 0) g.fillRect(x + bossW, y, w - bossW, h);
   }
-  g.lineStyle(1, COLORS.WHITE, 0.1);
-  g.strokeRoundedRect(x, y, w, h, h / 2);
+  g.lineStyle(1, CINE_GOLD_HEX, 0.25);
+  g.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 }
 
 /**
@@ -142,19 +146,19 @@ export function drawDamageBreakdown(
   const totalLabel = filter === 'all' ? '总伤害' : filter === 'boss' ? 'Boss 伤害' : '非Boss 伤害';
 
   frame.add(scene.add.text(left, contentTop, totalLabel, {
-    fontFamily: FONT, fontSize: '11px', color: '#78909c',
+    fontFamily: FONT, fontSize: '11px', color: '#a39c8d',
   }));
   frame.add(scene.add.text(left, contentTop + (compact ? 13 : 15), fmtNum(Math.round(total)), {
     fontFamily: FONT, fontSize: compact ? '23px' : '30px',
-    color: COLOR_STR.GOLD, fontStyle: 'bold',
+    color: CINE_BRIGHT_GOLD, fontStyle: 'bold',
   }));
   if (total <= 0) {
     frame.add(scene.add.text(left + rowW, contentTop + 8, '暂无该类伤害', {
-      fontFamily: FONT, fontSize: '12px', color: '#546e7a',
+      fontFamily: FONT, fontSize: '12px', color: '#7d7a72',
     }).setOrigin(1, 0));
   } else if (onPick) {
     frame.add(scene.add.text(left + rowW, contentTop + 8, '点击分类查看明细 ›', {
-      fontFamily: FONT, fontSize: '11px', color: '#78909c',
+      fontFamily: FONT, fontSize: '11px', color: '#a39c8d',
     }).setOrigin(1, 0));
   }
 
@@ -163,21 +167,21 @@ export function drawDamageBreakdown(
   const barH = compact ? 0 : 10;
   if (barH > 0) {
     const barG = scene.add.graphics();
-    barG.fillStyle(COLORS.BLACK, 0.45);
-    barG.fillRoundedRect(left, barY, rowW, barH, 5);
+    barG.fillStyle(0x05080a, 0.6);
+    barG.fillRect(left, barY, rowW, barH);
     if (total > 0) {
       let acc = 0;
       for (const r of ROWS) {
         const v = sourceValue(r.key);
         if (v <= 0) continue;
         const segW = rowW * (v / total);
-        barG.fillStyle(r.color, 0.92);
-        barG.fillRect(left + acc, barY, Math.max(1, segW - 1), barH);
+        barG.fillStyle(r.color, 0.94);
+        barG.fillRect(left + acc, barY, Math.max(1, segW - 2), barH);
         acc += segW;
       }
     }
-    barG.lineStyle(1, COLORS.WHITE, 0.12);
-    barG.strokeRoundedRect(left, barY, rowW, barH, 5);
+    barG.lineStyle(1, CINE_GOLD_HEX, 0.3);
+    barG.strokeRect(left + 0.5, barY + 0.5, rowW - 1, barH - 1);
     frame.add(barG);
   }
 
@@ -192,15 +196,19 @@ export function drawDamageBreakdown(
   TARGET_FILTERS.forEach((f, i) => {
     const active = filter === f.key;
     const x = left + i * (tabW + tabGap);
-    targetG.fillStyle(active ? COLORS.WHITE : COLORS.BLACK, active ? 0.13 : 0.25);
-    targetG.fillRoundedRect(x, targetY, tabW, tabH, 5);
-    if (active) {
-      targetG.lineStyle(1, COLORS.TEXT_GOLD, 0.5);
-      targetG.strokeRoundedRect(x, targetY, tabW, tabH, 5);
-    }
+    paintChamfer(targetG, x, targetY, tabW, tabH, {
+      cut: 4,
+      fill: active ? 0x2a2318 : 0x0b0f10,
+      fillAlpha: active ? 0.95 : 0.72,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: active ? 0.85 : 0.26,
+      lineWidth: active ? 1.2 : 1,
+      shadow: false,
+    });
     const tab = scene.add.text(x + tabW / 2, targetY + tabH / 2, f.label, {
       fontFamily: FONT, fontSize: compact ? '10px' : '11px',
-      color: active ? COLOR_STR.GOLD : '#90a4ae',
+      color: active ? CINE_BRIGHT_GOLD : '#a39c8d',
+      fontStyle: active ? 'bold' : 'normal',
     }).setOrigin(0.5);
     frame.add(tab);
     if (onFilter) {
@@ -232,16 +240,23 @@ export function drawDamageBreakdown(
   const rowG = scene.add.graphics();
   ROWS.forEach((r, i) => {
     const y = listTop + i * rowH;
-    rowG.fillStyle(COLORS.WHITE, i % 2 === 0 ? 0.04 : 0.015);
-    rowG.fillRoundedRect(left, y, rowW, rowH - (compact ? 2 : 4), 6);
+    paintChamfer(rowG, left, y, rowW, rowH - (compact ? 2 : 4), {
+      cut: 4,
+      fill: 0x0b0f10,
+      fillAlpha: i % 2 === 0 ? 0.45 : 0.24,
+      stroke: CINE_GOLD_HEX,
+      strokeAlpha: 0.1,
+      lineWidth: 1,
+      shadow: false,
+    });
     const trackY = y + rowH - (compact ? 5 : 11);
     const trackH = compact ? 3 : 4;
-    rowG.fillStyle(COLORS.BLACK, 0.35);
-    rowG.fillRoundedRect(left + 8, trackY, rowW - 16, trackH, trackH / 2);
+    rowG.fillStyle(0x05080a, 0.65);
+    rowG.fillRect(left + 8, trackY, rowW - 16, trackH);
     const v = sourceValue(r.key);
     if (v > 0 && total > 0) {
-      rowG.fillStyle(r.color, 0.9);
-      rowG.fillRoundedRect(left + 8, trackY, Math.max(2, (rowW - 16) * (v / total)), trackH, trackH / 2);
+      rowG.fillStyle(r.color, 0.92);
+      rowG.fillRect(left + 8, trackY, Math.max(2, (rowW - 16) * (v / total)), trackH);
     }
   });
   frame.add(rowG);
@@ -253,7 +268,7 @@ export function drawDamageBreakdown(
     const hasDetail = v > 0 && snap.details[r.key].length > 0;
     frame.add(scene.add.circle(left + 12, y + (compact ? 8 : 10), 3, r.color, 0.95));
     frame.add(scene.add.text(left + 22, y + (compact ? 1 : 3), DAMAGE_SOURCE_LABELS[r.key], {
-      fontFamily: FONT, fontSize: `${nameFont}px`, color: '#e8eef5',
+      fontFamily: FONT, fontSize: `${nameFont}px`, color: '#e8e0cf',
     }));
     const drillable = !!onPick && hasDetail;
     frame.add(scene.add.text(left + rowW - (drillable ? (compact ? 52 : 60) : (compact ? 40 : 48)),
@@ -262,11 +277,11 @@ export function drawDamageBreakdown(
         color: colorToStr(r.color), fontStyle: 'bold',
       }).setOrigin(1, 0));
     frame.add(scene.add.text(left + rowW - (drillable ? 22 : 8), y + (compact ? 2 : 8), `${fmtNum(pct, 1)}%`, {
-      fontFamily: FONT, fontSize: compact ? '10px' : '11px', color: '#90a4ae',
+      fontFamily: FONT, fontSize: compact ? '10px' : '11px', color: '#a39c8d',
     }).setOrigin(1, 0));
     if (drillable) {
       frame.add(scene.add.text(left + rowW - 8, y + (rowH - (compact ? 2 : 4)) / 2, '›', {
-        fontFamily: FONT, fontSize: compact ? '14px' : '16px', color: '#b0bec5',
+        fontFamily: FONT, fontSize: compact ? '14px' : '16px', color: CINE_GOLD,
       }).setOrigin(1, 0.5));
       const hit = scene.add.rectangle(
         left + rowW / 2, y + (rowH - (compact ? 2 : 4)) / 2,
@@ -292,7 +307,7 @@ export interface DamageDetailLayout {
 /** 顶部增加一条类级目标构成，为下面每个法术提供比较基准。 */
 export function layoutDamageDetail(layout: DamagePanelLayout): DamageDetailLayout {
   const compact = layout.compact;
-  const totalBlockH = compact ? 86 : 94;
+  const totalBlockH = compact ? 94 : 106;
   const listTop = layout.headerH + totalBlockH;
   const viewportH = Math.max(40, layout.height - listTop - BOTTOM_PAD);
   const rowH = compact ? 38 : 46;
@@ -324,30 +339,30 @@ export function drawDamageDetailList(
 
   if (onBack) {
     const back = scene.add.text(left, top, '‹ 返回总览', {
-      fontFamily: FONT, fontSize: compact ? '11px' : '12px', color: '#90a4ae',
+      fontFamily: FONT, fontSize: compact ? '11px' : '12px', color: CINE_GOLD,
     }).setInteractive({ useHandCursor: true });
-    back.on('pointerover', () => back.setColor('#e8eef5'));
-    back.on('pointerout', () => back.setColor('#90a4ae'));
+    back.on('pointerover', () => back.setColor(CINE_BRIGHT_GOLD));
+    back.on('pointerout', () => back.setColor(CINE_GOLD));
     back.on('pointerdown', () => onBack());
     header.add(back);
   }
   const share = snap.total > 0 ? (clsTotal / snap.total) * 100 : 0;
   header.add(scene.add.text(left + rowW, top,
     `占总量 ${fmtNum(share, 1)}% · ${items.length} 项`, {
-      fontFamily: FONT, fontSize: compact ? '10px' : '11px', color: '#90a4ae',
+      fontFamily: FONT, fontSize: compact ? '10px' : '11px', color: '#a39c8d',
     }).setOrigin(1, 0));
-  header.add(scene.add.text(left, top + (compact ? 17 : 20), row.label, {
-    fontFamily: FONT, fontSize: '11px', color: '#78909c',
+  header.add(scene.add.text(left, top + (compact ? 15 : 18), row.label, {
+    fontFamily: FONT, fontSize: '11px', color: '#a39c8d',
   }));
-  header.add(scene.add.text(left, top + (compact ? 29 : 33), fmtNum(Math.round(clsTotal)), {
+  header.add(scene.add.text(left, top + (compact ? 30 : 34), fmtNum(Math.round(clsTotal)), {
     fontFamily: FONT, fontSize: compact ? '21px' : '25px',
-    color: colorToStr(row.color), fontStyle: 'bold',
+    color: CINE_BRIGHT_GOLD, fontStyle: 'bold',
   }));
 
   const clsBoss = items.reduce((sum, item) => sum + item.boss, 0);
   const clsNonBoss = items.reduce((sum, item) => sum + item.nonBoss, 0);
   const bossPct = clsTotal > 0 ? clsBoss / clsTotal * 100 : 0;
-  const targetLabelY = top + (compact ? 52 : 56);
+  const targetLabelY = top + (compact ? 57 : 64);
   header.add(scene.add.text(left, targetLabelY, `Boss ${fmtNum(bossPct, 1)}%`, {
     fontFamily: FONT, fontSize: '10px', color: TARGET_COLOR_STR.boss,
   }));
@@ -355,9 +370,9 @@ export function drawDamageDetailList(
     fontFamily: FONT, fontSize: '10px', color: TARGET_COLOR_STR.nonBoss,
   }).setOrigin(1, 0));
   const targetG = scene.add.graphics();
-  paintTargetBar(targetG, left, targetLabelY + 16, rowW, compact ? 5 : 6, clsBoss, clsTotal);
+  paintTargetBar(targetG, left, targetLabelY + 15, rowW, compact ? 4 : 5, clsBoss, clsTotal);
   header.add(targetG);
-  const divY = top + (compact ? 77 : 86);
+  const divY = top + (compact ? 85 : 95);
   const divG = scene.add.graphics();
   divG.lineStyle(1, row.color, 0.24);
   divG.beginPath(); divG.moveTo(left, divY); divG.lineTo(left + rowW, divY); divG.strokePath();
@@ -365,7 +380,7 @@ export function drawDamageDetailList(
 
   if (items.length === 0) {
     list.add(scene.add.text(left, 2, '本局尚未造成该类伤害', {
-      fontFamily: FONT, fontSize: '12px', color: '#546e7a',
+      fontFamily: FONT, fontSize: '12px', color: '#7d7a72',
     }));
     return { contentH: 0, viewportH: detail.viewportH, rowCount: 0 };
   }
@@ -376,18 +391,18 @@ export function drawDamageDetailList(
   const barG = scene.add.graphics();
   items.forEach((item, i) => {
     const y = i * rowH;
-    barG.fillStyle(COLORS.WHITE, i % 2 === 0 ? 0.04 : 0.015);
-    barG.fillRoundedRect(left, y, rowW, rowH - 3, 5);
-    // 第一行保留极细的类内分享条；第二行目标条独立，不共用颜色。
-    const shareY = y + (compact ? 18 : 21);
-    barG.fillStyle(COLORS.BLACK, 0.35);
-    barG.fillRoundedRect(left + 8, shareY, rowW - 16, 2, 1);
+    paintChamfer(barG, left, y, rowW, rowH - 3, {
+      cut: 4, fill: 0x0b0f10, fillAlpha: i % 2 === 0 ? 0.42 : 0.22,
+      stroke: CINE_GOLD_HEX, strokeAlpha: 0.1, lineWidth: 1, shadow: false,
+    });
+    // 单行类内占比细条：下方单独一行写 Boss/非Boss 百分比，不再把文字叠在目标条上。
+    const shareY = y + (compact ? 17 : 21);
+    barG.fillStyle(0x05080a, 0.65);
+    barG.fillRect(left + 8, shareY, rowW - 16, 2);
     if (clsTotal > 0 && item.value > 0) {
-      barG.fillStyle(row.color, 0.85);
-      barG.fillRoundedRect(left + 8, shareY, Math.max(2, (rowW - 16) * (item.value / clsTotal)), 2, 1);
+      barG.fillStyle(row.color, 0.88);
+      barG.fillRect(left + 8, shareY, Math.max(2, (rowW - 16) * (item.value / clsTotal)), 2);
     }
-    const splitY = y + (compact ? 28 : 34);
-    paintTargetBar(barG, left + 8, splitY, rowW - 16, compact ? 4 : 5, item.boss, item.value);
   });
   list.add(barG);
 
@@ -400,33 +415,33 @@ export function drawDamageDetailList(
     const emblemTex = itemEl !== 'none' ? emblemTexture(scene, itemEl) : null;
     if (emblemTex) {
       // v1.2.41：五行法术用统一五行纹章替代色点，形状 + 颜色双区分
-      list.add(scene.add.image(left + 12, y + (compact ? 7 : 9), emblemTex)
+      list.add(scene.add.image(left + 12, y + (compact ? 8 : 10), emblemTex)
         .setDisplaySize(compact ? 13 : 15, compact ? 13 : 15));
     } else {
-      list.add(scene.add.circle(left + 12, y + (compact ? 7 : 9), 2.5, row.color, 0.9));
+      list.add(scene.add.circle(left + 12, y + (compact ? 8 : 10), 2.5, row.color, 0.9));
     }
     const levelText = source === 'spell' && item.level ? ` Lv.${item.level}` : '';
     // 五行法术明细的条目名用对应五行主色，一眼能看出是哪一系的伤害
     const labelColor = source === 'spell'
       ? (ELEMENT_COLOR_STR[itemEl] ?? '#e8eef5')
       : '#e8eef5';
-    list.add(scene.add.text(left + (emblemTex ? 24 : 22), y + (compact ? 0 : 2), item.label + levelText, {
-      fontFamily: FONT, fontSize: `${nameFont}px`, color: labelColor,
+    list.add(scene.add.text(left + (emblemTex ? 24 : 22), y + (compact ? 1 : 3), item.label + levelText, {
+      fontFamily: FONT, fontSize: `${nameFont}px`, color: labelColor === '#e8eef5' ? '#e8e0cf' : labelColor,
     }));
-    list.add(scene.add.text(left + rowW - (compact ? 38 : 46), y + (compact ? 0 : 3),
+    list.add(scene.add.text(left + rowW - (compact ? 74 : 84), y + (compact ? 1 : 3),
       fmtNum(Math.round(item.value)), {
         fontFamily: FONT, fontSize: `${valueFont}px`,
         color: colorToStr(row.color), fontStyle: 'bold',
       }).setOrigin(1, 0));
-    list.add(scene.add.text(left + rowW - 6, y + (compact ? 1 : 6), `${fmtNum(pct, 1)}%`, {
-      fontFamily: FONT, fontSize: compact ? '10px' : '11px', color: '#90a4ae',
+    list.add(scene.add.text(left + rowW - 12, y + (compact ? 2 : 4), `${fmtNum(pct, 1)}%`, {
+      fontFamily: FONT, fontSize: '10px', color: '#a39c8d',
     }).setOrigin(1, 0));
-    const labelY = y + (compact ? 20 : 25);
-    list.add(scene.add.text(left + 22, labelY, `Boss ${fmtNum(itemBossPct, 1)}%`, {
-      fontFamily: FONT, fontSize: compact ? '9px' : '10px', color: TARGET_COLOR_STR.boss,
+    const labelY = y + (compact ? 21 : 27);
+    list.add(scene.add.text(left + 12, labelY, `Boss ${fmtNum(itemBossPct, 1)}%`, {
+      fontFamily: FONT, fontSize: '9px', color: TARGET_COLOR_STR.boss,
     }));
-    list.add(scene.add.text(left + rowW - 6, labelY, `非Boss ${fmtNum(itemNonBossPct, 1)}%`, {
-      fontFamily: FONT, fontSize: compact ? '9px' : '10px', color: TARGET_COLOR_STR.nonBoss,
+    list.add(scene.add.text(left + rowW - 12, labelY, `非Boss ${fmtNum(itemNonBossPct, 1)}%`, {
+      fontFamily: FONT, fontSize: '9px', color: TARGET_COLOR_STR.nonBoss,
     }).setOrigin(1, 0));
   });
 

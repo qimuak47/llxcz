@@ -171,7 +171,7 @@ export class LevelUpSystem {
     const refreshBtn = createCineButton(
       h.scene,
       cx, blockTop + headerH + cardH + 30,
-      Math.min(240, w - 40), w < 500 ? 38 : 42,
+      Math.min(196, w - 40), w < 500 ? 38 : 42,
       '免费刷新 (1)',
       () => {
         if (!freeRefreshAvailable || !h.upgradeOverlay) return;
@@ -186,6 +186,7 @@ export class LevelUpSystem {
           onComplete: () => refreshBtn.destroy(true),
         });
       },
+      { centered: true },
     ).setDepth(UI_DEPTH.OVERLAY_2);
 
     h.upgradeOverlay = h.add.container(0, 0, [mask, title, caption, rule, subtitle, refreshBtn]);

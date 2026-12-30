@@ -202,7 +202,7 @@ export class ShopSystem {
     const left = cx - contentW / 2;
 
     // ===== 先天灵宝 =====
-    panel.add(createSectionTitle(this.host.scene, left, panel.contentTop + 10, '先天灵宝', COLORS.TEXT_GOLD));
+    panel.add(createSectionTitle(this.host.scene, left, panel.contentTop + 10, '先天灵宝', CINE_GOLD_HEX));
     const tCardW = portrait ? contentW : (contentW - gap * (cols - 1)) / cols;
     const tRowY = panel.contentTop + 34 + tCardH / 2;
     available.forEach((t, i) => {
@@ -230,7 +230,7 @@ export class ShopSystem {
 
     // ===== 法宝熔铸 =====
     const meltTop = panel.contentTop + 34 + cardsH + 22;
-    panel.add(createSectionTitle(this.host.scene, left, meltTop, '法宝熔铸', COLORS.INFO));
+    panel.add(createSectionTitle(this.host.scene, left, meltTop, '法宝熔铸', CINE_GOLD_HEX));
     const melt = this.createMeltSection(panel, cx, left, contentW, {
       top: meltTop, portrait, subtitle: '点击灵宝购买 · 选中法宝后熔铸',
     });
@@ -249,7 +249,7 @@ export class ShopSystem {
     panel.add(meltBtn.container);
 
     const meltAllBtn = createShopButton(this.host.scene, cx, panel.footerY, {
-      label: '一键熔铸', width: bw, fontSize: btnFont, color: COLORS.TEXT_GOLD,
+      label: '一键熔铸', width: bw, fontSize: btnFont, color: CINE_GOLD_HEX,
       onClick: () => {
         // 战利品里除天品外全部熔成业值（装备栏 + 背包都参与，天品保留）。
         const r = this.meltAllBelowHeaven();
@@ -272,7 +272,7 @@ export class ShopSystem {
       this.closeSpecialShop(shop);
     };
     const leaveBtn = createShopButton(this.host.scene, cx + step, panel.footerY, {
-      label: '× 离开坊市', width: bw, fontSize: btnFont, color: COLORS.ENEMY_WOLF,
+      label: '× 离开坊市', width: bw, fontSize: btnFont, color: 0x9b9078,
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);
@@ -317,7 +317,9 @@ export class ShopSystem {
 
     const { cx, cy, w, h } = this.host.getCameraCenter();
     const portrait = w < 520;
-    const accent = COLORS.INFO;
+    // 蓝坊辨识色收敛为「石青矿蓝」：只留在石碑雾气 / 顶部发丝 / 小菱形上，
+    // 标题、货币签与页脚按钮回到鎏金墨金石碑制式（旧值 COLORS.INFO 0x4fc3f7 太像霓虹灯管）。
+    const accent = 0x4a86ad;
 
     /**
      * 可升阶法术 = 身上已有 + 反查得到上限 + 还没叠满。
@@ -361,6 +363,9 @@ export class ShopSystem {
       title: '自选坊市',
       subtitle: '熔铸法宝得业 · 业值升阶法术',
       currency: `业值 ${this.host.getStats().karma}`,
+      titleColor: '#d9b46c',
+      currencyColorHex: CINE_GOLD_HEX,
+      currencyColor: '#e8c37a',
       portrait,
     });
     this.host.upgradeOverlay = panel.root;
@@ -371,7 +376,7 @@ export class ShopSystem {
 
     // ===== 法术升阶 =====
     const spellTop = panel.contentTop + 10;
-    panel.add(createSectionTitle(this.host.scene, left, spellTop, '法术升阶', COLORS.INFO));
+    panel.add(createSectionTitle(this.host.scene, left, spellTop, '法术升阶', CINE_GOLD_HEX));
     const listTop = spellTop + 22;
     const listH = shownRows * rowH;
     const spellContainer = this.host.add.container(0, 0);
@@ -467,7 +472,7 @@ export class ShopSystem {
         parts.push(this.host.add.text(chipX + chipW / 2, y, `${cost} 业`, {
           fontFamily: FONT_SANS,
           fontSize: '12px',
-          color: affordable ? '#ffd54f' : '#ff8a80',
+          color: affordable ? '#f0d49a' : '#d98a78',
           fontStyle: 'bold',
         }).setOrigin(0.5));
 
@@ -506,7 +511,7 @@ export class ShopSystem {
 
     // ===== 法宝熔铸（与红坊同一份实现）=====
     const meltTop = listTop + listH + 18;
-    panel.add(createSectionTitle(this.host.scene, left, meltTop, '法宝熔铸', COLORS.INFO));
+    panel.add(createSectionTitle(this.host.scene, left, meltTop, '法宝熔铸', CINE_GOLD_HEX));
     const melt = this.createMeltSection(panel, cx, left, contentW, {
       top: meltTop, portrait, subtitle: '选中法宝后点页脚熔铸',
     });
@@ -515,7 +520,7 @@ export class ShopSystem {
     const bw = portrait ? (contentW - 12) / 2 : 200;
     const gapB = 12;
     const meltBtn = createShopButton(this.host.scene, cx - (bw + gapB) / 2, panel.footerY, {
-      label: '熔铸选中', width: bw, color: COLORS.TEXT_GOLD, primary: true,
+      label: '熔铸选中', width: bw, color: CINE_GOLD_HEX, primary: true,
       onClick: () => { melt.meltSelected(); },
     });
     panel.add(meltBtn.container);
@@ -528,7 +533,7 @@ export class ShopSystem {
       this.closeSpecialShop(shop);
     };
     const leaveBtn = createShopButton(this.host.scene, cx + (bw + gapB) / 2, panel.footerY, {
-      label: '× 离开坊市', width: bw, color: COLORS.ENEMY_WOLF,
+      label: '× 离开坊市', width: bw, color: 0x9b9078,
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);
@@ -920,24 +925,13 @@ export class ShopSystem {
     // 金色闪烁箭头指示方向（pullIn 50：箭头整体往玩家挪近，手机上不再贴屏幕边缘）
     this.showShopArrow(x, y, COLORS.TEXT_GOLD, 50);
 
-    // 商店出现提示（用相机中心）
-    const { cx, cy } = this.host.getCameraCenter();
-    const text = this.host.add.text(cx, cy - 100, '坊市现世', {
-      fontFamily: FONT_SANS,
-      fontSize: '24px',
-      color: '#ffd54f',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(text.scene, text, 'notice');
-    this.host.tweens.add({
-      targets: text,
-      alpha: 1,
-      duration: 300,
-      yoyo: true,
-      hold: 1200,
-      onComplete: () => text.destroy(),
+    // 坊市播报：统一走项目墨金细金线窄绶带 EventBanner（位于顶部血条堆叠下方，不挡屏幕中心玩家；
+    // 登记在 WorldAnnounce 'banner' 频道，打开坊市面板时随 pauseForOverlay 自动回收）
+    showEventBanner(this.host.scene, {
+      title: '坊市现世',
+      subtitle: '灵钱购法 · 红坊熔宝换业',
+      color: 0xd8b574,
+      hold: 1300,
     });
   }
 
@@ -958,37 +952,14 @@ export class ShopSystem {
 
     this.clearBlueShopAnnounce();
     clearWorldAnnounces(this.host.scene, 'notice');
-    const { cx, cy } = this.host.getCameraCenter();
-    const text = this.host.add.text(cx, cy - 100, '自选坊市现世', {
-      fontFamily: FONT_SANS,
-      fontSize: '24px',
-      color: '#4fc3f7',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const sub = this.host.add.text(cx, cy - 72, '熔铸法宝得业 · 业值升阶法术', {
-      fontFamily: FONT_SANS,
-      fontSize: '14px',
-      color: '#b3e5fc',
-      stroke: '#000',
-      strokeThickness: 3,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(text.scene, text);
-    trackWorldAnnounce(sub.scene, sub);
-    this.host.blueShopAnnounce = [text, sub];
-    this.host.tweens.add({
-      targets: [text, sub],
-      alpha: 1,
-      duration: 300,
-      yoyo: true,
-      hold: 1400,
-      onComplete: () => {
-        text.destroy();
-        sub.destroy();
-        if (this.host.blueShopAnnounce[0] === text) this.host.blueShopAnnounce = [];
-      },
+    showEventBanner(this.host.scene, {
+      title: '自选坊市现世',
+      subtitle: '熔铸法宝得业 · 业值升阶法术',
+      color: 0x6fa8c7,
+      hold: 1500,
     });
+    // 横幅生命周期由 EventBanner 自管理并挂在 'banner' 频道，不再往旧 Text[] 容器里塞引用
+    this.host.blueShopAnnounce = [];
   }
 
   /**
@@ -998,6 +969,7 @@ export class ShopSystem {
    * 字会压在面板标题上。打开面板时先杀补间再销毁，避免补间继续操作已销毁对象。
    */
   private clearBlueShopAnnounce(): void {
+    clearWorldAnnounces(this.host.scene, 'banner');
     if (this.host.blueShopAnnounce.length === 0) return;
     this.host.tweens.killTweensOf(this.host.blueShopAnnounce);
     for (const t of this.host.blueShopAnnounce) { if (t.active) t.destroy(); }
@@ -1032,16 +1004,12 @@ export class ShopSystem {
 
     if (this.host.coin < this.host.shopCost) {
       this.host.shopTipCooldown = 3;
-      const tip = this.host.add.text(cx, cy, `${COIN_NAME}不足！需要 ${this.host.shopCost}，当前 ${this.host.coin}`, {
-        fontFamily: FONT_SANS,
-        fontSize: '20px',
-        color: '#ff5252',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 4,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      trackWorldAnnounce(tip.scene, tip, 'notice');
-      this.host.tweens.add({ targets: tip, alpha: 1, duration: 200, yoyo: true, hold: 1200, onComplete: () => { if (tip.scene) tip.destroy(); } });
+      showEventBanner(this.host.scene, {
+        title: `${COIN_NAME}不足`,
+        subtitle: `需要 ${this.host.shopCost} · 当前持有 ${this.host.coin}`,
+        color: 0xc94f3a,
+        hold: 1000,
+      });
       return;
     }
 
@@ -1159,7 +1127,7 @@ export class ShopSystem {
       // 免费刷新只给一次，且跨「离开 → 再进」保留（挂在 shop 上），否则重进就能白嫖
       label: shop.freeRefreshUsed ? `刷新 (${refreshCost})` : '免费刷新 (1)',
       width: bw,
-      color: COLORS.INFO,
+      color: CINE_GOLD_HEX,
       primary: true,
       onClick: () => {
         const freeRefresh = !shop.freeRefreshUsed;
@@ -1204,7 +1172,7 @@ export class ShopSystem {
     const closeBtn = createShopButton(this.host.scene, cx + (bw + gapB) / 2, panel.footerY, {
       label: '× 离开坊市',
       width: bw,
-      color: COLORS.ENEMY_WOLF,
+      color: 0x9b9078,
       onClick: closeShop,
     });
     panel.add(closeBtn.container);

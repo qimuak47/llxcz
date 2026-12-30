@@ -43,7 +43,7 @@ import {
   DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS,
   BOSS_SPAWN_INTERVAL_SECONDS, ANCESTOR_KILLS_PER_SPAWN, ENVOYS_PER_ROUND, pct,
 } from '../systems/EnemyStats';
-import { SPIRIT_TREASURE_POOL, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
+import { SPIRIT_TREASURE_POOL, SpiritTreasureId, meltValueOf } from '../systems/SpiritTreasureSystem';
 import { UPGRADE_POOL, SHOP_SPELL_POOL } from '../systems/UpgradeSystem';
 import type { Upgrade } from '../systems/UpgradeSystem';
 import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
@@ -51,7 +51,7 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 import { RECIPES } from '../systems/SynthesisSystem';
 import { wrapByChars, fmtNum } from '../utils/format';
 import { glyphTexture, toGlyphKind, GlyphKind } from '../ui/Glyphs';
-import { bakeInkMountainTexture } from '../ui/InkMenuDecor';
+import { bakeArt } from '../utils/artCache';
 import { upgradeIcon } from '../ui/UpgradeIcon';
 import { emblemTexture } from '../entities/ElementEmblem';
 import {
@@ -83,17 +83,56 @@ interface CodexEntry {
   drop?: string;
   /** 成长曲线说明：由 EnemyStats 的常量拼出，随玩法数值同步 */
   growth?: string;
+  /** 底部额外信息行（法宝真实来源与熔铸价、灵宝业值获取途径等，钉在详情底部） */
+  foot?: string[];
 }
 
 /** 分类页签定义 */
 const TABS: { key: CodexCategory; label: string; color: number; glyph: GlyphKind }[] = [
   { key: 'enemy', label: '妖兽', color: COLORS.DANGER, glyph: 'beast' },
   { key: 'item', label: '法宝', color: COLORS.TEXT_GOLD, glyph: 'orb' },
-  { key: 'spirit', label: '先天灵宝', color: 0xb388ff, glyph: 'none' },
+  { key: 'spirit', label: '先天灵宝', color: 0xc94f3a, glyph: 'none' },
   { key: 'spell', label: '法术', color: COLORS.MAGNETIC, glyph: 'metal' },
 ];
 
 const ROW_H = 30; // 第三批 #14：列表行高 26 → 30，图标清晰不糊
+
+/**
+ * 顶部 4 枚分类专属纹章（白色单色烘焙 32px，运行时随选中态 setTint 暖金 / 暖石灰）。
+ * 替代原先混用 beast 三斜爪、orb 圆点、none 方条、metal 剑纹造成的识别混乱：
+ *   妖兽 = 兽爪印；法宝 = 宝葫芦；先天灵宝 = 灵晶；法术 = 雷符箓。
+ */
+function tabIconTexture(scene: Phaser.Scene, key: CodexCategory): string {
+  return bakeArt(scene, `ui/codex-tab-icon/v1/${key}`, 32, (g, cx, cy) => {
+    g.fillStyle(0xffffff, 1);
+    if (key === 'enemy') {
+      g.fillEllipse(cx, cy + 4.5, 12, 8.5);
+      for (const [dx, dy] of [[-7.5, -3.5], [-2.7, -7.5], [2.7, -7.5], [7.5, -3.5]]) {
+        g.fillCircle(cx + dx, cy + dy, 2.6);
+      }
+    } else if (key === 'item') {
+      g.fillRect(cx - 1.2, cy - 11.5, 2.4, 2.5);
+      g.fillCircle(cx, cy - 5, 4.5);
+      g.fillCircle(cx, cy + 4.5, 6.8);
+      g.fillRect(cx - 5.5, cy - 0.8, 11, 2);
+    } else if (key === 'spirit') {
+      const P = (x: number, y: number): Phaser.Geom.Point => new Phaser.Geom.Point(cx + x, cy + y);
+      g.lineStyle(2.2, 0xffffff, 1);
+      g.strokePoints([P(0, -12), P(9, -4.5), P(5.5, 9), P(-5.5, 9), P(-9, -4.5)], true, true);
+      g.fillPoints([P(0, -5), P(4, 0), P(0, 5), P(-4, 0)], true);
+    } else {
+      const P = (x: number, y: number): Phaser.Geom.Point => new Phaser.Geom.Point(cx + x, cy + y);
+      g.lineStyle(1.9, 0xffffff, 0.95);
+      g.strokePoints([P(-7, -11), P(7, -11), P(7, 11), P(-7, 11)], true, true);
+      g.lineStyle(2.2, 0xffffff, 1);
+      g.beginPath();
+      g.moveTo(cx - 3, cy - 5); g.lineTo(cx + 4, cy - 5);
+      g.lineTo(cx - 1.5, cy + 1); g.lineTo(cx + 3.5, cy + 1);
+      g.lineTo(cx - 3, cy + 7);
+      g.strokePath();
+    }
+  });
+}
 
 /**
  * 进「2 列 × 3 行」属性网格的短字段。
@@ -379,7 +418,7 @@ export class CodexScene extends Phaser.Scene {
       const details = [
         `名称：${t.name}`,
         `品级：${GRADE_NAMES[t.grade]}`,
-        `五行：${ELEMENT_NAMES[t.element as Element] ?? '无'}`,
+        `五行：${t.element === 'none' ? '无相' : (ELEMENT_NAMES[t.element as Element] ?? '无')}`,
         `描述：${t.desc}`,
       ];
       const recipe = RECIPES.find(r => r.resultId === t.id);
@@ -403,6 +442,12 @@ export class CodexScene extends Phaser.Scene {
         element: t.element as Element,
         grade: t.grade,
         details,
+        foot: [
+          t.grade === 'mortal'
+            ? '来源：开局天意馈赠三选一 · 弟子/执事掉落兜底'
+            : '来源：门派弟子 / 内门执事 / 宗门老祖概率掉落',
+          `熔铸：特殊坊市可熔为 ${meltValueOf({ grade: t.grade })} 业值`,
+        ],
       });
     }
 
@@ -414,6 +459,10 @@ export class CodexScene extends Phaser.Scene {
           '类型：先天灵宝',
           `售价：${st.price}业`,
           `简介：${st.desc}`,
+        ],
+        foot: [
+          `获取：红坊（特殊坊市）以 ${st.price} 业值购入`,
+          '限制：每件唯一 · 持有后不再上架',
         ],
       });
     }
@@ -570,12 +619,13 @@ export class CodexScene extends Phaser.Scene {
       deco.moveTo(x0, 36);
       deco.lineTo(x1, 36);
       deco.strokePath();
-      deco.fillStyle(CINE_GOLD_HEX, 0.7);
-      deco.fillTriangle(
-        x1 + sx * 2, 36,
-        x1 + sx * 8, 32.5,
-        x1 + sx * 8, 39.5,
-      );
+      deco.fillStyle(CINE_GOLD_HEX, 0.78);
+      deco.fillPoints([
+        new Phaser.Geom.Point(x1, 32.8),
+        new Phaser.Geom.Point(x1 + 3.2, 36),
+        new Phaser.Geom.Point(x1, 39.2),
+        new Phaser.Geom.Point(x1 - 3.2, 36),
+      ], true);
     }
     this.elements.push(deco);
 
@@ -658,9 +708,9 @@ export class CodexScene extends Phaser.Scene {
     this.elements.push(g);
 
     const compactTab = w < 92;
-    const icon = this.add.image(x - hw + (compactTab ? 12 : 18), y, glyphTexture(this, tab.glyph))
-      .setDisplaySize(compactTab ? 12 : 14, compactTab ? 12 : 14)
-      .setTint(active ? CINE_BRIGHT_GOLD_HEX : 0x7d7a72)
+    const icon = this.add.image(x - hw + (compactTab ? 12 : 18), y, tabIconTexture(this, tab.key))
+      .setDisplaySize(compactTab ? 13 : 15, compactTab ? 13 : 15)
+      .setTint(active ? CINE_BRIGHT_GOLD_HEX : 0x9a9488)
       .setDepth(UI_DEPTH.CONTENT_2);
     this.elements.push(icon);
 
@@ -774,33 +824,49 @@ export class CodexScene extends Phaser.Scene {
       }
       this.elements.push(rowG);
 
-      // v1.2.41：有五行归属的条目直接挂统一五行纹章（与坊市 / 伤害明细同源）；
-      // 无五行的条目（精英 / 灵宝 / 神之手等）继续用分类色点兜底。
+      // 列表行图标：法术用专属法器图、法宝/灵宝用专属器物图（替代无五行白圆点与灵宝紫圆点），
+      // 妖兽有五行挂五行纹章，无五行门派精英用暖金小剑纹替代红点。
       const spellUpg = entry.category === 'spell' ? entry.upg : undefined;
       const entryEmblem = entry.element && entry.element !== 'none'
         ? emblemTexture(this, entry.element) : null;
+      let textX = ix + 28;
       if (spellUpg) {
-        // 法术列表直接用与三选一/详情同源的专属法器图标（不再整列只挂五行纹章）
         const icon = this.add.image(ix + 17, iy + ROW_H / 2, upgradeIcon(this, spellUpg).tex)
           .setDisplaySize(20, 20)
           .setAlpha(selected ? 1 : 0.88)
           .setDepth(UI_DEPTH.CONTENT_2);
         this.elements.push(icon);
+        textX = ix + 31;
+      } else if (entry.category === 'item' && entry.id.startsWith('treasure_')) {
+        const icon = this.add.image(ix + 17, iy + ROW_H / 2, treasureIconTexture(this, entry.id.slice('treasure_'.length)))
+          .setDisplaySize(20, 20)
+          .setAlpha(selected ? 1 : 0.9)
+          .setDepth(UI_DEPTH.CONTENT_2);
+        this.elements.push(icon);
+        textX = ix + 31;
+      } else if (entry.category === 'spirit' && entry.id.startsWith('spirit_')) {
+        const icon = this.add.image(ix + 17, iy + ROW_H / 2, spiritTreasureIconTexture(this, entry.id.slice('spirit_'.length) as SpiritTreasureId))
+          .setDisplaySize(21, 21)
+          .setAlpha(selected ? 1 : 0.92)
+          .setDepth(UI_DEPTH.CONTENT_2);
+        this.elements.push(icon);
+        textX = ix + 32;
       } else if (entryEmblem) {
-        // 第三批 #14：行高提至 30 后五行纹章由 15px 提到 18px（报告推荐规格）
         const seal = this.add.image(ix + 15, iy + ROW_H / 2, entryEmblem)
           .setDisplaySize(18, 18)
           .setAlpha(selected ? 1 : 0.78)
           .setDepth(UI_DEPTH.CONTENT_2);
         this.elements.push(seal);
       } else {
-        const dot = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
-        dot.fillStyle(this.entryColor(entry), selected ? 0.95 : 0.5);
-        dot.fillCircle(ix + 15, iy + ROW_H / 2, 3);
-        this.elements.push(dot);
+        const swordIcon = this.add.image(ix + 15, iy + ROW_H / 2, glyphTexture(this, 'metal'))
+          .setDisplaySize(14, 14)
+          .setTint(0xc9a86a)
+          .setAlpha(selected ? 0.95 : 0.65)
+          .setDepth(UI_DEPTH.CONTENT_2);
+        this.elements.push(swordIcon);
       }
 
-      const t = this.add.text(spellUpg ? ix + 31 : ix + 28, iy + ROW_H / 2, entry.name, {
+      const t = this.add.text(textX, iy + ROW_H / 2, entry.name, {
         fontFamily: CINE_FONT,
         fontSize: cols > 1 ? '12px' : '13px',
         color: selected ? CINE_BRIGHT_GOLD : '#c9c4b5',
@@ -862,6 +928,7 @@ export class CodexScene extends Phaser.Scene {
     const rawFootRows: string[] = [];
     if (entry.spawn) rawFootRows.push(`出没：${entry.spawn}`);
     if (entry.drop) rawFootRows.push(`掉落：${entry.drop}`);
+    if (entry.foot) rawFootRows.push(...entry.foot);
     const footCols = Math.max(14, Math.floor((w - padX * 2) / (11 * 1.08)));
     const footRows = isWide
       ? rawFootRows
@@ -904,17 +971,21 @@ export class CodexScene extends Phaser.Scene {
     // 左上角一道元素色短饰线：五行身份的唯一彩色锚点
     pv.fillStyle(accent, 0.8);
     pv.fillRect(pvX + 1, pvY + 8, 2.2, previewSize * 0.34);
-    this.elements.push(pv);
-
-    // 展示台淡墨远山底座：只铺深色图标底；宣纸妖兽框不铺深色墨山，避免「浅底+黑三角山+萌兽」三层打架
+    // 法宝 / 灵宝 / 法术深色预览框：不铺黑三角墨山（曾把宝刀衬得像插在土坡上），改画墨金双环法阵地台
     if (!onPaper) {
-      const pedSize = previewSize - 8;
-      const pedKey = bakeInkMountainTexture(this, 'ui/codex-pedestal-ink-v1', 192, 192, 'pedestal');
-      const ped = this.add.image(pvX + previewSize / 2 + 1, pvY + previewSize / 2, pedKey)
-        .setDisplaySize(pedSize, pedSize)
-        .setDepth(UI_DEPTH.CONTENT);
-      this.elements.push(ped);
+      const rcx = pvX + previewSize / 2;
+      const rcy = pvY + previewSize / 2 - 2;
+      pv.lineStyle(1, CINE_GOLD_HEX, 0.24);
+      pv.strokeCircle(rcx, rcy, previewSize * 0.36);
+      pv.lineStyle(1, CINE_GOLD_HEX, 0.13);
+      pv.strokeCircle(rcx, rcy, previewSize * 0.29);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        pv.fillStyle(CINE_GOLD_HEX, k % 2 === 0 ? 0.42 : 0.24);
+        pv.fillCircle(rcx + Math.cos(a) * previewSize * 0.36, rcy + Math.sin(a) * previewSize * 0.36, 1.4);
+      }
     }
+    this.elements.push(pv);
 
     const pvCenterX = pvX + previewSize / 2;
     const art = this.previewArt(entry);
@@ -925,7 +996,7 @@ export class CodexScene extends Phaser.Scene {
     // 妖兽纹理为了容纳耳朵/翅膀留了 40% 透明边，按纹理缩放时主体只占框内 4 成，
     // 看起来像「框很大、兽很小」。地台之上对齐内容底边。
     const box = this.artBox(art.texture);
-    const fit = previewSize * 0.8;
+    const fit = previewSize * (entry.category === 'spirit' ? 0.92 : entry.category === 'item' ? 0.86 : 0.8);
     const s = Math.min(fit / box.w, fit / box.h);
     img.setScale(s);
     img.setPosition(
@@ -944,9 +1015,9 @@ export class CodexScene extends Phaser.Scene {
     this.elements.push(name);
 
     const tags: { text: string; color: number; element?: Element }[] = [];
-    if (entry.element) tags.push({ text: ELEMENT_NAMES[entry.element] ?? '', color: ELEMENT_COLORS[entry.element], element: entry.element });
+    if (entry.element) tags.push({ text: entry.element === 'none' ? '无相' : (ELEMENT_NAMES[entry.element] ?? ''), color: entry.element === 'none' ? 0x9a9488 : ELEMENT_COLORS[entry.element], element: entry.element });
     if (entry.grade) tags.push({ text: GRADE_NAMES[entry.grade], color: GRADE_COLORS[entry.grade] });
-    if (entry.category === 'spirit') tags.push({ text: '先天灵宝', color: 0xb388ff });
+    if (entry.category === 'spirit') tags.push({ text: '先天灵宝', color: 0xd8b574 });
     if (entry.id.startsWith('envoy_')) tags.push({ text: '天劫神使', color: COLORS.DANGER });
     if (tags.length === 0) {
       // 没有五行 / 品级的条目：按身份给标签
@@ -1014,8 +1085,15 @@ export class CodexScene extends Phaser.Scene {
       const eater = (Object.keys(OVERCOMES) as (keyof typeof OVERCOMES)[]).find(k => OVERCOMES[k] === entry.element);
       if (eater) gridItems.push({ key: '被克', value: ELEMENT_NAMES[eater] });
     }
+    const bareTreasureId = entry.category === 'item' && entry.id.startsWith('treasure_')
+      ? entry.id.slice('treasure_'.length) : '';
+    const craftRecipe = bareTreasureId ? RECIPES.find(r => r.resultId === bareTreasureId) : undefined;
+    const usedInRecipes = bareTreasureId
+      ? RECIPES.filter(r => r.materials.some(m => m.id === bareTreasureId)) : [];
     const bodyLines = kept
-      .filter(p => !gridItems.includes(p))
+      .filter(p => !gridItems.includes(p)
+        && !(p.key === '合成配方' && !!craftRecipe)
+        && !(p.key === '可用于合成' && usedInRecipes.length > 0))
       .map(p => (p.key ? `${p.key}：${p.value}` : p.value));
     if (!isWide && entry.growth) bodyLines.push(`※ 成长：${entry.growth}`);
 
@@ -1124,6 +1202,273 @@ export class CodexScene extends Phaser.Scene {
       contentBottom = bodyTop + shown.length * lineH;
     }
 
+    if (bareTreasureId) {
+      const boxW = w - padX * 2;
+      const innerL = x + padX;
+
+      if (isWide) {
+        // 横屏：把谱系卡放进图标右侧「标签下方 → 分隔线上方」的留白区，正文与描述完全不被挤压
+        const textX = pvX + previewSize + 18;
+        const visX = textX;
+        const visW = (x + w - padX) - visX;
+        const visY = tagY + 28;
+        const cardH = Math.min(78, divY - 8 - visY);
+        const l1 = entry.grade === 'mortal' ? '凡品法宝 · 不参与三才合成' : '天品法宝 · 合成谱系的终点';
+        const l2 = entry.grade === 'mortal' ? '可开局过渡装备，亦可在特殊坊市熔铸换业值。' : '属性凝练已臻圆满，可留作主力佩戴。';
+
+        if (cardH >= 54) {
+          const bg = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+          paintChamfer(bg, visX, visY, visW, cardH, {
+            cut: 6, fill: 0x0c0b09, fillAlpha: 0.46, stroke: CINE_GOLD_HEX, strokeAlpha: 0.26, lineWidth: 1, shadow: false,
+          });
+          addContent(bg);
+
+          if (craftRecipe) {
+            bg.fillStyle(0xc94f3a, 0.88);
+            bg.fillRect(visX + 8, visY + 8, 2, 11);
+            addContent(this.add.text(visX + 14, visY + 7, '合成配方', {
+              fontFamily: CINE_FONT, fontSize: '10px', color: CINE_GOLD, fontStyle: 'bold',
+            }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+
+            const mats = craftRecipe.materials;
+            const cy = visY + 37;
+            // 中部器物链：材料图 + 加号 → 产物金框图 + 产物名
+            const rawNeed = mats.length * 25 + (mats.length - 1) * 13 + 32 + 30 + 8 + craftRecipe.resultName.length * 12;
+            const unit = Math.min(1, (visW - 24) / rawNeed);
+            let cx = visX + 13 + Math.max(0, (visW - 24 - rawNeed * unit) / 2);
+            mats.forEach((m, idx) => {
+              addContent(this.add.image(cx + 12.5 * unit, cy, treasureIconTexture(this, m.id))
+                .setDisplaySize(24 * unit, 24 * unit).setDepth(UI_DEPTH.CONTENT_2));
+              cx += 25 * unit;
+              if (idx < mats.length - 1) {
+                addContent(this.add.text(cx + 6.5 * unit, cy, '+', {
+                  fontFamily: CINE_FONT, fontSize: `${Math.max(10, Math.round(12 * unit))}px`, color: CINE_GOLD,
+                }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT_2));
+                cx += 13 * unit;
+              }
+            });
+            const arG = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+            arG.lineStyle(1.5, CINE_BRIGHT_GOLD_HEX, 0.9);
+            const arY = cy;
+            arG.beginPath();
+            arG.moveTo(cx + 2 * unit, arY); arG.lineTo(cx + 18 * unit, arY);
+            arG.moveTo(cx + 13 * unit, arY - 4); arG.lineTo(cx + 18 * unit, arY); arG.lineTo(cx + 13 * unit, arY + 4);
+            arG.strokePath();
+            addContent(arG);
+            cx += 32 * unit;
+            const ringG = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+            paintChamfer(ringG, cx, cy - 15, 30, 30, {
+              cut: 5, fill: 0x1b160d, fillAlpha: 0.95, stroke: CINE_BRIGHT_GOLD_HEX, strokeAlpha: 0.8, lineWidth: 1.2, shadow: false,
+            });
+            addContent(ringG);
+            addContent(this.add.image(cx + 15, cy, treasureIconTexture(this, craftRecipe.resultId))
+              .setDisplaySize(25, 25).setDepth(UI_DEPTH.CONTENT_2));
+            const resName = TREASURE_POOL.find(tp => tp.id === craftRecipe.resultId)?.name ?? craftRecipe.resultName;
+            addContent(this.add.text(cx + 34, cy, resName, {
+              fontFamily: CINE_FONT, fontSize: '11.5px', color: CINE_BRIGHT_GOLD, fontStyle: 'bold',
+            }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2));
+
+            // 底部左侧材料名清单，右侧可合产物小牌（若两者同时存在则同行左右分区）
+            const names = mats.map(m => `${m.count}×${TREASURE_POOL.find(tp => tp.id === m.id)?.name ?? m.id}`).join(' ');
+            addContent(this.add.text(visX + 12, visY + cardH - 20, names, {
+              fontFamily: CINE_FONT, fontSize: '10px', color: '#bdb4a0',
+            }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+
+            if (usedInRecipes.length > 0) {
+              let rx = visX + visW - 10;
+              // 右侧紧凑放一个「可合」chip 防止与左侧材料名重叠
+              const r0 = usedInRecipes[0];
+              const rn0 = TREASURE_POOL.find(tp => tp.id === r0.resultId)?.name ?? r0.resultName;
+              const cw = Math.ceil(rn0.length * 10 + 40);
+              const chipX = Math.max(rx - cw - 34, visX + visW * 0.56);
+              if (chipX > visX + names.length * 10 + 18) {
+                addContent(this.add.text(chipX - 32, visY + cardH - 19, '可合', {
+                  fontFamily: CINE_FONT, fontSize: '10px', color: CINE_GOLD,
+                }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+                const cg = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+                paintChamfer(cg, chipX, visY + cardH - 22, cw - 4, 18, {
+                  cut: 4, fill: 0x12100c, fillAlpha: 0.7, stroke: CINE_GOLD_HEX, strokeAlpha: 0.26, lineWidth: 1, shadow: false,
+                });
+                addContent(cg);
+                addContent(this.add.image(chipX + 11, visY + cardH - 13, treasureIconTexture(this, r0.resultId))
+                  .setDisplaySize(14, 14).setDepth(UI_DEPTH.CONTENT_2));
+                addContent(this.add.text(chipX + 20, visY + cardH - 13, rn0, {
+                  fontFamily: CINE_FONT, fontSize: '10px', color: '#e2d8c0',
+                }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2));
+              }
+            }
+          } else if (usedInRecipes.length > 0) {
+            bg.fillStyle(0xc94f3a, 0.88);
+            bg.fillRect(visX + 8, visY + 10, 2, 11);
+            addContent(this.add.text(visX + 14, visY + 9, '可用于合成', {
+              fontFamily: CINE_FONT, fontSize: '10.5px', color: CINE_GOLD, fontStyle: 'bold',
+            }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+            let cx0 = visX + 14;
+            const chipCy = visY + cardH * 0.62;
+            for (const r of usedInRecipes.slice(0, 3)) {
+              const name = TREASURE_POOL.find(tp => tp.id === r.resultId)?.name ?? r.resultName;
+              const cw = Math.ceil(name.length * 11 + 42);
+              if (cx0 + cw > visX + visW - 8) break;
+              const cg = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+              paintChamfer(cg, cx0, chipCy - 13, cw, 26, {
+                cut: 5, fill: 0x12100c, fillAlpha: 0.7, stroke: CINE_GOLD_HEX, strokeAlpha: 0.26, lineWidth: 1, shadow: false,
+              });
+              addContent(cg);
+              addContent(this.add.image(cx0 + 16, chipCy, treasureIconTexture(this, r.resultId))
+                .setDisplaySize(20, 20).setDepth(UI_DEPTH.CONTENT_2));
+              addContent(this.add.text(cx0 + 30, chipCy, name, {
+                fontFamily: CINE_FONT, fontSize: '11px', color: '#e2d8c0',
+              }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2));
+              cx0 += cw + 10;
+            }
+          } else {
+            bg.fillStyle(0xc94f3a, 0.85);
+            bg.fillRect(visX + 8, visY + 12, 2, cardH - 24);
+            addContent(this.add.text(visX + 20, visY + 11, l1, {
+              fontFamily: CINE_FONT, fontSize: '11.5px', color: CINE_GOLD, fontStyle: 'bold',
+            }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+            addContent(this.add.text(visX + 20, visY + 34, l2, {
+              fontFamily: CINE_FONT, fontSize: '10.5px', color: '#c6bda7',
+            }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+          }
+        }
+      } else {
+    // ---- 法宝合成谱系图解 / 可合成产物牌 / 品阶札记（真实 RECIPES 驱动，器物图直观可读）----
+      const boxW = w - padX * 2;
+      const innerL = x + padX;
+
+      // A. 合成配方图解卡：材料器物小图标 + 加号 → 本法宝金框图标，下方附材料名称行
+      if (craftRecipe) {
+        const names = craftRecipe.materials.map(m => {
+          const mat = TREASURE_POOL.find(tp => tp.id === m.id);
+          return `${m.count}×${mat?.name ?? m.id}`;
+        }).join('  ');
+        const nameCols = Math.max(8, Math.floor((boxW - 26) / (10 * 1.08)));
+        const nameLines = wrapByChars(names, nameCols).split('\n').slice(0, 2);
+        const chainH = 50 + nameLines.length * 14 + 6;
+        const topY = contentBottom + 6;
+        if (!isWide || topY + chainH <= footTop - 6) {
+          const bg = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+          paintChamfer(bg, innerL, topY, boxW, chainH, {
+            cut: 6, fill: 0x0c0b09, fillAlpha: 0.46, stroke: CINE_GOLD_HEX, strokeAlpha: 0.26, lineWidth: 1, shadow: false,
+          });
+          bg.fillStyle(0xc94f3a, 0.88);
+          bg.fillRect(innerL + 8, topY + 8, 2, 11);
+          addContent(bg);
+          addContent(this.add.text(innerL + 14, topY + 7, '合成配方', {
+            fontFamily: CINE_FONT, fontSize: '10px', color: CINE_GOLD, fontStyle: 'bold',
+          }).setOrigin(0, 0).setDepth(UI_DEPTH.CONTENT_2));
+
+          const mats = craftRecipe.materials;
+          const availW = boxW - 28;
+          const rawNeed = mats.length * 26 + (mats.length - 1) * 14 + 34 + 28;
+          const unit = Math.min(1, availW / rawNeed);
+          const needW = rawNeed * unit;
+          let curX = innerL + 14 + Math.max(0, (availW - needW) / 2);
+          const iconCy = topY + 34;
+          mats.forEach((m, idx) => {
+            const cxIcon = curX + 13 * unit;
+            const mi = this.add.image(cxIcon, iconCy, treasureIconTexture(this, m.id))
+              .setDisplaySize(24 * unit, 24 * unit).setDepth(UI_DEPTH.CONTENT_2);
+            addContent(mi);
+            curX += 26 * unit;
+            if (idx < mats.length - 1) {
+              const lx = curX + 7 * unit;
+              const plus = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+              plus.lineStyle(1.4, CINE_GOLD_HEX, 0.85);
+              plus.beginPath();
+              plus.moveTo(lx - 3.5, iconCy); plus.lineTo(lx + 3.5, iconCy);
+              plus.moveTo(lx, iconCy - 3.5); plus.lineTo(lx, iconCy + 3.5);
+              plus.strokePath();
+              addContent(plus);
+              curX += 14 * unit;
+            }
+          });
+          // 金线箭号 → 产物
+          const arX0 = curX + 5;
+          const arY = iconCy;
+          const arG = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+          arG.lineStyle(1.5, CINE_BRIGHT_GOLD_HEX, 0.9);
+          arG.beginPath();
+          arG.moveTo(arX0, arY); arG.lineTo(arX0 + 16, arY);
+          arG.moveTo(arX0 + 12, arY - 4); arG.lineTo(arX0 + 16, arY); arG.lineTo(arX0 + 12, arY + 4);
+          arG.strokePath();
+          addContent(arG);
+          curX += 34 * unit;
+          const resX = curX + 14;
+          const ringG = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+          paintChamfer(ringG, curX, iconCy - 15, 30, 30, {
+            cut: 5, fill: 0x1b160d, fillAlpha: 0.95, stroke: CINE_BRIGHT_GOLD_HEX, strokeAlpha: 0.8, lineWidth: 1.2, shadow: false,
+          });
+          addContent(ringG);
+          addContent(this.add.image(resX, iconCy, treasureIconTexture(this, craftRecipe.resultId))
+            .setDisplaySize(25, 25).setDepth(UI_DEPTH.CONTENT_2));
+
+          addContent(this.add.text(innerL + 13, topY + 48, nameLines.join('\n'), {
+            fontFamily: CINE_FONT, fontSize: '10px', color: '#bdb4a0', lineSpacing: 2,
+          }).setDepth(UI_DEPTH.CONTENT_2));
+          contentBottom = topY + chainH;
+        }
+      }
+
+      // B. 可用于合成：一枚小标签 + 横向产物牌（图标 + 名称）
+      if (usedInRecipes.length > 0) {
+        const chipsH = 28;
+        const rowHNeed = 24 + chipsH + 8;
+        const topY = contentBottom + 6;
+        if (!isWide || topY + rowHNeed <= footTop - 6) {
+          addContent(this.add.text(innerL + 2, topY + 5, '可用于合成', {
+            fontFamily: CINE_FONT, fontSize: '10px', color: CINE_GOLD, fontStyle: 'bold',
+          }).setDepth(UI_DEPTH.CONTENT_2));
+          let cx0 = innerL + 68;
+          const maxRight = innerL + boxW - 6;
+          usedInRecipes.slice(0, 3).forEach((r) => {
+            const name = TREASURE_POOL.find(tp => tp.id === r.resultId)?.name ?? r.resultName;
+            const cw = Math.ceil(name.length * 10.5 + 40);
+            if (cx0 + cw > maxRight) return;
+            const cg = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+            paintChamfer(cg, cx0, topY + 1, cw, chipsH, {
+              cut: 5, fill: 0x12100c, fillAlpha: 0.62, stroke: CINE_GOLD_HEX, strokeAlpha: 0.24, lineWidth: 1, shadow: false,
+            });
+            addContent(cg);
+            addContent(this.add.image(cx0 + 15, topY + 1 + chipsH / 2, treasureIconTexture(this, r.resultId))
+              .setDisplaySize(20, 20).setDepth(UI_DEPTH.CONTENT_2));
+            addContent(this.add.text(cx0 + 29, topY + 1 + chipsH / 2, name, {
+              fontFamily: CINE_FONT, fontSize: '10.5px', color: '#e2d8c0',
+            }).setOrigin(0, 0.5).setDepth(UI_DEPTH.CONTENT_2));
+            cx0 += cw + 8;
+          });
+          contentBottom = topY + rowHNeed;
+        }
+      }
+
+      // C. 无配方、无下游（凡品与终极天品等）：品阶札记切角小牌填补下半空位
+      if (!craftRecipe && usedInRecipes.length === 0) {
+        const l1 = entry.grade === 'mortal' ? '凡品法宝 · 不参与三才合成' : '天品法宝 · 合成谱系的终点';
+        const l2 = entry.grade === 'mortal'
+          ? '可作开局过渡装备，亦可在特殊坊市熔铸换业值。'
+          : '属性凝练已臻圆满，可留作主力佩戴。';
+        const cols2 = Math.max(10, Math.floor((boxW - 26) / (11 * 1.08)));
+        const wrapped2 = `${l1}\n${l2}`.split('\n')
+          .flatMap(s => wrapByChars(s, cols2).split('\n'));
+        const noteH = 16 + wrapped2.length * 16 + 10;
+        const topY = contentBottom + 6;
+        if (!isWide || topY + noteH <= footTop - 6) {
+          const ng = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
+          paintChamfer(ng, innerL, topY, boxW, noteH, {
+            cut: 6, fill: 0x0c0b09, fillAlpha: 0.4, stroke: CINE_GOLD_HEX, strokeAlpha: 0.22, lineWidth: 1, shadow: false,
+          });
+          ng.fillStyle(0xc94f3a, 0.85);
+          ng.fillRect(innerL + 8, topY + 10, 2, noteH - 20);
+          addContent(ng);
+          addContent(this.add.text(innerL + 17, topY + 8, wrapped2.join('\n'), {
+            fontFamily: CINE_FONT, fontSize: '11px', color: '#c6bda7', lineSpacing: 4,
+          }).setDepth(UI_DEPTH.CONTENT_2));
+          contentBottom = topY + noteH;
+        }
+      }
+      }
+    }
     if (detailContent) {
       const viewportTop = contentTop - 4;
       const viewportH = Math.max(60, footTop - 10 - viewportTop);
@@ -1249,7 +1594,7 @@ export class CodexScene extends Phaser.Scene {
 
   /** 条目配色：妖兽按五行、法宝按品级、灵宝紫 */
   private entryColor(entry: CodexEntry): number {
-    if (entry.category === 'spirit') return 0xb388ff;
+    if (entry.category === 'spirit') return 0xc94f3a;
     if (entry.grade) return GRADE_COLORS[entry.grade];
     if (entry.element) return ELEMENT_COLORS[entry.element] ?? COLORS.DANGER;
     return COLORS.DANGER;

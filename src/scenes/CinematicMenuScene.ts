@@ -19,6 +19,8 @@ import { GRADE_NAMES } from '../systems/TreasureSystem';
 import { formatTime } from '../utils/format';
 import { GAME_VERSION_LABEL } from '../version';
 import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
+import { paintChamfer } from '../ui/CinematicStyle';
+import { glyphTexture } from '../ui/Glyphs';
 
 const FONT = FONT_SANS;
 const DISPLAY_FONT = FONT_SERIF;
@@ -52,6 +54,283 @@ function rng(seed: number): () => number {
     state = (state * 1664525 + 1013904223) >>> 0;
     return state / 0x100000000;
   };
+}
+
+// ---------------------------------------------------------------------------
+// 章节弹窗专属「雷暴剑冢」小景：与主菜单同源的黑日蚀环 + 斜插古剑红绸 + 水墨层山
+// ---------------------------------------------------------------------------
+
+function paintChapterVista(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  const u = h / 100;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. 雷暴夜空
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#05090f');
+  sky.addColorStop(0.35, '#0e1a22');
+  sky.addColorStop(0.7, '#1b282e');
+  sky.addColorStop(1, '#0b1014');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. 黑日蚀环（暖金日冕）
+  const sx = w * 0.6, sy = h * 0.28, sr = Math.min(w, h) * 0.23;
+  const glow = ctx.createRadialGradient(sx, sy, sr * 0.6, sx, sy, sr * 3.1);
+  glow.addColorStop(0, 'rgba(226,190,110,0.34)');
+  glow.addColorStop(0.45, 'rgba(201,168,106,0.12)');
+  glow.addColorStop(1, 'rgba(201,168,106,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(232,201,130,0.22)';
+  ctx.lineWidth = u * 0.45;
+  ctx.beginPath(); ctx.arc(sx, sy, sr * 1.14, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#05080c';
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#e5c47e';
+  ctx.lineWidth = Math.max(1.2, u * 0.85);
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.stroke();
+
+  // 3. 远处天际两道细雷丝
+  const drawBolt = (bx: number, by: number, len: number, seed: number): void => {
+    let x = bx, y = by, s = seed;
+    ctx.strokeStyle = 'rgba(240,212,154,0.30)';
+    ctx.lineWidth = u * 0.55;
+    ctx.beginPath(); ctx.moveTo(x, y);
+    for (let i = 0; i < 6; i++) {
+      s = (s * 16807) % 2147483647;
+      x += ((s % 100) / 100 - 0.35) * len * 0.42;
+      y += len * 0.16;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+  drawBolt(w * 0.17, 0, h * 0.32, 37);
+  drawBolt(w * 0.87, h * 0.04, h * 0.28, 91);
+
+  // 4. 圆柔高斯山脊（绝不出尖三角锯齿）
+  const drawRidge = (baseY: number, peaks: Array<[number, number, number]>, color: string): void => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i <= 96; i++) {
+      const fx = i / 96;
+      let y = baseY + Math.sin(fx * 21) * u * 0.55 + Math.sin(fx * 9) * u * 0.8;
+      for (const [cx, amp, sig] of peaks) {
+        const d = (fx - cx) / sig;
+        y -= amp * h * Math.exp(-d * d);
+      }
+      ctx.lineTo(fx * w, y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawRidge(h * 0.58, [[0.12, 0.18, 0.14], [0.36, 0.21, 0.13], [0.62, 0.17, 0.14], [0.88, 0.2, 0.15]], 'rgba(41,56,64,0.88)');
+  const mist1 = ctx.createLinearGradient(0, h * 0.44, 0, h * 0.62);
+  mist1.addColorStop(0, 'rgba(180,198,202,0)');
+  mist1.addColorStop(0.5, 'rgba(180,198,202,0.09)');
+  mist1.addColorStop(1, 'rgba(180,198,202,0)');
+  ctx.fillStyle = mist1;
+  ctx.fillRect(0, h * 0.44, w, h * 0.18);
+  drawRidge(h * 0.74, [[0.18, 0.23, 0.15], [0.48, 0.22, 0.16], [0.83, 0.24, 0.16]], '#172329');
+  const mist2 = ctx.createLinearGradient(0, h * 0.58, 0, h * 0.76);
+  mist2.addColorStop(0, 'rgba(180,198,202,0)');
+  mist2.addColorStop(0.5, 'rgba(180,198,202,0.07)');
+  mist2.addColorStop(1, 'rgba(180,198,202,0)');
+  ctx.fillStyle = mist2;
+  ctx.fillRect(0, h * 0.58, w, h * 0.18);
+  drawRidge(h * 0.9, [[0.08, 0.2, 0.16], [0.52, 0.24, 0.2], [0.93, 0.18, 0.16]], '#0d1419');
+
+  // 5. 斜插古剑（剑尖入石，剑柄映在黑日前）+ 朱砂红绸
+  const tx = w * 0.53, ty = h * 0.77;
+  const bl = h * 0.37;
+  const bw = Math.max(3.6, h * 0.026);
+  ctx.save();
+  ctx.translate(tx, ty);
+  ctx.rotate(-0.17);
+
+  const bladeGrad = ctx.createLinearGradient(-bw, 0, bw, 0);
+  bladeGrad.addColorStop(0, '#3f4d57');
+  bladeGrad.addColorStop(0.48, '#aebec8');
+  bladeGrad.addColorStop(0.52, '#e2edf2');
+  bladeGrad.addColorStop(1, '#5b6b76');
+  ctx.fillStyle = bladeGrad;
+  ctx.beginPath();
+  ctx.moveTo(-bw, -bl);
+  ctx.lineTo(-bw * 0.92, -bl * 0.12);
+  ctx.lineTo(0, 0);
+  ctx.lineTo(bw * 0.92, -bl * 0.12);
+  ctx.lineTo(bw, -bl);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#0a1015';
+  ctx.lineWidth = u * 0.65;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(238,246,250,0.6)';
+  ctx.lineWidth = u * 0.55;
+  ctx.beginPath(); ctx.moveTo(0, -bl * 0.94); ctx.lineTo(0, -bl * 0.06); ctx.stroke();
+
+  const gy = -bl;
+  const hiltLen = h * 0.105;
+
+  // 红绸飘带（先画在护手后方）
+  const ribbon = (dir: number, len: number, lift: number, col: string): void => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(-bw * 1.2, gy + u * 0.6);
+    ctx.bezierCurveTo(dir * len * 0.34, gy - lift * h - u * 3.5, dir * len * 0.72, gy + lift * h * 0.55 + u * 1.5, dir * len, gy - lift * h * 0.4);
+    // 飘向末端的燕尾尖角（不用平切方头）
+    ctx.lineTo(dir * len * 0.86, gy - lift * h * 0.38 + u * 3.8);
+    ctx.bezierCurveTo(dir * len * 0.68, gy + lift * h * 0.55 + u * 5.2, dir * len * 0.32, gy - lift * h - u * 3.5 + u * 5.4, -bw * 1.2, gy + u * 3.2);
+    ctx.closePath();
+    ctx.fill();
+  };
+  ribbon(-1, w * 0.2, 0.075, '#c94f3a');
+  ribbon(-1, w * 0.15, -0.05, '#9e3325');
+  ribbon(1, w * 0.14, 0.06, '#b84432');
+
+  // 鎏金护手（云头翼形）
+  ctx.fillStyle = '#d8b574';
+  ctx.beginPath();
+  ctx.moveTo(-bw * 2.7, gy - u * 1.8);
+  ctx.quadraticCurveTo(-bw * 1.5, gy - u * 0.5, 0, gy - u * 2.2);
+  ctx.quadraticCurveTo(bw * 1.5, gy - u * 0.5, bw * 2.7, gy - u * 1.8);
+  ctx.quadraticCurveTo(bw * 1.8, gy + u * 1.8, 0, gy + u * 2.4);
+  ctx.quadraticCurveTo(-bw * 1.8, gy + u * 1.8, -bw * 2.7, gy - u * 1.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#2a1f10';
+  ctx.lineWidth = u * 0.5;
+  ctx.stroke();
+
+  // 缠绳剑柄 + 金箍
+  ctx.fillStyle = '#1a1613';
+  ctx.fillRect(-bw * 0.46, gy - hiltLen, bw * 0.92, hiltLen);
+  ctx.strokeStyle = '#c9a86a';
+  ctx.lineWidth = u * 0.7;
+  for (let i = 0; i < 4; i++) {
+    const yy = gy - hiltLen + (i + 0.5) * (hiltLen / 4);
+    ctx.beginPath(); ctx.moveTo(-bw * 0.44, yy - u); ctx.lineTo(bw * 0.44, yy + u); ctx.stroke();
+  }
+  ctx.strokeStyle = '#d8b574';
+  ctx.lineWidth = u * 1.1;
+  ctx.beginPath(); ctx.arc(0, gy - hiltLen - bw * 0.85, bw * 0.78, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
+
+  // 剑冢石唇（压住剑尖，让剑真正「插进石头里」）
+  ctx.fillStyle = '#0b1015';
+  ctx.beginPath();
+  ctx.moveTo(tx - u * 15, ty + u * 12);
+  ctx.lineTo(tx - u * 9, ty - u * 3.5);
+  ctx.lineTo(tx - u * 2, ty - u * 5.5);
+  ctx.lineTo(tx + u * 6, ty - u * 3);
+  ctx.lineTo(tx + u * 14, ty + u * 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(216,181,116,0.32)';
+  ctx.lineWidth = u * 0.6;
+  ctx.beginPath();
+  ctx.moveTo(tx - u * 9, ty - u * 3.5); ctx.lineTo(tx - u * 2, ty - u * 5.5); ctx.lineTo(tx + u * 6, ty - u * 3);
+  ctx.stroke();
+
+  // 周围半埋断剑剪影
+  const broken: Array<[number, number, number, number]> = [
+    [0.17, 0.88, 0.12, 0.11], [0.3, 0.84, -0.16, 0.09], [0.74, 0.85, 0.18, 0.12], [0.87, 0.92, -0.1, 0.1],
+  ];
+  for (const [fx, fy, ang, lh] of broken) {
+    ctx.save();
+    ctx.translate(w * fx, h * fy);
+    ctx.rotate(ang);
+    const bl2 = h * lh, bw2 = Math.max(2, bw * 0.52);
+    ctx.fillStyle = '#070b0f';
+    ctx.fillRect(-bw2, -bl2, bw2 * 2, bl2);
+    ctx.fillRect(-bw2 * 2.6, -bl2 - 1, bw2 * 5.2, 2.4);
+    ctx.strokeStyle = 'rgba(201,168,106,0.24)';
+    ctx.lineWidth = u * 0.45;
+    ctx.beginPath(); ctx.moveTo(-bw2, -bl2); ctx.lineTo(-bw2, 0); ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. 底部压暗与浮金余烬
+  const vig = ctx.createLinearGradient(0, h * 0.72, 0, h);
+  vig.addColorStop(0, 'rgba(8,12,15,0)');
+  vig.addColorStop(1, 'rgba(8,12,15,0.88)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, h * 0.72, w, h * 0.28);
+
+  let s = 20261229;
+  for (let i = 0; i < 26; i++) {
+    s = (s * 16807) % 2147483647;
+    const ex = (s % 1000) / 1000 * w;
+    s = (s * 16807) % 2147483647;
+    const ey = (0.25 + (s % 1000) / 1000 * 0.68) * h;
+    ctx.fillStyle = `rgba(232,198,128,${0.2 + (i % 5) * 0.1})`;
+    ctx.beginPath(); ctx.arc(ex, ey, u * (0.35 + (i % 3) * 0.2), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function chapterVistaTexture(scene: Phaser.Scene, w: number, h: number): string {
+  const rw = Math.max(120, Math.round(w)), rh = Math.max(80, Math.round(h));
+  const key = `chapter-vista/v1/${rw}x${rh}`;
+  return bakeCanvasTexture(scene, key, rw * 2, rh * 2, (ctx) => {
+    ctx.scale(2, 2);
+    paintChapterVista(ctx, rw, rh);
+  });
+}
+
+/** 章节徽章：切角墨金底 + 小图标 + 暖象牙字（替代普通灰方框） */
+function drawChapterBadge(
+  scene: Phaser.Scene,
+  parent: Phaser.GameObjects.Container,
+  x: number, y: number, w: number, h: number,
+  label: string, glyph: 'beast' | 'metal' | 'orb',
+): void {
+  const g = scene.add.graphics();
+  paintChamfer(g, x, y, w, h, {
+    cut: 7, fill: 0x12181c, fillAlpha: 0.92, stroke: 0xc9a86a, strokeAlpha: 0.46, lineWidth: 1, shadow: false,
+  });
+  g.fillStyle(0xc9a86a, 0.5);
+  g.fillRect(x + 9, y + 1, w - 18, 1);
+  parent.add(g);
+  const iconSize = h >= 32 ? 15 : 14;
+  const fs = 11;
+  const totalW = iconSize + 5 + label.length * (fs + 1.2);
+  const startX = x + (w - totalW) / 2;
+  const icon = scene.add.image(startX + iconSize / 2, y + h / 2, glyphTexture(scene, glyph))
+    .setDisplaySize(iconSize, iconSize).setTint(0xd9b46c);
+  parent.add(icon);
+  parent.add(scene.add.text(startX + iconSize + 5, y + h / 2, label, {
+    fontFamily: FONT, fontSize: `${fs}px`, color: '#e6dcc6',
+  }).setOrigin(0, 0.5));
+}
+
+/** 画卷装裱金线外框 + 内细线 + 右下角朱砂小印「壹」 */
+function frameChapterVista(
+  scene: Phaser.Scene,
+  parent: Phaser.GameObjects.Container,
+  x: number, y: number, w: number, h: number,
+): void {
+  const key = chapterVistaTexture(scene, w, h);
+  parent.add(scene.add.image(x + w / 2, y + h / 2, key).setDisplaySize(w, h));
+  const g = scene.add.graphics();
+  paintChamfer(g, x, y, w, h, {
+    cut: 10, fill: 0x000000, fillAlpha: 0, stroke: 0xc9a86a, strokeAlpha: 0.58, lineWidth: 1.2, shadow: false,
+  });
+  g.lineStyle(1, 0xc9a86a, 0.16);
+  g.strokeRect(x + 6, y + 6, w - 12, h - 12);
+  // 右下角朱砂小印
+  const seal = 23, sx = x + w - seal - 14, sy = y + h - seal - 14;
+  g.fillStyle(0xb83f2e, 0.92);
+  g.fillRect(sx, sy, seal, seal);
+  g.lineStyle(1, 0xf0d49a, 0.7);
+  g.strokeRect(sx + 2, sy + 2, seal - 4, seal - 4);
+  parent.add(g);
+  parent.add(scene.add.text(sx + seal / 2, sy + seal / 2 - 0.5, '壹', {
+    fontFamily: DISPLAY_FONT, fontSize: '12px', color: '#f7e7cf',
+  }).setOrigin(0.5));
 }
 
 export class CinematicMenuScene extends Phaser.Scene {
@@ -454,6 +733,8 @@ export class CinematicMenuScene extends Phaser.Scene {
       english: string;
       action: string;
       primary?: boolean;
+      /** 居中对称款（用于「返回」等次级按钮）：文字居中、两侧短金线、不挂右侧圆点与右下英文 */
+      centered?: boolean;
       onClick: () => void;
     },
   ): Phaser.GameObjects.Container {
@@ -461,6 +742,7 @@ export class CinematicMenuScene extends Phaser.Scene {
     const container = this.add.container(x, y).setSize(width, height).setData('action', options.action);
     const plate = this.add.graphics();
     const cut = 10;
+    const centered = options.centered === true;
     const drawPlate = (hover: boolean): void => {
       plate.clear();
       plate.fillStyle(primary ? 0x332b1e : 0x11171a, hover ? 0.96 : primary ? 0.86 : 0.78);
@@ -473,10 +755,26 @@ export class CinematicMenuScene extends Phaser.Scene {
       plate.lineTo(-width / 2, -height / 2 + cut);
       plate.closePath();
       plate.fillPath();
-      plate.lineStyle(hover ? 1.5 : 1, primary ? 0xd3b170 : 0x8f8979, hover ? 0.88 : primary ? 0.62 : 0.32);
+      plate.lineStyle(hover ? 1.5 : 1, primary || centered ? 0xc9a86a : 0x8f8979,
+        hover ? 0.88 : primary ? 0.62 : centered ? 0.45 : 0.32);
       plate.strokePath();
-      plate.fillStyle(primary ? 0xe1bd78 : 0xa9a391, hover ? 1 : 0.68);
-      plate.fillRect(-width / 2, -height / 2 + 9, primary ? 3 : 2, height - 18);
+      if (centered && !primary) {
+        plate.fillStyle(0xc9a86a, hover ? 0.9 : 0.55);
+        plate.fillRect(-width / 2 + 18, -0.5, 22, 1);
+        plate.fillRect(width / 2 - 40, -0.5, 22, 1);
+        plate.fillPoints([
+          new Phaser.Geom.Point(-width / 2 + 44, -2.5), new Phaser.Geom.Point(-width / 2 + 47, 0),
+          new Phaser.Geom.Point(-width / 2 + 44, 2.5), new Phaser.Geom.Point(-width / 2 + 41, 0),
+        ], true);
+        plate.fillPoints([
+          new Phaser.Geom.Point(width / 2 - 44, -2.5), new Phaser.Geom.Point(width / 2 - 41, 0),
+          new Phaser.Geom.Point(width / 2 - 44, 2.5), new Phaser.Geom.Point(width / 2 - 47, 0),
+        ], true);
+      }
+      if (!centered || primary) {
+        plate.fillStyle(primary ? 0xe1bd78 : 0xa9a391, hover ? 1 : 0.68);
+        plate.fillRect(-width / 2, -height / 2 + 9, primary ? 3 : 2, height - 18);
+      }
       if (primary) {
         plate.fillStyle(0xc9a86a, hover ? 0.14 : 0.07);
         plate.fillTriangle(-width / 2 + 4, -height / 2, width / 2, -height / 2, -width / 2 + 4, height / 2);
@@ -485,13 +783,13 @@ export class CinematicMenuScene extends Phaser.Scene {
     drawPlate(false);
     container.add(plate);
 
-    const textX = -width / 2 + (primary ? 28 : 23);
-    const label = this.add.text(textX, options.subtitle ? -9 : -2, options.label, {
-      fontFamily: FONT,
-      fontSize: `${Math.round(clamp(height * 0.32, 16, 21))}px`,
-      color: primary ? BRIGHT_GOLD : IVORY,
+    const textX = centered && !primary ? 0 : -width / 2 + (primary ? 28 : 23);
+    const label = this.add.text(textX, options.subtitle && !centered ? -9 : -2, options.label, {
+      fontFamily: centered && !primary ? DISPLAY_FONT : FONT,
+      fontSize: `${Math.round(clamp(height * (centered ? 0.33 : 0.32), 16, 21))}px`,
+      color: primary ? BRIGHT_GOLD : centered ? '#e6dcc6' : IVORY,
       fontStyle: primary ? 'bold' : 'normal',
-    }).setOrigin(0, 0.5);
+    }).setOrigin(centered && !primary ? 0.5 : 0, 0.5);
     container.add(label);
 
     if (options.subtitle) {
@@ -503,26 +801,28 @@ export class CinematicMenuScene extends Phaser.Scene {
       container.add(subtitle);
     }
 
-    const arrow = this.add.text(width / 2 - 22, -1, primary ? '›' : '·', {
-      fontFamily: 'Georgia, serif',
-      fontSize: primary ? '30px' : '22px',
-      color: primary ? BRIGHT_GOLD : GOLD,
-    }).setOrigin(0.5);
-    container.add(arrow);
+    if (!centered) {
+      const arrow = this.add.text(width / 2 - 22, -1, primary ? '›' : '·', {
+        fontFamily: 'Georgia, serif',
+        fontSize: primary ? '30px' : '22px',
+        color: primary ? BRIGHT_GOLD : GOLD,
+      }).setOrigin(0.5);
+      container.add(arrow);
 
-    const english = this.add.text(width / 2 - 20, height / 2 - 10, options.english, {
-      fontFamily: 'Georgia, serif',
-      fontSize: '8px',
-      color: '#686d68',
-    }).setOrigin(1, 0.5);
-    container.add(english);
+      const english = this.add.text(width / 2 - 20, height / 2 - 10, options.english, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '8px',
+        color: '#686d68',
+      }).setOrigin(1, 0.5);
+      container.add(english);
+    }
 
     const hit = this.add.zone(0, 0, width, height).setInteractive({ useHandCursor: true });
     container.add(hit);
     hit.on('pointerover', () => {
       if (this.navigating) return;
       drawPlate(true);
-      label.setColor(primary ? '#fff0c8' : '#ffffff');
+      label.setColor(primary ? '#fff0c8' : BRIGHT_GOLD);
       this.tweens.add({ targets: container, scaleX: 1.012, scaleY: 1.012, duration: 110 });
     });
     hit.on('pointerout', () => {
@@ -602,41 +902,120 @@ export class CinematicMenuScene extends Phaser.Scene {
 
   private showChapter(): void {
     if (this.modal) return;
-    const panel = this.createModal('chapter');
+    const W = viewW(this);
+    const H = viewH(this);
+    const portrait = H > W * 1.12;
+    if (!portrait) {
+      // 横屏：左栏章节信息 + 要点行卡 + 主按钮，右栏整幅「雷暴剑冢」画卷（消灭右半屏纯黑空白）
+      const mw = Math.min(840, W - 56);
+      const mh = Math.min(430, H - 56);
+      const panel = this.createModal('chapter', { width: mw, height: mh });
+      const bounds = this.modalPanelBounds(panel);
+      const left = -bounds.width / 2 + 38;
+      const top = -bounds.height / 2;
+      const leftColW = Math.min(352, bounds.width * 0.44);
+      const rx = left + leftColW + 26;
+      const rw = (bounds.width / 2 - 36) - rx;
+      frameChapterVista(this, panel, rx, top + 30, rw, bounds.height - 60);
+
+      panel.add(this.add.text(left, top + 34, 'CHAPTER 01  /  THE SOUTHEAST RIDGE', {
+        fontFamily: 'Georgia, serif', fontSize: '10.5px', color: GOLD,
+      }));
+      panel.add(this.add.text(left, top + 56, '东 南 山 脉', {
+        fontFamily: DISPLAY_FONT, fontSize: '34px', color: IVORY,
+      }).setShadow(0, 3, '#000000', 8));
+      panel.add(this.add.text(left, top + 106, '惊雷撕开长夜，群山深处的妖潮随之苏醒。\n在五行术法与随机奇遇中求生，走到这场雷暴的尽头。', {
+        fontFamily: FONT,
+        fontSize: '12.5px',
+        color: '#aaa69b',
+        lineSpacing: 6,
+        wordWrap: { width: leftColW },
+      }));
+
+      const badges: Array<[string, 'beast' | 'metal' | 'orb']> = [
+        ['妖兽潮', 'beast'], ['五行术法', 'metal'], ['随机奇遇', 'orb'],
+      ];
+      const badgeGap = 8;
+      const badgeW = (leftColW - badgeGap * 2) / 3;
+      const tagY = top + 162;
+      badges.forEach(([label, glyph], index) => {
+        drawChapterBadge(this, panel, left + index * (badgeW + badgeGap), tagY, badgeW, 32, label, glyph);
+      });
+
+      // 本关要点小行卡（真实机制：妖潮成长、五行克制 ×2、三色坊市分工）
+      const points: Array<[string, string, 'beast' | 'metal' | 'orb', number]> = [
+        ['剑冢妖潮', '妖兽随时间变强变多', 'beast', 0xc94f3a],
+        ['五行相克', '克制伤害 ×2 · 神使同属性免疫', 'metal', 0xd9b46c],
+        ['三色坊市', '普通法术 · 灵宝熔铸 · 自选升级', 'orb', 0x6fa89e],
+      ];
+      const pW = leftColW;
+      points.forEach(([title, sub, glyph, tint], i) => {
+        const py = top + 208 + i * 40;
+        const pg = this.add.graphics();
+        paintChamfer(pg, left, py, pW, 34, {
+          cut: 5, fill: 0x0f1519, fillAlpha: 0.75, stroke: 0xc9a86a, strokeAlpha: 0.18, lineWidth: 1, shadow: false,
+        });
+        panel.add(pg);
+        panel.add(this.add.image(left + 19, py + 17, glyphTexture(this, glyph))
+          .setDisplaySize(16, 16).setTint(tint));
+        panel.add(this.add.text(left + 34, py + 17, title, {
+          fontFamily: FONT, fontSize: '11.5px', color: '#e6dcc6',
+        }).setOrigin(0, 0.5));
+        panel.add(this.add.text(left + pW - 10, py + 17, sub, {
+          fontFamily: FONT, fontSize: '10px', color: '#9b9588',
+        }).setOrigin(1, 0.5));
+      });
+
+      this.createButton(panel, left + leftColW / 2, bounds.height / 2 - 42, leftColW, 52, {
+        label: '进 入 关 卡',
+        english: 'ENTER THE STORM',
+        action: 'start-game',
+        primary: true,
+        onClick: () => this.navigateTo('Game'),
+      });
+      return;
+    }
+
+    // 竖屏：眉题 → 标题 → 描述 → 切角墨金徽章 → 水墨关卡小景 + 要点小注 → 主按钮（收紧多余高度）
+    const mh = Math.min(512, H - 64);
+    const panel = this.createModal('chapter', { width: W - 30, height: mh });
     const bounds = this.modalPanelBounds(panel);
-    const left = -bounds.width / 2 + 38;
+    const left = -bounds.width / 2 + 32;
+    const contentW = bounds.width - 64;
     const top = -bounds.height / 2;
-    panel.add(this.add.text(left, top + 38, 'CHAPTER 01  /  THE SOUTHEAST RIDGE', {
-      fontFamily: 'Georgia, serif', fontSize: '11px', color: GOLD,
+    panel.add(this.add.text(left, top + 32, 'CHAPTER 01  /  THE SOUTHEAST RIDGE', {
+      fontFamily: 'Georgia, serif', fontSize: '10.5px', color: GOLD,
     }));
-    panel.add(this.add.text(left, top + 70, '东 南 山 脉', {
-      fontFamily: DISPLAY_FONT, fontSize: '38px', color: IVORY,
+    panel.add(this.add.text(left, top + 56, '东 南 山 脉', {
+      fontFamily: DISPLAY_FONT, fontSize: '34px', color: IVORY,
     }).setShadow(0, 3, '#000000', 8));
-    panel.add(this.add.text(left, top + 132, '惊雷撕开长夜，群山深处的妖潮随之苏醒。\n在五行术法与随机奇遇中求生，走到这场雷暴的尽头。', {
+    panel.add(this.add.text(left, top + 110, '惊雷撕开长夜，群山深处的妖潮随之苏醒。\n在五行术法与随机奇遇中求生，走到这场雷暴的尽头。', {
       fontFamily: FONT,
-      fontSize: '14px',
-      color: '#aaa9a1',
-      lineSpacing: 8,
-      wordWrap: { width: bounds.width - 76 },
+      fontSize: '13px',
+      color: '#aaa69b',
+      lineSpacing: 6,
+      wordWrap: { width: contentW },
     }));
 
-    const tags = ['妖 兽 潮', '五 行 术 法', '随 机 奇 遇'];
-    const tagY = top + Math.min(250, bounds.height * 0.57);
-    const tagW = Math.min(160, (bounds.width - 96) / 3);
-    tags.forEach((tag, index) => {
-      const x = left + index * (tagW + 10);
-      const g = this.add.graphics();
-      g.fillStyle(0x192024, 0.82);
-      g.fillRect(x, tagY, tagW, 38);
-      g.lineStyle(1, 0x8f8979, 0.30);
-      g.strokeRect(x, tagY, tagW, 38);
-      panel.add(g);
-      panel.add(this.add.text(x + tagW / 2, tagY + 19, tag, {
-        fontFamily: FONT, fontSize: '12px', color: '#c2bbaa',
-      }).setOrigin(0.5));
+    const badges: Array<[string, 'beast' | 'metal' | 'orb']> = [
+      ['妖兽潮', 'beast'], ['五行术法', 'metal'], ['随机奇遇', 'orb'],
+    ];
+    const badgeGap = 8;
+    const badgeW = (contentW - badgeGap * 2) / 3;
+    const tagY = top + 178;
+    badges.forEach(([label, glyph], index) => {
+      drawChapterBadge(this, panel, left + index * (badgeW + badgeGap), tagY, badgeW, 33, label, glyph);
     });
 
-    this.createButton(panel, 0, bounds.height / 2 - 48, bounds.width - 76, 56, {
+    const artY = top + 224;
+    const artH = Math.max(100, (bounds.height / 2 - 108) - artY);
+    frameChapterVista(this, panel, left, artY, contentW, artH);
+
+    panel.add(this.add.text(0, artY + artH + 7, '五行轮劫 · 神使镇守 · 终章神之手', {
+      fontFamily: FONT, fontSize: '10px', color: '#a89f8d',
+    }).setOrigin(0.5, 0));
+
+    this.createButton(panel, 0, bounds.height / 2 - 42, contentW, 50, {
       label: '进 入 关 卡',
       english: 'ENTER THE STORM',
       action: 'start-game',
@@ -683,24 +1062,26 @@ export class CinematicMenuScene extends Phaser.Scene {
     const statsW = twoCol ? contentW * 0.46 : contentW;
     const colW = statsW / 2;
     // 竖屏面板要横竖都排得下：7 项 = 4 行，行距从 66 收到 56，给下方陨落记录留出位置
-    const statRowGap = twoCol ? 66 : 56;
+    const statRowGap = twoCol ? 70 : 64;
     const statRows = Math.ceil(stats.length / 2);
     stats.forEach(([label, value], index) => {
       const col = index % 2;
       const row = Math.floor(index / 2);
       const x = left + col * colW;
-      const y = top + 145 + row * statRowGap;
+      const y = top + 144 + row * statRowGap;
       panel.add(this.add.text(x, y, label, {
-        fontFamily: FONT, fontSize: '11px', color: '#858a85',
+        fontFamily: FONT, fontSize: '11px', color: '#8e928c',
       }));
-      const valueText = this.add.text(x, y + 23, value, {
-        fontFamily: FONT_SERIF, fontSize: '22px', color: '#e0d5bd',
+      const valueText = this.add.text(x, y + 20, value, {
+        fontFamily: FONT_SERIF, fontSize: '21px', color: '#e8dcc4',
       });
       panel.add(valueText);
-      const line = this.add.graphics();
-      line.lineStyle(1, 0x8f8979, 0.16);
-      line.lineBetween(x, y + 52, x + colW - 24, y + 52);
-      panel.add(line);
+      if (row < statRows - 1) {
+        const line = this.add.graphics();
+        line.lineStyle(1, 0xc9a86a, 0.14);
+        line.lineBetween(x, y + 54, x + colW - 24, y + 54);
+        panel.add(line);
+      }
 
       // 「胜利次数」可点：亮金色 + 金下划线 + 右侧小字提示，点开胜利记录详情页
       if (label === '胜利次数') {
@@ -709,9 +1090,11 @@ export class CinematicMenuScene extends Phaser.Scene {
         valueText.on('pointerover', () => valueText.setColor('#fff3d6'));
         valueText.on('pointerout', () => valueText.setColor(VICTORY_GOLD));
         valueText.on('pointerdown', () => this.showVictoryLog(0, 0));
-        line.lineStyle(1, 0xc9a86a, 0.55);
-        line.lineBetween(x, y + 50, x + valueText.width, y + 50);
-        panel.add(this.add.text(x + valueText.width + 12, y + 36, '查看每局详情 ›', {
+        const vg = this.add.graphics();
+        vg.lineStyle(1, 0xc9a86a, 0.55);
+        vg.lineBetween(x, y + 47, x + valueText.width, y + 47);
+        panel.add(vg);
+        panel.add(this.add.text(x + valueText.width + 16, y + 33, '查看每局详情 ›', {
           fontFamily: FONT, fontSize: '11px', color: GOLD,
         }).setOrigin(0, 0.5));
       }
@@ -721,7 +1104,7 @@ export class CinematicMenuScene extends Phaser.Scene {
     const log = SaveSystem.getDeathLog();
     const listX = twoCol ? left + statsW + 26 : left;
     const listW = twoCol ? contentW - statsW - 26 : contentW;
-    const statBottom = top + 145 + (statRows - 1) * statRowGap + 54;
+    const statBottom = top + 144 + (statRows - 1) * statRowGap + 48;
     const listTop = twoCol ? top + 136 : statBottom + 28;
     const listBottom = bounds.height / 2 - 96;
     const rowH = 44;
@@ -804,10 +1187,11 @@ export class CinematicMenuScene extends Phaser.Scene {
     };
     renderPage();
 
-    this.createButton(panel, 0, bounds.height / 2 - 42, Math.min(250, contentW), 48, {
+    this.createButton(panel, 0, bounds.height / 2 - 38, Math.min(236, contentW), 44, {
       label: '返  回',
       english: 'BACK',
       action: 'close-records',
+      centered: true,
       onClick: () => this.closeModal(),
     });
   }
@@ -851,8 +1235,8 @@ export class CinematicMenuScene extends Phaser.Scene {
       panel.add(this.add.text(0, 8, '击败最终决战的神之手、通关东南山脉后，\n这一局的完整修行痕迹都会留在这里。', {
         fontFamily: FONT, fontSize: '12px', color: MUTED, align: 'center', lineSpacing: 6,
       }).setOrigin(0.5));
-      this.createButton(panel, 0, bottom - 44, Math.min(240, contentW), 46, {
-        label: '返  回', english: 'BACK', action: 'close-victory', onClick: backToRecords,
+      this.createButton(panel, 0, bottom - 44, Math.min(236, contentW), 44, {
+        label: '返  回', english: 'BACK', action: 'close-victory', centered: true, onClick: backToRecords,
       });
       return;
     }
@@ -967,8 +1351,8 @@ export class CinematicMenuScene extends Phaser.Scene {
     prevText.on('pointerdown', () => { if (cur > 0) { cur--; render(); } });
     nextText.on('pointerdown', () => { if (cur < records.length - 1) { cur++; render(); } });
 
-    this.createButton(panel, 0, bottom - 44, Math.min(240, contentW), 46, {
-      label: '返  回', english: 'BACK', action: 'close-victory', onClick: backToRecords,
+    this.createButton(panel, 0, bottom - 44, Math.min(236, contentW), 44, {
+      label: '返  回', english: 'BACK', action: 'close-victory', centered: true, onClick: backToRecords,
     });
 
     // ---- 绘图小工具 ----

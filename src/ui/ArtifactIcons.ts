@@ -11,7 +11,7 @@ import Phaser from 'phaser';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { ArtifactKind, drawArtifactIcon } from './ArtifactIconArt';
 
-const TEX_VERSION = 'v1';
+const TEX_VERSION = 'v2';
 const BAKE_SIZE = 128;
 const LOGICAL = 64;
 
