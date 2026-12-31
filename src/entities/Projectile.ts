@@ -21,9 +21,13 @@ function boltJitter(variant: number, i: number): number {
 }
 
 /** 绘制雷电光弹本体（局部坐标，拖尾朝 -x，运行时按飞行角度旋转） */
-function drawBolt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, variant: number): void {
+function drawBolt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, variant: number, boosted = false): void {
+  // 磁场转动（氪命爆种）期间：普攻雷弹变为绯红雷，弹体大小与碰撞半径保持不变
+  const cMain = boosted ? 0xff2b2b : COLORS.LIGHTNING;
+  const cGlow = boosted ? 0xff3d33 : COLORS.LIGHTNING_GLOW;
+  const cCore = boosted ? 0xffd2c9 : COLORS.LIGHTNING_CORE;
   const tailLen = 14;
-  g.lineStyle(2, COLORS.LIGHTNING, 0.7);
+  g.lineStyle(2, cMain, boosted ? 0.88 : 0.7);
   g.beginPath();
   g.moveTo(cx, cy);
   const segs = 4;
@@ -36,18 +40,18 @@ function drawBolt(g: Phaser.GameObjects.Graphics, cx: number, cy: number, varian
   g.strokePath();
 
   // 弹体三层（外发光 → 亮芯）
-  g.fillStyle(COLORS.LIGHTNING_GLOW, 0.4);
+  g.fillStyle(cGlow, boosted ? 0.46 : 0.4);
   g.fillCircle(cx, cy, 10);
-  g.fillStyle(COLORS.LIGHTNING, 0.9);
+  g.fillStyle(cMain, boosted ? 0.95 : 0.9);
   g.fillCircle(cx, cy, 6);
-  g.fillStyle(COLORS.LIGHTNING_CORE, 1);
+  g.fillStyle(cCore, 1);
   g.fillCircle(cx, cy, 3);
 }
 
 /** 取（并首次烘焙）光弹纹理 */
-function boltTexture(scene: Phaser.Scene, variant: number): string {
-  return bakeArt(scene, `proj/bolt/${variant}`, BOLT_ART_SIZE, (g, cx, cy) => {
-    drawBolt(g, cx, cy, variant);
+function boltTexture(scene: Phaser.Scene, variant: number, boosted = false): string {
+  return bakeArt(scene, boosted ? `proj/bolt-red/${variant}` : `proj/bolt/${variant}`, BOLT_ART_SIZE, (g, cx, cy) => {
+    drawBolt(g, cx, cy, variant, boosted);
   });
 }
 
@@ -86,12 +90,15 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
   private life = 2.0;
   /** 视觉：共享烘焙纹理的 Image（同纹理可合批，替代每个投射物一个 Graphics） */
   private art: Phaser.GameObjects.Image;
+  /** 是否为磁场转动爆发状态下的强化红雷弹（仅外观标记，不影响判定） */
+  public readonly boosted: boolean;
   /** 飞行角度 */
   private angle2 = 0;
 
   constructor(
     scene: Phaser.Scene, x: number, y: number, vx: number, vy: number,
     damage: number, pierce: number, hasChain: boolean, chainDamage?: number,
+    boosted = false,
   ) {
     super(scene, x, y, 'proj_body');
     scene.add.existing(this);
@@ -107,8 +114,9 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
     this.setCircle(6, 0, 0);
     this.setDepth(WORLD_DEPTH.PROJECTILE);
 
+    this.boosted = boosted;
     const variant = Math.floor(Math.random() * BOLT_VARIANTS);
-    this.art = scene.add.image(x, y, boltTexture(scene, variant))
+    this.art = scene.add.image(x, y, boltTexture(scene, variant, boosted))
       .setDepth(WORLD_DEPTH.PROJECTILE)
       .setRotation(this.angle2);
   }

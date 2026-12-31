@@ -130,6 +130,8 @@ export interface SpellEffectHost {
   hitstop?(durationMs: number): void;
   /** 局部地面光照（可选，由 GameScene 注入池化光斑；只挂白名单重爆发源） */
   groundLight?(x: number, y: number, kind: GroundLightKind, radiusPx: number): void;
+  /** 玩家「烈焰爆裂」拟真火环（与神之手火行火环同款美术，独立池实例） */
+  fireRingBurst?(x: number, y: number, radius: number): void;
   drawLightningArc(
     x1: number, y1: number, x2: number, y2: number,
     color: number, alpha: number, duration: number,
@@ -232,17 +234,22 @@ export class SpellEffectSystem {
         break;
       }
       case 'aoe': {
-        playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
-        // 局部地面光照白名单：只给火属性爆裂（烈焰爆裂）挂暖焰地面光，水系寒流/霜爆不挂
-        if (effect.element === 'fire') h.groundLight?.(effect.x, effect.y, 'fire', effect.radius);
-        // 单道细线环（替换旧 4.5+3px 粗双环），半径严格贴逻辑判定半径，300ms 快起快灭
-        const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], 0)
-          .setStrokeStyle(2.2, ELEMENT_COLORS[effect.element], 0.9)
-          .setDepth(WORLD_DEPTH.FX);
-        h.tweens.add({
-          targets: ring, scale: effect.radius / 12, alpha: 0, duration: 300, ease: 'Cubic.easeOut',
-          onComplete: () => ring.destroy(),
-        });
+        if (effect.element === 'fire' && h.fireRingBurst) {
+          // 烈焰爆裂（唯一的火属性 aoe）：用神之手同款拟真火焰扩散环替换原通用符文阵+细线圆环，
+          // 火环池回调内已含暖色地面火光，半径严格传入逻辑判定半径 effect.radius。
+          h.fireRingBurst(effect.x, effect.y, effect.radius);
+        } else {
+          playElementCast(h.scene, h.emitParticle, effect.element, effect.x, effect.y, effect.radius);
+          // 局部地面光照白名单：只给火属性爆裂挂暖焰地面光（走上面专用火环池时不重复触发），水系寒流/霜爆不挂
+          if (effect.element === 'fire') h.groundLight?.(effect.x, effect.y, 'fire', effect.radius);
+          const ring = h.add.circle(effect.x, effect.y, 12, ELEMENT_COLORS[effect.element], 0)
+            .setStrokeStyle(2.2, ELEMENT_COLORS[effect.element], 0.9)
+            .setDepth(WORLD_DEPTH.FX);
+          h.tweens.add({
+            targets: ring, scale: effect.radius / 12, alpha: 0, duration: 300, ease: 'Cubic.easeOut',
+            onComplete: () => ring.destroy(),
+          });
+        }
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, pojia: effect.pojia,
           grievous: effect.grievous,

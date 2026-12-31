@@ -48,8 +48,9 @@ import { COUNTER_PALM, frostMeltRatioForStacks } from '../systems/SpellConstants
 import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
 import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import {
-  getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats,
+  getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats, UPGRADE_POOL,
 } from '../systems/UpgradeSystem';
+import { upgradeIcon } from '../ui/UpgradeIcon';
 import { bounceCountFor, volleyCountFor, pullDispelIntervalFor } from '../systems/SpellRuntime';
 import { damageStats } from '../systems/DamageStats';
 import { layoutDamagePanel, DamagePanelLayout } from '../ui/DamageBreakdown';
@@ -2660,7 +2661,7 @@ export class UIScene extends Phaser.Scene {
 
   }
 
-  /** 先天灵宝面板题不再用绝对坐标） */
+  /** 先天灵宝面板：上半展示已获得的升级三选一强化奖励，下半保持原有先天灵宝列表功能 */
   private showSpiritTreasurePanel(): void {
     if (this.spiritFrame) { this.spiritFrame.close(); return; }
 
@@ -2668,28 +2669,26 @@ export class UIScene extends Phaser.Scene {
     const stats = game?.stats;
     if (!stats) return;
 
+    // ---- 上半数据：三选一/升级强化卡（非法术卡，法术有独立的法术叠层与统计展示） ----
+    const taken = (game.takenUpgrades ?? {}) as Record<string, number>;
+    const perkEntries = UPGRADE_POOL
+      .filter(u => !u.effect.unlockSpell && (taken[u.id] ?? 0) > 0)
+      .map(u => ({ u, count: taken[u.id] }));
+    const totalPerkPicks = perkEntries.reduce((sum, e) => sum + e.count, 0);
+
+    // ---- 下半数据：原有先天灵宝列表 ----
     const ids = (stats.spiritTreasures ?? []) as string[];
-    const wrapW0 = Math.min(520, viewW(this) - 40) - 44 - 88; // 与 PanelFrame 同口径的先验宽度
+    const wrapW0 = Math.min(520, viewW(this) - 40) - 44 - 88;
     const items = ids
       .map(id => SPIRIT_TREASURE_POOL.find((s2: any) => s2.id === id))
       .filter((t): t is NonNullable<typeof t> => !!t);
 
-    // 行高先量后排：**不要用 Phaser 的 wordWrap** —— 它按空格断行，中文长句
-    // （比如缚苍龙那句 26 个字没有一个空格）在窄屏上根本不折行，会直接横穿出卡片右缘，
-    // 跟下一行字叠在一起。这里统一走 wrapByChars（按全角字宽估算每行字数），
-    // 先折行量出真实高度，再反推面板高度，短描述的行不会被撑高、长描述也不会压边。
     const descFont = items.length > 4 ? 11 : 12;
     const nameFont = items.length > 4 ? 15 : 16;
 
-    // 面板高度：标题带 70 + 每行 (名称 18 + 间距 6 + 描述 + 上下内边距 20) + 行距 + 底部提示 30
     const probe = this.add.text(0, 0, '', {
       fontFamily: FONT_SANS, fontSize: `${descFont}px`, lineSpacing: 5,
     }).setVisible(false);
-    /**
-     * 按真实像素宽折行：wrapByChars 按「全角 1 / 半角 0.5」估宽，数字与 % 这类
-     * 半角字符实际比 0.5em 宽，估出来刚好卡在边界时会长出卡片右缘。
-     * 用离屏 probe 量一遍，超宽就逐字减列重排，直到最宽一行落在 wrapW 内。
-     */
     const wrapToWidth = (text: string, maxW: number): string => {
       let cpl = Math.max(6, Math.floor(maxW / descFont));
       for (let i = 0; i < 10; i++) {
@@ -2700,29 +2699,41 @@ export class UIScene extends Phaser.Scene {
       }
       return wrapByChars(text, cpl).replace(/\n$/, '');
     };
-    const rows: { t: (typeof items)[number]; wrapped: string }[] = items.map(t => ({
+    const rows = items.map(t => ({
       t,
       wrapped: wrapToWidth(t.desc ?? '', wrapW0),
     }));
-
     const measured = rows.map(r => {
       probe.setText(r.wrapped);
       return { ...r, descH: probe.height };
     });
     probe.destroy();
-    const gapY = 10;
-    const rowHeights = measured.map(m => Math.max(60, 18 + 6 + m.descH + 20));
-    const totalH = rowHeights.reduce((a, b) => a + b, 0) + gapY * Math.max(0, measured.length - 1);
-    // 空态也要给足高度：subtitle 落在「面板顶 54px」处，正文必须排在它下方。
-    // 旧实现空态只给 110 高（halfH=55），subtitle 的 y = -55+54 = -1，
-    // 而「（暂无先天灵宝）」被放在 (0,0) 面板中心 —— 两行字完全叠在一起。
-    const wantH = ids.length === 0 ? 176 : Math.min(460, 70 + totalH + 40);
+
+    // 上半网格节奏：4 列小方牌（图标在上，名称 + 金色层数在下）
+    const cellH = 52;
+    const rowGap = 6;
+    const upRows = perkEntries.length > 0 ? Math.ceil(perkEntries.length / 4) : 0;
+    const upGridH = upRows > 0 ? upRows * cellH + (upRows - 1) * rowGap : 34;
+
+    // 面板高度按上下两节真实内容高度相加反推，保证底部关闭提示上方始终留出 10px 净距
+    const lowGapY = 10;
+    const naturalSpiritH = measured.length === 0
+      ? 36
+      : measured.reduce((sum, m) => sum + Math.max(60, 18 + 6 + m.descH + 20), 0) + lowGapY * (measured.length - 1);
+
+    const UP_HEADER_OFF = 56;
+    const UP_GRID_OFF = 80;
+    const upBottomOff = UP_GRID_OFF + upGridH;
+    const MID_LINE_OFF = upBottomOff + 11;
+    const LOW_HEADER_OFF = MID_LINE_OFF + 10;
+    const LOW_BODY_OFF = LOW_HEADER_OFF + 24;
+    const lowBottomOff = LOW_BODY_OFF + naturalSpiritH;
+
+    const maxH = Math.min(640, viewH(this) - 40);
+    const wantH = Math.round(Phaser.Math.Clamp(lowBottomOff + 32, 270, maxH));
 
     const frame = new PanelFrame(this, {
-      title: '先天灵宝',
-      subtitle: ids.length > 0
-        ? `已获 ${ids.length} 件 · 不占法宝栏位，永久生效`
-        : '尚未寻得先天灵宝',
+      title: '灵宝 · 三选一',
       color: 0xd9b46c,
       steleColor: 0xc94f3a,
       material: 'stele',
@@ -2735,63 +2746,177 @@ export class UIScene extends Phaser.Scene {
 
     const hw = frame.halfW;
     const hh = frame.halfH;
-
-    if (ids.length === 0) {
-      // 正文只给「怎么拿到」，不再重复一句「暂无」（subtitle 已经说了）。
-      // 位置相对面板顶部（-hh+94），与 subtitle（-hh+54）和底部 hint（+hh-16）
-      // 都留出固定间距，窄屏被压高度时也不会互相压字。
-      frame.add(this.add.text(0, -hh + 94, '在红色坊市可用业值兑换', {
-        fontFamily: FONT_SANS,
-        fontSize: '15px',
-        color: '#8f8979',
-      }).setOrigin(0.5));
-      return;
-    }
-    if (measured.length === 0) return;
-
     const cardLeft = -hw + 22;
     const cardRight = hw - 22;
-    const cardW = cardRight - cardLeft;
-    const badgeX = cardLeft + 36;
-    const textX = cardLeft + 70;
-    const wrapW = cardW - 88;
-    const topMost = -hh + 74;
-    const bottomMost = hh - 30;
-    const availH = bottomMost - topMost;
+    const innerW = cardRight - cardLeft;
 
-    // 极端情况（灵宝多到装不下）：按可用高度等比压行高，超出部分不画描述行也只截文字尾部
-    let rowsH = rowHeights.reduce((a, b) => a + b, 0) + gapY * (measured.length - 1);
-    if (rowsH > availH) {
-      const k = availH / rowsH;
-      for (let i = 0; i < rowHeights.length; i++) rowHeights[i] = Math.max(48, Math.floor(rowHeights[i] * k));
-      rowsH = rowHeights.reduce((a, b) => a + b, 0) + gapY * (measured.length - 1);
+    // ================= 上半：升级三选一奖励 =================
+    const upHeaderY = -hh + UP_HEADER_OFF;
+    const upGridTop = -hh + UP_GRID_OFF;
+    {
+      const g = this.add.graphics();
+      g.fillStyle(0xd9b46c, 0.9);
+      g.fillRect(cardLeft, upHeaderY + 1, 2.2, 14);
+      frame.add(g);
+      frame.add(this.add.text(cardLeft + 9, upHeaderY - 1, '三选一奖励', {
+        fontFamily: FONT_SERIF, fontSize: '13px', color: '#d9b46c',
+      }).setOrigin(0, 0));
+      frame.add(this.add.text(cardRight, upHeaderY + 1,
+        perkEntries.length > 0 ? `已选 ${totalPerkPicks} 次 · ${perkEntries.length} 种强化` : '尚未选取强化', {
+          fontFamily: FONT_SANS, fontSize: '10.5px', color: '#9b9588',
+        }).setOrigin(1, 0));
+
+      if (perkEntries.length === 0) {
+        frame.add(this.add.text(0, upGridTop + 6, '升级时从三选一中选取的强化奖励会显示在这里', {
+          fontFamily: FONT_SANS, fontSize: '11px', color: '#8f8979',
+        }).setOrigin(0.5, 0));
+      } else {
+        const cols = 4;
+        const colGap = 6;
+        const cellW = (innerW - colGap * (cols - 1)) / cols;
+        perkEntries.forEach(({ u, count }, i) => {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const x = cardLeft + col * (cellW + colGap);
+          const y = upGridTop + row * (cellH + rowGap);
+          // 稀有度只体现在极淡描边强度与角标色上，保持墨金统一
+          const rareStrokeAlpha = u.rarity === 'epic' ? 0.42 : u.rarity === 'rare' ? 0.3 : 0.2;
+          const cg = this.add.graphics();
+          paintChamfer(cg, x, y, cellW, cellH, {
+            cut: 5, fill: 0x0d1214, fillAlpha: 0.82,
+            stroke: 0xc9a86a, strokeAlpha: rareStrokeAlpha, lineWidth: 1, shadow: false,
+          });
+          frame.add(cg);
+
+          const iconRef = upgradeIcon(this, u);
+          const iconImg = this.add.image(x + cellW / 2, y + 18, iconRef.tex).setDisplaySize(23, 23);
+          if (iconRef.tint !== undefined) iconImg.setTint(iconRef.tint);
+          frame.add(iconImg);
+
+          // 底部一行：名称（暖象牙） + 层数 ×N（暖金）居中排在一起
+          const nameTxt = this.add.text(0, 0, u.name, {
+            fontFamily: FONT_SANS, fontSize: '10px', color: '#e8e0cf',
+          }).setOrigin(0, 0);
+          const cntTxt = this.add.text(0, 0, `×${count}`, {
+            fontFamily: FONT_SANS, fontSize: '10px', color: '#f0d49a', fontStyle: 'bold',
+          }).setOrigin(0, 0);
+          const pairW = nameTxt.width + 3 + cntTxt.width;
+          // 超窄屏极端保护：若名字+层数超格宽则微缩字牌内文本宽度（不会换行外溢）
+          const maxPairW = cellW - 6;
+          if (pairW > maxPairW) {
+            const k = maxPairW / pairW;
+            nameTxt.setScale(k);
+            cntTxt.setScale(k);
+          }
+          const realPairW = nameTxt.width + 3 * nameTxt.scaleX + cntTxt.width;
+          const startX = x + (cellW - realPairW) / 2;
+          nameTxt.setPosition(startX, y + 36);
+          cntTxt.setPosition(startX + nameTxt.width + 3 * nameTxt.scaleX, y + 36);
+          frame.add(nameTxt);
+          frame.add(cntTxt);
+        });
+      }
     }
 
-    let y = topMost + Math.max(0, (availH - rowsH) / 2);
+    // 中间分隔细金线（带中心小菱形）
+    const midLineY = -hh + MID_LINE_OFF;
+    {
+      const dg = this.add.graphics();
+      dg.lineStyle(1, 0xc9a86a, 0.2);
+      dg.lineBetween(cardLeft, midLineY, cardRight, midLineY);
+      dg.fillStyle(0xc9a86a, 0.5);
+      dg.fillPoints([
+        new Phaser.Geom.Point(0, midLineY - 3),
+        new Phaser.Geom.Point(3.5, midLineY),
+        new Phaser.Geom.Point(0, midLineY + 3),
+        new Phaser.Geom.Point(-3.5, midLineY),
+      ], true);
+      frame.add(dg);
+    }
+
+    // ================= 下半：原有先天灵宝功能 =================
+    const lowHeaderY = -hh + LOW_HEADER_OFF;
+    const lowBodyTop = -hh + LOW_BODY_OFF;
+    const bottomLimit = hh - 32;
+    {
+      const lg = this.add.graphics();
+      lg.fillStyle(0xc94f3a, 0.9);
+      lg.fillRect(cardLeft, lowHeaderY + 1, 2.2, 14);
+      frame.add(lg);
+      frame.add(this.add.text(cardLeft + 9, lowHeaderY - 1, '先天灵宝', {
+        fontFamily: FONT_SERIF, fontSize: '13px', color: '#d9b46c',
+      }).setOrigin(0, 0));
+      frame.add(this.add.text(cardRight, lowHeaderY + 1,
+        ids.length > 0 ? `已获 ${ids.length} 件 · 不占栏位，永久生效` : '尚未寻得 · 红坊业值可兑换', {
+          fontFamily: FONT_SANS, fontSize: '10.5px', color: '#9b9588',
+        }).setOrigin(1, 0));
+    }
+
+    if (ids.length === 0 || measured.length === 0) {
+      frame.add(this.add.text(0, lowBodyTop + 4, '在红色坊市使用业值兑换，不占法宝栏位且永久生效', {
+        fontFamily: FONT_SANS, fontSize: '12px', color: '#8f8979',
+      }).setOrigin(0.5, 0));
+      return;
+    }
+
+    const availLowH = bottomLimit - lowBodyTop;
+    let rowHeights = measured.map(m => Math.max(60, 18 + 6 + m.descH + 20));
+    let gapY = 10;
+    let rowsH = rowHeights.reduce((a, b) => a + b, 0) + gapY * (rowHeights.length - 1);
+    if (rowsH > availLowH) {
+      const k = Math.max(0.3, (availLowH - gapY * (rowHeights.length - 1)) / Math.max(1, rowsH - gapY * (rowHeights.length - 1)));
+      rowHeights = rowHeights.map(h => Math.max(40, Math.floor(h * k)));
+      rowsH = rowHeights.reduce((a, b) => a + b, 0);
+      if (rowsH + gapY * (rowHeights.length - 1) > availLowH) {
+        gapY = Math.max(4, Math.floor((availLowH - rowsH) / Math.max(1, rowHeights.length - 1)));
+      }
+    }
+
+    const cardW = cardRight - cardLeft;
+    let y = lowBodyTop;
+    let drawn = 0;
+    let lastCardBottom = lowBodyTop;
     measured.forEach((r, idx) => {
       const rowH = rowHeights[idx];
-      const desc = this.add.text(textX, 0, r.wrapped, {
-        fontFamily: FONT_SANS,
-        fontSize: `${descFont}px`,
-        color: '#b5afa2',
-        lineSpacing: 5,
-      });
-      // 描述比行内可用高度还高（极端压缩）：按行数裁掉多余行并加省略号
-      const maxDescH = Math.max(descFont, rowH - 44);
-      if (desc.height > maxDescH) {
-        const lines = r.wrapped.split('\n');
-        const keep = Math.max(1, Math.floor(maxDescH / (descFont + 5)));
-        desc.setText(lines.slice(0, keep).join('\n').replace(/[，。、；：,.]$/, '') + (lines.length > keep ? '…' : ''));
-      }
+      if (y + rowH > bottomLimit + 0.5) return; // 防溢出兜底：整张放下才画，绝不压到面板底提示
 
+      const badgeR = Math.min(22, Math.floor(rowH / 2) - 3);
+      const badgeX = cardLeft + badgeR + 14;
+      const textX = badgeX + badgeR + 12;
+      const wrapW = Math.max(80, cardW - (textX - cardLeft) - 18);
+
+      const nameFs = rowH < 50 ? nameFont - 2 : nameFont;
       const name = this.add.text(textX, 0, r.t.name, {
         fontFamily: FONT_SANS,
-        fontSize: `${nameFont}px`,
+        fontSize: `${nameFs}px`,
         color: CINE_BRIGHT_GOLD,
         fontStyle: 'bold',
       });
 
-      // 行底板：切角 + 墨底 + 金细线，主题色只留左竖条与圆牌
+      const desc = this.add.text(textX, 0, '', {
+        fontFamily: FONT_SANS,
+        fontSize: `${descFont}px`,
+        color: '#b5afa2',
+        lineSpacing: 4,
+      });
+      // 用离屏实测真实像素高度逐行裁掉超出的行，保证不会露出半截字压在卡片底线上
+      const cpl = Math.max(6, Math.floor((wrapW - 8) / descFont));
+      let wrappedTxt = wrapByChars(r.wrapped, cpl).replace(/\n$/, '');
+      desc.setText(wrappedTxt);
+      const maxDescH = Math.max(descFont + 2, rowH - name.height - 16);
+      while (desc.height > maxDescH && desc.text.indexOf('\n') !== -1) {
+        const lines = desc.text.split('\n');
+        lines.pop();
+        wrappedTxt = lines.join('\n');
+        const base = lines.join('\n').replace(/[\s，。、；：,.]+$/, '');
+        desc.setText(base + (lines.length < r.wrapped.split('\n').length || wrappedTxt.length < r.wrapped.length ? '…' : ''));
+        if (desc.text.endsWith('……')) desc.setText(desc.text.slice(0, -2) + '…');
+        if (lines.length === 1) break;
+      }
+
+      // 若描述本身只有一行但高度仍超过剩余空间（极端压缩），则不画描述，只保留灵宝名称居中
+      const showDesc = desc.height <= rowH - name.height - 10;
+
       const g = this.add.graphics();
       paintChamfer(g, cardLeft, y, cardW, rowH, {
         cut: 8,
@@ -2803,32 +2928,45 @@ export class UIScene extends Phaser.Scene {
         shadow: false,
       });
       g.fillStyle(CINE_GOLD_HEX, 0.65);
-      g.fillRect(cardLeft + 1.5, y + 10, 1.8, rowH - 20);
+      g.fillRect(cardLeft + 1.5, y + Math.min(10, rowH * 0.2), 1.8, Math.max(8, rowH - Math.min(20, rowH * 0.4)));
       frame.add(g);
 
-      // 专属灵宝器物圆牌（与图鉴 / 红坊同源 spiritTreasureIconTexture，不再用通用粉圆牌）
       const badgeG = this.add.graphics();
       const badgeCy = y + rowH / 2;
       badgeG.fillStyle(0x171310, 0.94);
-      badgeG.fillCircle(badgeX, badgeCy, 22);
+      badgeG.fillCircle(badgeX, badgeCy, badgeR);
       badgeG.lineStyle(1.2, CINE_GOLD_HEX, 0.78);
-      badgeG.strokeCircle(badgeX, badgeCy, 22);
+      badgeG.strokeCircle(badgeX, badgeCy, badgeR);
       badgeG.lineStyle(1, 0xc94f3a, 0.38);
-      badgeG.strokeCircle(badgeX, badgeCy, 18.5);
+      badgeG.strokeCircle(badgeX, badgeCy, Math.max(8, badgeR - 3.5));
       frame.add(badgeG);
+      const iconSz = Math.round(badgeR * 1.54);
       frame.add(this.add.image(badgeX, badgeCy, spiritTreasureIconTexture(this, r.t.id as SpiritTreasureId))
-        .setDisplaySize(34, 34));
+        .setDisplaySize(iconSz, iconSz));
 
-      // 文字块整体垂直居中：名称在上、描述在下
-      const textH = name.height + 6 + desc.height;
-      const textTop = y + Math.max(8, (rowH - textH) / 2);
-      name.setPosition(textX, textTop);
-      desc.setPosition(textX, textTop + name.height + 6);
+      if (showDesc) {
+        const textH = name.height + 4 + desc.height;
+        const textTop = y + Math.max(4, (rowH - textH) / 2);
+        name.setPosition(textX, textTop);
+        desc.setPosition(textX, textTop + name.height + 4);
+        frame.add(desc);
+      } else {
+        name.setPosition(textX, y + (rowH - name.height) / 2);
+        desc.destroy();
+      }
       frame.add(name);
-      frame.add(desc);
 
       y += rowH + gapY;
+      lastCardBottom = y - gapY;
+      drawn++;
     });
+
+    if (drawn < measured.length && lastCardBottom + 24 <= bottomLimit + 4) {
+      const moreTxt = `…另有 ${measured.length - drawn} 件灵宝可在图鉴中查看`;
+      frame.add(this.add.text(cardRight, lastCardBottom + 13, moreTxt, {
+        fontFamily: FONT_SANS, fontSize: '10px', color: '#9b9588',
+      }).setOrigin(1, 0.5));
+    }
   }
 
   /**

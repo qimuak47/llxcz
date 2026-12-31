@@ -406,6 +406,8 @@ export class GameScene extends Phaser.Scene {
   private groundLights: GroundLightPool | null = null;
   /** 神之手火行拟真火环池（4 槽固定预分配，update(dt) 驱动，shutdown 销毁） */
   private godHandFireFx: GodHandFireFx | null = null;
+  /** 玩家「烈焰爆裂」拟真火环池（与神之手火环同款美术、独立 6 槽并发，贴图缓存共享） */
+  private playerFireRingFx: GodHandFireFx | null = null;
   /** 命中停顿（hitstop）专用状态：独立于 paused 布尔值，不触发 HUD 暂停判断与面板切换 */
   private hitstopActive = false;
   private lastHitstopAt = -1e9;
@@ -702,6 +704,7 @@ export class GameScene extends Phaser.Scene {
       shakeSpell: (d, i) => this.shakeSpell(d, i),
       hitstop: (ms) => this.requestHitstop(ms),
       groundLight: (x, y, kind, r) => this.groundLights?.spawn(x, y, kind, r),
+      fireRingBurst: (x, y, r) => this.playerFireRingFx?.spawn(x, y, r),
       drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
     });
     this.treasureSpecials = new TreasureSpecials({
@@ -860,6 +863,9 @@ export class GameScene extends Phaser.Scene {
     this.godHandFireFx = new GodHandFireFx(this, {
       groundLight: (gx, gy, r) => this.groundLights?.spawn(gx, gy, 'fire', r),
     });
+    this.playerFireRingFx = new GodHandFireFx(this, {
+      groundLight: (gx, gy, r) => this.groundLights?.spawn(gx, gy, 'fire', r),
+    }, { maxSlots: 6 });
     this.player = new Player(this, W / 2, H / 2, this.stats);
     // 放电伤害按境界等级成长（见 systems/PlayerGrowth.ts）；升级时在 gainXP 里同步
     this.player.level = this.level;
@@ -935,6 +941,8 @@ export class GameScene extends Phaser.Scene {
       this.groundLights = null;
       this.godHandFireFx?.destroy();
       this.godHandFireFx = null;
+      this.playerFireRingFx?.destroy();
+      this.playerFireRingFx = null;
       this.hitstopTimer?.remove(false);
       this.hitstopTimer = null;
       this.hitstopActive = false;
@@ -1847,7 +1855,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 玩家发射
     this.events.on('player-fire', (x: number, y: number, vx: number, vy: number, dmg: number, pierce: number, chain: boolean, chainDmg: number, crit = false) => {
-      const proj = new Projectile(this, x, y, vx, vy, dmg, pierce, chain, chainDmg);
+      const proj = new Projectile(this, x, y, vx, vy, dmg, pierce, chain, chainDmg, this.player?.magneticBoost === true);
       proj.critHit = crit;
       this.projectiles.add(proj);
     });
@@ -5634,6 +5642,7 @@ export class GameScene extends Phaser.Scene {
     this.deathAftermath?.update(dt);
     this.groundLights?.update(dt);
     this.godHandFireFx?.update(dt);
+    this.playerFireRingFx?.update(dt);
     this.sceneryStacks?.update(this.cameras.main);
     this.pushHudUpdate(dt);
   }

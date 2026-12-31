@@ -51,10 +51,16 @@ export interface GodHandFireFxHooks {
   groundLight?: (x: number, y: number, radiusPx: number) => void;
 }
 
+export interface GodHandFireFxOptions {
+  /** 并发槽位数（缺省 4，与神之手原池一致）；玩家烈焰爆裂用 6 槽 */
+  maxSlots?: number;
+}
+
 export class GodHandFireFx {
   private scene: Phaser.Scene;
   private hooks: GodHandFireFxHooks;
   private slots: FireRingSlot[] = [];
+  private readonly maxSlots: number;
   private bandKeys: string[];
   private tongueKeys: string[];
   private smokeKey: string;
@@ -63,9 +69,10 @@ export class GodHandFireFx {
   private scorchKey: string;
   private destroyed = false;
 
-  constructor(scene: Phaser.Scene, hooks: GodHandFireFxHooks = {}) {
+  constructor(scene: Phaser.Scene, hooks: GodHandFireFxHooks = {}, options: GodHandFireFxOptions = {}) {
     this.scene = scene;
     this.hooks = hooks;
+    this.maxSlots = Math.max(1, Math.floor(options.maxSlots ?? FIRE_RING_TUNING.maxSlots));
     const v = FIRE_RING_ART_VERSION;
 
     this.bandKeys = ([0, 1, 2] as const).map((variant) =>
@@ -86,7 +93,7 @@ export class GodHandFireFx {
     const baseSmokes = makeSmokeSeeds();
     const baseSparks = makeSparkSeeds();
 
-    for (let s = 0; s < FIRE_RING_TUNING.maxSlots; s++) {
+    for (let s = 0; s < this.maxSlots; s++) {
       const addImg = (tex: string, depth: number, blend?: Phaser.BlendModes): Phaser.GameObjects.Image => {
         const img = scene.add.image(0, 0, tex).setDepth(depth).setVisible(false).setActive(false);
         if (blend !== undefined) img.setBlendMode(blend);
@@ -127,7 +134,11 @@ export class GodHandFireFx {
     }
   }
 
-  /** 触发一次火焰扩散；range 默认取伤害判定半径 380（由调用方传入同一 fireRange） */
+  /**
+   * 触发一次火焰扩散；range 默认取伤害判定半径 380（由调用方传入同一 fireRange）。
+   * 非默认半径时，火舌尺寸、烟团位置/尺寸、火星扩散半径与起手闪光按 range/380 等比缩放，
+   * 使小半径（如玩家烈焰爆裂 range≈225）的三层火环比例与神之手原环完全一致；range=380 时缩放系数恒为 1。
+   */
   spawn(x: number, y: number, range: number = FIRE_RING_TUNING.range): void {
     if (this.destroyed || !Number.isFinite(x) || !Number.isFinite(y)) return;
     let slot = this.slots.find((s) => !s.active);
@@ -179,6 +190,7 @@ export class GodHandFireFx {
 
   private renderSlot(s: FireRingSlot): void {
     const age = s.age;
+    const sizeK = Math.max(0.15, s.range / FIRE_RING_TUNING.range);
 
     // 地面焦痕环：火锋推开后才淡入，之后缓慢褪去
     const scorchIn = Math.min(1, age / 0.32);
@@ -216,7 +228,7 @@ export class GodHandFireFx {
       }
       img.setVisible(true)
         .setPosition(s.x + Math.cos(s.tongueSeeds[i].angle) * f.r, s.y + Math.sin(s.tongueSeeds[i].angle) * f.r)
-        .setScale(f.scaleX / SS, f.scaleY / SS)
+        .setScale(f.scaleX * sizeK / SS, f.scaleY * sizeK / SS)
         .setRotation(f.rotation)
         .setAlpha(Math.max(0, Math.min(1, f.alpha)));
     }
@@ -230,8 +242,8 @@ export class GodHandFireFx {
         continue;
       }
       img.setVisible(true)
-        .setPosition(s.x + f.x, s.y + f.y)
-        .setScale(f.scale / SS)
+        .setPosition(s.x + f.x * sizeK, s.y + f.y * sizeK)
+        .setScale(f.scale * sizeK / SS)
         .setAlpha(f.alpha);
     }
 
@@ -244,15 +256,15 @@ export class GodHandFireFx {
         continue;
       }
       img.setVisible(true)
-        .setPosition(s.x + f.x, s.y + f.y)
-        .setScale(f.scale / SS)
+        .setPosition(s.x + f.x * sizeK, s.y + f.y * sizeK)
+        .setScale(f.scale * sizeK / SS)
         .setAlpha(f.alpha);
     }
 
     // 起手中心爆燃闪光（0.22s 快速收掉）
     if (age < FLASH_LIFE) {
       const t = age / FLASH_LIFE;
-      const diam = 220 + t * 200; // 直径 220→420px，只覆盖内圈爆燃区
+      const diam = (220 + t * 200) * sizeK; // 直径按比例覆盖内圈爆燃区（range=380 时为 220→420px）
       s.flash.setVisible(true)
         .setPosition(s.x, s.y)
         .setScale(diam / (128 * SS))
