@@ -1,19 +1,12 @@
 /**
- * 法术运行时 —— 机制审计层（第 0 步）
- *
- * 目标：把「触发源 → 选点 → 结算参数 → 施加状态」从两个场景的 switch 里收拢到一处。
- *
- * 现状问题（重构前）：
- *   - 主线 `Player.castSpell` 按 `spell.id` 分发，竞技场 `ArenaScene.castSpell` 按 `spell.type` 分发；
- *     同一个法术在两套代码里语义与表现可以不一致（巨门化暗即为例）。
- *   - `SpellDef.trigger` 从未被消费，全部法术都是 `auto` 计时器。
- *   - 速度、扇形角、漩涡 DPS 系数等「场景差异」散落在两处 switch 里，没有人能一眼看全。
+ * 法术运行时 —— 触发源 → 选点 → 结算参数 → 世界效果指令的唯一规划层
  *
  * 本文件只做三件事：
  *   1. 定义触发源 `SpellTrigger`，并提供 `getTriggerCooldown`（事件型法术的内置冷却，防连锁）。
  *   2. `planSpell` 按 `SpellDef.type` 产出「自身效果」与「世界效果」两组指令；
  *      伤害 / 间隔 / 治疗量复用 `UpgradeSystem` 的单一事实来源。
- *   3. 把场景差异集中为 `SpellTuning`（主线 / 竞技场各一份），不再散落在 case 里。
+ *   3. 速度、扇形半角、漩涡 DPS 系数等几何与比例参数集中在 `MAIN_SPELL_TUNING`（`SpellTuning`），
+ *      不再散落在各法术分支里。
  *
  * 场景侧只负责把「世界效果」落到自己的实体 API 上；不得再按 `spell.id` 分发。
  */
@@ -37,7 +30,7 @@ export interface SpellPoint {
   y: number;
 }
 
-/** 一次施法的上下文；由 Player / ArenaPlayer 在触发时构造 */
+/** 一次施法的上下文；由 Player 在触发时构造 */
 export interface SpellCastContext {
   x: number;
   y: number;
@@ -67,10 +60,7 @@ export interface SpellCastContext {
   critBonus?: number;
 }
 
-/**
- * 场景差异的唯一出处。
- * 主线与竞技场的数值不同属于**既有差异**，这里显式化而不是悄悄统一。
- */
+/** 法术几何与比例参数配置（当前主线唯一使用 `MAIN_SPELL_TUNING`） */
 export interface SpellTuning {
   /** 庚金剑气飞行速度 */
   projectileSpeed: number;
@@ -88,7 +78,7 @@ export interface SpellTuning {
   vortexDpsRatio: number;
   /** 杀伐之斧扇形半角（弧度） */
   coneHalfAngle: number;
-  /** 坚震甲胄护盾比例是否吃法宝法术伤害加成（主线是、竞技场否） */
+  /** 坚震甲胄护盾比例是否吃法宝法术伤害加成（主线开启） */
   shieldScalesWithBonus: boolean;
 }
 
@@ -100,16 +90,6 @@ export const MAIN_SPELL_TUNING: SpellTuning = {
   vortexDpsRatio: 1.2,
   coneHalfAngle: 0.35,
   shieldScalesWithBonus: true,
-};
-
-export const ARENA_SPELL_TUNING: SpellTuning = {
-  projectileSpeed: 700,
-  iceSpeed: 600,
-  volleySpeed: 900,
-  vortexSpeed: 420,
-  vortexDpsRatio: 0.25,
-  coneHalfAngle: Math.PI / 6,
-  shieldScalesWithBonus: false,
 };
 
 /** 由施法者自身结算的效果（治疗 / 加速 / 护盾 / 自损） */
@@ -294,7 +274,7 @@ type SpellEffectBody =
       damagePlusPaidHp: true;
       /**
        * 自损附加段与基础伤害共用法宝的 damageMul（含全局与本法术五行的加成）。
-       * 在 planSpell 里下发，避免 Player / ArenaPlayer 各自再查装备、重复乘算。
+       * 在 planSpell 里下发，避免 Player 各处再查装备、重复乘算。
        */
       paidHpDamageMul: number;
       /**

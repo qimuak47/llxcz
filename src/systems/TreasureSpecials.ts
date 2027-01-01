@@ -37,7 +37,7 @@ export const ARMAGEDDON_MAX_HP_RATIO = 0.18;
 /**
  * 绿日光阴（天品法宝）的加速持续秒数。
  * 固定移速值本身在 `TreasureSystem.GREEN_TIME_FIXED_SPEED`（法宝数据所在处），
- * 这里不另存一份 —— 否则主线与竞技场会各改各的。
+ * 这里不另存一份 —— 避免多处各存一份数值后各改各的、口径漂移。
  */
 export const GREEN_TIME_BUFF_SECONDS = 3;
 

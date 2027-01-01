@@ -34,7 +34,7 @@ const FIELD_DEEP = 0x123c5a;
 const FIELD_BODY = 0x2f7fa8;
 const FIELD_EDGE = 0x9fe4ff;
 
-/** 被牵引目标的形状（Enemy / ArenaEnemy 都满足） */
+/** 被牵引目标的形状（Enemy 满足） */
 export interface PullTarget {
   x: number;
   y: number;

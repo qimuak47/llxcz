@@ -36,7 +36,7 @@ export function viewH(scene: Phaser.Scene): number {
 /**
  * 相机工作模式：
  * - `static`：画面不跟随（菜单、图鉴、HUD、结算……），世界 0,0 就是屏幕左上角；
- * - `follow`：由 `startFollow` 驱动（主线、论星武会），用 followOffset 保持目标居中。
+ * - `follow`：由 `startFollow` 驱动（主线 GameScene），用 followOffset 保持目标居中。
  */
 export type CameraMode = 'static' | 'follow';
 

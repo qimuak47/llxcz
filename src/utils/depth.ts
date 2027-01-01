@@ -56,11 +56,6 @@ export const WORLD_DEPTH = {
   /** 世界层顶部：Boss 血条、场景指示箭头、boss 死亡爆散 */
   WORLD_TOP: 50,
   WORLD_TOP_2: 51,
-
-  /** 竞技场专用：敌人本体（与主线的 PLAYER 同值，但属于独立场景） */
-  ARENA_ENEMY: 10,
-  /** 竞技场专用：玩家本体 */
-  ARENA_PLAYER: 15,
 } as const;
 
 /** UI / 弹窗层：数值越大越靠前 */

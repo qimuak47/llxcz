@@ -11,7 +11,8 @@
 | 打包 | **PowerShell** 里 `npm run pack`（Bash 下 `d:\` 小写会触发 Vite 路径大小写错误） |
 | 类型检查 | `npx tsc --noEmit`，必须 0 |
 | 美术预览 | **不要用整局游戏当预览器**，用 §2 Step 2 的静态页（打开 < 1 秒） |
-| 行尾 | 多数文件 CRLF（GameScene / GameOverScene / UIScene / UpgradeSystem / Player / colors…），少数 LF（SpellRuntime / SpellConstants / SwordSpirit / EnvoyTuning / utils/canvas）。Python 写文件用 `newline=''` |
+| 行尾 | 以 `git ls-files --eol <file>` 实测为准（当前 `GameScene` / `UIScene` / `Player` / `UpgradeSystem` / `colors` / `SpellRuntime` 等均为 LF，`utils/render.ts` 为 CRLF）。CRLF 文件用 `newline=''` 或 Edit 原地改 |
+| 已移除功能红线 | **论星武会（Arena / 武会）**、经典 `MenuScene` 等已隔离/删除功能：禁止在 `src/` 恢复或重新添加相关 UI、存档字段、常量、接口或注释引用；`archive/` 仅历史留档、禁止被 `src/` 引用。非用户明确要求，严禁擅自复活已下线功能 |
 | 引擎无关层 | `SpellRuntime / SpellConstants / EnvoyTuning / MarkSystem / UpgradeSystem` 不许 import Phaser |
 | 唯一分派点 | `planSpell` 是唯一 `switch (spell.type)`；`applySpellEffect` 只按 `kind` 落地；`onEnemyHit` 是唯一印记施加点；`dispatchDeath` 是唯一死亡分派点 |
 | 远端 | `main` = 源码；`gh-pages` = 线上试玩页（GitHub Pages 源）。**更新玩页用 `npm run release:web`，不是 push main** |

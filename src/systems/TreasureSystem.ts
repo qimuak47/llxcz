@@ -121,8 +121,8 @@ export interface Treasure {
  * 语义是「覆盖」：期间减速 / 锈蚀 / 木行加速一概不参与，
  * 所以不能写成倍率（×1.9 会被减速乘掉，玩家在读秒里仍是爬）。
  *
- * 定义在这里而不是某个场景里：主线 GameScene 与竞技场 ArenaScene 都要用它，
- * 两边各写一份 300 就是「改一处漏一处」的老病根。
+ * 定义在这里而不是某个场景里：供场景与法宝逻辑统一引用，
+ * 避免两边各写一份数值造成「改一处漏一处」的老病根。
  */
 export const GREEN_TIME_FIXED_SPEED = 400;
 
@@ -560,7 +560,7 @@ export function getUpgradedTreasure(t: Treasure): Treasure | null {
 
 /**
  * 计算已装备法宝对指定五行法术的加成倍率（乘算叠加）。
- * 主线 Player 与竞技场 ArenaPlayer 共用，避免两套实现漂移。
+ * 法宝法术加成唯一汇总入口，避免多套实现漂移。
  */
 export function getTreasureSpellBonus(
   equipped: (Treasure | null)[],

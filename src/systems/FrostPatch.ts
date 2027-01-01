@@ -17,7 +17,7 @@ import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { FROST_TRAIL, FIELD_BRIGHTNESS_MUL } from './SpellConstants';
 
-/** 冰面判定的目标形状（Enemy / ArenaEnemy 都满足） */
+/** 冰面判定的目标形状（Enemy 满足） */
 export interface FrostTarget {
   x: number;
   y: number;

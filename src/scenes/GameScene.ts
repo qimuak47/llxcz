@@ -351,7 +351,7 @@ export class GameScene extends Phaser.Scene {
     /** 进化的站场回血（每秒），随施法效果下发（4 × 堆叠等级） */
     regenPerSecond: number;
   }[] = [];
-  /** 剑灵随行：数量 / 相位 / 清理由宿主类统一管（与竞技场共用同一份实现） */
+  /** 剑灵随行：数量 / 相位 / 清理由宿主类统一管 */
   private swordSpirits!: SwordSpiritGroup;
   /** 在飞的火行符箓（dt 驱动，见 updateFireTalismans） */
   private fireTalismans: FireTalisman[] = [];
@@ -994,7 +994,7 @@ export class GameScene extends Phaser.Scene {
     // 否则 ESC 处理里的 `if (this.giftOverlay) return` 会让整局都无法暂停。
     this.giftOverlay = undefined;
     // 伤害统计：每局独立。必须先清零再启用 —— 上一局结算快照已随 scene.start 传走，
-    // 这里清的是模块级单例；竞技场不会走到 create，enabled 保持关闭。
+    // 这里清的是模块级单例，保证重开一局不会继承上一局的统计残留。
     damageStats.reset();
     damageStats.setEnabled(true);
     // 吸血（吞食天地）：挂到伤害统计的统一埋点上。
@@ -4007,7 +4007,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 应用法宝常驻属性（移速/防御/生命上限/生命恢复） */
   private applyTreasurePassiveStats(): void {
-    // 汇总逻辑与竞技场共用，见 TreasureSystem.sumTreasurePassiveBonus
+    // 法宝被动汇总唯一入口，见 TreasureSystem.sumTreasurePassiveBonus
     const bonus = sumTreasurePassiveBonus(this.stats.equippedTreasures);
     this.player.treasureDefenseBonus = bonus.defense;
     this.player.treasureMoveSpeedBonus = bonus.moveSpeed;

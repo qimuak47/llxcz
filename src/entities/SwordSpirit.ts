@@ -273,7 +273,7 @@ export class SwordSpirit {
 export class SwordSpiritGroup {
   private list: SwordSpirit[] = [];
   private readonly scene: Phaser.Scene;
-  /** 进化状态：由 summon 的 maxCount / evolved 参数下发，竞技场不传 → 保持未进化 */
+  /** 进化状态：由 summon 的 maxCount / evolved 参数下发 */
   private evolved = false;
   private maxCount: number = SWORD_SPIRIT.maxCount;
   /**

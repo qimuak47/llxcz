@@ -1057,11 +1057,10 @@ export class CinematicMenuScene extends Phaser.Scene {
       ['最高等级', `Lv.${save.bestLevel}`],
       ['最长存活', formatTime(save.bestTime)],
       ['累计灵石', `${save.totalGems}`],
-      ['武会参赛', `${save.arenaRuns} 次`],
     ];
     const statsW = twoCol ? contentW * 0.46 : contentW;
     const colW = statsW / 2;
-    // 竖屏面板要横竖都排得下：7 项 = 4 行，行距从 66 收到 56，给下方陨落记录留出位置
+    // 6 项排成 3 行（两列），下方陨落记录区起点由 statBottom 按 statRows 自适应
     const statRowGap = twoCol ? 70 : 64;
     const statRows = Math.ceil(stats.length / 2);
     stats.forEach(([label, value], index) => {

@@ -1169,7 +1169,7 @@ export class SpellProjectile extends Phaser.Physics.Arcade.Sprite {
 
   // ===== 标记字段 =====
   // 原先这些字段全部通过 (this as any) 动态挂载，外部访问无法类型检查；
-  // 现正式声明，按需由 GameScene / ArenaScene 设置与读取。
+  // 现正式声明，按需由 GameScene 与 Player 等主线代码设置与读取。
 
   /** 是否由敌方发射：决定命中玩家还是敌人 */
   public fromEnemy = false;

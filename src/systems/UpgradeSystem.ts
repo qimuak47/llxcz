@@ -869,7 +869,7 @@ export function getSpellRange(spell: SpellDef, stats: PlayerStats): number {
  * 法术实际触发间隔（秒）。
  *
  * 法宝描述里的「频率 +X%」统一落到这里：间隔 = 基础间隔 / 频率倍率。
- * 主线 Player 与竞技场 ArenaPlayer 共用，避免一边生效一边不生效。
+ * 统一由主线 Player 的施法间隔计算使用，避免多处各写一份倍率。
  *
  * **例外：进化后的剑灵随行锁死 12 秒**（`SWORD_SPIRIT.summonInterval`）。
  * 它是「重生 CD」而不是「输出频率」—— 剑灵本身的射速由

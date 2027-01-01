@@ -21,14 +21,6 @@ export interface SaveData {
   bestTime: number;
   /** 累计获得灵石 */
   totalGems: number;
-  /** 论星武会：最远通过的波次（0 表示未参与） */
-  arenaBestWave: number;
-  /** 论星武会：累计参赛次数 */
-  arenaRuns: number;
-  /** 论星武会：通关次数 */
-  arenaWins: number;
-  /** 论星武会：累计击杀 */
-  arenaKills: number;
   /** 最近被击杀记录（最新在前，上限 DEATH_LOG_LIMIT 条） */
   deathLog: DeathRecord[];
   /** 通关记录（击败最终决战神之手；最新在前，上限 VICTORY_LOG_LIMIT 条） */
@@ -45,10 +37,6 @@ const DEFAULT_SAVE: SaveData = {
   bestLevel: 0,
   bestTime: 0,
   totalGems: 0,
-  arenaBestWave: 0,
-  arenaRuns: 0,
-  arenaWins: 0,
-  arenaKills: 0,
   deathLog: [],
   victoryLog: [],
   autoSynthesis: true,
@@ -124,33 +112,6 @@ export class SaveSystem {
       bestLevel: Math.max(cur.bestLevel, level),
       bestTime: Math.max(cur.bestTime, time),
     });
-  }
-
-  /**
-   * 记录一局论星武会的战绩。
-   * @param waveCleared 已通过的波次数
-   * @param kills 本局击杀数
-   * @param won 是否通关（通过全部波次）
-   */
-  static recordArenaRun(waveCleared: number, kills: number, won: boolean): void {
-    const cur = this.load();
-    this.save({
-      arenaBestWave: Math.max(cur.arenaBestWave, waveCleared),
-      arenaRuns: cur.arenaRuns + 1,
-      arenaWins: cur.arenaWins + (won ? 1 : 0),
-      arenaKills: cur.arenaKills + kills,
-    });
-  }
-
-  /** 读取论星武会战绩（供选角页展示） */
-  static getArenaRecord(): Pick<SaveData, 'arenaBestWave' | 'arenaRuns' | 'arenaWins' | 'arenaKills'> {
-    const cur = this.load();
-    return {
-      arenaBestWave: cur.arenaBestWave,
-      arenaRuns: cur.arenaRuns,
-      arenaWins: cur.arenaWins,
-      arenaKills: cur.arenaKills,
-    };
   }
 
   /**
