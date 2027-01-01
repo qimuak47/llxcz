@@ -4262,6 +4262,16 @@ export class GameScene extends Phaser.Scene {
     if (!SaveSystem.getAutoSynthesis()) return;
     const available = checkSynthesizable([...this.stats.equippedTreasures.filter(t => t !== null) as any, ...this.stats.treasures]);
     for (const recipe of available) {
+      // 每次合成前按当前实有材料复检：available 是循环前快照，前一条配方可能已消耗共享材料
+      // （如疾风环 h7 同时是万灵宝匣与风雷拳套的材料），不复检会被 executeSynthesis 少扣甚至不扣材料仍出产物。
+      // 凡品不算材料，口径与 checkSynthesizable / executeSynthesis 保持一致。
+      const liveOwned = [
+        ...this.stats.equippedTreasures.filter((t): t is Treasure => t !== null),
+        ...this.stats.treasures,
+      ];
+      const hasEnough = recipe.materials.every(m =>
+        liveOwned.filter(t => t.id === m.id && t.grade !== 'mortal').length >= m.count);
+      if (!hasEnough) continue;
       // 执行合成
       const result = executeSynthesis(this.stats.equippedTreasures, this.stats.treasures, recipe);
       // 清理 bag 中的 null
