@@ -1970,7 +1970,7 @@ export class GameScene extends Phaser.Scene {
           (proj as any).weakenDuration = 5;
           proj.setHitRadius(24);
           this.spellProjectiles.add(proj);
-          this.drawHitFx(x, y, ELEMENT_COLORS.metal);
+          this.fx.drawHitFx(x, y, ELEMENT_COLORS.metal);
           break;
         }
         case 'spear': {
@@ -2063,7 +2063,7 @@ export class GameScene extends Phaser.Scene {
       proj.setHitRadius(BASE_PROJECTILE_HIT_RADIUS * ENVOY_FIRE_COUNTER.sizeMul * 2);
       this.spellProjectiles.add(proj);
       // 起手：神使身前炸一圈火星，让「它要打你了」有半拍可读
-      this.drawHitFx(x, y, ELEMENT_COLORS.fire);
+      this.fx.drawHitFx(x, y, ELEMENT_COLORS.fire);
     });
 
     // 水行神使受击召唤水行蛟龙：数值与木行游龙同源（woodDragonStats），
@@ -2561,7 +2561,7 @@ export class GameScene extends Phaser.Scene {
     // 的分支根本走不到这里，而从事件里补又会和掉血路径双触发。
     this.events.on('player-hit', (x: number, y: number, amount?: number, _ox?: number, _oy?: number) => {
       this.cameras.main.shake(80, 0.005);
-      this.drawHitFx(x, y, COLORS.DANGER);
+      this.fx.drawHitFx(x, y, COLORS.DANGER);
       // 护盾恢复等场景也会 emit 本事件但不带伤害值，只有真实掉血才飘红字
       if (amount !== undefined && amount >= 1) {
         this.emitFloatText(
@@ -2636,17 +2636,6 @@ export class GameScene extends Phaser.Scene {
     this.fx.drawLightningArc(x1, y1, x2, y2, color, alpha, duration);
   }
 
-  /** 受击粒子 */
-  /**
-   * 命中火花。
-   * 原先每次命中新建 6 个 Circle + 6 个 tween，命中频繁时（磁场/多法术/群怪）
-   * 每秒会产生上百个 GameObject 与 tween，是主要的 GC 与渲染压力来源。
-   * 现改为：单个烘焙纹理 + Image 对象池 + 手工推进，运行期零分配。
-   */
-  private drawHitFx(x: number, y: number, color: number): void {
-    this.fx.drawHitFx(x, y, color);
-  }
-
   /** 取一个粒子 Image：优先复用池中对象，池空才新建 */
   /**
    * 从池中取一个粒子。
@@ -2688,11 +2677,6 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < projs.length; i++) buf.push(projs[i]);
     const spells = this.spellProjectiles.getChildren() as SpellProjectile[];
     for (let i = 0; i < spells.length; i++) buf.push(spells[i]);
-  }
-
-  /** 每帧推进命中火花，到期的回收进池（原地压缩，避免每帧分配数组） */
-  private updateHitParticles(dt: number): void {
-    this.fx.updateHitParticles(dt);
   }
 
   /**
@@ -2888,11 +2872,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 每帧推进飘字，到期回收进池（原地压缩，不分配数组） */
-  private updateFloatTexts(dt: number): void {
-    this.fx.updateFloatTexts(dt);
-  }
-
   /**
    * 世界效果落地（唯一入口，实现见 systems/SpellEffectSystem.ts）。
    *
@@ -3071,7 +3050,7 @@ export class GameScene extends Phaser.Scene {
   private onEnemyHit(
     e: MarkTarget, color: number = COLORS.LIGHTNING, mul = 1.0, element?: Element, critHit = false,
   ): void {
-    this.drawHitFx(e.x, e.y, color);
+    this.fx.drawHitFx(e.x, e.y, color);
     // 暴击轻顿帧（全局 260ms 冷却节流；只冻物理与逻辑积分，不影响玩家弹窗状态）
     if (critHit) this.requestHitstop(HITSTOP_TUNING.critMs);
 
@@ -6243,9 +6222,9 @@ export class GameScene extends Phaser.Scene {
     // 死亡毒瘴的区域判定（0.7 秒内走进去仍会中毒）
     this.deathReward.update(dt);
     // 命中火花推进与回收
-    this.updateHitParticles(dt);
+    this.fx.updateHitParticles(dt);
     // 伤害飘字推进与回收
-    this.updateFloatTexts(dt);
+    this.fx.updateFloatTexts(dt);
     // 玩家身上的 debuff 附着特效（常驻形状只改属性，粒子走上面这个共享池）
     this.debuffAura.update(dt, this.player);
   }
