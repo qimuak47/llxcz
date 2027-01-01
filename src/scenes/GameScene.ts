@@ -2273,7 +2273,7 @@ export class GameScene extends Phaser.Scene {
       const head = effects[0];
       const prevTag = damageStats.setTag('spell', head?.spellId, head?.spellName);
       try {
-        this.applySpellEffects(effects);
+        this.spellEffects.applySpellEffects(effects);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -2853,17 +2853,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * 世界效果落地（唯一入口，实现见 systems/SpellEffectSystem.ts）。
-   *
-   * 审计后：法术分发只发生在 `SpellRuntime.planSpell`（按 type）；
-   * 这里不再读取 `spell.id`，只按 effect.kind 调用实体 API。
-   * 竞技场用同一套 effect 语义，落地到它自己的实体。
-   */
-  private applySpellEffects(effects: WorldSpellEffect[]): void {
-    this.spellEffects.applySpellEffects(effects);
-  }
-
   private emitStorm(x: number, y: number, range: number, dmg: number): void {
     this.spellEffects.emitStorm(x, y, range, dmg);
   }
@@ -2936,11 +2925,6 @@ export class GameScene extends Phaser.Scene {
     return this.spellEffects.evolvedVortexCritBonusAt(x, y);
   }
 
-  /** 进化（草根汲取）：站在自己的领域里每秒回血（实现见 systems/SpellEffectSystem.ts） */
-  private tickEvolvedDrainRegen(dt: number): void {
-    this.spellEffects.tickEvolvedDrainRegen(dt);
-  }
-
   /** 给玩家挂 debuff 的唯一入口：魔免只挡「新施加」，不清已有的 */
   private applyPlayerDebuff(
     p: Player, type: DebuffType, duration: number, source?: DamageOrigin,
@@ -2973,16 +2957,6 @@ export class GameScene extends Phaser.Scene {
       enemy: this.originEnemyName(p.ownerEnemy),
       attack: p.enemyAttackLabel ?? ATTACK.projectile,
     };
-  }
-
-  /** 沧溟引潮：站在自己的场里周期性驱散一层 debuff */
-  private updatePullFieldDispel(dt: number): void {
-    this.spellEffects.updatePullFieldDispel(dt);
-  }
-
-  /** 冰面融化：在原位结算一次霜爆伤害（实现见 systems/SpellEffectSystem.ts） */
-  private meltFrostPatch(p: FrostPatch): void {
-    this.spellEffects.meltFrostPatch(p);
   }
 
   /**
@@ -5564,7 +5538,7 @@ export class GameScene extends Phaser.Scene {
         if (this.elapsed > this.evolvedDrainZones[i].until) this.evolvedDrainZones.splice(i, 1);
       }
       // 进化（草根汲取）：站在自己的领域里持续回血
-      this.tickEvolvedDrainRegen(dt);
+      this.spellEffects.tickEvolvedDrainRegen(dt);
     }
   }
 
@@ -6133,7 +6107,7 @@ export class GameScene extends Phaser.Scene {
       const p = this.frostPatches[i];
       if (p.active) continue;
       this.frostPatches.splice(i, 1);
-      this.meltFrostPatch(p);
+      this.spellEffects.meltFrostPatch(p);
     }
     // 沧溟引潮目标：妖兽 / 弟子 / 神使基础上补老祖 / 神之手 / 木行游龙
     // （老祖与神之手牵引比例压到 0.3，避免把 BOSS 全速拖走）
@@ -6158,7 +6132,7 @@ export class GameScene extends Phaser.Scene {
       if (!this.pullFields[i].active) this.pullFields.splice(i, 1);
     }
     // 沧溟引潮：站在场内按层数节奏驱散 debuff（基础机制，不需要进化）
-    this.updatePullFieldDispel(dt);
+    this.spellEffects.updatePullFieldDispel(dt);
   }
 
   /**
