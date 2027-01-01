@@ -1400,7 +1400,7 @@ export class GameScene extends Phaser.Scene {
       if ((p as any).fromEnemy) return;
       const e = env as Envoy;
       // 追伤判定必须在 `onHit` 之前：onHit 会施加本发的定身。
-      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(e);
+      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.spellEffects.isRooted(e);
       const consumed = p.onHit(e as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
@@ -1438,7 +1438,7 @@ export class GameScene extends Phaser.Scene {
       const e = enemy as Enemy;
       // 定身判定必须在 `onHit` **之前**：onHit 会施加本发的定身，
       // 之后再看就永远是「已定身」，进化追伤会变成每发必触发。
-      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(e);
+      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.spellEffects.isRooted(e);
       const consumed = p.onHit(e);
       if (consumed) return;
       const mul = elementMultiplier(p.element, e.element);
@@ -1472,7 +1472,7 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if ((p as any).fromEnemy) return;
       const d = disc as Disciple;
-      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(d);
+      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.spellEffects.isRooted(d);
       const consumed = p.onHit(d as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, d.element);
@@ -1608,7 +1608,7 @@ export class GameScene extends Phaser.Scene {
       const p = proj as SpellProjectile;
       if ((p as any).fromEnemy) return;
       const a = anc as Ancestor;
-      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(a);
+      const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.spellEffects.isRooted(a);
       const consumed = p.onHit(a as any);
       if (consumed) return;
       const mul = elementMultiplier(p.element, a.element);
@@ -1657,7 +1657,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 进化（草根汲取）：老雷站在自己的草藤领域里时，65% 概率直接闪掉敌方投射物。
       // 判定放在最前面 —— 闪避成功就连「偏转 / 燃烧 / 锈蚀」都不该发生（这次攻击没打中）。
-      if (this.playerInEvolvedDrain()) {
+      if (this.spellEffects.playerInEvolvedDrain()) {
         if (Math.random() < EVOLVED.drainProjectileDodge) {
           this.emitFloatText(pl.x, pl.y - 46, '闪避', ELEMENT_COLORS.wood, {
             size: 13, life: 0.55, vy: -46,
@@ -2311,7 +2311,7 @@ export class GameScene extends Phaser.Scene {
       x: number, y: number, dmg: number, playFx = true,
     ) => {
       // 对周围敌人造成反弹伤害
-      const allEnemies = this.collectTargets();
+      const allEnemies = this.combat.collectTargets();
       // 口径：护盾反弹属于「其他·派生」（它不是玩家主动打出的法术）。
       // 显式设置 —— 反弹由 Player.takeDamage 触发，可能发生在某段带标签的调用栈里。
       const prevTag = damageStats.setTag('other', 'shield_reflect', '护盾反弹');
@@ -2650,25 +2650,6 @@ export class GameScene extends Phaser.Scene {
     this.fx.emitHitParticle(x, y, vx, vy, color, life, scale, grow, alphaMul);
   }
 
-  /**
-   * 把实体组内容拷进复用快照缓冲，供「遍历中可能销毁实体」的循环使用。
-   *
-   * 为什么必须这样做：Phaser 的 Group.getChildren() 返回内部数组 entries 的引用，
-   * destroy() 经 Group.remove → Set.delete → entries.splice 会把后续元素整体前移。
-   * 若直接 for...of 遍历该引用，循环索引继续自增，**紧跟被销毁元素之后的那一个
-   * 实体会被跳过**。实测：12 只同帧被光环打死只结算 7 只；中毒同帧死亡只清理一半。
-   *
-   * 缓冲按调用深度分配（depth 0 用 iterBuf，更深用 iterBufs），
-   * 因此**允许嵌套调用**：外层遍历中若经死亡回调再次触发另一个快照循环，
-   * 内层会拿到另一块缓冲，不会清掉外层的遍历内容。
-   *
-   * @param list 实体组返回的内部数组（不复制）
-   * @returns 复用缓冲；同层连续调用会互相覆盖，遍历完再调用下一次
-   */
-  private snapshotOf<T>(list: T[]): T[] {
-    return this.combat.snapshotOf(list);
-  }
-
   /** 填充投射物缓冲（每帧调用一次） */
   private refillProjBuf(): void {
     const buf = this.projBuf;
@@ -2955,16 +2936,6 @@ export class GameScene extends Phaser.Scene {
     return this.spellEffects.evolvedVortexCritBonusAt(x, y);
   }
 
-  /** 「已处于定身状态」的唯一判定（减速倍率 ≤0.02） */
-  private isRooted(e: { slowMul?: number }): boolean {
-    return this.spellEffects.isRooted(e);
-  }
-
-  /** 老雷是否站在自己（进化后）的草根汲取领域里 —— 决定投射物闪避是否生效 */
-  private playerInEvolvedDrain(): boolean {
-    return this.spellEffects.playerInEvolvedDrain();
-  }
-
   /** 进化（草根汲取）：站在自己的领域里每秒回血（实现见 systems/SpellEffectSystem.ts） */
   private tickEvolvedDrainRegen(dt: number): void {
     this.spellEffects.tickEvolvedDrainRegen(dt);
@@ -3012,17 +2983,6 @@ export class GameScene extends Phaser.Scene {
   /** 冰面融化：在原位结算一次霜爆伤害（实现见 systems/SpellEffectSystem.ts） */
   private meltFrostPatch(p: FrostPatch): void {
     this.spellEffects.meltFrostPatch(p);
-  }
-
-  /**
-   * 收集四类可伤害目标：妖兽 → 弟子 → 老祖 → 神使（GameScene 拆分第 3 步）。
-   *
-   * 每次返回**新数组**，调用方可以直接 push 神之手 / 木行游龙，也可以再走 snapshotOf。
-   * 顺序与原先各处手写的列表一致，最近目标的并列判定不受影响。
-   * 不含神之手与木行游龙：它们的减伤 / 不屈规则不同，需要的地方各自显式追加。
-   */
-  private collectTargets(): SpiritTarget[] {
-    return this.combat.collectTargets();
   }
 
   /**
@@ -3191,7 +3151,7 @@ export class GameScene extends Phaser.Scene {
     // 否则半径内全部命中。
     const others: Enemy[] = [];
     if (def.radius > 0) {
-      for (const e of this.snapshotOf(this.enemies.getChildren() as Enemy[])) {
+      for (const e of this.combat.snapshotOf(this.enemies.getChildren() as Enemy[])) {
         if (!e.active || e.isDead || e === target) continue;
         if (Phaser.Math.Distance.Between(cx, cy, e.x, e.y) > def.radius) continue;
         others.push(e);
@@ -3412,7 +3372,7 @@ export class GameScene extends Phaser.Scene {
     const prevTag = damageStats.setTag('spell', w.sourceKey ?? undefined, w.sourceLabel ?? undefined);
     try {
       const hit = (list: Phaser.GameObjects.GameObject[], onDeath: (e: any) => void): void => {
-        for (const item of this.snapshotOf(list)) {
+        for (const item of this.combat.snapshotOf(list)) {
           const e = item as any;
           if (!e.active) continue;
           if (Phaser.Math.Distance.Between(w.x, w.y, e.x, e.y) > EARTH_WALL_DAMAGE_RADIUS) continue;
@@ -4401,7 +4361,7 @@ export class GameScene extends Phaser.Scene {
         // 明细归「缚苍龙」：外层只兜底 `spirit`，这里指定到具体灵宝。
         const prev = damageStats.setTag('spirit', entity.id, entity.name);
         try {
-          for (const e of this.snapshotOf(allEnemies)) {
+          for (const e of this.combat.snapshotOf(allEnemies)) {
             if (entity.dpsHitSet.has(e)) continue;
             if (!entity.isPointNearScanLine(e.x, e.y, 15)) continue;
             entity.dpsHitSet.add(e);
@@ -4466,7 +4426,7 @@ export class GameScene extends Phaser.Scene {
         }
         this.cameras.main.shake(80, 0.003);
         // 遍历快照：命中致死会 destroy 实体并从组里移除（见 snapshotOf 注释）
-        for (const e of this.snapshotOf(allEnemies)) {
+        for (const e of this.combat.snapshotOf(allEnemies)) {
           const d = Phaser.Math.Distance.Between(entity.x, entity.y, e.x, e.y);
           if (d < range) {
             const ang = Phaser.Math.Angle.Between(entity.x, entity.y, e.x, e.y);
@@ -5787,10 +5747,10 @@ export class GameScene extends Phaser.Scene {
     // 死亡清理：中毒/燃烧等持续伤害致死的情况。
     // 必须遍历快照：onEnemyDeath/onDiscipleDeath 会 destroy 实体并从组里移除，
     // 直接遍历组内部数组会因 splice 前移而跳过紧随其后的死亡实体（同帧只清理一半）。
-    for (const e of this.snapshotOf(enemies)) {
+    for (const e of this.combat.snapshotOf(enemies)) {
       if (e.isDead) this.dispatchDeath(e);
     }
-    for (const d of this.snapshotOf(disciples)) {
+    for (const d of this.combat.snapshotOf(disciples)) {
       if (d.isDead) this.onDiscipleDeath(d);
     }
     if (this.currentEnvoy && this.currentEnvoy.isDead) {
@@ -5863,7 +5823,7 @@ export class GameScene extends Phaser.Scene {
             // 神之手的命中在 update 里手动检测，早已脱离弹体发射时的调用栈 ——
             // 来源按弹体自带分类（普攻 / 法术 / 万剑游匣飞剑）。
             if (p instanceof SpellProjectile) {
-              const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(gh);
+              const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.spellEffects.isRooted(gh);
               const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
               try {
                 p.onHit(gh as any);
@@ -5986,7 +5946,7 @@ export class GameScene extends Phaser.Scene {
               // 免疫项由 WoodDragon 自己维护：木行游龙 = 木/土，水行蛟龙 = 水
               if (d.isImmuneTo(p.element)) continue;
               // 追伤判定必须在 `onHit` 之前：onHit 会施加本发的定身。
-              const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.isRooted(d);
+              const wasRooted = p.freezeOnHit && p.bonusVsRooted && this.spellEffects.isRooted(d);
               const projDmg = p.damage;  // 先保存伤害值
               const projDead = p.onHit(d as any);
               const mul = elementMultiplier(p.element, d.element);
@@ -6254,7 +6214,7 @@ export class GameScene extends Phaser.Scene {
         ignoreReduction = false,
       ) => {
         // 遍历快照：onDeath 会 destroy 实体并从组内部数组 splice 掉（见 snapshotOf 注释）
-        for (const item of this.snapshotOf(list)) {
+        for (const item of this.combat.snapshotOf(list)) {
           const ent = item as { x: number; y: number; takeDamage: (a: number, b?: boolean) => boolean };
           const d = Phaser.Math.Distance.Between(this.player.x, this.player.y, ent.x, ent.y);
           if (d >= this.stats.auraRange) continue;
