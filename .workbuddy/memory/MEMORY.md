@@ -15,6 +15,7 @@
 - 改 `element` 同时改相克、五行印记、表现主色。显示品阶由 `maxStacks` 派生，不改 `rarity`。
 
 ## 陷阱
+- **已移除功能红线**：未经用户明确要求，严禁在 `src/` 恢复或新增任何已隔离/删除功能（如论星武会 Arena/武会/竞技场、经典 MenuScene）的 UI、存档字段、常量、接口或注释；`archive/` 仅留档不可被 `src/` 引用。注意 `GameScene.paintArena/drawArena` 是世界底图函数，勿误伤。
 - `player-hit` 复用（护盾恢复也 emit）→ 判 `amount > 0`。自损不走 `takeDamage`，走 `hpCost` + 保底 1 血。
 - 偏转先结算伤害与状态再 `deflect()`。debuff「层」是独立实例数组。净化按层不整条清。
 - 场域 DoT 不挂印记；印记只挂妖兽；反应伤害是独立乘区。
