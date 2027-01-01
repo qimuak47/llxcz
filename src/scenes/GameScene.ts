@@ -64,6 +64,7 @@ import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem
 import { DebuffSystem, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
+import { setTargetAttackElement, HUMANOID_WATER_SLOW_MUL, HUMANOID_WATER_SLOW_DURATION } from '../systems/HumanoidElementTraits';
 import { damageStats, DamageSnapshot } from '../systems/DamageStats';
 import {
   ATTACK, BEAST_CONTACT_ATTACK, ANCESTOR_NAME, DISCIPLE_NAME, INNER_DISCIPLE_NAME,
@@ -1479,12 +1480,14 @@ export class GameScene extends Phaser.Scene {
       const finalDmg = p.damage * mul;
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
+        d.setAttackElement(p.element);
         const dead = d.takeDamage(finalDmg, false, false, this.pierceOpts(p));
         if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
         this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
           this.deathReward.onDiscipleDeath(d);
         } else if (wasRooted && (d.lastHitDamage ?? 0) > 0) {
+          d.setAttackElement(p.element);
           const extraDead = d.takeDamage(finalDmg, false, false, this.pierceOpts(p));
           this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(d.x, d.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
@@ -1617,12 +1620,14 @@ export class GameScene extends Phaser.Scene {
       const finalDmg = p.damage * mul;
       const prevTag = damageStats.setTag(p.sourceTag, p.sourceKey ?? undefined, p.sourceLabel ?? undefined);
       try {
+        a.setAttackElement(p.element);
         const dead = a.takeDamage(finalDmg, false, false, this.pierceOpts(p));
         if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
         this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
           this.deathReward.onAncestorDeath(a);
         } else if (wasRooted && (a.lastHitDamage ?? 0) > 0) {
+          a.setAttackElement(p.element);
           const extraDead = a.takeDamage(finalDmg, false, false, this.pierceOpts(p));
           this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(a.x, a.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
@@ -1806,6 +1811,22 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 人形怪（外门弟子 / 内门执事 / 宗门老祖）投射物按自身五行附带的特性：
+   *   · 金行：投射物无视玩家的五行减伤；
+   *   · 水行：命中玩家施加 2 秒 30% 减速（移速 × 0.7）。
+   */
+  private applyHumanoidProjectileTraits(proj: SpellProjectile, caster: unknown): void {
+    const el = (caster as { element?: Element } | null | undefined)?.element;
+    if (el === 'metal') {
+      (proj as any).ignoreElementReduction = true;
+    } else if (el === 'water') {
+      (proj as any).applySlowOnHit = true;
+      (proj as any).slowMul = HUMANOID_WATER_SLOW_MUL;
+      (proj as any).slowDuration = HUMANOID_WATER_SLOW_DURATION;
+    }
+  }
+
   /** 设置事件回调 */
   private setupEvents(): void {
     // 清除旧的自定义事件监听器（防止场景重启时叠加）
@@ -1891,6 +1912,8 @@ export class GameScene extends Phaser.Scene {
       (proj as any).fromEnemy = true;
       proj.ownerEnemy = caster ?? null;
       proj.enemyAttackLabel = ATTACK.sword;
+      // 人形怪（弟子 / 执事 / 老祖）按自身五行赋予的投射物特性
+      this.applyHumanoidProjectileTraits(proj, caster);
       this.spellProjectiles.add(proj);
     });
 
@@ -1908,6 +1931,8 @@ export class GameScene extends Phaser.Scene {
           (proj as any).applyPoisonOnHit = true;
           (proj as any).poisonRatio = 0.03;
           (proj as any).poisonDuration = 12;  // 中毒持续12秒
+          // 金行 / 水行人形怪发射的符箓箭同样吃自身特性
+          this.applyHumanoidProjectileTraits(proj, caster);
           this.spellProjectiles.add(proj);
           break;
         }
@@ -2341,7 +2366,7 @@ export class GameScene extends Phaser.Scene {
               const earthMul = elementMultiplier(
                 'earth', (e as unknown as { element?: Element }).element ?? 'none',
               );
-              if (e instanceof Envoy) e.setAttackElement('earth');
+              setTargetAttackElement(e, 'earth');
               dead = e instanceof Envoy
                 ? e.takeDamage(defenseValue * earthMul, false)
                 : e.takeDamage(defenseValue * earthMul, false, false);
@@ -3299,7 +3324,7 @@ export class GameScene extends Phaser.Scene {
           // 同一发法术用两套尺子（落地那一路本来就带相克）。
           const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
           const mul = elementMultiplier('earth', targetEl);
-          if (e instanceof Envoy) e.setAttackElement('earth');
+          setTargetAttackElement(e, 'earth');
           const dead = e.takeDamage(w.damage * mul);
           this.onEnemyHit(e, COLORS.ELEMENT_EARTH, mul, 'earth');
           if (dead) onDeath(e);
@@ -5553,7 +5578,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 更新弟子
     for (const d of disciples) {
-      d.update(dt, this.player.x, this.player.y);
+      d.update(dt, this.player.x, this.player.y, this.player.level);
       this.tickRustDebuff(d, dt);
       this.thunder.consumeThunderMark(d);
     }
@@ -5581,7 +5606,7 @@ export class GameScene extends Phaser.Scene {
     // 老祖更新和死亡检测
     const ancestorList = this.ancestors.getChildren() as Ancestor[];
     for (const a of ancestorList) {
-      a.update(dt, this.player.x, this.player.y);
+      a.update(dt, this.player.x, this.player.y, this.player.level);
       this.thunder.consumeThunderMark(a);
       if (a.isDead) this.deathReward.onAncestorDeath(a);
     }

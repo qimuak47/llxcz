@@ -8,11 +8,11 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH } from '../utils/depth';
 import { Enemy } from '../entities/Enemy';
-import { Envoy } from '../entities/Envoy';
 import { GodHand } from '../entities/GodHand';
 import { WoodDragon } from '../entities/WoodDragon';
 import { Player } from '../entities/Player';
 import { Element, elementMultiplier } from './ElementSystem';
+import { setTargetAttackElement } from './HumanoidElementTraits';
 import { MARK_TUNING, MarkState, addThunderMark } from './MarkSystem';
 import { EVOLVED } from './SpellConstants';
 import { damageStats } from './DamageStats';
@@ -181,14 +181,9 @@ export class ThunderMarkSystem {
       let dead = false;
       if (e instanceof WoodDragon) {
         dead = e.takeDamage(damage, spell.element);
-      } else if (e instanceof Envoy) {
-        e.setAttackElement(spell.element);
-        dead = e.takeDamage(damage);
-      } else if (e instanceof GodHand) {
-        e.setAttackElement(spell.element);
-        dead = e.takeDamage(damage);
       } else {
-        // Enemy / Disciple / Ancestor 的 takeDamage 前三参一致
+        // 神使 / 神之手 / 弟子 / 老祖的五行减伤都读 lastAttackElement（Enemy 无此方法，helper 自动跳过）
+        setTargetAttackElement(e, spell.element);
         dead = e.takeDamage(damage);
       }
       // 引雷专属爆炸：不再复用通用命中火花换色（那效果在每发弹体上都出现）

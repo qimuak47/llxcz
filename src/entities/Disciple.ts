@@ -7,7 +7,11 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
 import { Element } from '../systems/ElementSystem';
-import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import { DefenseSystem, ElementReductionSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
+import {
+  HUMANOID_EARTH_ELEMENT_REDUCTION, HUMANOID_WOOD_REGEN_BASE, HUMANOID_WOOD_REGEN_PER_LEVEL,
+  HUMANOID_WOOD_GRIEVOUS_REGEN_MUL, HUMANOID_FIRE_ATTACK_GAIN_PER_PROJECTILE,
+} from '../systems/HumanoidElementTraits';
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
 import { addInkOutline, bakeCanvasTexture } from '../utils/artCache';
@@ -169,7 +173,15 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     return disciplePreviewTexture(this.scene, this.element, this.tier);
   }
 
-  update(dt: number, targetX: number, targetY: number): void {
+  update(dt: number, targetX: number, targetY: number, playerLevel = 1): void {
+    // 重伤计时器（用于木行回血压制）
+    if (this.grievousTimer > 0) this.grievousTimer -= dt;
+    // 木行特性：每秒恢复 8 + 玩家等级 × 2 点生命（重伤时 ×0.2）
+    if (this.element === 'wood' && !this.isDead && this.hp > 0) {
+      const perSec = (HUMANOID_WOOD_REGEN_BASE + playerLevel * HUMANOID_WOOD_REGEN_PER_LEVEL)
+        * (this.grievousTimer > 0 ? HUMANOID_WOOD_GRIEVOUS_REGEN_MUL : 1);
+      this.hp = Math.min(this.maxHp, this.hp + perSec * dt);
+    }
     // 状态效果衰减
     DefenseSystem.updateDefense(this.defense, dt);
     if (this.slowTimer > 0) {
@@ -262,18 +274,23 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     if (this.tier === 'inner') {
       // 三连御剑：±0.16 弧度的三发扇形，单发伤害 70%（总伤 2.1 倍，但贴脸才会全中）
       const base = Phaser.Math.Angle.Between(this.x, this.y, tx, ty);
+      const dmg = this.damage * 0.7;
       for (const off of [-0.16, 0, 0.16]) {
         const a = base + off;
         this.scene.events.emit(
           'disciple-fire', this.x, this.y,
           this.x + Math.cos(a) * 120, this.y + Math.sin(a) * 120,
-          this.element, this.damage * 0.7, this,
+          this.element, dmg, this,
         );
       }
+      // 火行特性：每发射一次投射物，攻击力永久 +5（三连 = 3 发）
+      if (this.element === 'fire') this.damage += HUMANOID_FIRE_ATTACK_GAIN_PER_PROJECTILE * 3;
       return;
     }
     // 通知场景生成弟子投射物（伤害+50%）
-    this.scene.events.emit('disciple-fire', this.x, this.y, tx, ty, this.element, this.damage * 0.9, this);
+    const dmg = this.damage * 0.9;
+    this.scene.events.emit('disciple-fire', this.x, this.y, tx, ty, this.element, dmg, this);
+    if (this.element === 'fire') this.damage += HUMANOID_FIRE_ATTACK_GAIN_PER_PROJECTILE;
   }
 
   /**
@@ -343,6 +360,13 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
 
   /** 最近一次实际承受的伤害（含减伤），供飘字系统读取 */
   public lastHitDamage = 0;
+  /** 最近一次攻击的五行（土行 30% 五行减伤读取，判定口径同神使 / 神之手） */
+  private lastAttackElement: Element = 'none';
+
+  /** 记录本次攻击的五行（伤害结算末尾复位为 none） */
+  setAttackElement(el: Element): void {
+    this.lastAttackElement = el;
+  }
 
   takeDamage(
     amount: number, skipFlash = false, pierceDesolation = false, opts?: DamageOptions,
@@ -350,6 +374,12 @@ export class Disciple extends Phaser.Physics.Arcade.Sprite {
     if (this.isDead) return true;
     // 末法魔化减伤92%（按最大生命百分比结算的法宝特效除外）；护盾反弹连这一层一起无视
     if (this.magicDesolation && !pierceDesolation && !opts?.ignoreDesolation && !opts?.ignoreAllReduction) amount *= DESOLATION_DAMAGE_MUL;
+    // 土行特性：自带 30% 五行减伤（仅对五行攻击生效，普通攻击 / 无属性不减伤）
+    if (this.element === 'earth' && this.lastAttackElement !== 'none'
+      && !opts?.ignoreElementReduction && !opts?.ignoreAllReduction) {
+      amount = ElementReductionSystem.applyReduction(amount, HUMANOID_EARTH_ELEMENT_REDUCTION);
+    }
+    this.lastAttackElement = 'none';
     // 防御减免（进化飞刃直接跳过这一步）。必须先于护盾：护盾按减伤后的伤害被消耗。
     if (!opts?.ignoreDefense && !opts?.ignoreAllReduction) amount = DefenseSystem.applyDefense(this.defense, amount);
     // 土行护盾抵消

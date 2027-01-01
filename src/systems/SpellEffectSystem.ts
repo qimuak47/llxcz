@@ -37,6 +37,7 @@ import { XPGem } from '../entities/XPGem';
 import { FrostPatch } from './FrostPatch';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { Element, elementMultiplier, ELEMENT_COLORS } from './ElementSystem';
+import { setTargetAttackElement } from './HumanoidElementTraits';
 import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED, POJIA_DEBUFF, PULL_FIELD, DRAIN_LIFESTEAL_CAP_PER_STACK } from './SpellConstants';
 import { WorldSpellEffect, planVolleyShots } from './SpellRuntime';
 import { getTreasureSpellBonus } from './TreasureSystem';
@@ -434,7 +435,7 @@ export class SpellEffectSystem {
                 if (dist >= effect.radius) continue;
                 const mul = elementMultiplier(effect.element, e.element);
                 const hpBefore = e.hp;
-                if (e instanceof Envoy) e.setAttackElement(effect.element);
+                setTargetAttackElement(e, effect.element);
                 const dead = e.takeDamage(effect.damage * mul);
                 totalDmg += Math.max(0, hpBefore - e.hp);
                 h.onEnemyHit(e, ELEMENT_COLORS[effect.element], mul, effect.element);
@@ -535,7 +536,7 @@ export class SpellEffectSystem {
         }
         if (main) {
           const mul = elementMultiplier(effect.element, (main as unknown as { element?: Element }).element ?? 'none');
-          if (main instanceof Envoy) main.setAttackElement(effect.element);
+          setTargetAttackElement(main, effect.element);
           const dead = main.takeDamage(effect.damage * mul);
           h.onEnemyHit(main, ELEMENT_COLORS[effect.element], mul, effect.element);
           (main as unknown as { applySlow?: (m: number, d: number) => void })
@@ -761,7 +762,7 @@ export class SpellEffectSystem {
         const amount = missing * ratio * mul;
         if (amount > 0) {
           // 神使要记录本次攻击的五行，同属性吸收 / 五行减伤才读得到
-          if (e instanceof Envoy) e.setAttackElement(element);
+          setTargetAttackElement(e, element);
           const dead = e.takeDamage(amount);
           h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
           (e as unknown as { applySlow?: (m: number, d: number) => void })
@@ -846,6 +847,7 @@ export class SpellEffectSystem {
         return;
       }
       // Enemy / Disciple / Ancestor 的 takeDamage 前三参一致
+      setTargetAttackElement(e, 'water');
       const hpBefore = e.hp;
       const dead = (e as unknown as { takeDamage: (a: number, b?: boolean, c?: boolean, d?: typeof opts) => boolean })
         .takeDamage(amount * mul, false, false, opts);
@@ -997,7 +999,7 @@ export class SpellEffectSystem {
     // 显式恢复标签，避免「法术的追伤被记到触发它的那一发法宝/普攻上」。
     const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
     try {
-      if (e instanceof Envoy) e.setAttackElement('metal');
+      setTargetAttackElement(e, 'metal');
       return e.takeDamage(hpNow * EVOLVED.counterEvolvedHpRatio * mul);
     } finally {
       damageStats.restoreTag(prevTag);
@@ -1097,7 +1099,7 @@ export class SpellEffectSystem {
       const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
       const mul = elementMultiplier(element, targetEl);
       // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
-      if (e instanceof Envoy) e.setAttackElement(element);
+      setTargetAttackElement(e, element);
       // 命中前血量快照：附加伤害按「当前缺失血量」算，不能把这一发主伤害
       // 刚打掉的血也算进去，否则附加伤害会跟着主伤害一起变大（隐含二次加成）。
       const hpBefore = (e as unknown as { hp?: number }).hp ?? 0;
@@ -1117,7 +1119,7 @@ export class SpellEffectSystem {
         // 主伤结算已把 lastAttackElement 复位成 'none'，附加伤害要重新记一次五行，
         // 否则水行神使会把「残影寒潭追伤」当成无属性白吃
         if (bonus > 0) {
-          if (e instanceof Envoy) e.setAttackElement(element);
+          setTargetAttackElement(e, element);
           bonusDead = opts.ignoreDesolation
             ? this.forceDamageTarget(e, bonus)
             : e.takeDamage(bonus);
@@ -1274,7 +1276,7 @@ export class SpellEffectSystem {
       // 神使的「同属性吸收」读的是实体上的 lastAttackElement，必须在结算前设。
       // 近战（cone）此前没设，等于把金行斧当成无属性砍 —— 金行神使既不吸收还照常掉血，
       // 同一函数里对神之手走 damageGodHand 是设过的，这里漏了。
-      if (e instanceof Envoy) e.setAttackElement(element);
+      setTargetAttackElement(e, element);
       const dead = e.takeDamage(damage * mul);
       h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
       if (dead) {
@@ -1358,7 +1360,7 @@ export class SpellEffectSystem {
       const targetEl = (e as unknown as { element?: Element }).element ?? 'none';
       const mul = elementMultiplier(element, targetEl);
       // 神使要记录本次攻击的五行，否则同属性吸收 / 五行减伤判定会用到上一次的元素
-      if (e instanceof Envoy) e.setAttackElement(element);
+      setTargetAttackElement(e, element);
       const mainDead = e.takeDamage(damage * mul);
       h.onEnemyHit(e, ELEMENT_COLORS[element], mul, element);
       const extraDead = opts.afterDamage?.(e) ?? false;
@@ -1613,7 +1615,7 @@ export class SpellEffectSystem {
         // 余波算的是「土打这个目标」，各用各的尺子，不是对同一份伤害结算两次。
         const el = (e as unknown as { element?: Element }).element ?? 'none';
         const mul = elementMultiplier('earth', el);
-        if (e instanceof Envoy) e.setAttackElement('earth');
+        setTargetAttackElement(e, 'earth');
         const dead = e.takeDamage(dmg * mul);
         h.onEnemyHit(e, color, mul, 'earth');
         if (dead) h.dispatchDeath(e);
@@ -1666,7 +1668,7 @@ export class SpellEffectSystem {
         if ((e as unknown as { isDead?: boolean }).isDead) continue;
         if (Phaser.Math.Distance.Between(x, y, e.x, e.y) >= r) continue;
         // 溢出溅射仍是这一发的金行伤害：不记五行，金行神使会白吃全额
-        if (e instanceof Envoy) e.setAttackElement(element);
+        setTargetAttackElement(e, element);
         const dead = e.takeDamage(amount);
         h.onEnemyHit(e, color, 1, element);
         if (dead) h.dispatchDeath(e);
