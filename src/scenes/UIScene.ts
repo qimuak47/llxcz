@@ -37,6 +37,7 @@ import Phaser from 'phaser';
 import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf } from '../systems/PlayerGrowth';
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
+import type { Treasure } from '../systems/TreasureSystem';
 import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
 import {
   RECIPES, executeSynthesis, checkSynthesizable,
@@ -236,6 +237,13 @@ type TreasureBagStats = Pick<PlayerStats, 'equippedTreasures' | 'treasures'>;
 /** UI → GameScene 法宝栏读取桥（最小结构类型，替代裸 as any） */
 interface GameTreasureBridge {
   stats?: TreasureBagStats;
+}
+
+/** UI → GameScene 手动合成桥：背包读写、结算标记与被动重算入口 */
+interface GameSynthesisBridge {
+  stats?: TreasureBagStats;
+  gameOver?: boolean;
+  applyTreasurePassiveStats?(): void;
 }
 
 /** 按调用方声明的最小结构类型取 GameScene 桥，不做裸 as any 透传 */
@@ -2138,8 +2146,7 @@ export class UIScene extends Phaser.Scene {
    */
   private showSynthesisPanel(initialId?: string): void {
     if (this.synthesisFrame) { this.synthesisFrame.close(); return; }
-    const game = this.scene.get('Game') as any;
-    const stats = game?.stats;
+    const stats = getGameBridge<GameSynthesisBridge>(this.scene)?.stats;
     if (!stats) return;
     this.synthesisMsg = null;
     this.synthesisSlots = [];
@@ -2165,7 +2172,7 @@ export class UIScene extends Phaser.Scene {
         this.synthesisSelectedId = null;
         this.synthesisMsg = null;
         if (this.synthesisFrame === frame) this.synthesisFrame = null;
-        const g = this.scene.get('Game') as any;
+        const g = getGameBridge<GameSynthesisBridge>(this.scene);
         if (g?.stats && !g.gameOver) this.showTreasurePanel();
       },
     });
@@ -2175,12 +2182,12 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** 与 renderSynthesisPage 同口径预估手动合成面板高度（局部坐标 endY = -hh + 68 + C → 2*hh >= C + 118） */
-  private estimateSynthesisHeight(stats: any): number {
+  private estimateSynthesisHeight(stats: TreasureBagStats): number {
     const maxH = Math.min(580, viewH(this) - 40);
     const frameW = Math.min(600, viewW(this) - 40);
     const areaW = frameW - 40;
-    const equipped = (stats.equippedTreasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
-    const bag = (stats.treasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
+    const equipped = stats.equippedTreasures.filter((t): t is Treasure => t !== null && t.grade !== 'mortal');
+    const bag = stats.treasures.filter((t): t is Treasure => t !== null && t.grade !== 'mortal');
     const all = [...equipped, ...bag];
     const byId = new Map<string, { treasure: any; count: number }>();
     const order: string[] = [];
@@ -2245,7 +2252,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** 渲染手动合成页（选择变化 / 合成成功后整体重绘） */
-  private renderSynthesisPage(stats: any): void {
+  private renderSynthesisPage(stats: TreasureBagStats): void {
     const frame = this.synthesisFrame;
     if (!frame || frame.isClosed) return;
     this.synthesisCleanup?.();
@@ -2270,8 +2277,8 @@ export class UIScene extends Phaser.Scene {
     const bottom = hh - 24;
 
     // 凡品不参与任何合成配方，手动合成页不展示
-    const equipped = (stats.equippedTreasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
-    const bag = (stats.treasures as any[]).filter((t: any) => t && t.grade !== 'mortal');
+    const equipped = stats.equippedTreasures.filter((t): t is Treasure => t !== null && t.grade !== 'mortal');
+    const bag = stats.treasures.filter((t): t is Treasure => t !== null && t.grade !== 'mortal');
     const all = [...equipped, ...bag];
     const byId = new Map<string, { treasure: any; count: number }>();
     const order: string[] = [];
@@ -2534,13 +2541,13 @@ export class UIScene extends Phaser.Scene {
       executeSynthesis(stats.equippedTreasures, stats.treasures, r);
       const product = TREASURE_POOL.find(t => t.id === r.resultId);
       if (product) {
-        const emptyIdx = (stats.equippedTreasures as any[]).findIndex(t => t === null);
-        if (emptyIdx >= 0) (stats.equippedTreasures as any[])[emptyIdx] = { ...product };
-        else (stats.treasures as any[]).push({ ...product });
+        const emptyIdx = stats.equippedTreasures.findIndex(t => t === null);
+        if (emptyIdx >= 0) stats.equippedTreasures[emptyIdx] = { ...product };
+        else stats.treasures.push({ ...product });
       }
       this.synthesisMsg = `合成成功：${r.resultName}`;
       this.synthesisSelectedId = r.resultId;
-      try { (this.scene.get('Game') as any)?.applyTreasurePassiveStats?.(); } catch { /* 恢复后每帧还会重算 */ }
+      try { getGameBridge<GameSynthesisBridge>(this.scene)?.applyTreasurePassiveStats?.(); } catch { /* 恢复后每帧还会重算 */ }
       this.renderSynthesisPage(stats);
     };
 
