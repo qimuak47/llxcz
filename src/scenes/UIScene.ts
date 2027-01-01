@@ -230,6 +230,19 @@ interface UIData {
   debuffs?: { name: string; time: number }[];
 }
 
+/** 法宝栏 / 合成页共享的背包结构（类型唯一来源 PlayerStats） */
+type TreasureBagStats = Pick<PlayerStats, 'equippedTreasures' | 'treasures'>;
+
+/** UI → GameScene 法宝栏读取桥（最小结构类型，替代裸 as any） */
+interface GameTreasureBridge {
+  stats?: TreasureBagStats;
+}
+
+/** 按调用方声明的最小结构类型取 GameScene 桥，不做裸 as any 透传 */
+function getGameBridge<T extends object>(scenePlugin: Phaser.Scenes.ScenePlugin): T | null {
+  return (scenePlugin.get('Game') as unknown as T | undefined) ?? null;
+}
+
 export class UIScene extends Phaser.Scene {
   /** 尺寸变化处理（保存引用以便 shutdown 时移除监听器） */
   private onScaleResize = (gameSize: Phaser.Structs.Size): void => {
@@ -1405,13 +1418,12 @@ export class UIScene extends Phaser.Scene {
     // 已开则关（按钮即开关）
     if (this.treasureFrame) { this.treasureFrame.close(); return; }
 
-    const game = this.scene.get('Game') as any;
-    const stats = game?.stats;
+    const stats = getGameBridge<GameTreasureBridge>(this.scene)?.stats;
     if (!stats) return;
 
     // 先按栏位排布算出需要多高，避免背包只有几件时下方留出大片空白
     const frameW = Math.min(580, viewW(this) - 56);
-    const bagCount = (stats.treasures as any[]).length;
+    const bagCount = stats.treasures.length;
     const gap = 8;
     const areaW = frameW - 44;
     const maxH = Math.min(560, viewH(this) - 56);
@@ -1695,7 +1707,7 @@ export class UIScene extends Phaser.Scene {
   private isMeltTarget(treasure: any): boolean {
     const sel = this.treasureSelected;
     if (!sel || !treasure) return false;
-    const stats = (this.scene.get('Game') as any)?.stats;
+    const stats = getGameBridge<GameTreasureBridge>(this.scene)?.stats;
     if (!stats) return false;
     const cur = sel.type === 'equip' ? stats.equippedTreasures[sel.index] : stats.treasures[sel.index];
     return cur === treasure;
@@ -1718,7 +1730,7 @@ export class UIScene extends Phaser.Scene {
   ): void {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed || !treasure) return;
-    const stats = (this.scene.get('Game') as any)?.stats;
+    const stats = getGameBridge<GameTreasureBridge>(this.scene)?.stats;
     if (!stats || !this.isMeltTarget(treasure)) return;
 
     const gain = meltValueOf(treasure);
@@ -1778,7 +1790,7 @@ export class UIScene extends Phaser.Scene {
   ): void {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed || !treasure) return;
-    const stats = (this.scene.get('Game') as any)?.stats;
+    const stats = getGameBridge<GameTreasureBridge>(this.scene)?.stats;
     if (!stats || !this.isMeltTarget(treasure)) return;
 
     const bw = 72;
