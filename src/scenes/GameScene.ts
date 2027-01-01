@@ -3623,8 +3623,8 @@ export class GameScene extends Phaser.Scene {
     this.time.delayedCall(3000, () => {
       const specialShop = new Shop(this, x, y, true);
       this.shops.add(specialShop);
-      this.showShopArrow(x, y, COLORS.DANGER);
-      this.spawnShopBeside(x, y);
+      this.shopSystem.showShopArrow(x, y, COLORS.DANGER);
+      this.shopSystem.spawnShopBeside(x, y);
     });
   }
 
@@ -4973,21 +4973,6 @@ export class GameScene extends Phaser.Scene {
     this.tweens.add({ targets: text, alpha: 1, duration: 400, yoyo: true, hold: 1200, onComplete: () => text.destroy() });
   }
 
-  /** 显示坊市指引箭头（见 systems/ShopSystem.ts） */
-  private showShopArrow(shopX: number, shopY: number, color: number): void {
-    this.shopSystem.showShopArrow(shopX, shopY, color);
-  }
-
-  /** 在指定位置旁边开一个普通坊市（见 systems/ShopSystem.ts） */
-  private spawnShopBeside(x: number, y: number): void {
-    this.shopSystem.spawnShopBeside(x, y);
-  }
-
-  /** 更新坊市指引箭头（见 systems/ShopSystem.ts） */
-  private updateShopArrows(dt: number): void {
-    this.shopSystem.updateShopArrows(dt);
-  }
-
   /** 生成 boss（妖兽统领，保留原逻辑） */
   private spawnBoss(): void {
     const pos = this.spawnPosAtEdge();
@@ -5921,7 +5906,7 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 坊市指引箭头：按玩家当前位置重算朝向与落点
-    this.updateShopArrows(dt);
+    this.shopSystem.updateShopArrows(dt);
   }
 
   /**
