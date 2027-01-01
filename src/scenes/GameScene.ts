@@ -1425,7 +1425,7 @@ export class GameScene extends Phaser.Scene {
           if (extraDead) this.onEnvoyDeath();
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
-        if (p.isBouncingSword) this.bounceEarthBurst(p, finalDmg);
+        if (p.isBouncingSword) this.spellEffects.bounceEarthBurst(p, finalDmg);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1461,7 +1461,7 @@ export class GameScene extends Phaser.Scene {
           if (extraDead) this.dispatchDeath(e);
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
-        if (p.isBouncingSword) this.bounceEarthBurst(p, finalDmg);
+        if (p.isBouncingSword) this.spellEffects.bounceEarthBurst(p, finalDmg);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1493,7 +1493,7 @@ export class GameScene extends Phaser.Scene {
           if (extraDead) this.onDiscipleDeath(d);
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
-        if (p.isBouncingSword) this.bounceEarthBurst(p, finalDmg);
+        if (p.isBouncingSword) this.spellEffects.bounceEarthBurst(p, finalDmg);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1629,7 +1629,7 @@ export class GameScene extends Phaser.Scene {
           if (extraDead) this.onAncestorDeath(a);
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
-        if (p.isBouncingSword) this.bounceEarthBurst(p, finalDmg);
+        if (p.isBouncingSword) this.spellEffects.bounceEarthBurst(p, finalDmg);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1847,7 +1847,7 @@ export class GameScene extends Phaser.Scene {
 
     // 磁暴
     this.events.on('player-storm', (x: number, y: number, range: number, dmg: number) => {
-      this.emitStorm(x, y, range, dmg);
+      this.spellEffects.emitStorm(x, y, range, dmg);
     });
 
     // 弟子发射御剑/符箓
@@ -2853,10 +2853,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private emitStorm(x: number, y: number, range: number, dmg: number): void {
-    this.spellEffects.emitStorm(x, y, range, dmg);
-  }
-
   private damageInRadius(
     x: number, y: number, radius: number,
     damage: number, element: Element,
@@ -2903,16 +2899,6 @@ export class GameScene extends Phaser.Scene {
     } = {},
   ): number {
     return this.spellEffects.damageWoodDragons(x, y, radius, damage, element, opts);
-  }
-
-  /** 回旋炎波 · 撞击点的土行余波（实现见 systems/SpellEffectSystem.ts） */
-  private bounceEarthBurst(p: SpellProjectile, collisionDamage: number): void {
-    this.spellEffects.bounceEarthBurst(p, collisionDamage);
-  }
-
-  /** 水行削防（锈蚀）：命中叠 1 层、上限 10 层，每层 -4 防御，持续 10 秒 */
-  private applyRust(e: SpiritTarget): void {
-    this.spellEffects.applyRust(e);
   }
 
   /**
@@ -3162,7 +3148,7 @@ export class GameScene extends Phaser.Scene {
           v.applyKnockback(Math.cos(a) * def.knockback, Math.sin(a) * def.knockback);
         }
         if (def.burnRatio) v.applyPoison(v.maxHp * def.burnRatio, def.burnDuration ?? 3);
-        if (def.rust) this.applyRust(v);
+        if (def.rust) this.spellEffects.applyRust(v);
         if (dead) this.dispatchDeath(v);
       }
     } finally {
