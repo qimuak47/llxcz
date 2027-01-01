@@ -474,9 +474,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_earth', element: 'earth', name: '坚震甲胄',
       trigger: 'auto', interval: 12, type: 'shield',
       damageKind: 'shield',
-      value: 0.2, duration: 5,
+      value: 0.15, duration: 5,
       valueLabel: '护盾（占最大生命）', valuePercent: true,
-      desc: '生成最大生命 20% 的护盾，抵消伤害并反弹（护盾上限为最大生命 120%），破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
+      desc: '生成最大生命 15% 的护盾，抵消伤害并反弹（护盾上限为最大生命 120%），破碎后 5 秒恢复；进化后护盾获得额外防御和减伤',
     } },
   },
   // 土：巨门化暗 - 标记最近敌人，1 秒后只造成 125×层数的固定伤害。

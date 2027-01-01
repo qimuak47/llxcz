@@ -634,7 +634,7 @@ export function planSpell(
       break;
     }
     case 'shield': {
-      const ratio = (spell.value ?? 0.2) * (tuning.shieldScalesWithBonus ? bonus.damageMul : 1);
+      const ratio = (spell.value ?? 0.15) * (tuning.shieldScalesWithBonus ? bonus.damageMul : 1);
       // 进化（坚震甲胄）：护盾存在期间额外防御 = 堆叠次数 × 8，额外五行减伤 = 堆叠次数 × 6%。
       // 堆叠次数取 `spellStacks[spell.id]`（进化时至少 5，最高 8），在这里算好随效果下发。
       const stacks = stats.spellStacks[spell.id] ?? 1;
