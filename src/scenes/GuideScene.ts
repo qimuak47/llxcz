@@ -15,8 +15,8 @@ import { returnToPreferredMenu } from '../systems/MenuPreference';
 import {
   CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
   CINE_IVORY, CINE_GOLD, CINE_BRIGHT_GOLD,
-  CINE_GOLD_HEX,
-  bakeCinematicBackdrop,
+  CINE_GOLD_HEX, CINE_BRIGHT_GOLD_HEX, CINE_INK,
+  bakeCinematicBackdrop, paintChamfer,
 } from '../ui/CinematicStyle';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { UI_DEPTH } from '../utils/depth';
@@ -580,6 +580,42 @@ export class GuideScene extends Phaser.Scene {
       .setOrigin(0, 0).setDisplaySize(fadeW, fadeH).setDepth(UI_DEPTH.CONTENT_2).setAlpha(0);
     this.fadeBottom = this.add.image(contentX - 2, viewBottom - fadeH, botTexKey)
       .setOrigin(0, 0).setDisplaySize(fadeW, fadeH).setDepth(UI_DEPTH.CONTENT_2).setAlpha(this.scrollMax > 0 ? 1 : 0);
+
+    // 底部预留的 44px 条带放返回按钮（与图鉴底部返回按钮同制式；ESC 同样可返回）
+    this.drawReturnButton(W / 2, H - 22, 148, 28);
+  }
+
+  /** 底部返回按钮：独立高层级绘制与透明热区，不被正文遮罩 / 拖拽吃掉 */
+  private drawReturnButton(x: number, y: number, w: number, h: number): void {
+    const g = this.add.graphics().setDepth(UI_DEPTH.CONTENT_2);
+    const paint = (hover: boolean): void => {
+      g.clear();
+      paintChamfer(g, x - w / 2, y - h / 2, w, h, {
+        cut: 8,
+        fill: CINE_INK,
+        fillAlpha: hover ? 0.98 : 0.92,
+        stroke: hover ? CINE_GOLD_HEX : 0x8f8979,
+        strokeAlpha: hover ? 0.9 : 0.45,
+        lineWidth: hover ? 1.4 : 1,
+      });
+      g.fillStyle(hover ? CINE_BRIGHT_GOLD_HEX : CINE_GOLD_HEX, hover ? 1 : 0.75);
+      g.fillRect(x - w / 2, y - h / 2 + 7, 2.4, h - 14);
+    };
+    paint(false);
+
+    const t = this.add.text(x, y, '返回主菜单', {
+      fontFamily: CINE_FONT,
+      fontSize: '13px',
+      color: CINE_IVORY,
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(UI_DEPTH.CONTENT_3);
+
+    const hit = this.add.rectangle(x, y, w, h, COLORS.BLACK, 0)
+      .setDepth(UI_DEPTH.CONTENT_3 + 1)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerover', () => { paint(true); t.setColor(CINE_BRIGHT_GOLD); });
+    hit.on('pointerout', () => { paint(false); t.setColor(CINE_IVORY); });
+    hit.on('pointerdown', () => { returnToPreferredMenu(this); });
   }
 
   /** 顶/底停在边缘时隐藏对应羽化，滚动中途显示以柔化半行切口 */

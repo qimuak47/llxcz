@@ -59,7 +59,7 @@ import { ShopSystem, SHOP_SPAWN_INTERVAL } from '../systems/ShopSystem';
 import { SpellEffectSystem, applyGrievousTo } from '../systems/SpellEffectSystem';
 import { TreasureSpecials } from '../systems/TreasureSpecials';
 import { playElementCast, playLevelUpBurst, levelUpBeamTexture } from '../systems/SpellFx';
-import { playLevelUpSound } from '../utils/SoundFx';
+import { playLevelUpSound, playHeavenTreasureSound } from '../utils/SoundFx';
 import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem';
 import { DebuffSystem, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
@@ -1509,6 +1509,8 @@ export class GameScene extends Phaser.Scene {
       if (now - lastHit < 500) return;  // 0.5秒冷却
       (e as any)._lastDebuffTime = now;
       p.takeDamage(e.damage, { x: e.x, y: e.y }, {
+        // 雷羽枭攻击穿透五行减伤；防御减免、其它减伤与护盾照常生效
+        ignoreElementReduction: e.kind === 'owl',
         source: { enemy: enemyKindName(e.kind), attack: BEAST_CONTACT_ATTACK[e.kind] },
       });
       // 根据小怪种类施加debuff
@@ -1860,6 +1862,8 @@ export class GameScene extends Phaser.Scene {
       proj.ownerEnemy = caster ?? null;
       proj.enemyAttackLabel = ATTACK.feather;
       (proj as any).isFeather = true;   // 细长羽矢造型，与弟子御剑区分
+      // 雷羽枭冷羽穿透五行减伤（只跳 elementReductionTotal，不动防御与护盾）
+      (proj as any).ignoreElementReduction = true;
       proj.setHitRadius(10);            // 羽矢很细，判定给一点余量
       this.spellProjectiles.add(proj);
     });
@@ -3662,6 +3666,8 @@ export class GameScene extends Phaser.Scene {
   /** 掉落法宝 */
   private dropTreasure(x: number, y: number, grade: TreasureGrade, element?: Element | 'none'): void {
     const treasure = rollTreasure(grade, element);
+    // 天品掉落：叠加激动音效（节拍对齐 playTreasureBagOpen 的蓄力与 0.9s 开袋），不影响开袋动画
+    if (grade === 'heaven') playHeavenTreasureSound();
     // 天品：暂停 2 秒 → 开袋动画 → 再出「获得法宝」提示（v1.2.34）。
     // 法宝先入包（免得演出期间场景结束把奖励吞了），提示留到动画结束再弹。
     if (grade === 'heaven' && !this.bagFxActive && !this.gameOver) {

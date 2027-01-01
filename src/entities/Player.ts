@@ -1329,11 +1329,10 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     origin?: SpellPoint,
     opts?: {
       /**
-       * 跳过五行减伤（`五行护身` 升级 + 坚震甲胄护盾那两层乘算）。
+       * 跳过五行减伤（`elementReductionTotal` 那一层乘算）。
        *
-       * 只给金行神使的主 / 副攻击用：金在本作的定位是「破防」，它打的是
-       * 玩家堆减伤这件事本身。防御减免不跳 —— 那是对「护甲」的正面回答，
-       * 与五行抗性不是同一个资源。
+       * 使用者：金行神使的主 / 副攻击（金行定位「破防」）、雷羽枭的攻击（爪击与冷羽）。
+       * 只跳过五行减伤这一项 —— 防御减免、衰弱增伤、护盾吸收与无敌帧都不动。
        */
       ignoreElementReduction?: boolean;
       /**

@@ -878,32 +878,32 @@ export class UIScene extends Phaser.Scene {
       stats, level, player ? player.treasureBasicAttackDamageMul : 1,
     ));
 
-    // 数值统一暖象牙白、核心攻击项用亮鎏金；左侧短竖条只用朱砂/青玉/暗金三种低饱和色，
-    // 不再用 HP 红/土黄/蓝灰/亮黄/青蓝/绿/紫一整排彩虹色。
-    const GOLD_BAR = CINE_GOLD_HEX;
+    // 按属性语义分色：生命朱红、护盾天蓝、防御铜金、伤害炽橙、普攻雷金、攻速青碧、
+    // 暴击绯玫、移速嫩绿、生命回复翠绿、五行减伤五色条、状态抗性紫晶。
+    // 只染左侧色条 + 标签 + 数值文字，卡底仍保持近黑墨底（不压对比度）。
     const chips = [
-      { label: '生命', value: `${curHp}/${maxHp}`, bar: 0xc94f3a, text: CINE_IVORY },
-      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', bar: 0x6fa89e, text: CINE_IVORY },
-      { label: '防御', value: String(defense), bar: GOLD_BAR, text: CINE_IVORY },
+      { label: '生命', value: `${curHp}/${maxHp}`, bar: 0xd94b3d, text: '#f57568', labelColor: '#cf9a92' },
+      { label: '护盾', value: shieldParts.length ? shieldParts.join(' ') : '—', bar: 0x4a9de0, text: '#80c4ff', labelColor: '#9bbad6' },
+      { label: '防御', value: String(defense), bar: 0xb98f45, text: '#eac470', labelColor: '#c7b58d' },
       // 背水一战（残血固定基础伤害）算进这一格：它每次都加在最终伤害上，
       // 只显示裸 stats.damage 会让玩家以为残血时那张卡没生效。
       {
         label: '伤害',
         value: String(Math.round(stats.damage + (stats.desperateDamage ?? 0))),
-        bar: GOLD_BAR, text: CINE_BRIGHT_GOLD,
+        bar: 0xe06e2d, text: '#ff9a5c', labelColor: '#cda285',
       },
-      { label: '普攻伤害', value: String(basicAtk), bar: GOLD_BAR, text: CINE_BRIGHT_GOLD },
+      { label: '普攻伤害', value: String(basicAtk), bar: 0xdfba32, text: '#ffe066', labelColor: '#c6ba89' },
       {
         label: '攻速',
         // 含法宝的普攻攻速（造化玉碟）：面板与 `Player` 的实际开火间隔同源
         value: `${(stats.attackSpeed * (player ? player.treasureBasicAttackSpeedMul : 1)).toFixed(1)}/s`,
-        bar: GOLD_BAR, text: CINE_BRIGHT_GOLD,
+        bar: 0x3dbfb3, text: '#6fe5d8', labelColor: '#94c7c0',
       },
-      { label: '暴击率', value: `${Math.round((stats.critChance ?? 0) * 100)}%`, bar: GOLD_BAR, text: CINE_BRIGHT_GOLD },
-      { label: '移速', value: String(moveSpeed), bar: GOLD_BAR, text: CINE_IVORY },
-      { label: '生命回复', value: `${hpRegen}/s`, bar: GOLD_BAR, text: CINE_IVORY },
-      { label: '五行减伤', value: `${elemReduce}%`, bar: GOLD_BAR, text: CINE_IVORY },
-      { label: '状态抗性', value: `${statusResist}%`, bar: GOLD_BAR, text: CINE_IVORY },
+      { label: '暴击率', value: `${Math.round((stats.critChance ?? 0) * 100)}%`, bar: 0xd4538c, text: '#ff85b3', labelColor: '#c598ad' },
+      { label: '移速', value: String(moveSpeed), bar: 0x7ac74f, text: '#a6e872', labelColor: '#afc795' },
+      { label: '生命回复', value: `${hpRegen}/s`, bar: 0x3dbb6b, text: '#79e6a1', labelColor: '#96c6a8' },
+      { label: '五行减伤', value: `${elemReduce}%`, bar: 0xc9a86a, text: '#f0d49a', labelColor: '#bfb8a4' },
+      { label: '状态抗性', value: `${statusResist}%`, bar: 0x9a7ce0, text: '#c8a8ff', labelColor: '#b1a3d2' },
     ];
 
     const spellsAll = stats.spells as any[];
@@ -993,6 +993,16 @@ export class UIScene extends Phaser.Scene {
       const cx = startX + (i % chipCols) * (cellW + GAP);
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
       paintCell(cx, cy, CHIP_H, c.bar);
+      if (c.label === '五行减伤') {
+        // 五行减伤是五行的合并减伤，左侧色条拆成金木水火土五段叠色
+        const els: Element[] = ['metal', 'wood', 'water', 'fire', 'earth'];
+        const topPad = Math.min(8, CHIP_H * 0.18);
+        const segH = (CHIP_H - topPad * 2 - 4) / 5;
+        els.forEach((el, k) => {
+          chipsG.fillStyle(ELEMENT_COLORS[el], 0.95);
+          chipsG.fillRect(cx + 1.2, cy + topPad + k * (segH + 1), 2.4, segH);
+        });
+      }
     });
 
     // 第 12 格：五行相克（金→木→土→水→火，相克 ×2）
@@ -1008,7 +1018,7 @@ export class UIScene extends Phaser.Scene {
       content.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
         fontFamily: FONT_SANS,
         fontSize: '10px',
-        color: '#a39c8d',
+        color: c.labelColor,
       }));
       content.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
         fontFamily: FONT_SANS,
