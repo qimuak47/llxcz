@@ -44,14 +44,14 @@ import {
   PENDANT_TREASURE_ID, Recipe,
 } from '../systems/SynthesisSystem';
 import { SaveSystem } from '../systems/SaveSystem';
-import { COUNTER_PALM, frostMeltRatioForStacks } from '../systems/SpellConstants';
+import { COUNTER_PALM, frostMeltRatioForStacks, EVOLVED, DRAIN_LIFESTEAL_CAP_PER_STACK } from '../systems/SpellConstants';
 import { SPIRIT_TREASURE_POOL, MELT_VALUES, meltValueOf, SpiritTreasureId } from '../systems/SpiritTreasureSystem';
 import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats, UPGRADE_POOL,
 } from '../systems/UpgradeSystem';
 import { upgradeIcon } from '../ui/UpgradeIcon';
-import { bounceCountFor, volleyCountFor, pullDispelIntervalFor } from '../systems/SpellRuntime';
+import { bounceCountFor, volleyCountFor, pullDispelIntervalFor, getTriggerCooldown } from '../systems/SpellRuntime';
 import { damageStats } from '../systems/DamageStats';
 import { layoutDamagePanel, DamagePanelLayout } from '../ui/DamageBreakdown';
 import { DamagePanelView } from '../ui/DamagePanelView';
@@ -1333,15 +1333,23 @@ export class UIScene extends Phaser.Scene {
       const lostMul = COUNTER_PALM.lostHpRatio
         * getTreasureSpellBonus(stats.equippedTreasures, 'metal').damageMul;
       parts.push(`+ 已损生命 ×${fmtNum(lostMul)}`);
+      if (sp.evolved) parts.push(`追伤 当前生命 ×${fmtNum(EVOLVED.counterEvolvedHpRatio)}`);
     }
-    if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
+    if (sp.type === 'drain') {
+      parts.push(`吸血上限 ${Math.max(1, stats.spellStacks[sp.id] ?? 1) * DRAIN_LIFESTEAL_CAP_PER_STACK}/秒`);
+    }
+    // 罡气反震实际判定只看 COUNTER_PALM 掌路长宽，sp.range 仅作其它用途，不能当掌长显示
+    if (sp.type === 'counter') parts.push(`掌长 ${COUNTER_PALM.length}`);
+    else if (sp.range) parts.push(`范围 ${fmtNum(sp.range)}`);
     // 回旋炎波的反弹次数随叠加层数增长：与 planSpell 取同一个函数，面板不会写成固定的 3 次
     if (sp.type === 'bounce') parts.push(`反弹 ${bounceCountFor(sp, stats)} 次`);
     // 千机飞刃同理：枚数 = 基础枚数 + 层数 − 1
     if (sp.type === 'volley') parts.push(`飞刃 ${volleyCountFor(sp, stats)} 枚`);
     // 沧溟引潮的净化间隔随层数缩短：面板必须写实时值，否则弹窗永远是「3.3 秒」
     if (sp.type === 'pullField') parts.push(`净化 ${fmtNum(pullDispelIntervalFor(sp, stats))} 秒/次`);
-    if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
+    // 受击反震走内置触发冷却 getTriggerCooldown，与自动施法间隔 getSpellInterval 不是同一个数
+    if (sp.type === 'counter') parts.push(`冷却 ${fmtNum(getTriggerCooldown(sp))} 秒`);
+    else if (sp.interval) parts.push(`间隔 ${fmtNum(getSpellInterval(sp, stats))} 秒`);
     if (sp.duration) parts.push(`持续 ${fmtNum(sp.duration)} 秒`);
     return parts.length ? `当前：${parts.join(' · ')}` : '';
   }

@@ -23,7 +23,7 @@ import {
   getSpellDamage, getSpellHeal, getSpellInterval, getSpellRange,
 } from './UpgradeSystem';
 import {
-  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED, frostMeltRatioForStacks,
+  ICE_NEEDLE_HIT_RADIUS, FROST_TRAIL, BOUNCE_SWORD, SWORD_SPIRIT, PULL_FIELD, VOLLEY, EVOLVED, frostMeltRatioForStacks, DRAIN_LIFESTEAL_CAP_PER_STACK,
   SACRIFICE_HP_COST_RATIO, COUNTER_PALM,
 } from './SpellConstants';
 import { getTreasureSpellBonus } from './TreasureSystem';
@@ -124,8 +124,8 @@ export type SelfSpellEffect =
        */
       defenseBonus?: number;
       /**
-       * 进化（坚震甲胄）后的额外五行减伤：护盾**存在期间**生效，
-       * 与其他来源乘算叠加。与 `defenseBonus` 同一生命周期 ——
+       * 进化（坚震甲胄）后的额外五行减伤：堆叠次数 × `EVOLVED.shieldElementReductionPerStack`（6%），
+       * 护盾**存在期间**生效，与其他来源乘算叠加。与 `defenseBonus` 同一生命周期 ——
        * 护盾碎了就一起失效，自动恢复时不需要重新施法。
        */
       elementReduction?: number;
@@ -255,6 +255,8 @@ type SpellEffectBody =
        * 数值 = `4 × 堆叠等级`，在 `planSpell` 里算好随效果下发 ——
        * 领域一旦落地就不该再回查 `spellStacks`（中途升级会让同一个场两套数值）。
        */
+      /** 吸血每秒恢复总额上限（堆叠次数 × DRAIN_LIFESTEAL_CAP_PER_STACK），施法时随效果快照 */
+      lifestealCapPerSecond?: number;
       regenPerSecond?: number;
     }
   | {
@@ -604,6 +606,7 @@ export function planSpell(
         ratio: spell.value ?? 0.18,
         duration: spell.duration ?? 6,
         evolved: spell.evolved === true,
+        lifestealCapPerSecond: drainLevel * DRAIN_LIFESTEAL_CAP_PER_STACK,
         regenPerSecond: spell.evolved ? drainLevel * EVOLVED.drainRegenPerStack : 0,
       });
       break;
@@ -652,13 +655,13 @@ export function planSpell(
     }
     case 'shield': {
       const ratio = (spell.value ?? 0.2) * (tuning.shieldScalesWithBonus ? bonus.damageMul : 1);
-      // 进化（坚震甲胄）：护盾存在期间额外防御 = 法术等级 × EVOLVED.shieldDefensePerLevel。
-      // 等级取 `spellStacks[spell.id]`（进化时至少 5，最高 8），在这里算好随效果下发。
-      const level = stats.spellStacks[spell.id] ?? 1;
+      // 进化（坚震甲胄）：护盾存在期间额外防御 = 堆叠次数 × 8，额外五行减伤 = 堆叠次数 × 6%。
+      // 堆叠次数取 `spellStacks[spell.id]`（进化时至少 5，最高 8），在这里算好随效果下发。
+      const stacks = stats.spellStacks[spell.id] ?? 1;
       self.push({
         kind: 'shield', ratio, duration: spell.duration ?? 5,
-        defenseBonus: spell.evolved ? level * EVOLVED.shieldDefensePerLevel : 0,
-        elementReduction: spell.evolved ? EVOLVED.shieldElementReduction : 0,
+        defenseBonus: spell.evolved ? stacks * EVOLVED.shieldDefensePerLevel : 0,
+        elementReduction: spell.evolved ? stacks * EVOLVED.shieldElementReductionPerStack : 0,
       });
       world.push({ kind: 'shieldFx', x: ctx.x, y: ctx.y, element, ratio });
       break;

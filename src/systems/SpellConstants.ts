@@ -275,6 +275,8 @@ export const PULL_FIELD = {
   fallbackDistance: 160,
   /** 伤害结算间隔（秒）：每秒一跳（原 0.2 = 5 Hz；每跳金额 = 每秒 dps × 该间隔） */
   damageTick: 1,
+  /** 对敌人造成伤害时施加的「重伤」持续秒数（每次命中刷新取最大，不叠层） */
+  grievousDuration: 4,
   /**
    * 净化节奏：站在自己的场里时，每隔这么久随机驱散**一层** debuff。
    * 1 层 3.3 秒，每叠加一层 −0.4 秒（8 层满 = 3.3 − 0.4×7 = 0.5 秒），下限 `dispelMinInterval`。
@@ -285,6 +287,9 @@ export const PULL_FIELD = {
   /** 间隔下限：8 层正好落在这里（3.3 − 0.4×7 = 0.5），防止以后抬上限把间隔算成 0 或负数 */
   dispelMinInterval: 0.5,
 } as const;
+
+/** 草根汲取：每秒吸血恢复的总额上限 = 堆叠次数 × 该值（站场进化的每秒固定回血不受此上限约束） */
+export const DRAIN_LIFESTEAL_CAP_PER_STACK = 20;
 
 /**
  * 进化（5 次叠加）后新增机制的数值。
@@ -317,11 +322,11 @@ export const EVOLVED = {
   /** 坚震甲胄：护盾存在期间每法术等级的额外防御 */
   shieldDefensePerLevel: 8,
   /**
-   * 坚震甲胄：护盾存在期间额外获得的五行减伤。
+   * 坚震甲胄：护盾存在期间每点堆叠提供的额外五行减伤（总加成 = 堆叠次数 × 6%）。
    * 与其他来源**乘算**叠加（`1-(1-A)(1-B)`），不是相加 ——
    * 相加会在满层五行护身时把伤害压到接近 0，等于把「护盾」变成第二套免伤。
    */
-  shieldElementReduction: 0.3,
+  shieldElementReductionPerStack: 0.06,
   /** 引雷印：进化后的层数上限（未进化 6 层）。 */
   thunderMaxStacks: 15,
   /**

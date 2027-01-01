@@ -420,9 +420,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_wood', element: 'wood', name: '草根汲取',
       trigger: 'auto', interval: 8, type: 'drain',
       // damageMul = 每秒伤害系数；value = 吸血系数（按实际造成的伤害回血）
-      range: 130, damageMul: 0.6, value: 0.18, duration: 6,
+      range: 130, damageMul: 0.8, value: 0.18, duration: 6,
       valueLabel: '吸血（按伤害的）', valuePercent: true,
-      desc: '落下草藤，持续造成伤害并吸血；进化后在区域内获得闪避',
+      desc: '落下草藤，持续造成伤害并吸血（每秒吸血恢复上限 = 堆叠次数 × 20 生命）；进化后在区域内获得闪避',
     } },
   },
   // 水：定身寒针 - 发射冰针定身
@@ -503,9 +503,9 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       id: 'shop_metal3', element: 'metal', name: '罡气反震',
       trigger: 'onDamaged', interval: 3, type: 'counter',
       range: 200, damageMul: 3.0,
-      // v0.10.0：不带每层伤害系数（原先也没有），成长只靠叠加缩短的冷却 + 已损失生命
-      // 冷却不写死秒数：叠加会缩短 interval，冷却随之变短（这是它的成长方向）
-      desc: '受击向攻击方向反震，造成基础伤害 + 部分已损失生命的额外伤害；进化后掉血触发额外反击并且根据敌人当前生命值的10%附加伤害',
+      // 成长：普通叠加 damageMul ×1.3、interval ×0.9（内置冷却 getTriggerCooldown = clamp(interval×0.5, 0.2, 1.5)），
+      // 第 5 层进化 damageMul ×2、interval ×0.8；第 6～8 层 damageMul 再 ×1.2。
+      desc: '受击向攻击方向反震（基础内置冷却 1.5 秒，叠加缩短），造成 3 倍基础伤害 + 自身已损失生命 60% 的额外伤害（叠加提升伤害）；进化后每损失 5% 最大生命额外反击一次（单次受伤最多 3 次），并对命中敌人附加其当前生命 20% 的金行伤害',
     } },
   },
   // 土：化镜为刃 —— 打破「结算动词只有伤害 / 控制」这个公约数：
@@ -638,7 +638,7 @@ export const SHOP_SPELL_POOL: Upgrade[] = [
       trigger: 'auto', interval: 7, type: 'pullField',
       // 每秒伤害系数（× 玩家基础伤害），不是单次命中伤害
       damageMul: 0.5,
-      desc: '在最近敌群处生成水阵，把敌人拉向场心并造成低伤害；'
+      desc: '在最近敌群处生成水阵，把敌人拉向场心并造成低伤害（造成伤害时施加重伤 4 秒）；'
         + '玩家在水阵内每 3.3 秒驱散一层减益，每升1级减少0.4秒；'
         + '进化后按范围内敌人数量造成高额伤害',
     } },

@@ -304,15 +304,15 @@ export class TreasureSpecials {
       }
       case 'stun_all': {
         // 绿日光阴：每6秒眩晕3000范围内所有敌人2秒（神之手除外）
-        // + 恢复「100 + 5% 生命上限」+ 3 秒固定移速（值见 GREEN_TIME_FIXED_SPEED）
+        // + 恢复「200 + 6% 生命上限」+ 3 秒固定移速（值见 GREEN_TIME_FIXED_SPEED）
         const range = 3000;
         const stunDuration = t.effect.specialValue ?? 2;
         playTreasureFx(h.scene, 'chrono', x, y, range);
-        // 恢复量随生命上限成长：固定值在后期会变得可有可无，5% 才能跟上血量曲线
+        // 恢复量随生命上限成长：固定值在后期会变得可有可无，6% 才能跟上血量曲线
         // 先记血量再结算，飘字只报**实际**回复量（满血 / 禁疗时不会虚报）
         const player = h.getPlayer();
         const hpBefore = player.hp;
-        player.heal(100 + h.getStats().maxHp * 0.05);
+        player.heal(200 + h.getStats().maxHp * 0.06);
         h.showHealFloat(player.x, player.y, player.hp - hpBefore, true);
         h.playHealBurst(player.x, player.y);
         // 3 秒固定移速：覆盖减速/加速（旧版是 ×1.9 倍率，被减速乘掉就没了）

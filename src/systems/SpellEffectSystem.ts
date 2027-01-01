@@ -37,7 +37,7 @@ import { XPGem } from '../entities/XPGem';
 import { FrostPatch } from './FrostPatch';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { Element, elementMultiplier, ELEMENT_COLORS } from './ElementSystem';
-import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED, POJIA_DEBUFF } from './SpellConstants';
+import { BOUNCE_SWORD, FROST_TRAIL, EVOLVED, POJIA_DEBUFF, PULL_FIELD, DRAIN_LIFESTEAL_CAP_PER_STACK } from './SpellConstants';
 import { WorldSpellEffect, planVolleyShots } from './SpellRuntime';
 import { getTreasureSpellBonus } from './TreasureSystem';
 import { damageStats } from './DamageStats';
@@ -139,6 +139,10 @@ export interface SpellEffectHost {
 }
 
 export class SpellEffectSystem {
+  /** 草根汲取吸血的每秒预算窗口（跨重叠领域合计，防止多个场同秒结算叠出上限） */
+  private drainHealWindowStart = -999;
+  private drainHealUsed = 0;
+
   constructor(private readonly h: SpellEffectHost) {}
 
   // ==================== 世界效果分发 ====================
@@ -253,7 +257,7 @@ export class SpellEffectSystem {
         this.damageInRadius(effect.x, effect.y, effect.radius, effect.damage, effect.element, {
           slow: effect.slow, knockback: effect.knockback, pojia: effect.pojia,
           grievous: effect.grievous,
-          // 进化（罡气反震）：主伤害后追加「目标当前生命 ×10%」的金行伤害
+          // 进化（罡气反震）：主伤害后追加「目标当前生命 ×20%」的金行伤害
           afterDamage: effect.counterEvolved
             ? (e) => this.evolvedCounterBonus(e, effect.spellId, effect.spellName)
             : undefined,
@@ -281,7 +285,7 @@ export class SpellEffectSystem {
           effect.damage, effect.element,
           {
             slow: effect.slow,
-            // 进化（罡气反震）：主伤害后追加「目标当前生命 ×10%」的金行伤害
+            // 进化（罡气反震）：主伤害后追加「目标当前生命 ×20%」的金行伤害
             afterDamage: effect.counterEvolved
               ? (e) => this.evolvedCounterBonus(e, effect.spellId, effect.spellName)
               : undefined,
@@ -446,9 +450,23 @@ export class SpellEffectSystem {
             if (totalDmg > 0) {
               const player = h.getPlayer();
               if (!player?.active) return;
-              const hpBefore = player.hp;
-              player.heal(totalDmg * effect.ratio);
-              h.showHealFloat(player.x, player.y, player.hp - hpBefore);
+              // 吸血每秒上限：1 秒窗口内所有草根汲取领域合计最多恢复「堆叠次数 × 20」；
+              // 只按实际恢复的生命扣预算（满血溢出不吃额度），站场进化回血走另一路不受影响。
+              const now = h.getElapsed();
+              if (now - this.drainHealWindowStart >= 1) {
+                this.drainHealWindowStart = now;
+                this.drainHealUsed = 0;
+              }
+              const capPerSec = effect.lifestealCapPerSecond ?? DRAIN_LIFESTEAL_CAP_PER_STACK;
+              const budget = Math.max(0, capPerSec - this.drainHealUsed);
+              const wantHeal = Math.min(totalDmg * effect.ratio, budget);
+              if (wantHeal > 0) {
+                const hpBefore = player.hp;
+                player.heal(wantHeal);
+                const restored = player.hp - hpBefore;
+                this.drainHealUsed += Math.max(0, restored);
+                if (restored > 0) h.showHealFloat(player.x, player.y, restored);
+              }
             }
           });
         }
@@ -809,6 +827,7 @@ export class SpellEffectSystem {
       if (raw instanceof Envoy) {
         raw.setAttackElement('water');
         const dead = raw.takeDamage(amount * mul, false, opts);
+        if (!raw.isDead) applyGrievousTo(raw, PULL_FIELD.grievousDuration);
         if (dead) this.h.dispatchDeath(raw);
         return;
       }
@@ -816,16 +835,21 @@ export class SpellEffectSystem {
       if (raw instanceof GodHand) {
         raw.setAttackElement('water');
         raw.takeDamage(amount * mul, false, opts);
+        if (!raw.isDead) applyGrievousTo(raw, PULL_FIELD.grievousDuration);
         return;
       }
       // 木行游龙：takeDamage 第二参是攻击五行（水行蛟龙免疫水行，木行游龙吃 1.0 倍）
       if (raw instanceof WoodDragon) {
+        const hpB = raw.hp;
         raw.takeDamage(amount * mul, 'water', false, opts);
+        if (raw.hp < hpB) applyGrievousTo(raw, PULL_FIELD.grievousDuration);
         return;
       }
       // Enemy / Disciple / Ancestor 的 takeDamage 前三参一致
+      const hpBefore = e.hp;
       const dead = (e as unknown as { takeDamage: (a: number, b?: boolean, c?: boolean, d?: typeof opts) => boolean })
         .takeDamage(amount * mul, false, false, opts);
+      if (!dead && e.hp < hpBefore) applyGrievousTo(e, PULL_FIELD.grievousDuration);
       if (dead) this.h.dispatchDeath(e);
     } finally {
       damageStats.restoreTag(prevTag);
@@ -853,10 +877,11 @@ export class SpellEffectSystem {
     const amount = (EVOLVED.pullBurstBase + count * EVOLVED.pullBurstPerEnemy) * treasureMul;
     const prevTag = damageStats.setTag('spell', sourceKey, sourceLabel);
     try {
-      this.damageInRadius(x, y, radius, amount, element);
+      const grievOpts = { grievous: PULL_FIELD.grievousDuration };
+      this.damageInRadius(x, y, radius, amount, element, grievOpts);
       // 神之手 / 游龙都不在 SpiritTarget 联合里，范围伤害要各自单独结算一次
-      this.damageGodHandIfInRange(x, y, radius, amount, element);
-      this.damageWoodDragons(x, y, radius, amount, element);
+      this.damageGodHandIfInRange(x, y, radius, amount, element, grievOpts);
+      this.damageWoodDragons(x, y, radius, amount, element, grievOpts);
     } finally {
       damageStats.restoreTag(prevTag);
     }
@@ -953,7 +978,7 @@ export class SpellEffectSystem {
   // ==================== 进化附加 ====================
 
   /**
-   * 进化（罡气反震）：追加一次「目标**当前**生命 × 10%」的金行伤害。
+   * 进化（罡气反震）：追加一次「目标**当前**生命 × `EVOLVED.counterEvolvedHpRatio`（当前 20%）」的金行伤害。
    *
    * 旧设计是「按罡气印记层数追伤，再给目标叠一层印记」，印记要在场景里维护
    * 一张 Map、按 5 秒过期，断档就得从 1 层重来。现在直接读命中后的当前血量，
@@ -1184,6 +1209,7 @@ export class SpellEffectSystem {
       ignoreDesolation?: boolean;
       /** 已按主目标单独结算过的游龙，溅射时跳过（避免双重结算） */
       exclude?: unknown[];
+      grievous?: number;
     } = {},
   ): number {
     const h = this.h;
@@ -1210,6 +1236,7 @@ export class SpellEffectSystem {
         }
       }
       if (!d.isDead && !d.isImmuneTo(element)) h.applyThunderMark(d, element);
+      if (opts.grievous && dealt > 0 && !d.isImmuneTo(element)) applyGrievousTo(d, opts.grievous);
       if (opts.slow) {
         (d as unknown as { applySlow?: (m: number, dur: number) => void })
           .applySlow?.(opts.slow.mul, opts.slow.duration);

@@ -260,9 +260,6 @@ export class ThunderMarkSystem {
       this.h.damageGodHandIfInRange(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
       this.h.damageWoodDragons(bx, by, THUNDER_DEATH_BLAST_RADIUS, damage, spell.element);
       this.drawThunderBurst(bx, by, THUNDER_DEATH_BLAST_RADIUS);
-      this.h.fx.emitFloatText(bx, by - 40, `引雷殉爆 ×${stacks}`, COLORS.JADE_LIGHTNING, {
-        size: 14, life: 0.9, vy: -40,
-      });
     } finally {
       this.thunderDeathBlastActive = false;
       damageStats.restoreTag(prevTag);

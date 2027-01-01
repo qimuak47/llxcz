@@ -352,7 +352,7 @@ export const TREASURE_POOL: Treasure[] = [
   },
   {
     id: 't9', name: '绿日光阴', grade: 'heaven', element: 'wood',
-    desc: `每6秒停止大范围敌人行动 2 秒，恢复「100 + 5% 生命上限」，并获得 3 秒固定 ${GREEN_TIME_FIXED_SPEED} 移速`,
+    desc: `每6秒停止大范围敌人行动 2 秒，恢复「200 + 6% 生命上限」，并获得 3 秒固定 ${GREEN_TIME_FIXED_SPEED} 移速`,
     effect: { special: 'stun_all', specialValue: 2, specialCooldown: 6 },
   },
   {
