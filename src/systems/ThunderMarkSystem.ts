@@ -1,7 +1,7 @@
 /**
  * ThunderMarkSystem —— 引雷印：叠层、定时引爆、死亡殉爆、传导（GameScene 拆分第 4 步）。
  *
- * 伤害落地与妖兽死亡结算仍由 GameScene 提供（damageInRadius / onEnemyDeath），
+ * 伤害落地与妖兽死亡结算仍由 GameScene 提供（damageInRadius / dispatchDeath），
  * 通过 host 回调注入；这样本系统不反向依赖死亡奖励、掉落、天劫推进。
  */
 import Phaser from 'phaser';
@@ -45,7 +45,7 @@ export interface ThunderHost {
   getPlayer(): Player | undefined;
   getGodHand(): GodHand | null;
   getWoodDragons(): WoodDragon[];
-  onEnemyDeath(e: Enemy): void;
+  dispatchDeath(e: unknown): void;
   damageInRadius(x: number, y: number, radius: number, damage: number, element: Element): number;
   damageGodHandIfInRange(x: number, y: number, radius: number, damage: number, element: Element): number;
   damageWoodDragons(x: number, y: number, radius: number, damage: number, element: Element): number;
@@ -197,7 +197,7 @@ export class ThunderMarkSystem {
         size: 14, life: 0.8, vy: -40,
       });
       // 非妖兽的死亡由各自 update 循环 / 死亡清理统一处理，避免同一帧二次回调。
-      if (dead && e instanceof Enemy) this.h.onEnemyDeath(e);
+      if (dead && e instanceof Enemy) this.h.dispatchDeath(e);
     } finally {
       damageStats.restoreTag(prevTag);
     }

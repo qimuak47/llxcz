@@ -668,7 +668,7 @@ export class GameScene extends Phaser.Scene {
       getPlayer: () => this.player,
       getGodHand: () => this.godHand,
       getWoodDragons: () => this.woodDragons,
-      onEnemyDeath: (e) => this.onEnemyDeath(e),
+      dispatchDeath: (e) => this.dispatchDeath(e),
       damageInRadius: (x, y, r, d, el) => this.damageInRadius(x, y, r, d, el),
       damageGodHandIfInRange: (x, y, r, d, el) => this.damageGodHandIfInRange(x, y, r, d, el),
       damageWoodDragons: (x, y, r, d, el) => this.damageWoodDragons(x, y, r, d, el),
@@ -721,7 +721,6 @@ export class GameScene extends Phaser.Scene {
       getWoodDragons: () => this.woodDragons,
       drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
       onEnemyHit: (e, color, mul, element) => this.onEnemyHit(e as never, color, mul, element),
-      onEnemyDeath: (e) => this.onEnemyDeath(e),
       onEnvoyDeath: () => this.onEnvoyDeath(),
       onGodHandDeath: () => this.onGodHandDeath(),
       dispatchDeath: (e) => this.dispatchDeath(e),
@@ -1393,7 +1392,7 @@ export class GameScene extends Phaser.Scene {
         // 进化（引雷印）：普通攻击也叠一层引雷
         this.applyBasicAttackThunderMark(e);
         if (!dead) dead = this.applyBoltExecuteExtra(e);
-        if (dead) this.onEnemyDeath(e);
+        if (dead) this.dispatchDeath(e);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1492,7 +1491,7 @@ export class GameScene extends Phaser.Scene {
         if (p.poisonDps > 0) e.applyPoison(p.poisonDps, p.poisonDuration);
         this.onEnemyHit(e, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
-          this.onEnemyDeath(e);
+          this.dispatchDeath(e);
         } else if (wasRooted) {
           // 进化（定身寒针）：打已经定身的目标，追加一次同额寒针伤害
           const extraDead = e.takeDamage(finalDmg);
@@ -1500,7 +1499,7 @@ export class GameScene extends Phaser.Scene {
           this.emitFloatText(e.x, e.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
-          if (extraDead) this.onEnemyDeath(e);
+          if (extraDead) this.dispatchDeath(e);
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
         if (p.isBouncingSword) this.bounceEarthBurst(p, finalDmg);
@@ -1881,7 +1880,7 @@ export class GameScene extends Phaser.Scene {
       try {
         const dead = target.takeDamage(dmg);
         this.onEnemyHit(target);
-        if (dead) this.onEnemyDeath(target);
+        if (dead) this.dispatchDeath(target);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -3345,7 +3344,7 @@ export class GameScene extends Phaser.Scene {
         }
         if (def.burnRatio) v.applyPoison(v.maxHp * def.burnRatio, def.burnDuration ?? 3);
         if (def.rust) this.applyRust(v);
-        if (dead) this.onEnemyDeath(v);
+        if (dead) this.dispatchDeath(v);
       }
     } finally {
       damageStats.restoreTag(prevTag);
@@ -3543,7 +3542,7 @@ export class GameScene extends Phaser.Scene {
           if (dead) onDeath(e);
         }
       };
-      hit(this.enemies.getChildren(), (e) => this.onEnemyDeath(e));
+      hit(this.enemies.getChildren(), (e) => this.dispatchDeath(e));
       hit(this.disciples.getChildren(), (e) => this.onDiscipleDeath(e));
       hit(this.envoys.getChildren(), () => this.onEnvoyDeath());
       hit(this.ancestors.getChildren(), (e) => this.onAncestorDeath(e));
@@ -5936,7 +5935,7 @@ export class GameScene extends Phaser.Scene {
     // 必须遍历快照：onEnemyDeath/onDiscipleDeath 会 destroy 实体并从组里移除，
     // 直接遍历组内部数组会因 splice 前移而跳过紧随其后的死亡实体（同帧只清理一半）。
     for (const e of this.snapshotOf(enemies)) {
-      if (e.isDead) this.onEnemyDeath(e);
+      if (e.isDead) this.dispatchDeath(e);
     }
     for (const d of this.snapshotOf(disciples)) {
       if (d.isDead) this.onDiscipleDeath(d);
@@ -6414,7 +6413,7 @@ export class GameScene extends Phaser.Scene {
       // 也不是雷链）。整段一次 set/restore，上界 200 敌 × 60Hz 也不产生额外闭包。
       const prevTag = damageStats.setTag('other', 'aura', '磁场光环');
       try {
-        applyAura(enemies, auraDmg, (e) => this.onEnemyDeath(e));
+        applyAura(enemies, auraDmg, (e) => this.dispatchDeath(e));
         applyAura(disciples, auraDmg, (d) => this.onDiscipleDeath(d));
         applyAura(ancestors, auraDmg, (a) => this.onAncestorDeath(a));
         // 神使的 takeDamage 第二参数表示无视减伤

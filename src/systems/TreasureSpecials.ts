@@ -62,7 +62,6 @@ export interface TreasureSpecialsHost {
     color: number, alpha: number, duration: number,
   ): void;
   onEnemyHit(e: unknown, color?: number, mul?: number, element?: Element): void;
-  onEnemyDeath(e: Enemy): void;
   onEnvoyDeath(): void;
   onGodHandDeath(): void;
   dispatchDeath(e: unknown): void;
@@ -90,7 +89,7 @@ export class TreasureSpecials {
             // 必须在置 isDead 之前取 —— 之后实体可能被 destroy，hp 不再可信。
             damageStats.recordDealt(e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
             e.isDead = true;
-            h.onEnemyDeath(e);
+            h.dispatchDeath(e);
           }
         }
         playTreasureFx(h.scene, 'slay', x, y, range);
@@ -110,7 +109,7 @@ export class TreasureSpecials {
             // 秒杀按剩余血量折算（口径 5），取值必须在 isDead / destroy 之前
             damageStats.recordDealt(e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
             e.isDead = true;
-            h.onEnemyDeath(e);
+            h.dispatchDeath(e);
           }
         }
         // 对弟子老祖造成40%最大生命伤害
@@ -147,13 +146,13 @@ export class TreasureSpecials {
             // 描述里的「对BOSS造成18%HP伤害」此前根本没实现 —— BOSS 一个字都不掉
             const dead = e.takeDamage(e.maxHp * ARMAGEDDON_MAX_HP_RATIO, false, true);
             h.onEnemyHit(e, COLORS.DANGER);
-            if (dead) h.onEnemyDeath(e);
+            if (dead) h.dispatchDeath(e);
             continue;
           }
           // 秒杀按剩余血量折算（口径 5）
           damageStats.recordDealt(e.hp, e.damageTargetClass, 'treasure', t.id, t.name);
           e.isDead = true;
-          h.onEnemyDeath(e);
+          h.dispatchDeath(e);
         }
         // 有意不含神使：按最大生命百分比的伤害不打天劫 BOSS（2026-11-27 核查确认）
         const elites = [

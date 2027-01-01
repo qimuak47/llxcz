@@ -273,8 +273,8 @@ export const PULL_FIELD = {
   tangentMul: 0.35,
   /** 落点：没有目标时落在自身前方多远 */
   fallbackDistance: 160,
-  /** 伤害结算间隔（秒）：按 tick 而不是按帧，5 Hz 足够平滑且不会触发竞技场保底伤害 */
-  damageTick: 0.2,
+  /** 伤害结算间隔（秒）：每秒一跳（原 0.2 = 5 Hz；每跳金额 = 每秒 dps × 该间隔） */
+  damageTick: 1,
   /**
    * 净化节奏：站在自己的场里时，每隔这么久随机驱散**一层** debuff。
    * 1 层 3.3 秒，每叠加一层 −0.4 秒（8 层满 = 3.3 − 0.4×7 = 0.5 秒），下限 `dispelMinInterval`。

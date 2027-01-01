@@ -2,12 +2,13 @@
  * 死亡余韵：池化「击飞残影」+ 地面「宣纸洇墨贴花」
  *
  * 性能与生命周期约束：
- * - 完全预分配环形池（残影 48 / 贴花 64），运行期不 new Image、不烘焙新纹理、不建 tween；
+ * - 完全预分配池（残影 48 / 贴花 20），运行期不 new Image、不烘焙新纹理、不建 tween；
  * - 贴花：3 层（水晕 / 淡墨 / 浓墨）**烘焙时就合成进一张 128×128 贴图**，运行期每个贴花只有
  *   1 个 Image（MULTIPLY），在 update(dt) 里手动改 scale 与 alpha 模拟宣纸化开，全程严格 5.0s。
  *   （旧实现每个贴花是 Container + 3 张 MULTIPLY Image，160 槽全开时 480 次半透明叠底绘制，
- *   是移动端战斗后期掉帧的主要来源之一；现在同屏最多 64 次，且只做一次 setTexture。）
- * - 贴花环覆盖最老槽位，随场景 shutdown 一次性销毁。
+ *   是移动端战斗后期掉帧的主要来源之一；现在同屏最多 20 次，且只做一次 setTexture。）
+ * - 贴花同屏上限 20 张：满员时新击杀不再落墨，等最老的淡出（5 秒）腾出槽位才继续生成；
+ *   不覆盖尚未消失的墨渍。随场景 shutdown 一次性销毁。
  */
 import Phaser from 'phaser';
 import { bakeCanvasTexture } from '../utils/artCache';
@@ -15,7 +16,8 @@ import { bakeCanvasTexture } from '../utils/artCache';
 
 export const DEATH_AFTERMATH_TUNING = {
   ghostPoolSize: 48,
-  decalPoolSize: 64,
+  /** 墨渍同屏上限：池大小 = 上限；槽位满 20 张时新击杀跳过落墨（残影照常） */
+  decalPoolSize: 20,
   ghostLife: 0.46,
   ghostLaunchSpeed: 235,     // px/s 水平击飞初速
   ghostBossLaunchSpeed: 125, // boss 重，飞不远
@@ -190,7 +192,6 @@ export class DeathAftermathPool {
   private ghosts: GhostSlot[] = [];
   private decals: DecalSlot[] = [];
   private ghostCursor = 0;
-  private decalCursor = 0;
   private destroyed = false;
   private readonly decalKeys: string[]; // [variant]，bakeCanvasTexture 返回的真实带前缀 key
 
@@ -232,19 +233,22 @@ export class DeathAftermathPool {
     const T = DEATH_AFTERMATH_TUNING;
 
     // 1) 地面洇墨（单张合成贴图，浓墨核心直径 ~55px、最大水晕外扩约 130px，boss 更大）
-    const ds = this.decals[this.decalCursor];
-    this.decalCursor = (this.decalCursor + 1) % T.decalPoolSize;
-    const variant = Math.floor(Math.random() * 4) % 4;
-    ds.age = 0;
-    const unitScale = (radius / 20) * (isBoss ? 1.55 : 1.0) * (0.88 + Math.random() * 0.24);
-    ds.img
-      .setTexture(this.decalKeys[variant])
-      .setPosition(x, y + 2)
-      .setRotation((Math.random() - 0.5) * 0.9) // 落墨后方向固定，洇散只改缩放不改旋转
-      .setVisible(true);
-    // 把基准缩放存进 data：运行期 applyDecalVisual 只乘包络
-    ds.img.setData('baseScale', unitScale);
-    this.applyDecalVisual(ds, 0);
+    //    同屏上限 20 张：只复用已经淡出的槽位（age > decalLife）；20 张都还在时本次不落墨，
+    //    残影照常生成。不能用环形覆盖 —— 满员时会把还没消失的旧墨顶掉，等于上限没生效。
+    const ds = this.decals.find((slot) => slot.age > T.decalLife);
+    if (ds) {
+      const variant = Math.floor(Math.random() * 4) % 4;
+      ds.age = 0;
+      const unitScale = (radius / 20) * (isBoss ? 1.55 : 1.0) * (0.88 + Math.random() * 0.24);
+      ds.img
+        .setTexture(this.decalKeys[variant])
+        .setPosition(x, y + 2)
+        .setRotation((Math.random() - 0.5) * 0.9) // 落墨后方向固定，洇散只改缩放不改旋转
+        .setVisible(true);
+      // 把基准缩放存进 data：运行期 applyDecalVisual 只乘包络
+      ds.img.setData('baseScale', unitScale);
+      this.applyDecalVisual(ds, 0);
+    }
 
     // 2) 击飞残影（保持原逻辑不变）
     const gs = this.ghosts[this.ghostCursor];

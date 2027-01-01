@@ -791,14 +791,14 @@ export class SpellEffectSystem {
 
   /**
    * 沧溟引潮 tick 伤害的落地：五行乘算 + 击杀回调，但**不挂五行印记**。
-   * 场域是 5 Hz 的持续伤害，若每次 tick 都算一次「显式五行命中」，
+   * 场域是每秒一跳的持续伤害，若每次 tick 都算一次「显式五行命中」，
    * 玩家只要站进场里就能白嫖满屏五行反应（见 GameScene.applyHitMarks 的语义约束）。
    */
   pullFieldDamage = (t: PullTarget, amount: number, field: PullField): void => {
     const e = t as unknown as SpiritTarget & { isDead?: boolean; element?: Element };
     if (!e.active || e.isDead) return;
     const mul = elementMultiplier('water', e.element ?? 'none');
-    // 沧溟引潮的 5 Hz tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
+    // 沧溟引潮的每秒 tick 由场域自己的 update 唤起，早已脱离 spell-effects 的同步栈，
     // 所以来源要在这里恢复。它虽然是「场域」，但确实是沧溟引潮这个法术在持续输出。
     const prevTag = damageStats.setTag('spell', field.sourceKey ?? undefined, field.sourceLabel ?? undefined);
     try {
