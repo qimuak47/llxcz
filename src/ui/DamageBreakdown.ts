@@ -6,7 +6,7 @@
  * 这里只读 `DamageSnapshot`，不读场景状态；口径与配色保持单一来源。
  */
 import Phaser from 'phaser';
-import { COLORS, COLOR_STR } from '../utils/colors';
+import { COLORS } from '../utils/colors';
 import { fmtNum } from '../utils/format';
 import { colorToStr, PanelFrame } from './PanelFrame';
 import { spellElementOf } from '../systems/UpgradeSystem';

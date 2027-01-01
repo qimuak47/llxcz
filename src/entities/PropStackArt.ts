@@ -300,7 +300,6 @@ function buildAtlasSpec(
   decals: Array<{ key: string; square?: boolean }>,
 ): StackAtlasSpec {
   const ss = 1.5;
-  const cellsPerGroup: Array<Array<{ u0: number; v0: number; u1: number; v1: number }>> = [];
   let cursor = 0;
   const nextRect = (): { x: number; y: number } => {
     const idx = cursor++;

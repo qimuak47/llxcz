@@ -68,7 +68,6 @@ const TINT_TEAR = 0xffcccc;
 const TINT_TEAR_RUNNING = 0xffb3b3;
 
 export class DebuffAura {
-  private scene: Phaser.Scene;
   private emit: AuraParticleEmit;
 
   /** 眩晕星环（3 颗常驻 Image，按需显示） */
@@ -106,7 +105,6 @@ export class DebuffAura {
   private tearRunning = false;
 
   constructor(scene: Phaser.Scene, emit: AuraParticleEmit) {
-    this.scene = scene;
     this.emit = emit;
 
     const starTex = bakeArt(scene, 'fx/debuff/star', 18, (g, cx, cy) => {

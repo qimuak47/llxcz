@@ -23,8 +23,6 @@ export class DamagePanelView {
   private drill: DamageSource | null = null;
   /** 总览目标筛选；进入明细后仍固定展示全部目标，返回时保留选择。 */
   private targetFilter: DamageTargetFilter = 'all';
-  /** 明细页顶部块（不滚动、不进遮罩） */
-  private header: Phaser.GameObjects.Container | null = null;
   /** 明细页列表块（平移 y 实现滚动，挂几何遮罩） */
   private list: Phaser.GameObjects.Container | null = null;
   private listBaseY = 0;
@@ -90,7 +88,6 @@ export class DamagePanelView {
     this.mask = null;
     this.maskShape?.destroy();
     this.maskShape = null;
-    this.header = null;
     this.list = null;
     this.scrollBar = null;
     this.drill = null;
@@ -109,7 +106,6 @@ export class DamagePanelView {
     this.frame.add(header);
     this.frame.add(list);
 
-    this.header = header;
     this.list = list;
     this.listBaseY = listY;
     this.scroll = 0;
@@ -231,7 +227,6 @@ export class DamagePanelView {
     this.mask = null;
     this.maskShape?.destroy();
     this.maskShape = null;
-    this.header = null;
     this.list = null;
     this.scrollBar = null;
     this.rect = { x: 0, y: 0, w: 0, h: 0 };

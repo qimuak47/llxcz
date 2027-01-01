@@ -12,11 +12,9 @@ import { WORLD_DEPTH } from '../utils/depth';
 import { boltAuraTexture } from '../systems/SpellFx';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 
-import { BASE_PROJECTILE_HIT_RADIUS, ICE_NEEDLE_HIT_RADIUS, BOUNCE_SWORD } from '../systems/SpellConstants';
+import { ICE_NEEDLE_HIT_RADIUS, BOUNCE_SWORD } from '../systems/SpellConstants';
 import type { DamageSource } from '../systems/DamageStats';
 
-/** 投射物默认的圆形判定半径（纹理 1×1，半径即判定半径） */
-const BASE_HIT_RADIUS = BASE_PROJECTILE_HIT_RADIUS;
 /**
  * 法术弹体的默认寿命（秒）。
  * 2 → 3：敌方神使 / 精英的弹速普遍只有 250~500，2 秒在玩家拉开距离时

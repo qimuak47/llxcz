@@ -23,7 +23,7 @@ import {
   ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH,
   ENVOY_METAL_SPEAR, METAL_SPEAR_HALF_GAP,
   ENVOY_CONFIGS, ENVOY_DEFENSE, type EnvoyConfig,
-  ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, envoyFireBonusRatio,
+  envoyFireBonusRatio,
   LONE_WOLF, loneWolfDamageMultiplier, loneWolfIntervalMultiplier,
 } from '../systems/EnvoyTuning';
 /**

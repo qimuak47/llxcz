@@ -143,7 +143,6 @@ class GameDiagnostics {
   private canvasSize = { w: 0, h: 0, cssW: '', cssH: '' };
 
   // FPS / 掉帧
-  private rafId: number | null = null;
   private frameCount = 0;
   private lastFrameTs: number | null = null;
   private secFrames = 0;
@@ -644,10 +643,10 @@ class GameDiagnostics {
       }
     };
     const tick = (ts: number): void => {
-      this.rafId = invoke(tick);
+      invoke(tick);
       this.onFrame(ts);
     };
-    this.rafId = invoke(tick);
+    invoke(tick);
   }
 
   private isHidden(): boolean {

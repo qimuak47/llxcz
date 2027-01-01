@@ -1,7 +1,7 @@
 import { ELEMENT_COLORS, Element } from '../systems/ElementSystem';
 import {
-  BEARD, GOLD, HAIR, INK, SKIN, SKIN_SHADOW, TAU,
-  fillPoly, groundAura, hexOf, inkPoly, line, rgba,
+  BEARD, GOLD, HAIR, SKIN, SKIN_SHADOW, TAU,
+  groundAura, hexOf,
   type Pt,
 } from './Art2D';
 

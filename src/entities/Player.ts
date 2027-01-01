@@ -13,7 +13,7 @@ import {
 import { rollCritMultiplier } from '../systems/CritSystem';
 import { DefenseSystem, IDefensible } from '../systems/DefenseSystem';
 import {
-  DebuffSystem, IDebuffable, RUST_DEBUFF, TEAR_DEBUFF, tearRegenRatio, DebuffType,
+  DebuffSystem, IDebuffable, RUST_DEBUFF, tearRegenRatio, DebuffType,
   BurnStack, addBurnStack, tickBurnStacks, burnTotalDps, burnLongestRemaining,
   burnDominantSource,
 } from '../systems/DebuffSystem';
@@ -21,7 +21,7 @@ import { DamageOrigin, UNKNOWN_ORIGIN } from '../systems/DeathRecord';
 import {
   planSpell, MAIN_SPELL_TUNING, getTriggerCooldown, getDeflectCooldown,
   findDeflectSpell,
-  SelfSpellEffect, SpellPoint, SpellTrigger, WorldSpellEffect,
+  SelfSpellEffect, SpellPoint, SpellTrigger,
 } from '../systems/SpellRuntime';
 import { FROST_TRAIL, EVOLVED, SHIELD_REFLECT, PLAYER_BODY_RADIUS } from '../systems/SpellConstants';
 

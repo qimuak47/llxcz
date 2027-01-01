@@ -1,4 +1,4 @@
-import { viewW, viewH, applyRenderScale } from '../utils/render';
+import { viewW, viewH } from '../utils/render';
 /**
  * PanelFrame —— 统一弹窗容器
  *
@@ -22,7 +22,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import {
-  CINE_DIM, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, paintChamfer,
+  CINE_DIM, CINE_GOLD_HEX, CINE_INK, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop, StelePanelBackdrop } from './StelePanel';
 import { FONT_SANS, FONT_SERIF } from './LacquerStyle';

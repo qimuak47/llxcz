@@ -12,7 +12,6 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { WORLD_DEPTH } from '../utils/depth';
 import { Enemy } from '../entities/Enemy';
 import { Disciple } from '../entities/Disciple';
 import { Ancestor } from '../entities/Ancestor';
@@ -21,7 +20,7 @@ import { GodHand } from '../entities/GodHand';
 import { WoodDragon } from '../entities/WoodDragon';
 import { Player } from '../entities/Player';
 import { SpellProjectile } from '../entities/SpellProjectile';
-import { CombatResolver, SpiritTarget } from './CombatResolver';
+import { CombatResolver } from './CombatResolver';
 import { Element } from './ElementSystem';
 import { Treasure, GREEN_TIME_FIXED_SPEED } from './TreasureSystem';
 import { damageStats } from './DamageStats';

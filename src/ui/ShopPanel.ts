@@ -21,7 +21,7 @@ import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import {
-  CINE_DIM, CINE_GOLD, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer,
+  CINE_GOLD, CINE_GOLD_HEX, CINE_IVORY, CINE_MUTED, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop } from './StelePanel';
 import { FONT_SANS } from './LacquerStyle';

@@ -1371,7 +1371,6 @@ export class CinematicMenuScene extends Phaser.Scene {
       }
       return out + '…';
     };
-    const hex = (c: number): string => '#' + c.toString(16).padStart(6, '0');
     const fmtInt = (v: number): string => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     /** 切角小板（与主菜单按钮同切法：左上 / 右下各一刀）+ 左侧强调色竖条 */
     const plate = (g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, accent: string, cut = 6): void => {

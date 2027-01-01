@@ -79,7 +79,7 @@ export class GroundLightPool {
   private destroyed = false;
   private readonly keys: Record<GroundLightKind, string>;
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene) {
     // bakeCanvasTexture 返回带 'art/' 前缀的真实 key，必须接返回值
     this.keys = {
       thunder: bakeCanvasTexture(scene, 'fx/ground-light-thunder-v1', 128, 128, (ctx, w, h) => drawGroundLight(ctx, w, h, 'thunder')),

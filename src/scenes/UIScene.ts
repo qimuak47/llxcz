@@ -39,7 +39,7 @@ import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
 import {
-  RECIPES, executeSynthesis, checkSynthesizable, checkManualSynthesizable,
+  RECIPES, executeSynthesis, checkSynthesizable,
   pendantSubstituteRecipes, canSubstituteWithPendant, PENDANT_SUBSTITUTE_BASE_IDS,
   PENDANT_TREASURE_ID, Recipe,
 } from '../systems/SynthesisSystem';
@@ -53,16 +53,15 @@ import {
 import { upgradeIcon } from '../ui/UpgradeIcon';
 import { bounceCountFor, volleyCountFor, pullDispelIntervalFor, getTriggerCooldown } from '../systems/SpellRuntime';
 import { damageStats } from '../systems/DamageStats';
-import { layoutDamagePanel, DamagePanelLayout } from '../ui/DamageBreakdown';
+import { layoutDamagePanel } from '../ui/DamageBreakdown';
 import { DamagePanelView } from '../ui/DamagePanelView';
-import { formatTime, wrapByChars, fmtNum, COIN_NAME } from '../utils/format';
+import { formatTime, wrapByChars, fmtNum } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
-import { createIconButton, iconTexture, IconButtonHandle } from '../ui/IconButton';
+import { createIconButton, IconButtonHandle } from '../ui/IconButton';
 import {
   createHudNameplate, createTribWidget, HudNameplateHandle, TribWidgetHandle,
 } from '../ui/HudBeautify';
 import { PanelFrame, colorToStr } from '../ui/PanelFrame';
-import { glyphTexture } from '../ui/Glyphs';
 import { spellIconTexture } from '../ui/ArtifactIcons';
 import { treasureIconTexture } from '../entities/TreasureArt';
 
@@ -231,21 +230,6 @@ interface UIData {
   debuffs?: { name: string; time: number }[];
 }
 
-/**
- * 元素色提亮（向白插值 t）。
- *
- * 五行原色是给**填充块 / 粒子 / 描边**用的饱和色，直接拿去画 10px 小字，
- * 压在 BG_DARK(0.72) 上亮度不够 —— 土行 #a1887f 相对亮度仅 0.28，实测几乎糊进底里。
- * 只提亮不换色相，五行辨识还在。
- */
-function brightenHex(color: number, t = 0.42): string {
-  const r = (color >> 16) & 0xff;
-  const g = (color >> 8) & 0xff;
-  const b = color & 0xff;
-  const mix = (v: number): string => Math.round(v + (255 - v) * t).toString(16).padStart(2, '0');
-  return `#${mix(r)}${mix(g)}${mix(b)}`;
-}
-
 export class UIScene extends Phaser.Scene {
   /** 尺寸变化处理（保存引用以便 shutdown 时移除监听器） */
   private onScaleResize = (gameSize: Phaser.Structs.Size): void => {
@@ -260,8 +244,6 @@ export class UIScene extends Phaser.Scene {
   private tribWidget?: TribWidgetHandle;
   /** 当前名牌是否为竖屏窄版（横竖屏切换时才重建） */
   private hudPortrait: boolean | null = null;
-  /** 当前是否竖屏布局（debuff / 血条排布读它） */
-  private portraitHud = false;
 
   // ===== Boss / 神使血条（含掉血白缓冲段） =====
   private bossBar?: Phaser.GameObjects.Container;
@@ -1060,7 +1042,6 @@ export class UIScene extends Phaser.Scene {
     cursor += SECTION;
 
     const cardW = (frame.width - padX * 2 - GAP * (spellCols - 1)) / spellCols;
-    const bottomLimit = hh - BOTTOM;
     /** 粗略估宽（CJK 1em / 其余 0.56em）：只用来决定是否截断名称，不必精确 */
     const estWidth = (str: string, fs: number): number => {
       let w = 0;
@@ -1882,7 +1863,6 @@ export class UIScene extends Phaser.Scene {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed) return;
 
-    const hw = frame.halfW;
     const hh = frame.halfH;
     const blockW = frame.width - 44;
     const blockH = this.treasureDetailH;
@@ -1896,7 +1876,6 @@ export class UIScene extends Phaser.Scene {
     this.treasureDetailShown = t;
 
     const g = this.add.graphics();
-    const accent = t ? GRADE_COLORS[t.grade as keyof typeof GRADE_COLORS] : COLORS.HP_BG;
     paintCinePlate(g, -blockW / 2, cy - blockH / 2, blockW, blockH, {
       color: CINE_GOLD_HEX, cut: 8, bar: !!t,
     });
@@ -2139,11 +2118,6 @@ export class UIScene extends Phaser.Scene {
     this.showPanelPopup(frame, `${treasure.name} · ${gradeName}`, treasure.desc, gc);
   }
 
-  /** 关闭法宝面板 */
-  private closeTreasurePanel(): void {
-    this.treasureFrame?.close();
-  }
-
   /**
    * 手动合成页：单独一页，从法宝栏（关闭自动合成后）点击法宝进入。
    * 上方列已有法宝（按 id 归并显示拥有数量），点击后下方展示它作为材料的
@@ -2276,7 +2250,6 @@ export class UIScene extends Phaser.Scene {
     const add = (o: any): any => { fixedSlots.push(o); return o; };
     const addScroll = (o: any): any => { scrollSlots.push(o); return o; };
 
-    const hw = frame.halfW;
     const hh = frame.halfH;
     const areaW = frame.width - 40;
     const left = -areaW / 2;
@@ -2547,7 +2520,6 @@ export class UIScene extends Phaser.Scene {
     const doSynth = (r: Recipe): void => {
       if (!r.materials.every(m => countOf(m.id) >= m.count)) return;
       executeSynthesis(stats.equippedTreasures, stats.treasures, r);
-      stats.treasures = (stats.treasures as any[]).filter(t => t !== null);
       const product = TREASURE_POOL.find(t => t.id === r.resultId);
       if (product) {
         const emptyIdx = (stats.equippedTreasures as any[]).findIndex(t => t === null);
@@ -3021,7 +2993,6 @@ export class UIScene extends Phaser.Scene {
 
     // ===== 顶部：玄墨金漆名牌（横屏宽版 / 竖屏窄版）+ 天劫碑牌 =====
     const portrait = view.width < HUD_PORTRAIT_W;
-    this.portraitHud = portrait;
     this.ensureHudChrome(portrait);
     const hudPlate = this.hudPlate!;
     const tribWidget = this.tribWidget!;

@@ -11,10 +11,10 @@ import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
  * 让「本局成绩」在低注意力状态下也能扫读。
  */
 import Phaser from 'phaser';
-import { COLORS, COLOR_STR } from '../utils/colors';
+import { COLORS } from '../utils/colors';
 import { SaveSystem } from '../systems/SaveSystem';
 import { returnToPreferredMenu } from '../systems/MenuPreference';
-import { formatTime, fmtNum } from '../utils/format';
+import { formatTime } from '../utils/format';
 import { createResultPanel, ResultRow } from '../ui/ResultPanel';
 import { bakeInkMountainTexture } from '../ui/InkMenuDecor';
 import { createActionButton } from '../ui/ActionButton';
@@ -26,7 +26,6 @@ import { DamagePanelView } from '../ui/DamagePanelView';
 import { createEmptyDamageSnapshot, DamageSnapshot } from '../systems/DamageStats';
 import { DeathRecord, formatDeathLine } from '../systems/DeathRecord';
 import { bakeCanvasTexture } from '../utils/artCache';
-import { cssColor, roundRectPath } from '../utils/canvas';
 
 import { UI_DEPTH } from '../utils/depth';
 

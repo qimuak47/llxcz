@@ -14,16 +14,15 @@ import { viewW, viewH, applyRenderScale } from '../utils/render';
 import { returnToPreferredMenu } from '../systems/MenuPreference';
 import {
   CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
-  CINE_IVORY, CINE_MUTED, CINE_GOLD, CINE_BRIGHT_GOLD,
-  CINE_INK, CINE_GOLD_HEX,
-  bakeCinematicBackdrop, paintChamfer,
+  CINE_IVORY, CINE_GOLD, CINE_BRIGHT_GOLD,
+  CINE_GOLD_HEX,
+  bakeCinematicBackdrop,
 } from '../ui/CinematicStyle';
 import { bakeArt, bakeCanvasTexture } from '../utils/artCache';
 import { UI_DEPTH } from '../utils/depth';
 import { COLORS } from '../utils/colors';
 import { createStelePanelBackdrop } from '../ui/StelePanel';
 import { TEAR_DEBUFF, BURN_DEBUFF, RUST_DEBUFF } from '../systems/DebuffSystem';
-import { LEVEL_RATIO_BASE, LEVEL_RATIO_PER_LEVEL, LEVEL_RATIO_START } from '../systems/LevelScaling';
 import { DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { MELT_VALUES } from '../systems/SpiritTreasureSystem';
 import { ENVOYS_PER_ROUND } from '../systems/EnemyStats';
@@ -348,7 +347,6 @@ export class GuideScene extends Phaser.Scene {
   private dragging = false;
   private dragStartY = 0;
   private dragStartScroll = 0;
-  private backdrop: Phaser.GameObjects.Image | null = null;
   private fadeTop: Phaser.GameObjects.Image | null = null;
   private fadeBottom: Phaser.GameObjects.Image | null = null;
 
@@ -378,7 +376,7 @@ export class GuideScene extends Phaser.Scene {
 
     // 背景：与图鉴同一张雷暴山脉（压暗到适合读长文）
     const key = bakeCinematicBackdrop(this, 'guide', W, H, { dim: 0.3, moon: 0.2 });
-    this.backdrop = this.add.image(W / 2, H / 2, key)
+    this.add.image(W / 2, H / 2, key)
       .setDisplaySize(W, H)
       .setDepth(UI_DEPTH.OVERLAY);
 
@@ -481,7 +479,6 @@ export class GuideScene extends Phaser.Scene {
         continue;
       }
 
-      const danger = block.accent === 'danger';
       const accent = block.accent ?? 'gold';
       // 玩法与减益条目同一制式：左侧小图标 + 同字号同色标题 + 正文与标题左对齐
       const iconX = 8.5;
@@ -589,33 +586,6 @@ export class GuideScene extends Phaser.Scene {
   private updateEdgeFades(): void {
     if (this.fadeTop) this.fadeTop.setAlpha(this.scrollOffset > 6 ? 1 : 0);
     if (this.fadeBottom) this.fadeBottom.setAlpha(this.scrollOffset < this.scrollMax - 6 ? 1 : 0);
-  }
-
-  private createBackButton(x: number, y: number, isMobile: boolean): void {
-    const w = isMobile ? 96 : 108;
-    const h = 28;
-    const c = this.add.container(x, y).setDepth(UI_DEPTH.CONTENT);
-    const g = this.add.graphics();
-    paintChamfer(g, -w / 2, -h / 2, w, h, {
-      cut: 7,
-      fill: CINE_INK,
-      fillAlpha: 0.85,
-      stroke: CINE_GOLD_HEX,
-      strokeAlpha: 0.4,
-      lineWidth: 1,
-    });
-    c.add(g);
-    const label = this.add.text(0, 0, '返  回', {
-      fontFamily: CINE_FONT,
-      fontSize: '12px',
-      color: CINE_IVORY,
-    }).setOrigin(0.5);
-    c.add(label);
-    const hit = this.add.zone(0, 0, w, h).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    c.add(hit);
-    hit.on('pointerover', () => label.setColor(CINE_BRIGHT_GOLD));
-    hit.on('pointerout', () => label.setColor(CINE_IVORY));
-    hit.on('pointerdown', () => returnToPreferredMenu(this));
   }
 
   private drawScrollBar(x: number, top: number, panelW: number, gutter: number): void {

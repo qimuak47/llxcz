@@ -57,7 +57,6 @@ export interface GodHandFireFxOptions {
 }
 
 export class GodHandFireFx {
-  private scene: Phaser.Scene;
   private hooks: GodHandFireFxHooks;
   private slots: FireRingSlot[] = [];
   private readonly maxSlots: number;
@@ -70,7 +69,6 @@ export class GodHandFireFx {
   private destroyed = false;
 
   constructor(scene: Phaser.Scene, hooks: GodHandFireFxHooks = {}, options: GodHandFireFxOptions = {}) {
-    this.scene = scene;
     this.hooks = hooks;
     this.maxSlots = Math.max(1, Math.floor(options.maxSlots ?? FIRE_RING_TUNING.maxSlots));
     const v = FIRE_RING_ART_VERSION;

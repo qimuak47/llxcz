@@ -16,7 +16,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { HIT_FLASH_TIME, HIT_FLASH_COOLDOWN, HIT_FLASH_ALPHA } from '../utils/hitFlash';
-import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
+import { Element } from '../systems/ElementSystem';
 import { DefenseSystem, IDefensible, DamageOptions, DESOLATION_DAMAGE_MUL } from '../systems/DefenseSystem';
 import { damageStats, DOT_DETAIL_SLOT, DamageTargetClass } from '../systems/DamageStats';
 import { MarkState, createMarkState, tickMarks } from '../systems/MarkSystem';
@@ -143,7 +143,6 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
   public score: number;
   public element: Element;       // 五行属性
   private radius: number;
-  private color: number;
 
   /** 受伤闪烁计时 */
   private hitFlash = 0;
@@ -208,7 +207,6 @@ export class Enemy extends Phaser.Physics.Arcade.Sprite {
     this.moveSpeed = def.speed;
     this.score = def.score;
     this.radius = def.radius;
-    this.color = def.color;
     this.element = def.element;
     this.defense.defense = ENEMY_DEFENSE[kind];
 

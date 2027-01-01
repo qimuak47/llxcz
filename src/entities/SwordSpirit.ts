@@ -20,10 +20,8 @@ import { WORLD_DEPTH } from '../utils/depth';
 import { addInkOutline, bakeArt } from '../utils/artCache';
 import { SWORD_SPIRIT, EVOLVED } from '../systems/SpellConstants';
 
-/** 剑灵纹理画布边长 */
+/** 剑灵纹理画布边长；剑体朝画布右方 */
 const ART_SIZE = 96;
-/** 剑体朝向：画布内向右 */
-const ART_HALF = ART_SIZE / 2;
 
 /**
  * 剑灵配色：木行青碧。

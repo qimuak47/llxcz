@@ -19,8 +19,8 @@ import { emblemTexture } from '../entities/ElementEmblem';
 import { wrapByChars } from '../utils/format';
 import { treasureIconTexture } from '../entities/TreasureArt';
 import {
-  CINE_BRIGHT_GOLD, CINE_DIM, CINE_FAINT, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED,
-  CINE_MUTED_HEX, paintChamfer,
+  CINE_BRIGHT_GOLD, CINE_DIM, CINE_FAINT, CINE_GOLD_HEX, CINE_IVORY, CINE_MUTED,
+  CINE_MUTED_HEX,
 } from './CinematicStyle';
 import { createSteleBackdrop, STELE_TEXT_SHADOW } from './CinematicCard';
 import { FONT_SANS, FONT_SERIF } from './LacquerStyle';

@@ -37,8 +37,6 @@ export function createActionButton(
 ): ActionButtonHandle {
   const BW = cfg.width ?? 200;
   const BH = cfg.height ?? 52;
-  const hw = BW / 2;
-  const hh = BH / 2;
   const cut = Math.min(12, Math.round(BH * 0.24));
   const style = cfg.primary ? PLATE_RED : PLATE_INK;
   const styleHover = cfg.primary ? PLATE_RED_ACTIVE : PLATE_INK_HOVER;

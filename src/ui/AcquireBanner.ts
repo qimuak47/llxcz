@@ -14,7 +14,7 @@ import { Element } from '../systems/ElementSystem';
 import { emblemTexture } from '../entities/ElementEmblem';
 import {
   FONT_SANS, FONT_SERIF, PLATE_INK, PLATE_PAD,
-  createLacquerPlate, traceChamfer,
+  createLacquerPlate,
 } from './LacquerStyle';
 import { trackWorldAnnounce } from './WorldAnnounce';
 
@@ -197,6 +197,3 @@ export function showSynthesisBanner(
 ): void {
   showAcquireBanner(scene, { eyebrow: '法 宝 合 成', title, desc, accent, holdMs: 2200, element });
 }
-
-// 保留 traceChamfer 引用，供后续在此模块内扩展角标装饰时复用（避免未使用告警）
-void traceChamfer;

@@ -12,15 +12,15 @@ import { Enemy, EnemyKind } from '../entities/Enemy';
 import { Projectile } from '../entities/Projectile';
 import { XPGem } from '../entities/XPGem';
 import { SpellProjectile } from '../entities/SpellProjectile';
-import { FROST_TRAIL, BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED, POJIA_DEBUFF, AURA_DAMAGE_INTERVAL } from '../systems/SpellConstants';
+import { BASE_PROJECTILE_HIT_RADIUS, MIRROR_BLADE, EVOLVED, POJIA_DEBUFF, AURA_DAMAGE_INTERVAL } from '../systems/SpellConstants';
 import { GODHAND_SCYTHE, GODHAND_WATER_VORTEX, godHandVortexDps } from '../systems/GodHandTuning';
 import { EarthWall, WALL_R } from '../entities/EarthWall';
 import { Disciple } from '../entities/Disciple';
-import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_METAL_BERSERK, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
+import { Envoy, ENVOY_WATER_RUST_CHANCE, ENVOY_WATER_SUMMON, ENVOY_FIRE_COUNTER, ENVOY_FLAME_SPEED, ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR, ENVOY_ELEMENT_REDUCTION, DEATH_STRIFE, loneWolfDamageMultiplier, loneWolfAttackSpeedMultiplier } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { GodHand, GOD_HAND_STATS, FINAL_GOD_HAND_ELEMENT_REDUCTION } from '../entities/GodHand';
 import { WoodDragon, woodDragonStats } from '../entities/WoodDragon';
-import { Shop, SHOP_REENTER_CD } from '../entities/Shop';
+import { Shop } from '../entities/Shop';
 import { FireVortex, spawnVortexBurst } from '../entities/FireVortex';
 import { SwordSpiritGroup } from '../entities/SwordSpirit';
 import { PullField } from '../entities/PullField';
@@ -28,7 +28,7 @@ import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import { GodHandFireFx } from '../systems/GodHandFireFx';
 import { ENVOY_PILLAR_SPEED, ENVOY_PILLAR_RANGE } from '../systems/EnvoyTuning';
-import { createInitialStats, applyUpgrade, rollUpgrades, PlayerStats, Upgrade, UPGRADE_POOL, SpellDef, getSpellDamage } from '../systems/UpgradeSystem';
+import { createInitialStats, applyUpgrade, PlayerStats, Upgrade, getSpellDamage } from '../systems/UpgradeSystem';
 import { SaveSystem } from '../systems/SaveSystem';
 import { createVictoryRecord } from '../systems/VictoryRecord';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
@@ -55,14 +55,13 @@ import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
 import { ThunderMarkSystem, MarkTarget } from '../systems/ThunderMarkSystem';
 import { DeathRewardSystem } from '../systems/DeathRewardSystem';
 import { LevelUpSystem } from '../systems/LevelUpSystem';
-import { ShopSystem, SHOP_SPAWN_INTERVAL, SHOP_SPAWN_INTERVAL_MAX, SHOP_BUY_INTERVAL_PENALTY } from '../systems/ShopSystem';
+import { ShopSystem, SHOP_SPAWN_INTERVAL } from '../systems/ShopSystem';
 import { SpellEffectSystem, applyGrievousTo } from '../systems/SpellEffectSystem';
 import { TreasureSpecials } from '../systems/TreasureSpecials';
 import { playElementCast, playLevelUpBurst, levelUpBeamTexture } from '../systems/SpellFx';
 import { playLevelUpSound } from '../utils/SoundFx';
-import { spawnWoodDrainField } from '../systems/WoodDrainField';
 import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem';
-import { DebuffSystem, RUST_DEBUFF, DebuffType } from '../systems/DebuffSystem';
+import { DebuffSystem, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
 import { DefenseSystem } from '../systems/DefenseSystem';
 import { damageStats, DamageSnapshot } from '../systems/DamageStats';
@@ -77,7 +76,7 @@ import { BASE_CRIT_CHANCE } from '../systems/CritSystem';
 import { enemyHpScale, enemyAtkScale, speedBonusAt, defenseBonusAt, bossHpScale, eliteHpScale, tribulationTimeScale, envoyHpScale, envoyAtkScale, envoyBonusHp, ENVOY_KILL_DEFENSE_BONUS, TRIBULATION_EXTRA_HP_STEP, GOD_HAND_DROP_GEMS, ENEMY_WOLF_SNAKE_UNLOCK_SECONDS, ENEMY_CRAB_UNLOCK_SECONDS, ENEMY_TOAD_UNLOCK_SECONDS, DISCIPLE_SPAWN_MIN_SECONDS, DISCIPLE_SPAWN_MAX_SECONDS, BOSS_SPAWN_INTERVAL_SECONDS, ENVOYS_PER_ROUND } from '../systems/EnemyStats';
 import { SpiritTreasureEntity } from '../entities/SpiritTreasureEntity';
 import { slashCrescentTexture } from '../entities/SpiritTreasureArt';
-import { SpiritTreasureId, FU_CANG_LONG_DAMAGE_MUL, ZHAN_YAN_LUO_RANGE, ZHAN_YAN_LUO_ART_BASE_RANGE } from '../systems/SpiritTreasureSystem';
+import { FU_CANG_LONG_DAMAGE_MUL, ZHAN_YAN_LUO_RANGE, ZHAN_YAN_LUO_ART_BASE_RANGE } from '../systems/SpiritTreasureSystem';
 import { envoyTrace } from '../utils/envoyTrace';
 import { showEventBanner } from '../ui/EventBanner';
 import { showAcquireBanner, showSynthesisBanner } from '../ui/AcquireBanner';
@@ -94,10 +93,6 @@ const WORLD_H = 1620;
 
 /** 商店初始价格（灵钱） */
 const SHOP_COST_INIT = 8;
-/** 商店每次购买/刷新后的价格倍率 */
-const SHOP_COST_GROWTH = 1.5;
-/** 商店价格上限（灵钱） */
-const SHOP_COST_MAX = 1500;
 /** 氪命爆种扣除的生命比例 */
 const MAGNETIC_BURST_COST_RATIO = 0.5;
 /**
@@ -119,10 +114,6 @@ const EARTH_WALL_DAMAGE_INTERVAL = 1;
 const VORTEX_BOSS_PULL = 0.3;
 /** 最终决战的五行神使生命：固定值，不随时间/天劫成长 */
 const FINAL_ENVOY_HP = 15000;
-/** 妖兽统领死亡爆发的五行伤害基础值 */
-const BOSS_DEATH_BURST_BASE = 50;
-/** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
-const BOSS_DEATH_BURST_TIME_MUL = 0.3;
 /**
  * 神之手·火命中的燃烧系数（dps = 该次伤害 × 此值，持续 5 秒）。
  * 0.3 → 0.45（2026-11-28）：火焰是神之手唯一「打完还在掉血」的形态，
@@ -145,39 +136,12 @@ const PROJECTILE_CULL_MARGIN = 300;
  */
 const ZHAN_YAN_LUO_MAXHP_CUT = 0.1;
 /**
- * 红色坊市旁边那个普通坊市的中心距。
- * 两个坊市都是贴身体触发（物理体半径 24），130px 时判定圈既不重叠、
- * 也不会出现「站在中间同时弹两个 UI」。
- */
-const SHOP_PAIR_GAP = 130;
-/**
  * 蓝色坊市的刷新间隔（秒）。
  *
  * 3 分钟一次，独立于普通坊市的 25 秒节奏：普通坊市卖「新法术」，
  * 蓝坊做「已有法术的深度」，两者不是同一类资源，共用一个计时器会互相挤掉。
  */
 const BLUE_SHOP_SPAWN_INTERVAL = 180;
-/**
- * 蓝色坊市的生成半径（像素）。
- *
- * 需求是「玩家 300 范围附近」，取 240~300：太近会压在身上（判定圈半径 24，
- * 出生即触发），太远则失去「就在附近」的意义。
- */
-const BLUE_SHOP_SPAWN_RADIUS = 300;
-/**
- * 坊市指引箭头的显示时长（秒）。
- * 坊市从出现到走进去通常要十几秒，5 秒的旧值在这条路走一半就消失了。
- */
-const SHOP_ARROW_SECONDS = 15;
-/**
- * 指引箭头与玩家的距离（像素）。
- *
- * 固定在 180 而不是原先「出生瞬间的位置」：箭头是**给玩家看的导航**，
- * 应该贴在玩家身边随走随指；写死在最初坐标后，玩家一移动箭头就落在身后。
- */
-const SHOP_ARROW_RADIUS = 180;
-/** 箭头末段淡出的时长（秒），避免时间到了硬消失 */
-const SHOP_ARROW_FADE = 1.2;
 /**
  * 玩家法术的震屏强度倍率。
  *
@@ -547,8 +511,6 @@ export class GameScene extends Phaser.Scene {
   // ===== 天劫系统 =====
   /** 天劫倒计时（秒），到 0 触发神使降临 */
   private tribulationTimer = 60;
-  /** 天劫间隔（秒） - 根据当前轮次进度变化 */
-  private tribulationInterval = 60;
 
   /** 根据已击败神使数计算下次天劫倒计时
    * 0个→60秒(金), 1个→50秒(木), 2个→40秒(水), 3个→30秒(火), 4个→20秒(土), 5个→10秒(神之手)
@@ -601,8 +563,6 @@ export class GameScene extends Phaser.Scene {
   private specialShopCooldown = 0;
   /** 弟子击杀计数（每10个刷新老祖） */
   private discipleKills = 0;
-  /** 当前天劫轮次的神使顺序（金木水火土） */
-  private envoyQueue: Element[] = [];
   /** 当前轮次已击败的神使数 */
   private envoyRoundKills = 0;
   /** 法宝稀有特效计时器 */
@@ -1082,7 +1042,6 @@ export class GameScene extends Phaser.Scene {
     // 顺序要紧：getTribulationInterval() 读的是 envoyRoundKills，
     // 而场景重开时该字段还留着**上一局**的值。必须先清零再算间隔，
     // 否则上一局打掉 5 个神使，本局开局倒计时就只有 10 秒。
-    this.envoyQueue = [];
     this.envoyRoundKills = 0;
     this.tribulationTimer = this.getTribulationInterval();
     this.tribulationCount = 0;
@@ -2672,17 +2631,6 @@ export class GameScene extends Phaser.Scene {
 
   }
 
-  /**
-   * 引雷印专属爆炸特效。
-   *
-   * 不再复用 `drawHitFx`（那是每发弹体命中都有的通用火花，只换颜色分不出来）。
-   * 这里画「青雷贯心」：中心亮芯 + 6 道放射状折线电弧 + 双层冲击环，
-   * 用一个 Graphics 一次性绘制、淡出后销毁，视觉上和所有普通命中都不同。
-   */
-  private drawThunderBurst(x: number, y: number, radius: number): void {
-    this.thunder.drawThunderBurst(x, y, radius);
-  }
-
   /** 绘制雷电弧光（短暂特效） */
   private drawLightningArc(x1: number, y1: number, x2: number, y2: number, color: number, alpha: number, duration: number): void {
     this.fx.drawLightningArc(x1, y1, x2, y2, color, alpha, duration);
@@ -2697,11 +2645,6 @@ export class GameScene extends Phaser.Scene {
    */
   private drawHitFx(x: number, y: number, color: number): void {
     this.fx.drawHitFx(x, y, color);
-  }
-
-  /** 取命中火花的粒子纹理（首次烘焙） */
-  private hitFxTexture(): string {
-    return this.fx.hitFxTexture();
   }
 
   /** 取一个粒子 Image：优先复用池中对象，池空才新建 */
@@ -2951,13 +2894,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 冰面：收一块新冰面，超出上限时淘汰最老的一块（实现见 systems/SpellEffectSystem.ts）。
-   */
-  private pushFrostPatch(patch: FrostPatch): void {
-    this.spellEffects.pushFrostPatch(patch);
-  }
-
-  /**
    * 世界效果落地（唯一入口，实现见 systems/SpellEffectSystem.ts）。
    *
    * 审计后：法术分发只发生在 `SpellRuntime.planSpell`（按 type）；
@@ -2970,15 +2906,6 @@ export class GameScene extends Phaser.Scene {
 
   private emitStorm(x: number, y: number, range: number, dmg: number): void {
     this.spellEffects.emitStorm(x, y, range, dmg);
-  }
-
-  /** 取以 (x,y) 为心、radius 内最近的 count 个可攻击目标（委托 CombatResolver） */
-  private nearestTargets(x: number, y: number, count: number, radius: number): SpiritTarget[] {
-    return this.combat.nearestTargets(x, y, count, radius);
-  }
-
-  private countEnemiesInRadius(x: number, y: number, radius: number): number {
-    return this.combat.countEnemiesInRadius(x, y, radius);
   }
 
   private damageInRadius(
@@ -3027,27 +2954,6 @@ export class GameScene extends Phaser.Scene {
     } = {},
   ): number {
     return this.spellEffects.damageWoodDragons(x, y, radius, damage, element, opts);
-  }
-
-  /** 扇形范围伤害（杀伐之斧）：实现见 systems/SpellEffectSystem.ts */
-  private damageCone(
-    x: number, y: number, angle: number, halfAngle: number, radius: number,
-    damage: number, element: Element, evolved = false,
-    sourceKey?: string, sourceLabel?: string,
-  ): void {
-    this.spellEffects.damageCone(x, y, angle, halfAngle, radius, damage, element, evolved, sourceKey, sourceLabel);
-  }
-
-  /** 定向矩形范围伤害（罡气反震的掌路）：实现见 systems/SpellEffectSystem.ts */
-  private damageInRect(
-    x: number, y: number, angle: number, length: number, width: number,
-    damage: number, element: Element,
-    opts: {
-      slow?: { mul: number; duration: number };
-      afterDamage?: (e: SpiritTarget) => boolean;
-    } = {},
-  ): number {
-    return this.spellEffects.damageInRect(x, y, angle, length, width, damage, element, opts);
   }
 
   /** 回旋炎波 · 撞击点的土行余波（实现见 systems/SpellEffectSystem.ts） */
@@ -3643,14 +3549,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 记一次击杀：击杀数只作统计，灵钱是坊市货币。
-   * 两者必须一起加 —— 统一入口可避免以后新增击杀点只加统计不加钱。
-   */
-  private addKill(): void {
-    this.deathReward.addKill();
-  }
-
-  /**
    * 击杀回复（噬魂幡 / 移花接木龛）。
    *
    * 数据来源是**已装备法宝的 effect 字段**，不在这里另写一份数值：
@@ -3725,20 +3623,6 @@ export class GameScene extends Phaser.Scene {
   /** 老祖死亡 */
   private onAncestorDeath(a: Ancestor): void {
     this.deathReward.onAncestorDeath(a);
-  }
-
-  /**
-   * 神使馈赠：从 UPGRADE_POOL 里随机挑一项**没有叠满**的升级直接给玩家。
-   *
-   * 复用 `rollUpgrades(taken, 1)` 而不是另写一份随机：它已经处理了
-   * `maxStacks` 过滤与稀有度权重，与正常升级三选一同口径；整池叠满时返回空数组，
-   * 这里静默跳过（不弹窗、不报错）。
-   *
-   * 必须调 `player.onUpgrade(maxHpBefore)`：它不是境界升级，**不给**固定成长，
-   * 只把「生命上限变化」同步到当前血量，避免拿了 +生命上限的奖励反而显得更虚。
-   */
-  private grantEnvoyReward(x: number, y: number): void {
-    this.deathReward.grantEnvoyReward(x, y);
   }
 
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
@@ -4073,7 +3957,6 @@ export class GameScene extends Phaser.Scene {
     const upgraded = getUpgradedTreasure(result.treasure);
     if (!upgraded) return;
     // 移除3个相同法宝
-    const key = result.treasure.id + '_' + result.treasure.grade;
     let removed = 0;
     this.stats.treasures = this.stats.treasures.filter(t => {
       if (removed < 3 && t.id === result.treasure.id && t.grade === result.treasure.grade) {
@@ -4274,8 +4157,6 @@ export class GameScene extends Phaser.Scene {
       if (!hasEnough) continue;
       // 执行合成
       const result = executeSynthesis(this.stats.equippedTreasures, this.stats.treasures, recipe);
-      // 清理 bag 中的 null
-      this.stats.treasures = this.stats.treasures.filter(t => t !== null);
       // 查找产物法宝对象
       if (result) {
         const product = TREASURE_POOL.find(t => t.id === result.id);
@@ -4650,11 +4531,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 购买先天灵宝（见 systems/ShopSystem.ts） */
-  private buySpiritTreasure(id: SpiritTreasureId): boolean {
-    return this.shopSystem.buySpiritTreasure(id);
-  }
-
   /** 打开特殊坊市（见 systems/ShopSystem.ts） */
   private openSpecialShop(shop: Shop): void {
     this.shopSystem.openSpecialShop(shop);
@@ -4844,11 +4720,6 @@ export class GameScene extends Phaser.Scene {
     this.levelUp.showUpgradeChoices();
   }
 
-  /** 选择升级（见 systems/LevelUpSystem.ts） */
-  private selectUpgrade(upg: Upgrade): void {
-    this.levelUp.selectUpgrade(upg);
-  }
-
   /** 获取玩家当前 debuff 列表 */
   private getPlayerDebuffs(): { name: string; time: number }[] {
     const debuffs: { name: string; time: number }[] = [];
@@ -4895,11 +4766,6 @@ export class GameScene extends Phaser.Scene {
    */
   private setHudVisible(v: boolean): void {
     this.pauseCtl.setHudVisible(v);
-  }
-
-  /** 根据「HUD 是否显示 + 是否有暂停遮罩」同步 UIScene 的输入开关 */
-  private applyUiInput(): void {
-    this.pauseCtl.applyUiInput();
   }
 
   /**

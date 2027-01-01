@@ -23,13 +23,6 @@ function mulberry(seed: number): () => number {
   };
 }
 
-function smoothMax(a: number, b: number, k: number): number {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.max(a, b) + h * h * k * 0.25;
-}
-
-interface Peak { pos: number; halfW: number; height: number }
-
 function makeWashStamp(size: number, rgb: string, maxAlpha: number, seed: number): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');

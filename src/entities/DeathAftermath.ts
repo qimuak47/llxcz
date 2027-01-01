@@ -105,8 +105,6 @@ export function drawInkBleedLayer(
   if (clear) ctx.clearRect(0, 0, w, h);
   const lobe = lobeProfile(variant);
   const cx = w * 0.5, cy = h * 0.5;
-  let seed = 7331 + variant * 104729;
-  const rnd = (): number => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 
   if (layer === 0) {
     const R = 49;
@@ -195,7 +193,7 @@ export class DeathAftermathPool {
   private destroyed = false;
   private readonly decalKeys: string[]; // [variant]，bakeCanvasTexture 返回的真实带前缀 key
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene) {
     const T = DEATH_AFTERMATH_TUNING;
     // 4 变体 × 3 层合成贴图，静态烘焙一次（纹理全局缓存，跨局复用）
     this.decalKeys = [0, 1, 2, 3].map((variant) => bakeCanvasTexture(

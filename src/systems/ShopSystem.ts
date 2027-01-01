@@ -6,10 +6,10 @@
  * update() 循环与物理碰撞回调不用改。
  */
 import Phaser from 'phaser';
-import { COLORS, COLOR_STR } from '../utils/colors';
+import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { PlayerStats, Upgrade, applyUpgrade, findSpellUpgrade, spellStackCap, SHOP_SPELL_POOL, UPGRADE_POOL, SpellDef } from './UpgradeSystem';
-import { trackWorldAnnounce, clearWorldAnnounces } from '../ui/WorldAnnounce';
+import { clearWorldAnnounces } from '../ui/WorldAnnounce';
 import { SPIRIT_TREASURE_POOL, meltValueOf, SpiritTreasureId } from './SpiritTreasureSystem';
 import { GRADE_COLORS } from './TreasureSystem';
 import { spellUpgradeCost } from './UpgradeSystem';
@@ -25,7 +25,7 @@ import {
 import { createShopGoodsCard } from '../ui/ShopGoodsCard';
 import { createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
 import { FONT_SANS, FONT_SERIF, traceChamfer } from '../ui/LacquerStyle';
-import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
+import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
 import { createShopArrow, ShopArrowHandle } from '../ui/ShopArrow';
 import { showEventBanner } from '../ui/EventBanner';
 import { wrapByChars, COIN_NAME } from '../utils/format';
@@ -42,7 +42,6 @@ export const SHOP_SPAWN_INTERVAL_MAX = 60;
 export const SHOP_BUY_INTERVAL_PENALTY = 2;
 const BLUE_SHOP_SPAWN_RADIUS = 300;
 const SHOP_PAIR_GAP = 130;
-const SHOP_COST_INIT = 8;
 const SHOP_COST_MAX = 1500;
 const SHOP_COST_GROWTH = 1.5;
 const WORLD_W = 2880;

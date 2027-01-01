@@ -1,4 +1,4 @@
-import { viewW, viewH, applyRenderScale } from '../utils/render';
+import { viewW } from '../utils/render';
 /**
  * ResultPanel —— 结算页战绩卡
  *
@@ -101,7 +101,6 @@ export function createResultPanel(
     // 图标底座 + 图标
     const plate = scene.add.graphics();
     const coloredTint = row.tint !== undefined && row.tint !== 0xffffff ? row.tint : undefined;
-    const accent = coloredTint ?? 0xc9a86a;
     if (row.wide === true) {
       // 通栏行：一句长文本（死因），居中于卡宽。
       // 左对齐时它会比上面几行的标签列（left+50）还靠左，宽屏上读作“没对齐”；

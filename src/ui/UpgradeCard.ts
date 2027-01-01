@@ -18,7 +18,7 @@ import { Upgrade } from '../systems/UpgradeSystem';
 import { upgradeIcon } from './UpgradeIcon';
 import { rarityColor, rarityLabel, stackText } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
-import { CINE_GOLD_HEX, CINE_INK, CINE_IVORY, CINE_MUTED, paintChamfer } from './CinematicStyle';
+import { CINE_IVORY, CINE_MUTED } from './CinematicStyle';
 import { createSteleBackdrop, cineRarityColor, STELE_TEXT_SHADOW } from './CinematicCard';
 import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
@@ -228,7 +228,6 @@ export function createUpgradeRow(
   const taken = cfg.taken ?? 0;
   const index = cfg.index ?? 0;
   const color = rarityColor(upg);
-  const r = 10;
 
   // 材质与三选一竖卡同一份（石碑 + 裂缝光 + 品阶雾）；雾区收窄，避免压到上下行
   const tint = cineRarityColor(upg);

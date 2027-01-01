@@ -81,14 +81,14 @@ export function drawFireRingBand(
   const cy = FIRE_RING_TEX_SIZE / 2;
   const rnd = mulberry32(9109 + variant * 7919);
 
-  const outerH = makeHarmonics(rnd, [5, 8, 13, 21, 34], variant === 0 ? 11 : 9.5);
+  // 外缘谐波结果已不再使用，但采样会推进共享 rnd；保留调用以维持既有火环外观。
+  makeHarmonics(rnd, [5, 8, 13, 21, 34], variant === 0 ? 11 : 9.5);
   const innerH = makeHarmonics(rnd, [5, 13, 23, 37], 8);
 
-  // 外半径均值与内半径均值（比例决定火环厚度与内圈镂空大小）
+  // 外 / 内半径均值（比例决定火环厚度与内圈镂空大小）
   const outerMean = variant === 1 ? 214 : 218;
   const innerMean = variant === 2 ? 160 : 168;
 
-  const outerR = (th: number): number => outerMean + sumHarmonics(outerH, th);
   const innerR = (th: number): number => innerMean + sumHarmonics(innerH, th);
 
   // ① 贴在外缘外侧的贝塞尔火舌瓣剪影（长短悬殊：少量 40px 大舌 + 大量 14~26px 小舌）

@@ -8,7 +8,6 @@
  */
 import Phaser from 'phaser';
 import { bakeArt } from '../utils/artCache';
-import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 
 /** 箭头本体：朝 +x，48×36 画布 */

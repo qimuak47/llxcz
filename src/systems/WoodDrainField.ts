@@ -11,7 +11,6 @@
  * 签名保持 `spawnWoodDrainField(scene, emit, x, y, range, duration, getTarget?)` 不变。
  */
 import Phaser from 'phaser';
-import { ELEMENT_COLORS } from './ElementSystem';
 import { FIELD_BRIGHTNESS_MUL } from './SpellConstants';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeCanvasTexture } from '../utils/artCache';

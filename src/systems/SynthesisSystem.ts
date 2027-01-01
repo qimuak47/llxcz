@@ -199,8 +199,12 @@ export function executeSynthesis(
       bag[r.index] = null as any;
     }
   }
-  // 清理 bag 中的 null
-  const cleanBag = bag.filter(t => t !== null);
+  // 原地压缩背包：保持数组引用，两个调用方不必再各自 filter 一次。
+  let write = 0;
+  for (const treasure of bag) {
+    if (treasure !== null) bag[write++] = treasure;
+  }
+  bag.length = write;
 
   // 返回产物（调用方需要从 TREASURE_POOL 查找）
   return { id: recipe.resultId, name: recipe.resultName } as any;

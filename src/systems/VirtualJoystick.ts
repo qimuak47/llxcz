@@ -8,7 +8,6 @@ import Phaser from 'phaser';
 import { getSafeViewport } from '../utils/safeArea';
 import { uiScale } from '../utils/responsive';
 
-import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 export class VirtualJoystick {
   private scene: Phaser.Scene;

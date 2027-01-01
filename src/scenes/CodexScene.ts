@@ -21,8 +21,8 @@ import { envoyCodexTexture } from '../entities/Envoy';
 import {
   ENVOY_CONFIGS, ENVOY_DEFENSE, ENVOY_ELEMENT_REDUCTION,
   ENVOY_METAL_BERSERK, ENVOY_WOOD_REGEN_RATIO, ENVOY_WOOD_GRIEVOUS_REGEN_MUL,
-  ENVOY_FIRE_BONUS_BASE, ENVOY_FIRE_BONUS_PER_LEVEL, ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
-  ENVOY_EARTH_CRUSH, ENVOY_METAL_SPEAR,
+  ENVOY_FIRE_COUNTER, ENVOY_WATER_SUMMON, ENVOY_WATER_RUST_CHANCE,
+  ENVOY_EARTH_CRUSH,
 } from '../entities/Envoy';
 import { RUST_DEBUFF } from '../systems/DebuffSystem';
 import {
@@ -56,8 +56,8 @@ import { upgradeIcon } from '../ui/UpgradeIcon';
 import { emblemTexture } from '../entities/ElementEmblem';
 import {
   CINE_FONT, CINE_DISPLAY_FONT, CINE_EN_FONT,
-  CINE_IVORY, CINE_MUTED, CINE_DIM, CINE_GOLD, CINE_BRIGHT_GOLD,
-  CINE_INK, CINE_INK_DEEP, CINE_GOLD_HEX, CINE_BRIGHT_GOLD_HEX,
+  CINE_IVORY, CINE_DIM, CINE_GOLD, CINE_BRIGHT_GOLD,
+  CINE_INK, CINE_GOLD_HEX, CINE_BRIGHT_GOLD_HEX,
   bakeCinematicBackdrop, paintChamfer,
 } from '../ui/CinematicStyle';
 
@@ -1203,9 +1203,6 @@ export class CodexScene extends Phaser.Scene {
     }
 
     if (bareTreasureId) {
-      const boxW = w - padX * 2;
-      const innerL = x + padX;
-
       if (isWide) {
         // 横屏：把谱系卡放进图标右侧「标签下方 → 分隔线上方」的留白区，正文与描述完全不被挤压
         const textX = pvX + previewSize + 18;
@@ -1745,7 +1742,6 @@ export class CodexScene extends Phaser.Scene {
     this.selectedIndex = next;
     this.detailScrollOffset = 0;
     // 选中项滚出可视区时跟随
-    const rows = Math.ceil(this.filtered.length / this.listRect.cols);
     const row = Math.floor(next / this.listRect.cols);
     if (row < this.scrollOffset) this.scrollOffset = row;
     if (row >= this.scrollOffset + this.listRect.visibleRows) {

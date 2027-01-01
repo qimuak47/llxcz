@@ -19,7 +19,6 @@ import { rarityLabel } from './UpgradeTier';
 import { wrapByChars, COIN_NAME } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { RENDER_SCALE } from '../utils/render';
-import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import {
   createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW, CINE, cineRarityColor,

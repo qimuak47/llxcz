@@ -20,7 +20,6 @@
  * 视觉上还比逐帧重算更平滑（没有段间的接缝抖动）。
  */
 import Phaser from 'phaser';
-import { COLORS } from '../utils/colors';
 import { bakeArt } from '../utils/artCache';
 import { EmitParticleFn } from '../utils/fx';
 
@@ -175,7 +174,6 @@ export function drawSwirl(
   const steps = opts.steps ?? 56;
   const phase = opts.phase ?? 0;
 
-  const mid = mixColor(pal.armOuter, pal.armInner, 0.45);
   // 外端压暗：加法混合下「暗」= 不发光，等于天然的衰减，比逐段改 alpha 更平滑
   // （半透明分段相邻处会出现抗锯齿接缝，缩图后就是一道道"台阶"）
   const dark = mixColor(pal.armOuter, 0x000000, 0.66);

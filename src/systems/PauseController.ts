@@ -6,7 +6,7 @@
  * 保证不会留下孤儿遮罩。属性面板 / 图鉴走 PanelFrame.pauseScene，不经过这里。
  */
 import Phaser from 'phaser';
-import { COLORS, COLOR_STR } from '../utils/colors';
+import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { FONT_SANS, FONT_SERIF } from '../ui/LacquerStyle';
 
