@@ -433,7 +433,7 @@ export function playerShadowTexture(scene: Phaser.Scene): string {
  * Player 只负责跟随位置做轻微呼吸缩放与透明度变化。
  */
 export function playerMagicBellTexture(scene: Phaser.Scene): string {
-  return bakeCanvasTexture(scene, 'player/magic-bell', 96, 112, (ctx, w, h) => {
+  return bakeCanvasTexture(scene, 'player/magic-bell', 96, 112, (ctx, w, _h) => {
     const cx = w / 2;
     const topY = 16;
     const bottomY = 98;

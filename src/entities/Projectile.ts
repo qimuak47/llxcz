@@ -121,7 +121,7 @@ export class Projectile extends Phaser.Physics.Arcade.Sprite {
       .setRotation(this.angle2);
   }
 
-  update(dt: number, enemies: any[]): void {
+  update(dt: number): void {
     this.life -= dt;
     if (this.life <= 0) {
       this.destroy();

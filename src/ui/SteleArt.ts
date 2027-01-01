@@ -592,7 +592,7 @@ export function drawStoneLayer(
  * 烘焙按满亮度画，呼吸交给运行时 alpha（`STELE_TUNING.breathSeconds`）。
  */
 export function drawCrackGlowLayer(
-  ctx: CanvasRenderingContext2D, w: number, h: number,
+  ctx: CanvasRenderingContext2D, _w: number, _h: number,
   layers: SteleLayers, opt: SteleDrawOpt,
 ): void {
   if (opt.glow <= 0) return;
@@ -652,7 +652,7 @@ export function drawCrackGlowLayer(
  * **不描边**：沿轮廓描一圈再模糊，会得到一圈发亮的描边 —— 那不是雾，是灯管。
  */
 export function drawMistLayer(
-  ctx: CanvasRenderingContext2D, w: number, h: number,
+  ctx: CanvasRenderingContext2D, _w: number, _h: number,
   layers: SteleLayers, opt: SteleDrawOpt,
 ): void {
   if (opt.mist <= 0) return;

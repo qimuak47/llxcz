@@ -395,7 +395,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     this.age += dt;
     this.spin += dt * (this.kind === 'water' ? 1.4 : 1.1);
     this.flare = (this.flare + dt) % 1.15;
-    this.draw(dt);
+    this.draw();
     this.emitAmbient(dt);
   }
 
@@ -509,7 +509,7 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     }
   }
 
-  private draw(dt: number): void {
+  private draw(): void {
     // 淡入 0.18s；最后 0.35s 淡出
     const inMul = Math.min(1, this.age / 0.18);
     const outMul = Math.min(1, this.life / 0.35);

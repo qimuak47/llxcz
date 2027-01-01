@@ -351,8 +351,8 @@ export class Envoy extends Phaser.Physics.Arcade.Sprite {
     this.slowTimer = Math.max(this.slowTimer, duration);
   }
 
-  /** 施加击退（神使较重，击退效果减半） */
-  applyKnockback(vx: number, vy: number): void {
+  /** 施加击退抑制（神使免疫位移击退，改为施加 0.2s 短减速；参数保留以对齐 applyKnockback 公共接口） */
+  applyKnockback(_vx: number, _vy: number): void {
     // 神使质量大，击退效果减半
     this.slowTimer = Math.max(this.slowTimer, 0.2);
     this.slowMul = Math.min(this.slowMul, 0.8);

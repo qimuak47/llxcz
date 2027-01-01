@@ -3389,7 +3389,7 @@ export class UIScene extends Phaser.Scene {
     this.layoutTargetBars();
   }
 
-  update(time: number, delta: number): void {
+  update(_time: number, delta: number): void {
     // 限制单帧步长：切后台回来后 delta 可能是几秒，会把冷却/缓冲一次跳完
     const dt = Math.min(delta, 100) / 1000;
 

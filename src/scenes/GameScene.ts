@@ -1771,19 +1771,19 @@ export class GameScene extends Phaser.Scene {
     // 泰山压顶要能**撞穿**土墙：碰撞层对「正在冲撞的土行神使」直接放行。
     // 摧毁动作不写在这里 —— Arcade 的 collider 正在遍历配对数组，
     // 回调里 destroy 会让同帧后续配对漏判，见 crushEarthWalls()。
-    this.physics.add.collider(this.earthWalls, this.envoys, undefined, (wall, envoy) => {
+    this.physics.add.collider(this.earthWalls, this.envoys, undefined, (_wall, envoy) => {
       const e = envoy as Envoy;
       return !(e.isCharging && e.element === 'earth');
     });
 
     // 灵石 vs 玩家
-    this.physics.add.overlap(this.gems, this.player, (gem, player) => {
+    this.physics.add.overlap(this.gems, this.player, (gem, _player) => {
       const g = gem as XPGem;
       this.collectGem(g);
     });
 
     // 商店 vs 玩家
-    this.physics.add.overlap(this.shops, this.player, (shop, player) => {
+    this.physics.add.overlap(this.shops, this.player, (shop, _player) => {
       const s = shop as Shop;
       // 刚离开的坊市有 2 秒再进入冷却（见 Shop.SHOP_REENTER_CD）：人还站在上面，
       // 不挡的话物理一恢复就又被弹开一次
@@ -1891,7 +1891,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     // ===== 弟子/老祖五行符箓 =====
-    this.events.on('disciple-talisman', (x: number, y: number, tx: number, ty: number, element: Element, maxHp: number, caster: any) => {
+    this.events.on('disciple-talisman', (x: number, y: number, tx: number, ty: number, element: Element, _maxHp: number, caster: any) => {
       switch (element) {
         case 'metal': {
           // 金行符箓：高速紫色箭支（速度1000），击中中毒20秒（每秒3%最大生命）
@@ -1952,7 +1952,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     // ===== 神使五行攻击（统一事件，按 type 分发） =====
-    this.events.on('envoy-fire', (x: number, y: number, tx: number, ty: number, element: Element, dmg: number, type: string, caster?: object) => {
+    this.events.on('envoy-fire', (x: number, y: number, tx: number, ty: number, _element: Element, dmg: number, type: string, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       switch (type) {
         case 'sword': {
@@ -2101,7 +2101,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     // 土：发射石柱（撞击高额伤害不重复；弹速 450，引信 1 秒，射程 450px）
-    this.events.on('envoy-pillar', (x: number, y: number, element: Element, dmg: number, tx: number, ty: number, caster?: object) => {
+    this.events.on('envoy-pillar', (x: number, y: number, _element: Element, dmg: number, tx: number, ty: number, caster?: object) => {
       const angle = Phaser.Math.Angle.Between(x, y, tx, ty);
       const speed = ENVOY_PILLAR_SPEED;
       const proj = new SpellProjectile(this, x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, dmg, 'earth', 0, 0);
@@ -2218,7 +2218,7 @@ export class GameScene extends Phaser.Scene {
 
     // 石柱破碎：范围伤害 + 飞溅动画
     this.events.on('pillar-break', (
-      x: number, y: number, dmg: number, element: Element, caster?: object,
+      x: number, y: number, dmg: number, _element: Element, caster?: object,
     ) => {
       // 飞溅碎片动画（更多碎片，更大范围）
       for (let i = 0; i < 20; i++) {
@@ -3918,7 +3918,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private collectTreasure(treasure: Treasure, x: number, y: number, showTip = true): void {
+  private collectTreasure(treasure: Treasure, _x: number, _y: number, showTip = true): void {
     // 先尝试自动装备到空栏位
     const emptySlot = this.stats.equippedTreasures.findIndex(t => t === null);
     if (emptySlot >= 0) {
@@ -5483,7 +5483,7 @@ export class GameScene extends Phaser.Scene {
    *     所以 updateGodHand 必须排在 updateTreasureSystems 之前；
    *   · 磁场光环最后结算，避免与各实体自身的 update 抢同一帧的血量。
    */
-  update(time: number, delta: number): void {
+  update(_time: number, delta: number): void {
     this.updateCameraPack(delta);
     if (this.paused || this.gameOver) return;
     if (this.hitstopActive) return;
@@ -5505,7 +5505,7 @@ export class GameScene extends Phaser.Scene {
     this.updateGodHand(dt);
     this.updateTreasureSystems(dt);
     this.updateWoodDragons(dt);
-    this.updateProjectilesAndShops(dt, enemies);
+    this.updateProjectilesAndShops(dt);
     this.updateGroundFields(dt, enemies, disciples, envoys);
     this.updatePickupsAndFx(dt);
     this.updateAuraDamage(dt, enemies, disciples, envoys, ancestors);
@@ -6048,7 +6048,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 商店冷却、投射物、法术投射物、土墙、坊市与指引箭头。
    */
-  private updateProjectilesAndShops(dt: number, enemies: Enemy[]): void {
+  private updateProjectilesAndShops(dt: number): void {
     // 商店提示冷却
     if (this.shopTipCooldown > 0) this.shopTipCooldown -= dt;
     // 特殊坊市离开冷却
@@ -6060,7 +6060,7 @@ export class GameScene extends Phaser.Scene {
     const outMinY = cam.scrollY - PROJECTILE_CULL_MARGIN, outMaxY = cam.scrollY + viewH(this) + PROJECTILE_CULL_MARGIN;
     const projs = this.projectiles.getChildren() as Projectile[];
     for (const p of projs) {
-      p.update(dt, enemies);
+      p.update(dt);
       if (p.active && (p.x < outMinX || p.x > outMaxX || p.y < outMinY || p.y > outMaxY)) {
         p.destroy();
       }
