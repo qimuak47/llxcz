@@ -4155,22 +4155,20 @@ export class GameScene extends Phaser.Scene {
       const hasEnough = recipe.materials.every(m =>
         liveOwned.filter(t => t.id === m.id && t.grade !== 'mortal').length >= m.count);
       if (!hasEnough) continue;
-      // 执行合成
+      // 执行合成（SynthesisResult 非空，只承诺 id / name）
       const result = executeSynthesis(this.stats.equippedTreasures, this.stats.treasures, recipe);
-      // 查找产物法宝对象
-      if (result) {
-        const product = TREASURE_POOL.find(t => t.id === result.id);
-        if (product) {
-          // 自动装备到空栏位，否则放背包
-          const emptySlot = this.stats.equippedTreasures.findIndex(t => t === null);
-          if (emptySlot >= 0) {
-            this.stats.equippedTreasures[emptySlot] = { ...product };
-          } else {
-            this.stats.treasures.push({ ...product });
-          }
-          // 合成提示
-          this.showSynthesisTip(product.name);
+      // 按 id 从 TREASURE_POOL 查完整产物法宝对象
+      const product = TREASURE_POOL.find(t => t.id === result.id);
+      if (product) {
+        // 自动装备到空栏位，否则放背包
+        const emptySlot = this.stats.equippedTreasures.findIndex(t => t === null);
+        if (emptySlot >= 0) {
+          this.stats.equippedTreasures[emptySlot] = { ...product };
+        } else {
+          this.stats.treasures.push({ ...product });
         }
+        // 合成提示
+        this.showSynthesisTip(product.name);
       }
     }
   }

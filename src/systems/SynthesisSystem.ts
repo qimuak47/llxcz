@@ -22,7 +22,7 @@
  * (2风雷拳套+1召雷符) → 1太虚交翦
  * (1灵山竹杖+1玄冰寒玉+1九转火丹+1天罡金剑+1地脉灵珠) → 1万剑归宗
  */
-import { Treasure } from './TreasureSystem';
+import type { Treasure } from './TreasureSystem';
 
 /** 合成配方 */
 export interface Recipe {
@@ -37,6 +37,15 @@ export interface Recipe {
    * 有值 = 这条配方只在**手动合成页**出现，且用了 1 个聚灵佩顶替 1 个该材料。
    */
   substituteBaseId?: string;
+}
+
+/**
+ * 合成执行结果摘要。
+ * 只承诺产物的 id 与显示名；完整法宝属性由调用方按 `id` 从 `TREASURE_POOL` 查表获得。
+ */
+export interface SynthesisResult {
+  id: string;
+  name: string;
 }
 
 /** 全部合成配方 */
@@ -124,7 +133,7 @@ export function pendantSubstituteRecipes(allTreasures: Treasure[], preferId?: st
  * 用于法宝栏呼吸光晕：发光的法宝点进去一定能看到那条替代路线。
  */
 export function canSubstituteWithPendant(allTreasures: Treasure[], baseId: string): boolean {
-  if (!PENDANT_SUBSTITUTE_BASE_IDS.includes(baseId as any)) return false;
+  if (!(PENDANT_SUBSTITUTE_BASE_IDS as readonly string[]).includes(baseId)) return false;
   const count = allTreasures.filter(t => t && t.id === baseId && t.grade !== 'mortal').length;
   const pendants = allTreasures.filter(t => t && t.id === PENDANT_TREASURE_ID && t.grade !== 'mortal').length;
   return count === 2 && pendants > 0;
@@ -160,14 +169,20 @@ export function checkManualSynthesizable(allTreasures: Treasure[], preferId?: st
 }
 
 /**
- * 执行合成：从法宝列表中移除材料，返回产物 id
- * 注意：调用方需要自行从 TREASURE_POOL 找到产物对象
+ * 执行合成：从法宝列表中移除材料并原地压缩背包，返回产物摘要（`SynthesisResult`，非空）。
+ *
+ * 调用契约（重要）：
+ * - **调用前必须保证材料充足**（先过 `checkSynthesizable` / `countOf` 或手动实时复检）。
+ *   本函数保持原内部规则、不做材料不足拒绝；若材料不足，只会移除实际找到的非凡品材料并仍返回摘要。
+ * - 凡品（`grade: 'mortal'`）不作为材料消耗。
+ * - 背包原地压缩，数组引用不变；装备栏空位写 `null`。
+ * - 调用方拿到 `result.id` 后自行从 `TREASURE_POOL` 查完整 `Treasure` 对象。
  */
 export function executeSynthesis(
   equipped: (Treasure | null)[],
   bag: Treasure[],
   recipe: Recipe,
-): Treasure | null {
+): SynthesisResult {
   // 收集所有法宝的引用（装备栏+背包），按 id 分组
   const allSlots: { treasure: Treasure; source: 'equip' | 'bag'; index: number }[] = [];
   for (let i = 0; i < equipped.length; i++) {
@@ -191,21 +206,24 @@ export function executeSynthesis(
     }
   }
 
+  // 用 (Treasure | null)[] 视图承接背包空位（Treasure[] 可直接赋值，无需 as 强转）
+  const bagSlots: (Treasure | null)[] = bag;
+
   // 执行移除
   for (const r of toRemove) {
     if (r.source === 'equip') {
       equipped[r.index] = null;
     } else {
-      bag[r.index] = null as any;
+      bagSlots[r.index] = null;
     }
   }
   // 原地压缩背包：保持数组引用，两个调用方不必再各自 filter 一次。
   let write = 0;
-  for (const treasure of bag) {
-    if (treasure !== null) bag[write++] = treasure;
+  for (const treasure of bagSlots) {
+    if (treasure !== null) bagSlots[write++] = treasure;
   }
-  bag.length = write;
+  bagSlots.length = write;
 
-  // 返回产物（调用方需要从 TREASURE_POOL 查找）
-  return { id: recipe.resultId, name: recipe.resultName } as any;
+  // 返回产物摘要（调用方按 id 从 TREASURE_POOL 查找完整法宝）
+  return { id: recipe.resultId, name: recipe.resultName };
 }
