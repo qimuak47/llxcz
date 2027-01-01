@@ -1349,7 +1349,7 @@ export class GameScene extends Phaser.Scene {
         let dead = e.takeDamage(p.damage);
         this.onEnemyHit(e, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         // 进化（引雷印）：普通攻击也叠一层引雷
-        this.applyBasicAttackThunderMark(e);
+        this.thunder.applyBasicAttackThunderMark(e);
         if (!dead) dead = this.applyBoltExecuteExtra(e);
         if (dead) this.dispatchDeath(e);
       } finally {
@@ -1367,7 +1367,7 @@ export class GameScene extends Phaser.Scene {
       try {
         let dead = d.takeDamage(p.damage);
         this.onEnemyHit(d as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
-        this.applyBasicAttackThunderMark(d);
+        this.thunder.applyBasicAttackThunderMark(d);
         if (!dead) dead = this.applyBoltExecuteExtra(d);
         if (dead) this.onDiscipleDeath(d);
       } finally {
@@ -1386,7 +1386,7 @@ export class GameScene extends Phaser.Scene {
         e.setAttackElement('none');
         let dead = e.takeDamage(p.damage);
         this.onEnemyHit(e as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
-        this.applyBasicAttackThunderMark(e);
+        this.thunder.applyBasicAttackThunderMark(e);
         if (!dead) dead = this.applyBoltExecuteExtra(e);
         if (dead) this.onEnvoyDeath();
       } finally {
@@ -1595,7 +1595,7 @@ export class GameScene extends Phaser.Scene {
       try {
         let dead = a.takeDamage(p.damage);
         this.onEnemyHit(a as any, COLORS.LIGHTNING);
-        this.applyBasicAttackThunderMark(a);
+        this.thunder.applyBasicAttackThunderMark(a);
         if (!dead) dead = this.applyBoltExecuteExtra(a);
         if (dead) this.onAncestorDeath(a);
       } finally {
@@ -3046,7 +3046,7 @@ export class GameScene extends Phaser.Scene {
     // 法术叠层同样不刷新引信 —— 火焰漩涡这类每秒 tick 的高频伤害
     // 否则会把倒计时永久推回满值，让层数永远等不到引爆。
     const thunder = this.player?.getThunderMarkSpell();
-    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunderStackCap(thunder), false);
+    if (thunder) addThunderMark(host.marks, 1, undefined, this.thunder.thunderStackCap(thunder), false);
   }
 
   /**
@@ -3056,27 +3056,6 @@ export class GameScene extends Phaser.Scene {
    */
   private applyThunderMark(target: MarkTarget, element: Element): void {
     this.thunder.applyThunderMark(target, element);
-  }
-
-  /**
-   * 引雷印的层数上限：进化后 6 → 15。
-   * 上限属于「玩家持有的那个法术」，不属于印记本身 —— 所以由施加点算好再传给
-   * `addThunderMark`，`MarkSystem` 不反向依赖 `SpellDef`。
-   */
-  private thunderStackCap(spell: { evolved?: boolean }): number {
-    return this.thunder.thunderStackCap(spell);
-  }
-
-  /**
-   * 进化（引雷印）：老雷的**普通攻击**也叠一层引雷。
-   *
-   * 普通攻击没有五行，所以它不走 `applyHitMarks`（那里第一行就 `element === 'none'`
-   * 返回）—— 印记系统是「五行命中」的产物，而这是升格后的特权。
-   * 对妖兽 / 弟子 / 老祖 / 神使 / 神之手 / 游龙都生效；
-   * 五行反应仍只对妖兽判定。
-   */
-  private applyBasicAttackThunderMark(e: MarkTarget): void {
-    this.thunder.applyBasicAttackThunderMark(e);
   }
 
   /**
@@ -3157,31 +3136,6 @@ export class GameScene extends Phaser.Scene {
 
     this.emitFloatText(cx, cy - 40, def.name, color, { size: 14, life: 0.9, vy: -38 });
     playElementCast(this, this.emitParticle, def.element, cx, cy, Math.max(56, def.radius));
-  }
-
-  /**
-   * 消费引雷印引爆（每帧由敌人更新循环调用）。
-   *
-   * 引爆作用于「本体 + 一个邻近目标」：本体按层数吃伤害，邻近目标只被**传导 1 层**
-   * 引雷印（1.4 s 后再炸）。传导而不是直接结算，是为了让连锁有节奏地铺开，
-   * 而不是一次命中同时炸掉一整片。目标身上已有印记时同样接收（叠加一层并刷新计时）。
-   */
-  private consumeThunderMark(e: MarkTarget): void {
-    this.thunder.consumeThunderMark(e);
-  }
-
-  /**
-   * 引雷印 · 死亡引爆（方案 A）。
-   *
-   * 目标带着未引爆的层数死去时，层数不会随实体销毁蒸发，而是以死亡点为心
-   * 兑现成一次范围伤害。这解决的是「引信 1.4 秒 > 杂兵平均寿命」导致层数永远
-   * 攒不满的结构性问题 —— 现在杂兵潮也能兑现层数，不必等非死不可的 BOSS。
-   *
-   * 连锁封顶：本次范围伤害造成的击杀**不再触发第二次死亡引爆**（闸门），
-   * 但仍会照常传导层数给邻近目标，让雷链继续以 1.4 秒节奏铺开。
-   */
-  private detonateThunderOnDeath(e: MarkTarget): void {
-    this.thunder.detonateThunderOnDeath(e);
   }
 
   /**
@@ -3546,7 +3500,7 @@ export class GameScene extends Phaser.Scene {
   /** 神之手死亡 */
   private onGodHandDeath(): void {
     if (!this.godHand) return;
-    this.detonateThunderOnDeath(this.godHand);
+    this.thunder.detonateThunderOnDeath(this.godHand);
     const gh = this.godHand;
     // 神之手同样计入击杀回复（与神使一致，不走 addKill）
     this.healOnKill();
@@ -5687,13 +5641,13 @@ export class GameScene extends Phaser.Scene {
       // 生锈debuff倒计时
       this.tickRustDebuff(e, dt);
       // 引雷印到期引爆（必须在 update 之后：倒计时是在 update 里推进的）
-      this.consumeThunderMark(e);
+      this.thunder.consumeThunderMark(e);
     }
     // 更新弟子
     for (const d of disciples) {
       d.update(dt, this.player.x, this.player.y);
       this.tickRustDebuff(d, dt);
-      this.consumeThunderMark(d);
+      this.thunder.consumeThunderMark(d);
     }
     // 更新神使
     for (const en of envoys) {
@@ -5701,7 +5655,7 @@ export class GameScene extends Phaser.Scene {
       en.playerLevel = this.player.level;
       en.update(dt, this.player.x, this.player.y, soloEnvoy);
       this.tickRustDebuff(en, dt);
-      this.consumeThunderMark(en);
+      this.thunder.consumeThunderMark(en);
     }
 
     // 死亡清理：中毒/燃烧等持续伤害致死的情况。
@@ -5720,7 +5674,7 @@ export class GameScene extends Phaser.Scene {
     const ancestorList = this.ancestors.getChildren() as Ancestor[];
     for (const a of ancestorList) {
       a.update(dt, this.player.x, this.player.y);
-      this.consumeThunderMark(a);
+      this.thunder.consumeThunderMark(a);
       if (a.isDead) this.onAncestorDeath(a);
     }
   }
@@ -5736,7 +5690,7 @@ export class GameScene extends Phaser.Scene {
       this.godHand.update(dt, this.player.x, this.player.y);
       // 生锈debuff倒计时
       this.tickRustDebuff(this.godHand, dt);
-      this.consumeThunderMark(this.godHand);
+      this.thunder.consumeThunderMark(this.godHand);
       if (this.godHand.isDead) {
         this.onGodHandDeath();
       } else {
@@ -5810,7 +5764,7 @@ export class GameScene extends Phaser.Scene {
                 gh.setAttackElement('none');
                 const ghDead = gh.takeDamage((p as Projectile).damage);
                 this.onEnemyHit(gh as any, COLORS.LIGHTNING);
-                this.applyBasicAttackThunderMark(gh);
+                this.thunder.applyBasicAttackThunderMark(gh);
                 if (!ghDead) this.applyBoltExecuteExtra(gh);
               } finally {
                 damageStats.restoreTag(prevTag);
@@ -5873,7 +5827,7 @@ export class GameScene extends Phaser.Scene {
         d.update(dt, this.player.x, this.player.y);
         // 生锈debuff倒计时
         this.tickRustDebuff(d, dt);
-        this.consumeThunderMark(d);
+        this.thunder.consumeThunderMark(d);
         if (d.isDead) {
           d.destroy();
           dragons.splice(i, 1);
@@ -5931,7 +5885,7 @@ export class GameScene extends Phaser.Scene {
               let dead = false;
               try {
                 dead = d.takeDamage(projDmg);
-                if (!dead) this.applyBasicAttackThunderMark(d);
+                if (!dead) this.thunder.applyBasicAttackThunderMark(d);
                 if (!dead) dead = this.applyBoltExecuteExtra(d);
               } finally {
                 damageStats.restoreTag(prevTag);
