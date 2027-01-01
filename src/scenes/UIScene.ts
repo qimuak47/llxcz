@@ -51,6 +51,7 @@ import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import {
   getSpellDamage, getSpellHeal, getSpellInterval, spellStackCap, PlayerStats, UPGRADE_POOL,
 } from '../systems/UpgradeSystem';
+import type { Player } from '../entities/Player';
 import { upgradeIcon } from '../ui/UpgradeIcon';
 import { bounceCountFor, volleyCountFor, pullDispelIntervalFor, getTriggerCooldown } from '../systems/SpellRuntime';
 import { damageStats } from '../systems/DamageStats';
@@ -244,6 +245,25 @@ interface GameSynthesisBridge {
   stats?: TreasureBagStats;
   gameOver?: boolean;
   applyTreasurePassiveStats?(): void;
+}
+
+/** 属性面板读取桥：只声明面板用到的 Player / PlayerStats 子集字段 */
+interface GameStatsPanelBridge {
+  stats?: PlayerStats;
+  level?: number;
+  kills?: number;
+  elapsed?: number;
+  player?: Pick<Player,
+    | 'baseMoveSpeed' | 'earthShield' | 'effectiveHpRegen' | 'elementReductionTotal'
+    | 'fireShield' | 'getDefenseTotal' | 'hp' | 'treasureBasicAttackDamageMul'
+    | 'treasureBasicAttackSpeedMul' | 'voidShield'
+  > | null;
+}
+
+/** 先天灵宝 / 强化页读取桥 */
+interface GameSpiritBridge {
+  stats?: Pick<PlayerStats, 'spiritTreasures'>;
+  takenUpgrades?: Record<string, number>;
 }
 
 /** 按调用方声明的最小结构类型取 GameScene 桥，不做裸 as any 透传 */
@@ -811,7 +831,7 @@ export class UIScene extends Phaser.Scene {
     // 已开则关（按钮即开关）
     if (this.statsFrame) { this.statsFrame.close(); return; }
 
-    const game = this.scene.get('Game') as any;
+    const game = getGameBridge<GameStatsPanelBridge>(this.scene);
     const stats = game?.stats;
     if (!stats) return;
 
@@ -2664,7 +2684,7 @@ export class UIScene extends Phaser.Scene {
   private showSpiritTreasurePanel(): void {
     if (this.spiritFrame) { this.spiritFrame.close(); return; }
 
-    const game = this.scene.get('Game') as any;
+    const game = getGameBridge<GameSpiritBridge>(this.scene);
     const stats = game?.stats;
     if (!stats) return;
 
