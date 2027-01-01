@@ -1004,7 +1004,7 @@ export class GameScene extends Phaser.Scene {
       if (!this.player?.active || this.gameOver) return;
       const before = this.player.hp;
       this.player.heal(heal);   // 内部处理禁疗与上限夹取
-      this.queueHealFloat(this.player.hp - before);
+      this.deathReward.queueHealFloat(this.player.hp - before);
     };
     this.stats = createInitialStats();
     this.takenUpgrades = {};
@@ -1369,7 +1369,7 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(d as any, COLORS.LIGHTNING, 1.0, undefined, p.critHit);
         this.thunder.applyBasicAttackThunderMark(d);
         if (!dead) dead = this.applyBoltExecuteExtra(d);
-        if (dead) this.onDiscipleDeath(d);
+        if (dead) this.deathReward.onDiscipleDeath(d);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1483,14 +1483,14 @@ export class GameScene extends Phaser.Scene {
         if (p.poisonDps > 0) d.applyPoison(p.poisonDps, p.poisonDuration);
         this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
-          this.onDiscipleDeath(d);
+          this.deathReward.onDiscipleDeath(d);
         } else if (wasRooted && (d.lastHitDamage ?? 0) > 0) {
           const extraDead = d.takeDamage(finalDmg, false, false, this.pierceOpts(p));
           this.onEnemyHit(d as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(d.x, d.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
-          if (extraDead) this.onDiscipleDeath(d);
+          if (extraDead) this.deathReward.onDiscipleDeath(d);
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
         if (p.isBouncingSword) this.spellEffects.bounceEarthBurst(p, finalDmg);
@@ -1597,7 +1597,7 @@ export class GameScene extends Phaser.Scene {
         this.onEnemyHit(a as any, COLORS.LIGHTNING);
         this.thunder.applyBasicAttackThunderMark(a);
         if (!dead) dead = this.applyBoltExecuteExtra(a);
-        if (dead) this.onAncestorDeath(a);
+        if (dead) this.deathReward.onAncestorDeath(a);
       } finally {
         damageStats.restoreTag(prevTag);
       }
@@ -1619,14 +1619,14 @@ export class GameScene extends Phaser.Scene {
         if (p.poisonDps > 0) a.applyPoison(p.poisonDps, p.poisonDuration);
         this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
         if (dead) {
-          this.onAncestorDeath(a);
+          this.deathReward.onAncestorDeath(a);
         } else if (wasRooted && (a.lastHitDamage ?? 0) > 0) {
           const extraDead = a.takeDamage(finalDmg, false, false, this.pierceOpts(p));
           this.onEnemyHit(a as any, ELEMENT_COLORS[p.element], mul, p.element, p.critHit);
           this.emitFloatText(a.x, a.y - 40, '寒针追伤', ELEMENT_COLORS[p.element], {
             size: 12, life: 0.6, vy: -42,
           });
-          if (extraDead) this.onAncestorDeath(a);
+          if (extraDead) this.deathReward.onAncestorDeath(a);
         }
         // 回旋炎波：每次撞击在撞击点炸一次土行余波（50% 本次撞击伤害）
         if (p.isBouncingSword) this.spellEffects.bounceEarthBurst(p, finalDmg);
@@ -2961,9 +2961,9 @@ export class GameScene extends Phaser.Scene {
         this.player?.x ?? e.x, this.player?.y ?? e.y, e.body ? (e.body as Phaser.Physics.Arcade.Body).radius : 12,
       );
     }
-    if (e instanceof Enemy) this.onEnemyDeath(e);
-    else if (e instanceof Disciple) this.onDiscipleDeath(e);
-    else if (e instanceof Ancestor) this.onAncestorDeath(e);
+    if (e instanceof Enemy) this.deathReward.onEnemyDeath(e);
+    else if (e instanceof Disciple) this.deathReward.onDiscipleDeath(e);
+    else if (e instanceof Ancestor) this.deathReward.onAncestorDeath(e);
     else if (e instanceof Envoy) this.onEnvoyDeath();
   }
 
@@ -3302,9 +3302,9 @@ export class GameScene extends Phaser.Scene {
         }
       };
       hit(this.enemies.getChildren(), (e) => this.dispatchDeath(e));
-      hit(this.disciples.getChildren(), (e) => this.onDiscipleDeath(e));
+      hit(this.disciples.getChildren(), (e) => this.deathReward.onDiscipleDeath(e));
       hit(this.envoys.getChildren(), () => this.onEnvoyDeath());
-      hit(this.ancestors.getChildren(), (e) => this.onAncestorDeath(e));
+      hit(this.ancestors.getChildren(), (e) => this.deathReward.onAncestorDeath(e));
       // 神之手不在任何组里：接触伤害同样走土行结算（先记五行再 takeDamage）
       const gh = this.godHand;
       if (gh && gh.active && !gh.isDead
@@ -3401,40 +3401,6 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * 击杀回复（噬魂幡 / 移花接木龛）。
-   *
-   * 数据来源是**已装备法宝的 effect 字段**，不在这里另写一份数值：
-   *   · `healPerKill`    固定值（噬魂幡 1 点）
-   *   · `healPerKillPct` 生命上限百分比（移花接木龛 1%）
-   *
-   * 飘字做了合并：后期 AoE 一秒能清一片，逐个飘 "+1" 会糊屏且吃掉飘字池，
-   * 所以按 0.4 秒的窗口聚合，只显示这段时间累计回复量。
-   */
-  private healOnKill(): void {
-    this.deathReward.healOnKill();
-  }
-
-  /**
-   * 回复飘字入队：击杀回复与吸血共用同一个 0.4 秒窗口。
-   *
-   * 两条来源如果各飘一次，满屏 AoE + 吸血时绿色数字会盖住血条；
-   * 合并成「这段时间一共回了多少」既省飘字池，读数也更像"总量"而不是抖动。
-   */
-  private queueHealFloat(gained: number): void {
-    this.deathReward.queueHealFloat(gained);
-  }
-
-  /** 敌人死亡 */
-  private onEnemyDeath(e: Enemy): void {
-    this.deathReward.onEnemyDeath(e);
-  }
-
-  /** 弟子死亡 */
-  private onDiscipleDeath(d: Disciple): void {
-    this.deathReward.onDiscipleDeath(d);
-  }
-
   /** 生成宗门老祖 */
   private spawnAncestor(): void {
     // 最终决战 / 胜利后不再刷新精英：本入口同时承接「击杀弟子后 1.5 秒」的延迟回调，
@@ -3473,11 +3439,6 @@ export class GameScene extends Phaser.Scene {
     this.cameras.main.shake(300, 0.012);
   }
 
-  /** 老祖死亡 */
-  private onAncestorDeath(a: Ancestor): void {
-    this.deathReward.onAncestorDeath(a);
-  }
-
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
   private onEnvoyDeath(): void {
     // 诊断：把「判死这一刻」的全场状态留痕 —— 血量、active、是否真的死了，三者对不上就是幽灵死亡
@@ -3503,7 +3464,7 @@ export class GameScene extends Phaser.Scene {
     this.thunder.detonateThunderOnDeath(this.godHand);
     const gh = this.godHand;
     // 神之手同样计入击杀回复（与神使一致，不走 addKill）
-    this.healOnKill();
+    this.deathReward.healOnKill();
     // 大量爆裂特效
     const burstColors = [COLORS.DANGER, COLORS.TEXT_GOLD, COLORS.WHITE, COLORS.PLAYER];
     for (let i = 0; i < 60; i++) {
@@ -5665,7 +5626,7 @@ export class GameScene extends Phaser.Scene {
       if (e.isDead) this.dispatchDeath(e);
     }
     for (const d of this.combat.snapshotOf(disciples)) {
-      if (d.isDead) this.onDiscipleDeath(d);
+      if (d.isDead) this.deathReward.onDiscipleDeath(d);
     }
     if (this.currentEnvoy && this.currentEnvoy.isDead) {
       this.onEnvoyDeath();
@@ -5675,7 +5636,7 @@ export class GameScene extends Phaser.Scene {
     for (const a of ancestorList) {
       a.update(dt, this.player.x, this.player.y);
       this.thunder.consumeThunderMark(a);
-      if (a.isDead) this.onAncestorDeath(a);
+      if (a.isDead) this.deathReward.onAncestorDeath(a);
     }
   }
 
@@ -6141,8 +6102,8 @@ export class GameScene extends Phaser.Scene {
       const prevTag = damageStats.setTag('other', 'aura', '磁场光环');
       try {
         applyAura(enemies, auraDmg, (e) => this.dispatchDeath(e));
-        applyAura(disciples, auraDmg, (d) => this.onDiscipleDeath(d));
-        applyAura(ancestors, auraDmg, (a) => this.onAncestorDeath(a));
+        applyAura(disciples, auraDmg, (d) => this.deathReward.onDiscipleDeath(d));
+        applyAura(ancestors, auraDmg, (a) => this.deathReward.onAncestorDeath(a));
         // 神使的 takeDamage 第二参数表示无视减伤
         applyAura(envoys, auraDmg, () => this.onEnvoyDeath(), true);
       } finally {
