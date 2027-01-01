@@ -922,7 +922,7 @@ export class GameScene extends Phaser.Scene {
         // UIScene 的法宝面板打开时不响应
         const ui = this.scene.get('UI') as any;
         if (ui.treasurePanelState) return;
-        this.togglePause();
+        this.pauseCtl.togglePause();
       });
     }
 
@@ -4380,7 +4380,7 @@ export class GameScene extends Phaser.Scene {
       if (leveledUp && !this.levelUpCeremony) this.playLevelUpFx(levelBefore, this.level);
       // 仪式进行中若意外再入账经验，不另起仪式，pendingLevelUps 已由仪式收尾统一结算
       if (this.pendingLevelUps > 0 && !this.paused && !this.levelUpCeremony) {
-        this.showUpgradeChoices();
+        this.levelUp.showUpgradeChoices();
       }
     }
   }
@@ -4396,7 +4396,7 @@ export class GameScene extends Phaser.Scene {
   private startLevelUpCeremony(fromLevel: number, toLevel: number): void {
     this.levelUpCeremony = true;
     this.pauseForOverlay();
-    this.clearPauseOverlay();
+    this.pauseCtl.clearPauseOverlay();
     // 隐藏 HUD：暂停期间左上角等级与倒计时会定格在旧数值，遮去后画面只聚焦角色与蓄力/光柱
     this.setHudVisible(false);
 
@@ -4467,7 +4467,7 @@ export class GameScene extends Phaser.Scene {
         this.levelUpCeremony = false;
         if (this.gameOver || !this.player?.active) return;
         if (this.pendingLevelUps > 0) {
-          this.showUpgradeChoices();
+          this.levelUp.showUpgradeChoices();
         } else {
           this.resumeGame();
           this.setHudVisible(true);
@@ -4516,10 +4516,6 @@ export class GameScene extends Phaser.Scene {
       ease: 'Cubic.easeOut',
       onComplete: () => txt.destroy(),
     });
-  }
-  /** 显示升级三选一（见 systems/LevelUpSystem.ts） */
-  private showUpgradeChoices(): void {
-    this.levelUp.showUpgradeChoices();
   }
 
   /** 获取玩家当前 debuff 列表 */
@@ -4715,16 +4711,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * 清掉 ESC 暂停遮罩（不改变 paused）。
-   *
-   * 弹窗接管暂停时若还留着这层遮罩，关闭弹窗只会恢复游戏、留下半透明黑罩，
-   * 就是「按 ESC 出现遮罩但游戏仍在跑」的成因。
-   */
-  private clearPauseOverlay(): void {
-    this.pauseCtl.clearPauseOverlay();
-  }
-
   /** 弹窗接管暂停：先收掉 ESC 暂停遮罩，避免两层遮罩叠在一起 */
   private pauseForOverlay(): void {
     // 弹窗一律按**世界坐标**铺在相机中心（见 ShopPanel / LevelUpSystem）：
@@ -4757,11 +4743,6 @@ export class GameScene extends Phaser.Scene {
     this.joystick?.setSuspended(false);
   }
 
-  /** 切换暂停 */
-  private togglePause(): void {
-    this.pauseCtl.togglePause();
-  }
-
   /** 入场提示 */
   private showIntro(): void {
     const { cx, cy } = this.getCameraCenter();
@@ -4792,7 +4773,7 @@ export class GameScene extends Phaser.Scene {
     this.paused = true;
     this.physics.pause();
     // 死亡结算优先：收掉可能存在的 ESC 暂停遮罩，避免压住死亡表现
-    this.clearPauseOverlay();
+    this.pauseCtl.clearPauseOverlay();
 
     // 死亡特效
     for (let i = 0; i < 20; i++) {
