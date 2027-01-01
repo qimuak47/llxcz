@@ -1793,12 +1793,12 @@ export class GameScene extends Phaser.Scene {
           // 与红坊同一套「弹窗互斥 + 离开冷却」守卫：蓝坊没有准入门槛（不花灵钱），
           // 但同样不能在弹窗中/刚离开时重复触发
           if (this.specialShopCooldown > 0 || s.opened) return;
-          this.openBlueShop(s);
+          this.shopSystem.openBlueShop(s);
         } else if (s.isSpecial) {
           if (this.specialShopCooldown > 0 || s.opened) return;
-          this.openSpecialShop(s);
+          this.shopSystem.openSpecialShop(s);
         } else {
-          this.openShop(s);
+          this.shopSystem.openShop(s);
         }
       }
     });
@@ -4343,16 +4343,6 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 打开特殊坊市（见 systems/ShopSystem.ts） */
-  private openSpecialShop(shop: Shop): void {
-    this.shopSystem.openSpecialShop(shop);
-  }
-
-  /** 打开蓝色坊市（见 systems/ShopSystem.ts） */
-  private openBlueShop(shop: Shop): void {
-    this.shopSystem.openBlueShop(shop);
-  }
-
   /** 收集灵石 */
   private collectGem(g: XPGem): void {
     this.gemsCollected++;
@@ -4996,21 +4986,6 @@ export class GameScene extends Phaser.Scene {
   /** 更新坊市指引箭头（见 systems/ShopSystem.ts） */
   private updateShopArrows(dt: number): void {
     this.shopSystem.updateShopArrows(dt);
-  }
-
-  /** 生成商店（见 systems/ShopSystem.ts） */
-  private spawnShop(): void {
-    this.shopSystem.spawnShop();
-  }
-
-  /** 生成蓝色商店（见 systems/ShopSystem.ts） */
-  private spawnBlueShop(): void {
-    this.shopSystem.spawnBlueShop();
-  }
-
-  /** 打开商店（见 systems/ShopSystem.ts） */
-  private openShop(shop: Shop): void {
-    this.shopSystem.openShop(shop);
   }
 
   /** 生成 boss（妖兽统领，保留原逻辑） */
@@ -6152,14 +6127,14 @@ export class GameScene extends Phaser.Scene {
       this.shopTimer -= dt;
       if (this.shopTimer <= 0) {
         this.shopTimer = SHOP_SPAWN_INTERVAL + this.shopIntervalBonus;
-        this.spawnShop();
+        this.shopSystem.spawnShop();
       }
 
       // 蓝色坊市生成（固定 3 分钟，不吃普通坊市的消费惩罚：它卖的不是同一类东西）
       this.blueShopTimer -= dt;
       if (this.blueShopTimer <= 0) {
         this.blueShopTimer = BLUE_SHOP_SPAWN_INTERVAL;
-        this.spawnBlueShop();
+        this.shopSystem.spawnBlueShop();
       }
     }
   }
