@@ -259,7 +259,7 @@ export class DeathRewardSystem {
     this.h.cameras.main.shake(isInner ? 200 : 120, isInner ? 0.009 : 0.006);
     d.destroy();
 
-    // 每击杀5个弟子刷新宗门老祖
+    // 每击杀 ANCESTOR_KILLS_PER_SPAWN（6）个弟子刷新宗门老祖
     if (this.h.discipleKills % ANCESTOR_KILLS_PER_SPAWN === 0) {
       this.h.time.delayedCall(1500, () => this.h.spawnAncestor());
     }

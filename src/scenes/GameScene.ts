@@ -561,7 +561,7 @@ export class GameScene extends Phaser.Scene {
   private shopTipCooldown = 0;
   /** 特殊坊市离开冷却 */
   private specialShopCooldown = 0;
-  /** 弟子击杀计数（每10个刷新老祖） */
+  /** 弟子击杀计数（每 ANCESTOR_KILLS_PER_SPAWN 个刷新老祖） */
   private discipleKills = 0;
   /** 当前轮次已击败的神使数 */
   private envoyRoundKills = 0;

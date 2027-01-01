@@ -759,7 +759,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /**
    * 残影寒潭·护命状态刷新。
    *
-   * 静止 → 获得护命（单次实际受伤 > 当前生命 60% 时抵消 30% + 层数 × 6%）；
+   * 静止 → 获得护命（单次实际受伤 > 当前生命 60% 时抵消 60% + 层数 × 4%）；
    * 进化 → 不需要保持静止，护命常驻。
    * 层数实时读 `spellStacks`，升级后立刻按新层数结算，不等下一块冰面。
    */
@@ -1459,7 +1459,7 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     // 残影寒潭·护命：必须排在所有减伤 / 防御 / 护盾之后、濒死救援与扣血之前。
     // 此时 `amount` 才是这一发**实际将要扣除的生命**；被护盾完全吸收的分支上面已提前
     // return，不会触发护命，也就不会白白消耗一次抵消。
-    // 触发条件：实际伤害严格大于当前生命的 60%；抵消比例 = 30% + 层数 × 6%。
+    // 触发条件：实际伤害严格大于当前生命的 60%；抵消比例 = 60% + 层数 × 4%。
     if (this.frostWardActive && this.hp > 0
       && amount > this.hp * FROST_TRAIL.wardTriggerHpRatio) {
       const wardRatio = Math.min(

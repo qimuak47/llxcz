@@ -86,7 +86,7 @@ export const DISCIPLE_SPAWN_MAX_SECONDS = 18;
 /** 妖兽统领刷新间隔（秒） */
 export const BOSS_SPAWN_INTERVAL_SECONDS = 90;
 /** 每击杀多少名弟子刷新老祖 */
-export const ANCESTOR_KILLS_PER_SPAWN = 5;
+export const ANCESTOR_KILLS_PER_SPAWN = 6;
 /** 内门执事首次出现的时间（秒）—— 太早出场玩家还没成型 */
 export const INNER_DISCIPLE_UNLOCK_SECONDS = 70;
 /** 每击杀多少名弟子刷新一名内门执事 */
