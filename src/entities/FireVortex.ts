@@ -519,21 +519,22 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     const sway = Math.sin(this.age * 2.2) * 0.025;
 
     this.bodyArt.setPosition(this.x, this.y);
-    this.bodyArt.setAlpha(fade * 0.95);
+    // 批次 C 亮度预算：外圈底盘 alpha ≤ 0.42 档、内芯收缩不铺白，让光圈里的妖兽轮廓透得出来
+    this.bodyArt.setAlpha(fade * 0.42);
     this.bodyArt.setScale((this.radius * 2.12) / (VORTEX_RADIUS * 2 + 8) * grow * (1 + sway));
 
     this.swirlA.setPosition(this.x, this.y);
-    this.swirlA.setAlpha(fade * 0.92);
+    this.swirlA.setAlpha(fade * 0.52);
     this.swirlA.setScale((this.radius * 2.16) / ART_SIZE * grow);
     this.swirlA.setRotation(this.spin);
 
     this.swirlB.setPosition(this.x, this.y);
-    this.swirlB.setAlpha(fade * 0.85);
+    this.swirlB.setAlpha(fade * 0.44);
     this.swirlB.setScale((this.radius * 1.5) / ART_SIZE * grow * (1 - sway));
     this.swirlB.setRotation(-this.spin * 1.75);
 
     this.rim.setPosition(this.x, this.y);
-    this.rim.setAlpha(fade * 0.8 * (0.75 + 0.25 * Math.sin(this.age * 3.1)));
+    this.rim.setAlpha(fade * 0.42 * (0.75 + 0.25 * Math.sin(this.age * 3.1)));
     this.rim.setScale((this.radius * 2.24) / ART_SIZE * grow);
     this.rim.setRotation(this.spin * 0.32);
 
@@ -541,8 +542,8 @@ export class FireVortex extends Phaser.Physics.Arcade.Sprite {
     const pulse = 1 + Math.sin(this.age * 5.4) * 0.08;
     const flareK = this.flare < 0.22 ? Math.sin((this.flare / 0.22) * Math.PI) : 0;
     this.core.setPosition(this.x, this.y);
-    this.core.setAlpha(fade * (0.8 + 0.2 * flareK));
-    this.core.setScale(((72 * this.radius / VORTEX_RADIUS + 26 * flareK) / 96) * grow * pulse);
+    this.core.setAlpha(fade * (0.42 + 0.16 * flareK));
+    this.core.setScale(((50 * this.radius / VORTEX_RADIUS + 14 * flareK) / 96) * grow * pulse);
 
     // ===== 吸入流线（唯一逐帧重绘的部分）=====
     this.gfx.clear();

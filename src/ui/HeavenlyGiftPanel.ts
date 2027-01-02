@@ -23,6 +23,7 @@ import {
   CINE_MUTED_HEX,
 } from './CinematicStyle';
 import { createSteleBackdrop, STELE_TEXT_SHADOW } from './CinematicCard';
+import { createKeycap, shouldShowKeyboardHints, bindNumberKeysForOverlay } from './Keycap';
 import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 
 export interface HeavenlyGiftConfig {
@@ -335,12 +336,17 @@ export function showHeavenlyGift(
 
   const root = scene.add.container(0, 0, [mask, title, caption, rule, subtitle]);
   root.setDepth(UI_DEPTH.OVERLAY);
+  const cardList: Phaser.GameObjects.Container[] = [];
 
   choices.forEach((t, i) => {
     const card = asRows
       ? buildRow(scene, cx, blockTop + 100 + rowH / 2 + i * (rowH + rowGap), rowW, rowH, t, i)
       : buildCard(scene, cx - (cardW * 3 + gap * 2) / 2 + cardW / 2 + i * (cardW + gap),
         blockTop + 100 + cardH / 2, cardW, cardH, t, i);
+    if (!asRows && shouldShowKeyboardHints()) {
+      card.add(createKeycap(scene, String(i + 1)).setPosition(0, -cardH / 2 + 14));
+    }
+    cardList.push(card);
     card.on('pointerdown', () => onPick(t));
     root.add(card);
     // 错峰入场：从下轻轻托起，与三选一同一节奏
@@ -352,5 +358,6 @@ export function showHeavenlyGift(
     });
   });
 
+  bindNumberKeysForOverlay(scene, root, () => cardList);
   return root;
 }

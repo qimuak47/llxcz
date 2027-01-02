@@ -23,6 +23,8 @@ import {
   createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle,
 } from '../ui/ShopPanel';
 import { createShopGoodsCard } from '../ui/ShopGoodsCard';
+import { playUiClickSound } from '../utils/SoundFx';
+import { createKeycap, shouldShowKeyboardHints, bindNumberKeysForOverlay } from '../ui/Keycap';
 import { createSteleBackdrop, SteleBackdrop, STELE_TEXT_SHADOW } from '../ui/CinematicCard';
 import { FONT_SANS, FONT_SERIF, traceChamfer } from '../ui/LacquerStyle';
 import { CINE_BRIGHT_GOLD, CINE_BRIGHT_GOLD_HEX, CINE_GOLD_HEX, CINE_IVORY, CINE_MUTED, paintChamfer } from '../ui/CinematicStyle';
@@ -103,6 +105,7 @@ export class ShopSystem {
     this.host.getStats().karma -= t.price;
     this.host.getStats().spiritTreasures.push(id);
     this.host.spiritTreasureEntities.push(new SpiritTreasureEntity(this.host.scene, this.host.getPlayer().x, this.host.getPlayer().y, id));
+    playUiClickSound(true);
     // 常驻被动（例如不顾破法之责的生命上限）：到手即生效
     const bonusHp = t.passive?.maxHp ?? 0;
     if (bonusHp > 0) {
@@ -275,7 +278,7 @@ export class ShopSystem {
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);
-    this.host.input.keyboard?.on('keydown-ESC', closeShop);
+    this.bindShopEscClose(this.host.upgradeOverlay, closeShop);
   }
 
   /**
@@ -488,6 +491,7 @@ export class ShopSystem {
             return;
           }
           this.host.getStats().karma -= price;
+          playUiClickSound(true);
           applyUpgrade(this.host.getStats(), it.upg);
           // 与普通坊市 / 升级三选一共用同一套计数：商店池按 takenUpgrades 过滤，
           // 不同步的话蓝坊升满的法术还会在普通坊市里按「未满」再出现一次
@@ -536,7 +540,7 @@ export class ShopSystem {
       onClick: closeShop,
     });
     panel.add(leaveBtn.container);
-    this.host.input.keyboard?.on('keydown-ESC', closeShop);
+    this.bindShopEscClose(this.host.upgradeOverlay, closeShop);
   }
 
   /**
@@ -1061,6 +1065,7 @@ export class ShopSystem {
         }
         this.host.levelUp.confirmUpgradeCard(choice.card, () => {
           this.host.coin -= this.host.shopCost;
+          playUiClickSound(true);
           this.host.shopCost = Math.min(SHOP_COST_MAX, Math.ceil(this.host.shopCost * SHOP_COST_GROWTH));
           this.addShopIntervalPenalty();
           this.selectShopUpgrade(choice.upgrade);
@@ -1099,6 +1104,10 @@ export class ShopSystem {
           ...base, x: sx, y: panel.contentTop + contentH / 2,
         });
       }
+      if (!portrait && shouldShowKeyboardHints()) {
+        // 键帽放在底部购买键内左端：与居中的价格文字互不挤压
+        card.add(createKeycap(this.host.scene, String(i + 1)).setPosition(-cardW / 2 + 35, cardH / 2 - 30));
+      }
       panel.add(card);
       const choice: UpgradeChoice = { upgrade: upg, card };
       cards.push(choice);
@@ -1113,6 +1122,9 @@ export class ShopSystem {
     const stock = keptStock.length > 0 ? keptStock : rollChoices();
     shop.stock = stock;
     stock.forEach((upg, i) => addCard(upg, i, stock.length));
+    if (this.host.upgradeOverlay) {
+      bindNumberKeysForOverlay(this.host.scene, this.host.upgradeOverlay, () => cards.map((c) => c.card));
+    }
 
     // ===== 页脚按钮 =====
     // 每次进入普通坊市先给一次免费刷新；用完后同一按钮切换为收费刷新。
@@ -1175,7 +1187,37 @@ export class ShopSystem {
       onClick: closeShop,
     });
     panel.add(closeBtn.container);
-    this.host.input.keyboard?.on('keydown-ESC', closeShop);
+    this.bindShopEscClose(this.host.upgradeOverlay, closeShop);
+  }
+
+  /**
+   * 坊市 ESC 离开绑定：监听生命周期严格跟随坊市弹层容器（弹层销毁或场景关闭即自动解绑）。
+   *
+   * 不能只靠 closeShop 函数内部 `off`：购买成交走 selectShopUpgrade 会直接销毁 upgradeOverlay，
+   * 不经过 closeShop，残留的 ESC 监听会在下一次按 ESC 时再次执行 resumeGame，
+   * 把 GameScene 刚打开的暂停菜单关掉（同一份 ShopSystem 上屡买一次就多一个残留监听）。
+   */
+  private bindShopEscClose(overlay: Phaser.GameObjects.Container | undefined, closeFn: () => void): void {
+    const kb = this.host.input.keyboard;
+    if (!kb || !overlay) return;
+    let disposed = false;
+    const cleanup = (): void => {
+      if (disposed) return;
+      disposed = true;
+      kb.off('keydown-ESC', onEsc);
+      overlay.off('destroy', cleanup);
+      this.host.scene.events.off('shutdown', cleanup);
+    };
+    const onEsc = (): void => {
+      if (disposed) return;
+      // 防御：若弹层已失效但不是当前主弹层，静默自清理，绝不触碰暂停/恢复状态
+      if (!overlay.active || this.host.upgradeOverlay !== overlay) { cleanup(); return; }
+      closeFn();
+      cleanup();
+    };
+    kb.on('keydown-ESC', onEsc);
+    overlay.once('destroy', cleanup);
+    this.host.scene.events.once('shutdown', cleanup);
   }
 
   /** 选择商店法术 */

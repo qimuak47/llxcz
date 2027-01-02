@@ -188,9 +188,15 @@ export class ThunderMarkSystem {
       }
       // 引雷专属爆炸：不再复用通用命中火花换色（那效果在每发弹体上都出现）
       this.drawThunderBurst(e.x, e.y, 42);
-      this.h.fx.emitFloatText(e.x, e.y - 48, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
-        size: 14, life: 0.8, vy: -40,
-      });
+      // 同目标 0.85s 内只飘一次「引雷 ×N」标签（传导两点互传时每 0.4s 爆一次，原样发会把池子挤满）
+      const lbl = e as unknown as { _thunderLblAt?: number };
+      const lblNow = performance.now();
+      if (lblNow - (lbl._thunderLblAt ?? -1e9) >= 850) {
+        lbl._thunderLblAt = lblNow;
+        this.h.fx.emitFloatText(e.x, e.y - 48, `引雷 ×${stacks}`, COLORS.JADE_LIGHTNING, {
+          size: 14, life: 0.8, vy: -40, priority: 'normal',
+        });
+      }
       // 非妖兽的死亡由各自 update 循环 / 死亡清理统一处理，避免同一帧二次回调。
       if (dead && e instanceof Enemy) this.h.dispatchDeath(e);
     } finally {

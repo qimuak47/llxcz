@@ -1176,10 +1176,17 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     const footRy = 8.5;
     g.fillStyle(0xffd56a, 0.14);
     g.fillEllipse(this.x, cy, footRx * 2.4, footRy * 2.4);
-    g.lineStyle(4.5, 0x17120b, 0.82);
+    g.lineStyle(6, 0x120e0a, 0.9);
+    g.strokeEllipse(this.x, cy, (footRx + 1) * 2, (footRy + 0.5) * 2);
+    g.lineStyle(2.4, 0xffd56a, 1);
     g.strokeEllipse(this.x, cy, footRx * 2, footRy * 2);
-    g.lineStyle(2.2, 0xffd56a, 0.96);
-    g.strokeEllipse(this.x, cy, footRx * 2, footRy * 2);
+    // 四向墨金短刻度：即使站在强火漩涡暖光正中也一眼定位脚下锚点
+    g.lineStyle(2.4, 0x120e0a, 0.9);
+    g.lineBetween(this.x - footRx - 7, cy, this.x - footRx - 2, cy);
+    g.lineBetween(this.x + footRx + 2, cy, this.x + footRx + 7, cy);
+    g.lineStyle(1.6, 0xffd56a, 0.95);
+    g.lineBetween(this.x - footRx - 7, cy, this.x - footRx - 2, cy);
+    g.lineBetween(this.x + footRx + 2, cy, this.x + footRx + 7, cy);
   }
 
   /** 一条带状椭圆弧（Phaser 没有椭圆弧，按参数方程采样成折线） */

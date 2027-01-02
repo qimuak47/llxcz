@@ -15,6 +15,7 @@ import {
 import {
   CINE, createCineCard, createCineButton, confirmCineCard, cineRule,
 } from '../ui/CinematicCard';
+import { createKeycap, shouldShowKeyboardHints, bindNumberKeysForOverlay } from '../ui/Keycap';
 import { PlayerStats, Upgrade, rollUpgrades, applyUpgrade } from './UpgradeSystem';
 import { Player } from '../entities/Player';
 import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
@@ -161,6 +162,9 @@ export class LevelUpSystem {
         const x = startX + i * (cardW + gap);
         const card = this.createUpgradeCard(x, cardY, cardW, cardH, upg, i);
         card.setDepth(UI_DEPTH.OVERLAY_2);
+        if (!compact && shouldShowKeyboardHints()) {
+          card.add(createKeycap(h.scene, String(i + 1)).setPosition(0, -cardH / 2 + 14));
+        }
         const choice: UpgradeChoice = { upgrade: upg, card };
         cards.push(choice);
         h.upgradeOverlay?.add(card);
@@ -192,6 +196,7 @@ export class LevelUpSystem {
     h.upgradeOverlay = h.add.container(0, 0, [mask, title, caption, rule, subtitle, refreshBtn]);
     h.upgradeOverlay.setDepth(UI_DEPTH.OVERLAY);
     rebuildCards(initialChoices);
+    bindNumberKeysForOverlay(h.scene, h.upgradeOverlay, () => cards.map((c) => c.card));
   }
 
   /**

@@ -8,8 +8,25 @@
 
 type AudioCtxClass = typeof AudioContext;
 
+import { getGameSettings, onGameSettingsChange } from '../systems/GameSettings';
+import { SoundThrottle, hitPitchMultiplier } from './SoundThrottle';
+
 let sharedCtx: AudioContext | null = null;
 let masterGain: GainNode | null = null;
+/** 用户音量/静音独立一级总线：dry(0.22) 与 wet 先汇入混音母线，再统一乘用户音量到扬声器 */
+let userGain: GainNode | null = null;
+
+function effectiveUserVolume(): number {
+  const s = getGameSettings();
+  return s.muted ? 0 : s.volume;
+}
+
+function applyUserVolume(): void {
+  if (!userGain || !sharedCtx) return;
+  try { userGain.gain.setTargetAtTime(effectiveUserVolume(), sharedCtx.currentTime, 0.015); } catch { /* 上下文已关闭 */ }
+}
+
+onGameSettingsChange(() => applyUserVolume());
 let echoDelay: DelayNode | null = null;
 let gestureBound = false;
 
@@ -34,7 +51,10 @@ function ensureOutput(ctx: AudioContext): { dry: GainNode; wet: AudioNode } {
   }
   const dry = ctx.createGain();
   dry.gain.value = 0.22;
-  dry.connect(ctx.destination);
+  userGain = ctx.createGain();
+  userGain.gain.value = effectiveUserVolume();
+  dry.connect(userGain);
+  userGain.connect(ctx.destination);
 
   // 简洁的古寺磬音余韵：一记短回声 + 反馈衰减，不占 CPU 卷积开销
   const delay = ctx.createDelay(1.0);
@@ -111,6 +131,7 @@ let lastLevelUpSoundAt = 0;
  * 清澈、明亮、有余韵但不吵闹，连升时自带节流避免叠音刺耳。
  */
 export function playLevelUpSound(): void {
+  if (getGameSettings().muted) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -150,6 +171,7 @@ export function playLevelUpSound(): void {
 function scheduleNoiseBurst(
   ctx: AudioContext, out: AudioNode, startAt: number,
   dur: number, peak: number, freqFrom: number, freqTo: number,
+  filterType: BiquadFilterType = 'bandpass',
 ): void {
   const len = Math.max(1, Math.floor(ctx.sampleRate * (dur + 0.05)));
   const buf = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -159,7 +181,7 @@ function scheduleNoiseBurst(
   const src = ctx.createBufferSource();
   src.buffer = buf;
   const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass';
+  filter.type = filterType;
   filter.Q.value = 0.85;
   filter.frequency.setValueAtTime(freqFrom, startAt);
   filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqTo), startAt + dur);
@@ -212,6 +234,7 @@ let lastHeavenSoundAt = 0;
  *   尾音落在开袋图标停稳（约 1.28s）时，长余音进山谷回声，收束辉煌不刺耳。
  */
 export function playHeavenTreasureSound(): void {
+  if (getGameSettings().muted) return;
   const ctx = getAudioContext();
   if (!ctx) return;
   const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -287,4 +310,135 @@ export function playHeavenTreasureSound(): void {
       if (ctx.state === 'running') emit();
     }).catch(() => {});
   }
+}
+
+// ============================================================================
+// 批次 C：六类高频/反馈合成音效（统一走 ensureOutput 的 dry/wet → masterGain → userGain 链，
+// 自动继承 GameSettings 的主音量与静音；各类别经 SoundThrottle 限频，不叠振幅只微调音高）
+// ============================================================================
+
+const sfxThrottle = new SoundThrottle();
+
+/** 通用包络音（三角波/正弦/锯齿），指数下滑频与音量，结束时释放节点 */
+function scheduleTone(
+  ctx: AudioContext, out: AudioNode, startAt: number,
+  type: OscillatorType, fFrom: number, fTo: number, dur: number, peak: number,
+): void {
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(Math.max(20, fFrom), startAt);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(20, fTo), startAt + dur * 0.9);
+  gain.gain.setValueAtTime(0.0001, startAt);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), startAt + 0.006);
+  gain.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+  osc.connect(gain);
+  gain.connect(out);
+  osc.onended = (): void => {
+    try { osc.disconnect(); gain.disconnect(); } catch { /* 已断开 */ }
+  };
+  osc.start(startAt);
+  osc.stop(startAt + dur + 0.03);
+}
+
+function runIfAudioReady(emit: (ctx: AudioContext) => void): void {
+  if (getGameSettings().muted) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const wrapped = (): void => {
+    if (getGameSettings().muted) return;
+    try { emit(ctx); } catch { /* 音频设备异常静默降级 */ }
+  };
+  if (ctx.state === 'running') wrapped();
+  else ctx.resume().then(() => { if (ctx.state === 'running') wrapped(); }).catch(() => {});
+}
+
+function nowPerfMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+/** 普攻/法术命中（≥40ms 节流）：40ms 低通噪声 + 三角波短击，多怪同帧只微调音高不加振幅 */
+export function playHitSound(): void {
+  const chk = sfxThrottle.check('hit', nowPerfMs());
+  if (!chk.pass) return;
+  const pitch = hitPitchMultiplier(chk.count);
+  runIfAudioReady((ctx) => {
+    const { dry } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.004;
+    scheduleNoiseBurst(ctx, dry, t0, 0.04, 0.20, 1700 * pitch, 650 * pitch, 'lowpass');
+    scheduleTone(ctx, dry, t0, 'triangle', 190 * pitch, 92 * pitch, 0.045, 0.26);
+  });
+}
+
+/** 击杀确认（≥70ms 节流）：90ms 下行扫频 + 轻噪声点 */
+export function playKillSound(): void {
+  const chk = sfxThrottle.check('kill', nowPerfMs());
+  if (!chk.pass) return;
+  const pitch = 0.95 + ((chk.count % 4) * 0.035);
+  runIfAudioReady((ctx) => {
+    const { dry } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.004;
+    scheduleTone(ctx, dry, t0, 'triangle', 330 * pitch, 108 * pitch, 0.09, 0.28);
+    scheduleNoiseBurst(ctx, dry, t0, 0.065, 0.11, 1300, 420, 'lowpass');
+  });
+}
+
+/** 玩家真实受击（最高优先重低音，≥110ms 节流）：120ms 重低音冲击 */
+export function playPlayerHurtSound(): void {
+  const chk = sfxThrottle.check('hurt', nowPerfMs());
+  if (!chk.pass) return;
+  runIfAudioReady((ctx) => {
+    const { dry } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.004;
+    scheduleKick(ctx, dry, t0, 132, 40, 0.13, 0.95);
+    scheduleNoiseBurst(ctx, dry, t0, 0.11, 0.32, 850, 180, 'lowpass');
+  });
+}
+
+/** UI 点击 / 购买金石声（≥45ms 节流）：点击 30ms 磬音轻点；购买双音金石 */
+export function playUiClickSound(buy = false): void {
+  const chk = sfxThrottle.check('ui', nowPerfMs());
+  if (!chk.pass) return;
+  runIfAudioReady((ctx) => {
+    const { dry } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.004;
+    if (buy) {
+      scheduleChime(ctx, dry, 1046.5, t0, 0.26, 0.22);
+      scheduleChime(ctx, dry, 1567.98, t0 + 0.045, 0.24, 0.28);
+      scheduleKick(ctx, dry, t0, 200, 90, 0.07, 0.2);
+    } else {
+      scheduleChime(ctx, dry, 1318.5, t0, 0.15, 0.05);
+      scheduleChime(ctx, dry, 1975.5, t0, 0.07, 0.035);
+    }
+  });
+}
+
+/** 天劫 / 强敌降临泛音警钟（≥2.5s 节流）：两记低钟叠八度泛音并进山谷回声 */
+export function playWarningBellSound(): void {
+  const chk = sfxThrottle.check('bell', nowPerfMs());
+  if (!chk.pass) return;
+  runIfAudioReady((ctx) => {
+    const { dry, wet } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.01;
+    for (const off of [0, 0.3]) {
+      scheduleChime(ctx, dry, 220, t0 + off, 0.42, 1.65);
+      scheduleChime(ctx, dry, 110, t0 + off, 0.26, 1.4);
+      scheduleChime(ctx, wet, 440, t0 + off, 0.14, 1.1);
+    }
+  });
+}
+
+/** 氪命爆种（≥400ms 节流）：低频蓄力上扬 + 低频爆发鼓点 */
+export function playBurstSound(): void {
+  const chk = sfxThrottle.check('burst', nowPerfMs());
+  if (!chk.pass) return;
+  runIfAudioReady((ctx) => {
+    const { dry, wet } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.008;
+    scheduleTone(ctx, dry, t0, 'sawtooth', 88, 330, 0.26, 0.16);
+    scheduleTone(ctx, dry, t0, 'triangle', 110, 440, 0.26, 0.28);
+    scheduleKick(ctx, dry, t0 + 0.25, 150, 38, 0.32, 0.85);
+    scheduleNoiseBurst(ctx, dry, t0 + 0.25, 0.24, 0.3, 2200, 320, 'lowpass');
+    scheduleChime(ctx, wet, 523.25, t0 + 0.25, 0.2, 0.9);
+  });
 }

@@ -6,11 +6,16 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { shakeCamera } from './GameSettings';
 import { WORLD_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import { SHAKE_TIERS, ShakeTier, tierForLegacyShake } from './ImpactTuning';
 
 import { FONT_SANS } from '../ui/LacquerStyle';
+import {
+  FloatPriority, FLOAT_TEXT_MAX as POOL_CAP, DOT_MERGE_WINDOW_S,
+  dotFontSizeForTotal, admitFloatText,
+} from './FloatTextBudget';
 /**
  * 纯色雷纹（暴击飘字的红色闪电）。
  *
@@ -52,8 +57,8 @@ export const HIT_FX_MAX = 320;
 /** 暴击数字抖动：时长与基础振幅（像素，实际按剩余时间衰减） */
 export const SHAKE_DURATION = 0.3;
 const SHAKE_BASE_AMP = 5;
-/** 飘字池上限 */
-export const FLOAT_TEXT_MAX = 24;
+/** 飘字池上限（与 FloatTextBudget 同源，供外部诊断读取） */
+export const FLOAT_TEXT_MAX = POOL_CAP;
 
 interface HitParticle {
   img: Phaser.GameObjects.Image; vx: number; vy: number;
@@ -88,6 +93,10 @@ interface FloatText {
   shx: number; shy: number;
   /** 合并伤害后文本待刷新：同一帧内多次命中只重渲染一次文字 */
   mergeDirty?: boolean;
+  priority: FloatPriority;
+  baseAlpha: number;
+  currentSize: number;
+  seq: number;
 }
 
 export class FxSystem {
@@ -95,6 +104,7 @@ export class FxSystem {
   private hitFxPool: Phaser.GameObjects.Image[] = [];
   private floatTexts: FloatText[] = [];
   private floatTextPool: Phaser.GameObjects.Text[] = [];
+  private floatSeq = 0;
 
   constructor(private readonly scene: Phaser.Scene) {}
 
@@ -108,6 +118,7 @@ export class FxSystem {
       f.txt?.destroy();
     }
     this.floatTexts.length = 0;
+    this.floatSeq = 0;
     for (const t of this.floatTextPool) t?.destroy();
     this.floatTextPool.length = 0;
     this.hitParticles.length = 0;
@@ -250,7 +261,7 @@ export class FxSystem {
     const last = this.lastShakeAt[tier] ?? -1e9;
     if (now - last < cfg.minIntervalMs) return;
     this.lastShakeAt[tier] = now;
-    this.scene.cameras.main.shake(cfg.ms, cfg.intensity);
+    shakeCamera(this.scene.cameras.main, cfg.ms, cfg.intensity);
   }
 
   /** 旧签名兼容入口：自动映射到分级表并套用间隔节流 */
@@ -274,6 +285,8 @@ export class FxSystem {
       mergeKey?: unknown; mergeAmount?: number;
       /** 文字描边颜色；缺省黑色。残影寒潭「护命」用蓝色描边白字 */
       strokeColor?: number;
+      /** 三级优先级：dot 刮伤 / normal 普通 / major 暴击克制；缺省按字号推断 */
+      priority?: FloatPriority;
     } = {},
   ): void {
     if (opts.mergeKey !== undefined) {
@@ -283,12 +296,22 @@ export class FxSystem {
         if (f.mergeKey === opts.mergeKey && (f.mergeLeft ?? 0) > 0) {
           f.mergeAmount = (f.mergeAmount ?? 0) + addAmt;
           f.mergeDirty = true;   // 实际 setText 延迟到 updateFloatTexts 每帧一次
+          // 滚动续窗：持续 DoT 不再每 0.5s 重冒一个新字，而是攒在同一枚累计数字上
+          f.mergeLeft = DOT_MERGE_WINDOW_S;
           return;
         }
       }
     }
-    if (this.floatTexts.length >= FLOAT_TEXT_MAX) return;
     const size = opts.size ?? 13;
+    const priority: FloatPriority = opts.priority ?? (size >= 20 ? 'major' : 'normal');
+    const admission = admitFloatText(this.floatTexts, priority);
+    if (admission.action === 'drop') return;
+    if (admission.action === 'evict') {
+      const victim = this.floatTexts.splice(admission.index, 1)[0];
+      victim.txt.setVisible(false).setActive(false);
+      this.floatTextPool.push(victim.txt);
+      victim.sym?.destroy();
+    }
     const txt = this.floatTextPool.pop() ?? this.scene.add.text(0, 0, '', {
       fontFamily: FONT_SANS,
       fontStyle: 'bold',
@@ -298,7 +321,10 @@ export class FxSystem {
     // 池化复用时同一套样式会被重复重渲染 4 次。这里直接改 style 字段缓存样式，再由一次 setText 统一刷新。
     const hex = '#' + color.toString(16).padStart(6, '0');
     const strokeHex = '#' + (opts.strokeColor ?? 0x000000).toString(16).padStart(6, '0');
-    const strokeW = Math.max(3, Math.round(size * (opts.strokeColor !== undefined ? 0.28 : 0.24)));
+    const strokeW = priority === 'dot'
+      ? Math.max(2, Math.round(size * 0.2))
+      : Math.max(3, Math.round(size * (opts.strokeColor !== undefined ? 0.28 : 0.24)));
+    const baseAlpha = priority === 'dot' ? 0.78 : 1;
     const styleKey = `${size}|${hex}|${strokeW}|${strokeHex}`;
     const styled = txt as Phaser.GameObjects.Text & { __fxStyle?: string };
     if (styled.__fxStyle !== styleKey) {
@@ -310,7 +336,7 @@ export class FxSystem {
     }
     txt.setText(content)
       .setPosition(x, y)
-      .setAlpha(1)
+      .setAlpha(baseAlpha)
       .setScale(0.7)
       .setVisible(true)
       .setActive(true);
@@ -342,7 +368,11 @@ export class FxSystem {
       shy: 0,
       mergeKey: opts.mergeKey,
       mergeAmount: opts.mergeKey !== undefined ? (opts.mergeAmount ?? 0) : undefined,
-      mergeLeft: opts.mergeKey !== undefined ? 0.5 : undefined,
+      mergeLeft: opts.mergeKey !== undefined ? DOT_MERGE_WINDOW_S : undefined,
+      priority,
+      baseAlpha,
+      currentSize: size,
+      seq: ++this.floatSeq,
     });
   }
 
@@ -361,6 +391,16 @@ export class FxSystem {
       }
       if (f.mergeDirty) {
         f.mergeDirty = false;
+        if (f.priority === 'dot') {
+          const nextSize = dotFontSizeForTotal(f.mergeAmount ?? 0);
+          if (nextSize !== f.currentSize) {
+            f.currentSize = nextSize;
+            const styled = f.txt as Phaser.GameObjects.Text & { __fxStyle?: string };
+            styled.__fxStyle = undefined;
+            f.txt.style.fontSize = `${nextSize}px`;
+            f.txt.style.strokeThickness = Math.max(2, Math.round(nextSize * 0.2));
+          }
+        }
         f.txt.setText(`${f.mergeAmount}`);
       }
       const age = f.maxLife - f.life;
@@ -383,7 +423,7 @@ export class FxSystem {
         f.txt.x += f.shx;
         f.txt.y += f.shy;
       }
-      f.txt.setAlpha(Math.min(1, t * 2.4));
+      f.txt.setAlpha(Math.min(f.baseAlpha, t * 2.4));
       const s = age < 0.12
         ? 0.7 + (age / 0.12) * 0.45               // 弹出
         : Math.max(1, 1.15 - (age - 0.12) * 0.6); // 回落

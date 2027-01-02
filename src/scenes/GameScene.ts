@@ -51,6 +51,8 @@ import {
 import { SceneryStackGroup } from '../entities/SceneryStackGroup';
 import { FxSystem, HIT_FX_LIFE } from '../systems/FxSystem';
 import { PauseController } from '../systems/PauseController';
+import { returnToPreferredMenu } from '../systems/MenuPreference';
+import { shakeCamera } from '../systems/GameSettings';
 import { CombatResolver, SpiritTarget } from '../systems/CombatResolver';
 import { ThunderMarkSystem, MarkTarget } from '../systems/ThunderMarkSystem';
 import { DeathRewardSystem } from '../systems/DeathRewardSystem';
@@ -59,7 +61,11 @@ import { ShopSystem, SHOP_SPAWN_INTERVAL } from '../systems/ShopSystem';
 import { SpellEffectSystem, applyGrievousTo } from '../systems/SpellEffectSystem';
 import { TreasureSpecials } from '../systems/TreasureSpecials';
 import { playElementCast, playLevelUpBurst, levelUpBeamTexture } from '../systems/SpellFx';
-import { playLevelUpSound, playHeavenTreasureSound } from '../utils/SoundFx';
+import {
+  playLevelUpSound, playHeavenTreasureSound,
+  playHitSound, playKillSound, playPlayerHurtSound,
+  playWarningBellSound, playBurstSound,
+} from '../utils/SoundFx';
 import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem';
 import { DebuffSystem, DebuffType } from '../systems/DebuffSystem';
 import { DebuffAura } from '../systems/DebuffAura';
@@ -609,9 +615,17 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     this.pauseCtl = new PauseController({
-      scene: this.scene, add: this.add, physics: this.physics,
+      scene: this.scene, gameScene: this, add: this.add, physics: this.physics,
       getCameraCenter: () => this.getCameraCenter(),
-      canTogglePause: () => !this.gameOver && !this.upgradeOverlay,
+      canTogglePause: () => !this.gameOver && !this.upgradeOverlay && !this.giftOverlay,
+      enterPause: () => this.pauseForOverlay(),
+      exitPause: () => this.resumeGame(),
+      openSubPanel: (kind, onClosed) => {
+        const ui = this.scene.get('UI') as unknown as { openPauseSubPanel?: (k: 'stats' | 'damage', cb: () => void) => boolean };
+        return typeof ui?.openPauseSubPanel === 'function' ? ui.openPauseSubPanel(kind, onClosed) : false;
+      },
+      restartRun: () => { this.scene.start('Game'); },
+      returnToMenu: () => { returnToPreferredMenu(this); },
     });
     // 实体组在 create() 后段才创建，host 用 getter 现取，避免捕获到 undefined
     const scene = this;
@@ -925,6 +939,9 @@ export class GameScene extends Phaser.Scene {
         if (ui.treasurePanelState) return;
         this.pauseCtl.togglePause();
       });
+      // Space / E 触发氪命爆种：与点击令牌同走 UIScene 冷却入口，暂停或弹窗期间不响应
+      this.input.keyboard.on('keydown-SPACE', () => this.tryKeyboardMagneticBurst());
+      this.input.keyboard.on('keydown-E', () => this.tryKeyboardMagneticBurst());
     }
 
     // 碰撞
@@ -1568,7 +1585,7 @@ export class GameScene extends Phaser.Scene {
         // 伤害被无敌帧 / 护盾吃掉时不再追加眩晕：无敌帧本来就该连控制一起挡掉，
         // 否则「挡下了伤害但被定住一秒」会让玩家觉得护盾是负收益。
         if (hit) this.applyPlayerDebuff(p, 'stun', ENVOY_EARTH_CRUSH.stunDuration);
-        this.cameras.main.shake(120, 0.007);
+        shakeCamera(this.cameras.main, 120, 0.007);
         return;
       }
       // 独狼：单独出战的神使伤害整体 +40%/层。死战倍率不在此列，但二者互斥
@@ -2173,7 +2190,7 @@ export class GameScene extends Phaser.Scene {
     });
 
     this.events.on('envoy-crush-start', (x: number, y: number, dx: number, dy: number) => {
-      this.cameras.main.shake(140, 0.006);
+      shakeCamera(this.cameras.main, 140, 0.006);
       // 起步溅起的尘土往**身后**飞（方向取反），强调这是它蹬地蹬出来的
       const back = Math.atan2(dy, dx) + Math.PI;
       for (let i = 0; i < 8; i++) {
@@ -2211,7 +2228,7 @@ export class GameScene extends Phaser.Scene {
 
     // ===== 神之手土行冲撞（释放巨石时附带，1 秒 600 速、不造成伤害） =====
     this.events.on('godhand-crush-start', (x: number, y: number, dx: number, dy: number) => {
-      this.cameras.main.shake(140, 0.006);
+      shakeCamera(this.cameras.main, 140, 0.006);
       const back = Math.atan2(dy, dx) + Math.PI;
       for (let i = 0; i < 10; i++) {
         const a = back + (Math.random() - 0.5) * 1.6;
@@ -2285,7 +2302,7 @@ export class GameScene extends Phaser.Scene {
         // 碎裂飞溅眩晕1秒
         this.applyPlayerDebuff(this.player, 'stun', 0.7);  // 碎裂眩晕0.7秒
       }
-      this.cameras.main.shake(100, 0.008);
+      shakeCamera(this.cameras.main, 100, 0.008);
     });
 
     // ===== 法术世界效果（SpellRuntime → 场景落地）=====
@@ -2567,7 +2584,7 @@ export class GameScene extends Phaser.Scene {
           enemy: GOD_HAND_NAME, attack: ATTACK.burn,
         });
       }
-      this.cameras.main.shake(300, 0.015);
+      shakeCamera(this.cameras.main, 300, 0.015);
     });
 
     // 巨石结束后变成投射物
@@ -2589,9 +2606,10 @@ export class GameScene extends Phaser.Scene {
     // 受击反击**不在这里**触发 —— 它已经收进 `Player.respondToHit`，因为护盾全吸收
     // 的分支根本走不到这里，而从事件里补又会和掉血路径双触发。
     this.events.on('player-hit', (x: number, y: number, amount?: number, _ox?: number, _oy?: number) => {
-      this.cameras.main.shake(80, 0.005);
+      shakeCamera(this.cameras.main, 80, 0.005);
       this.fx.drawHitFx(x, y, COLORS.DANGER);
       // 护盾恢复等场景也会 emit 本事件但不带伤害值，只有真实掉血才飘红字
+      if (amount !== undefined && amount > 0) playPlayerHurtSound();
       if (amount !== undefined && amount >= 1) {
         this.emitFloatText(
           x + (Math.random() - 0.5) * 10, y - 14,
@@ -2824,7 +2842,7 @@ export class GameScene extends Phaser.Scene {
     opts: {
       size?: number; life?: number; vy?: number; drift?: number; shake?: number;
       boltColor?: number; mergeKey?: unknown; mergeAmount?: number;
-      strokeColor?: number;
+      strokeColor?: number; priority?: 'dot' | 'normal' | 'major';
     } = {},
   ): void {
     this.fx.emitFloatText(x, y, content, color, opts);
@@ -2982,6 +3000,7 @@ export class GameScene extends Phaser.Scene {
    * 神之手不走这里：它自带不屈与死亡接管（见 onGodHandDeath）。
    */
   private dispatchDeath(e: unknown): void {
+    playKillSound();
     // 击飞残影与墨渍必须在实体销毁（onEnemyDeath -> e.destroy()）前抓取快照
     if (e instanceof Enemy && this.deathAftermath) {
       const snap = e.getDeathGhostSnapshot();
@@ -3020,22 +3039,27 @@ export class GameScene extends Phaser.Scene {
       // 早先数字留金色是为了「醒目」，但金 = 克制奖励，两套语义在同一屏里会互相干扰。
       const advantage = mul >= 2.0;
       const big = critHit || advantage;
+      const isChipDot = !big && dealt <= 3;
+      playHitSound();
       this.emitFloatText(
         e.x + (Math.random() - 0.5) * 14, e.y - 18,
         `${Math.round(dealt)}`,
         critHit ? COLORS.CRIT_SYMBOL : (advantage ? COLORS.TEXT_GOLD : COLORS.WHITE),
         {
-          size: critHit ? 30 : (advantage ? 24 : 13),
-          life: big ? 0.82 : 0.6,
+          size: critHit ? 30 : (advantage ? 24 : (isChipDot ? 11 : 13)),
+          priority: big ? 'major' : (isChipDot ? 'dot' : 'normal'),
+          life: big ? 0.82 : (isChipDot ? 0.5 : 0.6),
           vy: big ? -66 : -50,
           shake: critHit ? 0.3 : 0,
           boltColor: critHit ? COLORS.CRIT_SYMBOL : undefined,
-          // 第三批 #16：普通小额跳字（DoT 等）同目标 0.5s 合并累计，暴击/克制大字保持单次醒目
+          // 普通/小额伤害同目标滚动合并累计，暴击/克制大字保持单次醒目
           mergeKey: big ? undefined : e,
           mergeAmount: Math.round(dealt),
         },
       );
-      if (advantage) {
+      const advTag = carrier as unknown as { _advTagAt?: number };
+      if (advantage && now - (advTag._advTagAt ?? -1e9) >= 1200) {
+        advTag._advTagAt = now;
         // 相克提示与伤害数字错开高度；金色读作「奖励」，比原来的红色警告更贴合克制语义。
         // 数字放大到 34px 后提示要再上移，否则会压在数字上。
         this.emitFloatText(e.x, e.y - (big ? 58 : 44), '克制!', COLORS.LIGHTNING, {
@@ -3465,7 +3489,7 @@ export class GameScene extends Phaser.Scene {
       hold: 1800,
       onComplete: () => text.destroy(),
     });
-    this.cameras.main.shake(300, 0.012);
+    shakeCamera(this.cameras.main, 300, 0.012);
   }
 
   /** 神使死亡：天劫解除 + 随机馈赠一项普通升级 + 现有点数结算 */
@@ -4177,7 +4201,7 @@ export class GameScene extends Phaser.Scene {
         COLORS.TEXT_DIM, 0.55, 1 + Math.random() * 0.8,
       );
     }
-    this.cameras.main.shake(150, 0.006);
+    shakeCamera(this.cameras.main, 150, 0.006);
     this.emitFloatText(x, y - 58, `【${t.name}】碎裂 · ${reason}`, COLORS.DANGER,
       { size: 15, life: 1.4, vy: -30 });
   }
@@ -4330,7 +4354,7 @@ export class GameScene extends Phaser.Scene {
             i % 2 === 0 ? COLORS.DANGER : COLORS.WHITE, 0.35, 1.1,
           );
         }
-        this.cameras.main.shake(80, 0.003);
+        shakeCamera(this.cameras.main, 80, 0.003);
         // 遍历快照：命中致死会 destroy 实体并从组里移除（见 snapshotOf 注释）
         for (const e of this.combat.snapshotOf(allEnemies)) {
           const d = Phaser.Math.Distance.Between(entity.x, entity.y, e.x, e.y);
@@ -4626,9 +4650,10 @@ export class GameScene extends Phaser.Scene {
    * 扣除 50% 当前生命，换取 15 秒内普通攻击加成（1–9 级 +1 倍、10–19 级 +2 倍、20 级及以上 +3 倍）。
    */
   private activateMagneticBurst(): void {
-    if (!this.player || this.gameOver) return;
+    if (!this.player || this.gameOver || this.paused) return;
     // 扣除50%当前生命
     this.player.hp -= this.player.hp * MAGNETIC_BURST_COST_RATIO;
+    playBurstSound();
     this.player.magneticBoost = true;
     this.player.magneticBoostTimer = MAGNETIC_BURST_DURATION;
     // 氪命爆种（磁场转动）玩家主动大招：触发 400ms 轻推近（若伴随 heavy 震屏会自动互斥）
@@ -4765,6 +4790,17 @@ export class GameScene extends Phaser.Scene {
    */
   public get isPaused(): boolean {
     return this.paused;
+  }
+
+  /** HUD 暂停按钮对外入口：与 ESC 共用同一个 PauseController 切换逻辑 */
+  public togglePauseMenu(): void {
+    this.pauseCtl.togglePause();
+  }
+
+  private tryKeyboardMagneticBurst(): void {
+    if (this.paused || this.gameOver || this.upgradeOverlay || this.giftOverlay || this.pauseOverlay) return;
+    const ui = this.scene.get('UI') as unknown as { tryActivateMagnetic?: () => boolean };
+    ui?.tryActivateMagnetic?.();
   }
 
   /** 恢复游戏：所有弹窗关闭统一走这里，保证不留下孤儿暂停遮罩 */
@@ -4995,6 +5031,7 @@ export class GameScene extends Phaser.Scene {
     this.currentBoss = boss;
     this.bossSpawned = true;
     this.events.emit('boss-spawn');
+    playWarningBellSound();
 
     // boss 入场提示（跟随相机）
     const cam = this.cameras.main;
@@ -5055,6 +5092,7 @@ export class GameScene extends Phaser.Scene {
       title: `天劫降临 · ${ELEMENT_NAMES[element]}行神使`,
       subtitle: envoy.name, color: ELEMENT_COLORS[element],
     });
+    playWarningBellSound();
 
     this.events.emit('envoy-spawn', { name: envoy.name, hp: envoy.hp, maxHp: envoy.maxHp, element });
     this.playShakeTier('ultimate');
@@ -5088,6 +5126,7 @@ export class GameScene extends Phaser.Scene {
     showEventBanner(this, {
       title: '神之手降临', subtitle: '五行齐发，天劫终章', color: COLORS.DANGER,
     });
+    playWarningBellSound();
 
     this.events.emit('envoy-spawn', { name: '神之手', hp: this.godHand.hp, maxHp: this.godHand.maxHp, element: 'none' as Element });
     this.playShakeTier('ultimate');

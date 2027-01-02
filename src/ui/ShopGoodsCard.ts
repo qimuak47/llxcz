@@ -47,8 +47,22 @@ export interface ShopGoodsCardConfig {
   depth?: number;
 }
 
-function hex(n: number): string {
-  return '#' + n.toString(16).padStart(6, '0');
+/** 品阶墨底切角小牌：与三选一卡同款深色底，避免品阶字直接裸压石纹 */
+function createShopTierPill(
+  scene: Phaser.Scene, label: string, borderColor: number, rarity: Upgrade['rarity'], fontSize = 12,
+): { box: Phaser.GameObjects.Container; w: number } {
+  const color = rarity === 'epic' ? '#f0d49a' : (rarity === 'rare' ? '#a8dec9' : '#e2d8c0');
+  const txt = scene.add.text(0, 0, label, {
+    fontFamily: SANS, fontSize: `${fontSize}px`, color, fontStyle: 'bold',
+  }).setOrigin(0.5);
+  const bw = Math.ceil(txt.width) + 16;
+  const bh = fontSize >= 12 ? 22 : 18;
+  const g = scene.add.graphics();
+  g.fillStyle(0x12100d, 0.92);
+  g.fillPoints(chamferPoints(-bw / 2, -bh / 2, bw, bh, 4), true);
+  g.lineStyle(1, borderColor, 0.7);
+  g.strokePoints(chamferPoints(-bw / 2, -bh / 2, bw, bh, 4), true, true);
+  return { box: scene.add.container(0, 0, [g, txt]), w: bw };
 }
 
 function elementOfUpgrade(upg: Upgrade): Element | null {
@@ -197,7 +211,7 @@ function createBuyButton(
     const main = scene.add.text(0, canAfford ? 0 : -5, mainLabel, {
       fontFamily: SANS,
       fontSize: `${mainFs}px`,
-      color: canAfford ? CINE.brightGold : '#8d918d',
+      color: canAfford ? CINE.brightGold : '#e0947c',
       fontStyle: 'bold',
     }).setOrigin(0.5);
     content.add(main);
@@ -211,10 +225,10 @@ function createBuyButton(
       main.setX(-totalW / 2 + icon.displayWidth + 4 + main.width / 2);
       content.add(icon);
     } else {
-      const sub = scene.add.text(0, 9, `差 ${shortfall} ${COIN_NAME}`, {
+      const sub = scene.add.text(0, 10, `差 ${shortfall} ${COIN_NAME}`, {
         fontFamily: SANS,
-        fontSize: '9px',
-        color: '#6f7470',
+        fontSize: '11px',
+        color: '#f0a080',
       }).setOrigin(0.5);
       content.add(sub);
     }
@@ -257,15 +271,19 @@ export function createShopGoodsCard(
   const cardTint = element ? ELEMENT_COLORS[element] : tierColor;
   const elementColor = element ? ELEMENT_COLORS[element] : GOLD_BRIGHT;
 
+  // 桌面货牌也用 'panel' 暗石板档：裂缝只在左右边缘、石面更暗，
+  // 不再用贯穿式 'card' 裂缝光丝穿过品阶与描述文字背后
   const backdrop: SteleBackdrop = createSteleBackdrop(
     scene, w, h, cardTint, index,
-    { mistPad: portrait ? 14 : 18, style: portrait ? 'panel' : 'card' },
+    { mistPad: portrait ? 14 : 18, style: 'panel' },
   );
 
   const children: Phaser.GameObjects.GameObject[] = [...backdrop.parts];
   const iconRef = upgradeIcon(scene, upg);
-  const tierText = rarityLabel(upg)
-    + (taken > 0 ? ` · 已修习 ${taken}${upg.maxStacks > 0 ? `/${upg.maxStacks}` : ''}` : '');
+  const tierLabel = rarityLabel(upg);
+  const stackLabel = taken > 0
+    ? `已修习 ${taken}${upg.maxStacks > 0 ? `/${upg.maxStacks}` : ' 次'}`
+    : '未修习';
 
   let nameText: Phaser.GameObjects.Text;
   let buy: BuyButtonHandle;
@@ -297,27 +315,21 @@ export function createShopGoodsCard(
     const textMaxX = w / 2 - 12 - bw - 10;
     const textW = Math.max(60, textMaxX - textX);
 
-    // 先按可用高度折行 / 缩字，再整体垂直居中（行高随屏浮动，不能固定贴顶）
-    const availDescH = Math.max(20, h - 58);
-    let descFs = 11;
+    // 字号锁死 11px（不再往下缩到 9px），放不下按可用行数截断；行块整体居中且上下各留 7px
+    const availDescH = Math.max(24, h - 58);
+    const descFs = 11;
     const lineGap = 2;
-    let maxLines = 1;
-    let allLines: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      maxLines = Math.max(1, Math.floor((availDescH + lineGap) / (descFs + lineGap)));
-      const cpl = Math.max(6, Math.floor(textW / (descFs * 1.06)));
-      allLines = wrapByChars(upg.desc, cpl).split('\n');
-      if (allLines.length <= maxLines || descFs <= 9) break;
-      descFs -= 1;
-    }
+    const maxLines = Math.max(1, Math.floor((availDescH + lineGap) / (descFs + lineGap)));
+    const cpl = Math.max(6, Math.floor(textW / (descFs * 1.06)));
+    const allLines = wrapByChars(upg.desc, cpl).split('\n');
     let descBody = allLines.slice(0, maxLines).join('\n');
     if (allLines.length > maxLines) {
       descBody = descBody.replace(/[，。、；：,.]$/, '') + '…';
     }
     const descLineCount = descBody.split('\n').length;
     const descH = descLineCount * descFs + Math.max(0, descLineCount - 1) * lineGap;
-    const blockH = 38 + descH;
-    const topY = -blockH / 2 + 9;
+    const blockH = 30 + descH + 14;
+    const topY = -blockH / 2 + 7;
 
     const hasBadge = element !== null;
     const badgeSize = 18;
@@ -337,15 +349,27 @@ export function createShopGoodsCard(
     }).setOrigin(0, 0.5);
     children.push(nameText);
 
-    const metaText = scene.add.text(textX, topY + 16, tierText, {
-      fontFamily: SANS,
-      fontSize: '10px',
-      color: hex(tierColor),
-      shadow: STELE_TEXT_SHADOW,
-    }).setOrigin(0, 0.5);
-    children.push(metaText);
+    const metaY = topY + 18;
+    const maxMetaW = Math.max(40, textW - 8);
+    const metaLabel = tierLabel.length * 11 <= maxMetaW - 12
+      ? tierLabel
+      : tierLabel.slice(0, Math.max(2, Math.floor((maxMetaW - 20) / 11))) + '…';
+    const metaPill = createShopTierPill(scene, metaLabel, tierColor, upg.rarity, 11);
+    metaPill.box.setPosition(textX + metaPill.w / 2 - 4, metaY);
+    children.push(metaPill.box);
+    if (taken > 0) {
+      const stackInline = scene.add.text(textX + metaPill.w - 2 + 6, metaY, stackLabel, {
+        fontFamily: SANS,
+        fontSize: '11px',
+        color: '#cfc6b4',
+        shadow: STELE_TEXT_SHADOW,
+      }).setOrigin(0, 0.5);
+      // 剩余宽度不足时不硬塞层数，保住品阶小牌不被挤压
+      if (stackInline.x + stackInline.width < textMaxX - 4) children.push(stackInline);
+      else stackInline.destroy();
+    }
 
-    const descText = scene.add.text(textX, topY + 29, descBody, {
+    const descText = scene.add.text(textX, topY + 30, descBody, {
       fontFamily: SANS,
       fontSize: `${descFs}px`,
       color: CINE.muted,
@@ -355,7 +379,7 @@ export function createShopGoodsCard(
     children.push(descText);
   } else {
     // ================= 桌面：竖向货牌 =================
-    // 顶部：元素徽记（左） + 品阶 / 已修习（右）
+    // 顶部：元素徽记 + 已修习（左），品阶墨底切角牌（右，与三选一卡视觉同源）
     const topRowY = -h / 2 + 22;
     const badgeSize = 24;
     if (element) {
@@ -363,13 +387,16 @@ export function createShopGoodsCard(
       badge.setPosition(-w / 2 + 17 + badgeSize / 2, topRowY);
       children.push(badge);
     }
-    const metaText = scene.add.text(w / 2 - 14, topRowY, tierText, {
+    const stackText = scene.add.text(-w / 2 + 17 + badgeSize + (element ? 7 : -2), topRowY, stackLabel, {
       fontFamily: SANS,
-      fontSize: '10px',
-      color: hex(tierColor),
+      fontSize: '11px',
+      color: '#cfc6b4',
       shadow: STELE_TEXT_SHADOW,
-    }).setOrigin(1, 0.5);
-    children.push(metaText);
+    }).setOrigin(0, 0.5);
+    children.push(stackText);
+    const tierPill = createShopTierPill(scene, tierLabel, tierColor, upg.rarity, 12);
+    tierPill.box.setPosition(w / 2 - 14 - tierPill.w / 2, topRowY);
+    children.push(tierPill.box);
 
     // 分隔细线 + 小菱形（与石碑卡同款）
     const ruleY = -h / 2 + 42;
@@ -427,7 +454,7 @@ export function createShopGoodsCard(
       maxLines = Math.max(1, Math.floor((descBottom - descTop) / (descFs + lineGap)));
       const cpl = Math.max(6, Math.floor((w - 36) / (descFs * 1.08)));
       allLines = wrapByChars(upg.desc, cpl).split('\n');
-      if (allLines.length <= maxLines || descFs <= 10) break;
+      if (allLines.length <= maxLines || descFs <= 11) break;
       descFs -= 1;
     }
     let descBody = allLines.slice(0, maxLines).join('\n');

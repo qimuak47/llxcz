@@ -22,7 +22,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import {
-  CINE_DIM, CINE_GOLD_HEX, CINE_INK, paintChamfer,
+  CINE_GOLD_HEX, CINE_INK, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop, StelePanelBackdrop } from './StelePanel';
 import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
@@ -176,7 +176,7 @@ export class PanelFrame {
       this.subtitleText = scene.add.text(0, -this.halfH + TITLE_BAND + 8, opts.subtitle, {
         fontFamily: FONT_SANS,
         fontSize: '12px',
-        color: '#9b9b94',
+        color: '#c4bcb0',
       }).setOrigin(0.5);
       this.root.add(this.subtitleText);
     }
@@ -218,8 +218,8 @@ export class PanelFrame {
     if (hint) {
       this.root.add(scene.add.text(0, this.halfH - 16, hint, {
         fontFamily: FONT_SANS,
-        fontSize: '11px',
-        color: CINE_DIM,
+        fontSize: '12px',
+        color: '#cfc6b4',
       }).setOrigin(0.5));
     }
 
@@ -288,6 +288,14 @@ export class PanelFrame {
   }
 
   /** 关闭面板（幂等） */
+  private onClosedCallbacks: Array<() => void> = [];
+
+  /** 追加一个关闭完成后的回调（在 onClose 与场景恢复之后执行） */
+  setOnClosed(cb: () => void): void {
+    if (this.closed) { cb(); return; }
+    this.onClosedCallbacks.push(cb);
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
@@ -300,6 +308,8 @@ export class PanelFrame {
       if (sc && this.scene.scene.isPaused(this.pauseScene)) this.scene.scene.resume(this.pauseScene);
     }
     this.onClose?.();
+    const cbs = this.onClosedCallbacks.splice(0);
+    for (const cb of cbs) cb();
   }
 
   get isClosed(): boolean {

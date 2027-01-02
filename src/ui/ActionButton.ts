@@ -6,6 +6,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { playUiClickSound } from '../utils/SoundFx';
 import { UI_DEPTH } from '../utils/depth';
 import { FONT_SERIF, PLATE_INK, PLATE_INK_HOVER, PLATE_RED, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer } from './LacquerStyle';
 
@@ -87,6 +88,7 @@ export function createActionButton(
     label.setColor('#f5ecd6');
   });
   hit.on('pointerdown', () => {
+    playUiClickSound(false);
     container.setScale(0.96);
     scene.tweens.add({ targets: container, scale: 1, duration: 130, ease: 'Back.easeOut' });
     cfg.onClick();

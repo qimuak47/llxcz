@@ -11,6 +11,7 @@
  * 本模块不再重复设置，只在「绕过 takeDamage 的直伤」处按实际血量变化补记。
  */
 import Phaser from 'phaser';
+import { shakeCamera } from './GameSettings';
 import { COLORS } from '../utils/colors';
 import { Enemy } from '../entities/Enemy';
 import { Disciple } from '../entities/Disciple';
@@ -129,7 +130,7 @@ export class TreasureSpecials {
           }
         }
         playTreasureFx(h.scene, 'thunder', x, y, range);
-        h.cameras.main.shake(200, 0.01);
+        shakeCamera(h.cameras.main, 200, 0.01);
         break;
       }      case 'armageddon': {
         // 灭世雷劫：范围+50%（1500→2250），秒杀小怪+对弟子老祖80%最大生命伤害+对游龙80%最大生命伤害
@@ -224,7 +225,7 @@ export class TreasureSpecials {
           }
         }
         // 只保留震屏效果，去掉火焰爆炸
-        h.cameras.main.shake(300, 0.015);
+        shakeCamera(h.cameras.main, 300, 0.015);
         break;
       }      case 'freeze_area': {
         const range = 1000;  // 停云风波锁范围1000
@@ -267,7 +268,7 @@ export class TreasureSpecials {
           const ty = y + Math.sin(a) * range;
           h.drawLightningArc(x, y, tx, ty, COLORS.LIGHTNING, 0.8, 300);
         }
-        h.cameras.main.shake(200, 0.01);
+        shakeCamera(h.cameras.main, 200, 0.01);
         break;
       }
       case 'sword_circle': {
@@ -330,7 +331,7 @@ export class TreasureSpecials {
           const d = Phaser.Math.Distance.Between(x, y, e.x, e.y);
           if (d < range) (e as any).applySlow(0.01, stunDuration);  // 眩晕=极慢
         }
-        h.cameras.main.shake(200, 0.01);
+        shakeCamera(h.cameras.main, 200, 0.01);
         break;
       }
     }

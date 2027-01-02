@@ -826,14 +826,20 @@ function drawInner(ctx: CanvasRenderingContext2D, kind: ArtifactKind): void {
       break;
     }
     case 'hud_spirit': {
-      // 先天灵宝：紫金葫芦 + 鎏金口 + 朱砂绳
+      // 先天灵宝：紫金葫芦（上小下大、束腰明显，缩小后不再像圆底试剂瓶）+ 鎏金腰箍 + 朱砂绳
       const g = ctx.createLinearGradient(-11, -18, 12, 20);
-      g.addColorStop(0, '#d8b4fe'); g.addColorStop(0.5, '#9d6be8'); g.addColorStop(1, '#54328c');
-      disc(ctx, 0, 9, 12, g, 2.3);
-      disc(ctx, 0, -8, 8, g, 2.2);
-      poly(ctx, [[-3.2, -15], [3.2, -15], [2.5, -20], [-2.5, -20]], gold(ctx), 1.8);
-      strokeLine(ctx, [[-6.2, -1.5], [6.2, -1.5]], GOLD_L, 2.8, 1.5);
-      curve(ctx, [4, 0], [12, 8], [8, 18], CIN, 2.2, 1.3);
+      g.addColorStop(0, '#e9d5ff'); g.addColorStop(0.5, '#a477ee'); g.addColorStop(1, '#5b3899');
+      // 颈部实心连接先铺底，让上下球外轮廓自然内收
+      ctx.fillStyle = '#9d6be8';
+      poly(ctx, [[-4.2, -4], [4.2, -4], [6.2, 2.5], [-6.2, 2.5]], '#9d6be8', 0);
+      disc(ctx, 0, 10, 10.2, g, 2.3);
+      disc(ctx, 0, -8.5, 6.6, g, 2.2);
+      // 葫芦嘴与金塞
+      poly(ctx, [[-2.8, -14.5], [2.8, -14.5], [2.2, -19.5], [-2.2, -19.5]], gold(ctx), 1.7);
+      // 腰间金箍 + 朱砂绳结（盖住上下圆交界缝，一眼认出束腰葫芦）
+      strokeLine(ctx, [[-5.8, -1.2], [5.8, -1.2]], GOLD_L, 3.2, 1.4);
+      strokeLine(ctx, [[-2.4, -2.8], [0, -0.2], [2.4, -2.8]], CIN, 1.8, 0.8);
+      curve(ctx, [4.5, -1], [13, 6], [9, 19], CIN, 2.3, 1.2);
       break;
     }
     case 'hud_treasure': {

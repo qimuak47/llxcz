@@ -28,8 +28,8 @@ import {
 export const CINE = {
   ivory: '#e8e0cf',
   brightIvory: '#fff0c8',
-  muted: '#9b9b94',
-  dim: '#737974',
+  muted: '#d6ccb8',
+  dim: '#c2b9a8',
   faint: '#686d68',
   gold: '#c9a86a',
   brightGold: '#f0d49a',
@@ -366,7 +366,7 @@ export function createCineCard(
     : (upg.rarity === 'rare' ? '#a8dec9' : '#e2d8c0');
   const rarityText = scene.add.text(0, 0, rarityLabel(upg), {
     fontFamily: FONT_SANS,
-    fontSize: isSmall ? '10px' : '11px',
+    fontSize: '11px',
     color: rarityTextColor,
     fontStyle: 'bold',
   }).setOrigin(0.5);
@@ -417,8 +417,8 @@ export function createCineCard(
   // 「背水一战」这类 30 字描述才放得下四行，不至于被截成半句。
   const descTop = nameY + (isSmall ? 21 : 26);
   const descBottom = h / 2 - (taken > 0 ? (isSmall ? 30 : 34) : (isSmall ? 10 : 14));
-  // 窄卡字号下限 9px（不再压到 8px 微字），优先 11px 排满卡内剩余高度，放不下再逐级缩到 9px
-  const minFont = isSmall ? 9 : 11;
+  // 描述字号下限统一 11px：9~10px 在石纹上笔画粘连（原小卡下限 9px），放不下优先截断加省略号
+  const minFont = 11;
   const lineGap = isSmall ? 3 : 4;
   let descFont = isSmall ? 11 : 13;
   let maxLines = 1;
@@ -450,7 +450,7 @@ export function createCineCard(
   if (taken > 0) {
     const stackTxt = scene.add.text(0, h * 0.43, stackText(upg, taken), {
       fontFamily: FONT_SANS,
-      fontSize: isSmall ? '10px' : '11px',
+      fontSize: '11px',
       color: CINE.dim,
       ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
     }).setOrigin(0.5);

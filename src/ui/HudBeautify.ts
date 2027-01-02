@@ -21,7 +21,7 @@ import { coinTexture } from './ShopPanel';
 
 import {
   FONT_SANS, FONT_SERIF, PLATE_PAD,
-  PLATE_INK, PLATE_RED, PLATE_RED_ACTIVE as PLATE_RED_URGENT,
+  PLATE_INK, PLATE_RED_ACTIVE as PLATE_RED_URGENT,
   chamferPath, bakePlate,
 } from './LacquerStyle';
 
@@ -125,18 +125,25 @@ function bakeHpGlow(scene: Phaser.Scene, w: number, h: number): string {
 
 /** HUD 竖栏三枚小图标（白色描线，使用时按语义 tint） */
 function iconTexture(scene: Phaser.Scene, kind: 'time' | 'kill'): string {
-  return bakeArt(scene, `hud/ic/${kind}`, 32, (g, cx, cy) => {
-    g.lineStyle(2.8, COLORS.WHITE, 0.96);
+  // v2：单剑斜线在 11~13px 下极像分数斜杠「/」（与上一行时间拼成 0:00 / 0），改成对称交叉双剑
+  return bakeArt(scene, `hud/ic/${kind}/v2`, 32, (g, cx, cy) => {
     if (kind === 'time') {
+      g.lineStyle(2.8, COLORS.WHITE, 0.96);
       // 日晷 / 钟表：圆盘 + 指针
       g.strokeCircle(cx, cy, 10);
       g.lineBetween(cx, cy - 6, cx, cy);
       g.lineBetween(cx, cy, cx + 5, cy + 3);
     } else {
-      // 剑：斜向剑身 + 护手 + 柄
-      g.lineBetween(cx - 6, cy + 6, cx + 7, cy - 7);
-      g.lineBetween(cx - 2, cy - 1, cx + 1, cy + 2);
-      g.lineBetween(cx - 8, cy + 8, cx - 5, cy + 5);
+      // 交叉双剑：两条对角线构成 X，左右对称，缩到 12px 也不会读成斜杠
+      g.lineStyle(3.2, COLORS.WHITE, 0.96);
+      g.lineBetween(cx - 7, cy + 5, cx + 7, cy - 8);
+      g.lineBetween(cx + 7, cy + 5, cx - 7, cy - 8);
+      g.lineStyle(2.8, COLORS.WHITE, 0.96);
+      g.lineBetween(cx - 9.5, cy + 0.5, cx - 4, cy + 6.5);
+      g.lineBetween(cx + 4, cy + 6.5, cx + 9.5, cy + 0.5);
+      g.fillStyle(COLORS.WHITE, 0.96);
+      g.fillCircle(cx - 8, cy + 7.5, 1.8);
+      g.fillCircle(cx + 8, cy + 7.5, 1.8);
     }
   });
 }
@@ -179,12 +186,13 @@ interface PlateMetrics {
 function metricsFor(portrait: boolean): PlateMetrics {
   if (portrait) {
     return {
-      // 222 宽：与 106 宽的紧凑天劫牌同排，360 宽安卓机也能留出 12px 间距
-      W: 222, H: 56, cut: 8,
+      // 宽仍锁 222：与 106 宽的紧凑天劫牌同排，360 宽安卓机也能留出 12px 以上间距；
+      // 改为加高到 62、血条略收至 100，换取右栏 13px 行高（>12px 图标）与 11px 血条数字
+      W: 222, H: 62, cut: 8,
       padL: 7, padT: 7, padR: 8, padB: 7,
-      seal: 34, gap: 7, hpW: 106, hpH: 12, xpGap: 3, xpH: 4,
-      nameFs: 15, nameRowH: 17, hpTextFs: 9,
-      statFs: 10, statRowH: 10, statGap: 3, ic: 11, statsW: 42,
+      seal: 34, gap: 7, hpW: 100, hpH: 13, xpGap: 3, xpH: 4,
+      nameFs: 15, nameRowH: 17, hpTextFs: 11,
+      statFs: 11, statRowH: 13, statGap: 4, ic: 12, statsW: 42,
       tagFs: 10, tagH: 15, tagPadX: 5, tagGap: 5,
     };
   }
@@ -192,8 +200,8 @@ function metricsFor(portrait: boolean): PlateMetrics {
     W: 360, H: 69, cut: 11,
     padL: 10, padT: 9, padR: 12, padB: 9,
     seal: 44, gap: 10, hpW: 206, hpH: 15, xpGap: 4, xpH: 5,
-    nameFs: 18, nameRowH: 20, hpTextFs: 11,
-    statFs: 12, statRowH: 12, statGap: 5, ic: 13, statsW: 54,
+    nameFs: 18, nameRowH: 20, hpTextFs: 12,
+    statFs: 13, statRowH: 14, statGap: 4, ic: 13, statsW: 54,
     tagFs: 11, tagH: 18, tagPadX: 6, tagGap: 8,
   };
 }
@@ -337,7 +345,7 @@ export function createHudNameplate(
   root.add(divGfx);
 
   // 7. 右栏：时间 / 击杀 / 灵钱
-  const statsX = divX + 1 + M.gap;
+  const statsX = divX + (portrait ? 5 : 1 + M.gap);
   const statsTop = (M.H - (M.statRowH * 3 + M.statGap * 2)) / 2;
   const icTexTime = iconTexture(scene, 'time');
   const icTexKill = iconTexture(scene, 'kill');
@@ -349,7 +357,7 @@ export function createHudNameplate(
     const ic = scene.add.image(statsX + M.ic / 2, cy + 0.5, tex)
       .setDisplaySize(M.ic, M.ic).setTint(tint);
     root.add(ic);
-    const t = scene.add.text(statsX + M.ic + (portrait ? 3 : 4), cy, '', {
+    const t = scene.add.text(statsX + M.ic + (portrait ? 2 : 3), cy, '', {
       fontFamily: SANS,
       fontSize: `${M.statFs}px`,
       color,
@@ -537,6 +545,7 @@ export interface TribWidgetHandle {
   height: number;
   setPosition(x: number, y: number): void;
   update(trib?: TribWidgetState): void;
+  destroy(): void;
 }
 
 interface TribMetrics {
@@ -568,11 +577,12 @@ export function createTribWidget(scene: Phaser.Scene, portrait: boolean): TribWi
   const M = tribMetrics(portrait);
   const root = scene.add.container(0, 0).setDepth(UI_DEPTH.GUIDE);
 
+  // 常态用玄墨牌：天劫还有 1~2 分钟时就挂深红牌会提前耗尽警报感；进入 30s 才换朱红牌
   const texNormal = bakePlate(
-    scene, `hud/trib/n/${portrait ? 'p' : 'l'}/${M.W}x${M.H}`, M.W, M.H, M.cut, PLATE_RED,
+    scene, `hud/trib/n-ink/${portrait ? 'p' : 'l'}/${M.W}x${M.H}`, M.W, M.H, M.cut, PLATE_INK,
   );
   const texUrgent = bakePlate(
-    scene, `hud/trib/u/${portrait ? 'p' : 'l'}/${M.W}x${M.H}`, M.W, M.H, M.cut, PLATE_RED_URGENT,
+    scene, `hud/trib/u-red/${portrait ? 'p' : 'l'}/${M.W}x${M.H}`, M.W, M.H, M.cut, PLATE_RED_URGENT,
   );
   const bg = scene.add.image(0, 0, texNormal).setOrigin(0.5)
     .setDisplaySize(M.W + PLATE_PAD * 2, M.H + PLATE_PAD * 2);
@@ -618,9 +628,9 @@ export function createTribWidget(scene: Phaser.Scene, portrait: boolean): TribWi
     barFill.clear();
     const w = Math.round(M.barW * Phaser.Math.Clamp(frac, 0, 1));
     if (w < 1) return;
-    barFill.fillStyle(urgent ? 0xff6a4a : 0xd8553a, 1);
+    barFill.fillStyle(urgent ? 0xff6a4a : 0xc9a86a, 1);
     barFill.fillRect(-M.barW / 2, M.barY, w, M.barH);
-    barFill.fillStyle(0xffd9a8, 0.5);
+    barFill.fillStyle(urgent ? 0xffd9a8 : 0xffe6b8, 0.5);
     barFill.fillRect(-M.barW / 2, M.barY, w, Math.max(1, M.barH * 0.45));
   };
 
@@ -677,7 +687,7 @@ export function createTribWidget(scene: Phaser.Scene, portrait: boolean): TribWi
         layoutMode = mode;
         bg.setTexture(urgent ? texUrgent : texNormal);
       }
-      const label = M.compact ? '天劫' : (urgent ? '天劫' : '天劫倒计时');
+      const label = '天劫';
       labelText.setFontSize(M.labelFs).setColor(urgent ? (blink ? '#ffd0b8' : '#ffb28a') : '#ecd3a2').setText(label);
       timeText.setColor(urgent && blink ? '#ff8a6a' : '#f5e3bd').setText(formatTime(t));
       layoutRow(true, false);
@@ -686,6 +696,9 @@ export function createTribWidget(scene: Phaser.Scene, portrait: boolean): TribWi
         lastFrac = frac;
         paintBar(frac, urgent);
       }
+    },
+    destroy(): void {
+      root.destroy(true);
     },
   };
 }

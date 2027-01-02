@@ -60,6 +60,7 @@ import { DamagePanelView } from '../ui/DamagePanelView';
 import { formatTime, wrapByChars, fmtNum } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, IconButtonHandle } from '../ui/IconButton';
+import { createKeycap, shouldShowKeyboardHints } from '../ui/Keycap';
 import {
   createHudNameplate, createTribWidget, HudNameplateHandle, TribWidgetHandle,
 } from '../ui/HudBeautify';
@@ -68,7 +69,7 @@ import { spellIconTexture } from '../ui/ArtifactIcons';
 import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
-import { FONT_SERIF, FONT_SANS, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer, PlateStyle } from '../ui/LacquerStyle';
+import { FONT_SERIF, FONT_SANS, PLATE_INK, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer, PlateStyle } from '../ui/LacquerStyle';
 import { bakeArt } from '../utils/artCache';
 
 /**
@@ -324,6 +325,7 @@ export class UIScene extends Phaser.Scene {
   private magneticKeyCooldown = '';
   private magneticBtnGfx!: Phaser.GameObjects.Graphics;
   private magneticBtnText!: Phaser.GameObjects.Text;
+  private pauseHudBtn?: Phaser.GameObjects.Container;
   private magneticIcon!: Phaser.GameObjects.Image;
   /** 冷却扇形遮罩 + 进度环（仅在冷却期间重绘，100ms 节流） */
   private magneticCdGfx!: Phaser.GameObjects.Graphics;
@@ -335,14 +337,6 @@ export class UIScene extends Phaser.Scene {
   private magneticActiveTimer = 0;
   // 依赖视口尺寸、需在 resize 时重排的 HUD 元素
   private panelButtons: IconButtonHandle[] = [];
-  /**
-   * 面板入口宫格的首次使用提示（一行小字，5 秒后淡出，只出现一次）。
-   *
-   * 四个入口改成纯图标圆钮后少了一次「文字标签」的自我说明，
-   * 所以第一局给一次带字段的提示，之后靠图标记忆 —— 比常驻文字省地方。
-   */
-  private panelHint?: Phaser.GameObjects.Text;
-
   constructor() {
     super('UI');
   }
@@ -355,6 +349,7 @@ export class UIScene extends Phaser.Scene {
     this.hudPortrait = null;
     this.hudPlate = undefined;
     this.tribWidget = undefined;
+    this.pauseHudBtn = undefined;
     this.lastBossDrawW = -1;
     this.lastBossBufW = -1;
     this.lastEnvoyDrawW = -1;
@@ -409,12 +404,10 @@ export class UIScene extends Phaser.Scene {
 
     // 磁场转动按钮（右侧正中，跟随相机）
     this.createMagneticButton();
+    this.createPauseHudButton();
 
     // 神使血条（顶部中央，天劫时显示）
     this.createEnvoyBar();
-
-    // 面板入口宫格的首次提示（只出现一次）
-    this.createPanelHint();
 
     // 统一按安全区落一次位（与 relayoutForViewport 同一套坐标，避免 create 与 resize 两处漂移）
     this.relayoutForViewport();
@@ -459,6 +452,7 @@ export class UIScene extends Phaser.Scene {
   private ensureHudChrome(portrait: boolean): void {
     if (this.hudPortrait === portrait && this.hudPlate && this.tribWidget) return;
     this.hudPlate?.destroy();
+    this.tribWidget?.destroy();
     this.hudPlate = createHudNameplate(this, portrait);
     this.tribWidget = createTribWidget(this, portrait);
     this.tribWidget.update(undefined);
@@ -599,6 +593,23 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** 创建氪命爆种按钮（右侧正中，朱砂方印 + 底部 2px 金色恢复进度细线） */
+  /** 触屏可点的暂停入口（右中爆种令牌正上方）：44×44 热区，不挂外凸键帽避免挤压上下邻居 */
+  private createPauseHudButton(): void {
+    const plate = this.add.image(0, 0, lacquerPlateKey(this, 'hud-pause-plate-v1', 38, 38, 7, PLATE_INK))
+      .setDisplaySize(38 + PLATE_PAD * 2, 38 + PLATE_PAD * 2);
+    const icon = this.add.graphics();
+    icon.fillStyle(0xf0d49a, 0.95);
+    icon.fillRect(-5.5, -7.5, 3.6, 15);
+    icon.fillRect(1.9, -7.5, 3.6, 15);
+    const hit = this.add.rectangle(0, 0, 44, 44, COLORS.BLACK, 0).setInteractive({ useHandCursor: true });
+    const items: Phaser.GameObjects.GameObject[] = [plate, icon, hit];
+    this.pauseHudBtn = this.add.container(0, 0, items).setDepth(UI_DEPTH.WIDGET);
+    hit.on('pointerdown', () => {
+      const game = this.scene.get('Game') as unknown as { togglePauseMenu?: () => void } | undefined;
+      game?.togglePauseMenu?.();
+    });
+  }
+
   private createMagneticButton(): void {
     const view = getSafeViewport(this.scale);
     const btnX = view.x + view.width - 52;
@@ -642,45 +653,56 @@ export class UIScene extends Phaser.Scene {
       this.magneticIcon, this.magneticBtnText, hitArea,
     ]);
     this.magneticBtn.setDepth(UI_DEPTH.WIDGET).setAlpha(MAG_BTN_ALPHA);
+    if (shouldShowKeyboardHints()) {
+      this.magneticBtn.add(createKeycap(this, 'SPACE', { fontSize: 9, height: 15 }).setPosition(0, MAG_H / 2 + 10));
+    }
 
     hitArea.on('pointerdown', () => {
-      if (this.magneticCooldown > 0) {
-        const tip = this.add.text(0, -54, `经脉尚未平复 · 还需 ${Math.ceil(this.magneticCooldown)} 秒`, {
-          fontFamily: FONT_SANS,
-          fontSize: '13px',
-          color: '#ffb3a3',
-          fontStyle: 'bold',
-          backgroundColor: '#14191b',
-          padding: { x: 8, y: 4 },
-        }).setOrigin(0.5).setAlpha(0);
-        this.magneticBtn.add(tip);
-        this.tweens.add({
-          targets: tip, alpha: 1, duration: 160, yoyo: true, hold: 900,
-          onComplete: () => tip.destroy(),
-        });
-        return;
-      }
-      // 发出意图事件：扣血、开启爆发、播台词均由 GameScene 处理
-      // 注意需转发到 GameScene 的事件总线，UIScene 与 GameScene 的 events 相互独立
-      const gameScene = this.scene.get('Game');
-      // 必须确认 Game 场景仍在运行：否则会向已关闭的场景发事件，
-      // 其残留监听器会在死场景上执行并抛错。
-      if (!gameScene || !gameScene.scene.isActive()) return;
-      gameScene.events.emit('magnetic-burst');
-      this.magneticActive = true;
-      this.magneticActiveTimer = MAGNETIC_BURST_DURATION;
-      this.magneticCooldown = MAGNETIC_BURST_COOLDOWN;
-      // 令牌切换为赤金亮边激活态
-      this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.TEXT_GOLD, 1.15);
-      this.magneticBtnText.setText('爆发中');
-      this.magneticBtnText.setFontSize(11.5);
-      this.magneticBtnText.setPosition(0, 16);
-      this.magneticIcon.setTint(0xffe9b0);
-      this.tweens.add({ targets: this.magneticBtn, scale: 1.06, duration: 110, yoyo: true });
-      // 立即画出满量程冷却条，避免点了之后 100ms 内没有任何反馈
-      this.drawMagneticCooldown();
-      this.magneticCdTimer = 0.1;
+      this.tryActivateMagnetic();
     });
+  }
+
+  /** 触发氪命爆种（点击令牌与 Space / E 快捷键共用）：冷却中、游戏已暂停时忽略 */
+  public tryActivateMagnetic(): boolean {
+    if (this.magneticCooldown > 0) {
+      const tip = this.add.text(0, -54, `经脉尚未平复 · 还需 ${Math.ceil(this.magneticCooldown)} 秒`, {
+        fontFamily: FONT_SANS,
+        fontSize: '13px',
+        color: '#ffb3a3',
+        fontStyle: 'bold',
+        backgroundColor: '#14191b',
+        padding: { x: 8, y: 4 },
+      }).setOrigin(0.5).setAlpha(0);
+      this.magneticBtn.add(tip);
+      this.tweens.add({
+        targets: tip, alpha: 1, duration: 160, yoyo: true, hold: 900,
+        onComplete: () => tip.destroy(),
+      });
+      return false;
+    }
+    // 发出意图事件：扣血、开启爆发、播台词均由 GameScene 处理
+    // 注意需转发到 GameScene 的事件总线，UIScene 与 GameScene 的 events 相互独立
+    const gameScene = this.scene.get('Game');
+    // 必须确认 Game 场景仍在运行：否则会向已关闭的场景发事件，
+    // 其残留监听器会在死场景上执行并抛错。
+    if (!gameScene || !gameScene.scene.isActive()) return false;
+    if ((gameScene as any).isPaused || gameScene.scene.isPaused('Game')) return false;
+    gameScene.events.emit('magnetic-burst');
+    this.magneticActive = true;
+    this.magneticActiveTimer = MAGNETIC_BURST_DURATION;
+    this.magneticCooldown = MAGNETIC_BURST_COOLDOWN;
+    // 令牌切换为赤金亮边激活态
+    this.drawMagneticButtonGfx(this.magneticBtnGfx, COLORS.TEXT_GOLD, 1.15);
+    this.magneticBtnText.setText('爆发中');
+    this.magneticBtnText.setFontSize(11.5);
+    this.magneticBtnText.setPosition(0, 16);
+    this.magneticIcon.setTint(0xffe9b0);
+    this.tweens.add({ targets: this.magneticBtn, scale: 1.06, duration: 110, yoyo: true });
+    // 立即画出满量程冷却条，避免点了之后 100ms 内没有任何反馈
+    this.drawMagneticCooldown();
+    this.magneticCdTimer = 0.1;
+
+    return true;
   }
 
   /**
@@ -754,26 +776,23 @@ export class UIScene extends Phaser.Scene {
   }
 
   private createPanelButtons(): void {
-    // 纯图标圆钮：四个 46×46 收成 102×102 的宫格。
-    // 原先是 4 个 30 高的带字长条横排（合计 350 宽），在 390 宽的竖屏上
-    // 左端会压到摇杆，右端还要给五行小字让位 —— 底边整条被占满。
+    // 46×46 令牌内置「图标 + 下方两字短签」：不再靠一行外部文字猜对应关系，
+    // 也不用靠图标色区分（ArtifactIcons 自带墨金彩色，color 参数不染图标）。
     const opts = { width: PANEL_BTN, round: true as const };
     const damageBtn = createIconButton(this, 0, 0, {
-      // 统计固定用紫色：其余三颗（灵宝红 / 法宝金 / 属性青）都是暖或中性色，
-      // 紫色与它们区分度最高，也不会和任何五行元素色撞。
-      ...opts, icon: 'chart', color: COLORS.MAGNETIC,
+      ...opts, icon: 'chart', label: '统计', color: COLORS.MAGNETIC,
       onClick: () => this.showDamagePanel(),
     });
     const spiritBtn = createIconButton(this, 0, 0, {
-      ...opts, icon: 'spirit', color: COLORS.DANGER,
+      ...opts, icon: 'spirit', label: '灵宝', color: COLORS.DANGER,
       onClick: () => this.showSpiritTreasurePanel(),
     });
     const treasureBtn = createIconButton(this, 0, 0, {
-      ...opts, icon: 'treasure', color: COLORS.TEXT_GOLD,
+      ...opts, icon: 'treasure', label: '法宝', color: COLORS.TEXT_GOLD,
       onClick: () => this.showTreasurePanel(),
     });
     const statsBtn = createIconButton(this, 0, 0, {
-      ...opts, icon: 'stats', color: COLORS.PLAYER,
+      ...opts, icon: 'stats', label: '属性', color: COLORS.PLAYER,
       onClick: () => this.showStatsPanel(),
     });
 
@@ -827,6 +846,16 @@ export class UIScene extends Phaser.Scene {
    *      好扫 —— 手机上后者经常要靠省略号断名；
    *   3) **不再列已装备法宝**：法宝有独立面板，这里复述一遍只是白占三行高度。
    */
+  /** 供暂停菜单调用：打开属性或伤害面板（PanelFrame 走 pauseScene:'Game'），关闭后触发回调 */
+  public openPauseSubPanel(kind: 'stats' | 'damage', onClosed: () => void): boolean {
+    if (kind === 'stats') this.showStatsPanel();
+    else this.showDamagePanel();
+    const frame = kind === 'stats' ? this.statsFrame : this.damageFrame;
+    if (!frame) return false;
+    frame.setOnClosed(onClosed);
+    return true;
+  }
+
   private showStatsPanel(): void {
     // 已开则关（按钮即开关）
     if (this.statsFrame) { this.statsFrame.close(); return; }
@@ -888,11 +917,11 @@ export class UIScene extends Phaser.Scene {
       // 背水一战（残血固定基础伤害）算进这一格：它每次都加在最终伤害上，
       // 只显示裸 stats.damage 会让玩家以为残血时那张卡没生效。
       {
-        label: '伤害',
+        label: '法术基数',
         value: String(Math.round(stats.damage + (stats.desperateDamage ?? 0))),
         bar: 0xe06e2d, text: '#ff9a5c', labelColor: '#cda285',
       },
-      { label: '普攻伤害', value: String(basicAtk), bar: 0xdfba32, text: '#ffe066', labelColor: '#c6ba89' },
+      { label: '单次普攻', value: String(basicAtk), bar: 0xdfba32, text: '#ffe066', labelColor: '#c6ba89' },
       {
         label: '攻速',
         // 含法宝的普攻攻速（造化玉碟）：面板与 `Player` 的实际开火间隔同源
@@ -933,7 +962,7 @@ export class UIScene extends Phaser.Scene {
      * 正好多出一整行法术卡（2 个法术）；格子还容得下「标签 10px + 数值 14px」。
      */
     const chipCompact = narrow && !short;
-    const CHIP_H = short ? 38 : (chipCompact ? 34 : 44);
+    const CHIP_H = short ? 38 : (chipCompact ? 36 : 44);
     const CARD_H = short ? 22 : 34;
     const GAP = short ? 6 : (chipCompact ? 5 : 8);
     const CARD_GAP = short ? 4 : 6;
@@ -945,7 +974,7 @@ export class UIScene extends Phaser.Scene {
     /** 格子内部的文字基线随格子高度走：34 高的格子按 44 的排版会顶到边框 */
     const chipDense = CHIP_H < 40;
     const chipLabelDy = chipDense ? 3 : 7;
-    const chipValueDy = chipDense ? 15 : 20;
+    const chipValueDy = chipDense ? 17 : 20;
     const chipValueFont = chipDense ? '14px' : '15px';
 
     const chipRows = Math.ceil((chips.length + 1) / chipCols);
@@ -1017,7 +1046,7 @@ export class UIScene extends Phaser.Scene {
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
       content.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
         fontFamily: FONT_SANS,
-        fontSize: '10px',
+        fontSize: '11px',
         color: c.labelColor,
       }));
       content.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
@@ -1031,8 +1060,8 @@ export class UIScene extends Phaser.Scene {
     // 五行相克：五个小珠按相克顺序排一行，读一次就记住谁克谁
     content.add(this.add.text(gcx + 10, gcy + chipLabelDy, '五行相克 ×2', {
       fontFamily: FONT_SANS,
-      fontSize: '10px',
-      color: '#a39c8d',
+      fontSize: '11px',
+      color: '#bdb4a4',
     }));
     const ELEM_ROW: { el: Element; ch: string }[] = [
       { el: 'metal', ch: '金' },
@@ -1064,7 +1093,7 @@ export class UIScene extends Phaser.Scene {
         }
         content.add(this.add.text(ox, oy, ch, {
           fontFamily: FONT_SANS,
-          fontSize: '10px',
+          fontSize: '11px',
           color: colorToStr(col),
           fontStyle: 'bold',
         }).setOrigin(0.5));
@@ -1130,8 +1159,12 @@ export class UIScene extends Phaser.Scene {
         const lvLabel = cap > 0 ? `Lv.${stacks}/${cap}` : `Lv.${stacks}`;
         // 与施法共用 getSpellDamage，含法宝的五行/全局法术加成
         const dmg = getSpellDamage(sp, stats);
+        // getSpellDamage 是「每次结算的单次伤害」基数（非 DPS），按技能定位标清「单次/场域/反伤」，
+        // 不再给全部法术笼统写「伤害」（评审报告 P1-4）。
+        const dmgTag = (sp.type === 'vortex' || sp.type === 'drain' || sp.type === 'root' || sp.type === 'pullField')
+          ? '场域'
+          : (sp.type === 'counter' || sp.type === 'deflect') ? '反伤' : '单次';
         const dmgLabel = dmg === null
-          // 治疗量会随叠加反复乘 1.1 / 1.3，还要吃法宝的木行加成：走同一函数并格式化
           ? (sp.damageKind === 'heal'
             ? `治疗 ${fmtNum(getSpellHeal(sp, stats))}`
             : sp.damageKind === 'special'
@@ -1139,7 +1172,7 @@ export class UIScene extends Phaser.Scene {
                 ? `斩杀 ${Math.round(frostMeltRatioForStacks(stacks) * 100)}%`
                 : (sp.damageLabel ?? '特殊伤害'))
               : '护盾')
-          : `伤害 ${Math.round(dmg)}`;
+          : `${dmgTag} ${Math.round(dmg)}`;
         const ec = ELEMENT_COLORS[sp.element as Element] ?? COLORS.TEXT_CYAN;
         const x = startX + (i % spellCols) * (cardW + GAP);
         const y = cursor + Math.floor(i / spellCols) * (CARD_H + CARD_GAP);
@@ -1165,10 +1198,10 @@ export class UIScene extends Phaser.Scene {
                 : '盾')
             : `${Math.round(dmg)}`;
           const tail = `${lvLabel} · ${dmgShort}`;
-          const tailW = Math.min(cardW * 0.5, estWidth(tail, 10) + 4);
+          const tailW = Math.min(cardW * 0.5, estWidth(tail, 11) + 4);
           content.add(this.add.text(x + cardW - 6, y + CARD_H / 2, tail, {
             fontFamily: FONT_SANS,
-            fontSize: '10px',
+            fontSize: '11px',
             color: CINE_BRIGHT_GOLD,
           }).setOrigin(1, 0.5));
           content.add(this.add.text(x + 20, y + CARD_H / 2,
@@ -1184,21 +1217,20 @@ export class UIScene extends Phaser.Scene {
           // 三要素分三级视觉重量，和上方数值格同一套读法：
           //   名称 11px 亮白独占一行（不再被等级挤掉）+ 等级 10px 灰（挂件）+ 数值 12px 粗亮色（主信息）
           // 4 列窄卡时若把等级塞进第一行右侧，5 字法术名会被截成「青木…」，所以等级下移到第二行行首。
-          content.add(this.add.text(x + 26, y + 5, ellipsize(fullName, 11, cardW - 34), {
+          content.add(this.add.text(x + 26, y + 3, ellipsize(fullName, 12, cardW - 34), {
             fontFamily: FONT_SANS,
-            fontSize: '11px',
+            fontSize: '12px',
             color: CINE_IVORY,
           }));
-          const lvW = estWidth(lvLabel, 10);
-          content.add(this.add.text(x + 26, y + 19, lvLabel, {
+          const lvW = estWidth(lvLabel, 11);
+          content.add(this.add.text(x + 26, y + 18, lvLabel, {
             fontFamily: FONT_SANS,
-            fontSize: '10px',
-            color: '#a39c8d',
+            fontSize: '11px',
+            color: '#bdb4a4',
           }));
-          const dmgFs = estWidth(dmgLabel, 12) + lvW + 32 > cardW ? 11 : 12;
-          content.add(this.add.text(x + 26 + lvW + 6, y + (dmgFs === 12 ? 17 : 18), dmgLabel, {
+          content.add(this.add.text(x + 26 + lvW + 6, y + 18, dmgLabel, {
             fontFamily: FONT_SANS,
-            fontSize: `${dmgFs}px`,
+            fontSize: '12px',
             color: CINE_BRIGHT_GOLD,
             fontStyle: 'bold',
           }));
@@ -3066,15 +3098,14 @@ export class UIScene extends Phaser.Scene {
     // debuff 排在名牌下方
     this.debuffGroup.setPosition(hudX, hudBottom + 6);
 
-    // 右下角四个面板入口：2×2 宫格（顺序对应 panelButtons）。
-    // 尺寸固定，resize 只挪位置，不重建 —— 无文字标签就没有「宽度档位」要处理。
+    // 右下角四个面板入口：2×2 宫格（顺序对应 panelButtons，短签内置在牌内）。
+    // 尺寸固定，resize 只挪位置，不重建。
     const slots = this.panelButtonSlots();
     this.panelButtons.forEach((btn, i) => btn.setPosition(slots[i].x, slots[i].y));
-    // 居中对齐整组宫格（右列单点居中会把文字顶出屏外）
-    this.panelHint?.setPosition((slots[0].x + slots[1].x) / 2, slots[1].y - PANEL_BTN / 2 - 20);
 
     // 右侧正中：磁场转动按钮
     this.magneticBtn.setPosition(right - 52, (top + bottom) / 2);
+    this.pauseHudBtn?.setPosition(right - 52, (top + bottom) / 2 - MAG_H / 2 - 48);
 
     // 顶部中央：boss 血条 / 神使（神之手）血条统一走纵向堆叠组件，条间距 8px 净距
     this.layoutTargetBars();
@@ -3098,53 +3129,6 @@ export class UIScene extends Phaser.Scene {
     const envoyY = this.bossBar?.visible ? bossY + bossVisH + gap : slotY;
     this.bossBar?.setScale(bossScale).setPosition(cx, bossY);
     this.envoyBar?.setScale(envoyScale).setPosition(cx, envoyY);
-  }
-
-  /**
-   * 面板入口宫格的一次性提示。
-   *
-   * 四个入口改成纯图标后不再自带文字，第一局给 5 秒「图标 = 什么」的对照，
-   * 看过一次就写入 localStorage，之后不再出现 —— 常驻说明才是底边拥挤的根因。
-   */
-  private createPanelHint(): void {
-    const KEY = 'lao_lei_hud_panel_hint_v1';
-    let seen = false;
-    try {
-      seen = localStorage.getItem(KEY) === '1';
-    } catch {
-      seen = true; // 存储不可用（隐私模式）时不打扰玩家
-    }
-    if (seen) return;
-    // 只在**真正播完**之后才落标记：UI 场景在对局启动时可能被重建一次，
-    // 建好就写标记会让第二个实例直接跳过，玩家一次都看不到。
-    const markSeen = (): void => {
-      try { localStorage.setItem(KEY, '1'); } catch { /* 存不下就下次再提示一遍 */ }
-    };
-
-    const txt = this.add.text(0, 0, '统计 · 灵宝 · 法宝 · 属性', {
-      fontFamily: FONT_SANS,
-      fontSize: '11px',
-      color: '#ffe9a8',
-      stroke: '#1a1a2e',
-      strokeThickness: 3,
-    }).setOrigin(0.5, 1).setDepth(UI_DEPTH.GUIDE_2).setAlpha(0);
-    this.panelHint = txt;
-    // 自己先落一次位：create 期间 relayout 也在跑，但外部（重建/自测）单独调用时
-    // 没有这一步会让文字留在 (0,0) 被顶栏压住。
-    const slots = this.panelButtonSlots();
-    txt.setPosition((slots[0].x + slots[1].x) / 2, slots[1].y - PANEL_BTN / 2 - 20);
-    this.tweens.add({ targets: txt, alpha: 1, duration: 260, delay: 900 });
-    this.tweens.add({
-      targets: txt,
-      alpha: 0,
-      duration: 700,
-      delay: 5200,
-      onComplete: () => {
-        markSeen();
-        txt.destroy();
-        if (this.panelHint === txt) this.panelHint = undefined;
-      },
-    });
   }
 
   /** 创建神使血条（顶部中央，天劫时显示；描边/填充随神使五行变色） */

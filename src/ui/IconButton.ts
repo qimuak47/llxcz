@@ -8,6 +8,7 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
+import { playUiClickSound } from '../utils/SoundFx';
 import { UI_DEPTH } from '../utils/depth';
 import { artifactTexture } from './ArtifactIcons';
 import { ArtifactKind } from './ArtifactIconArt';
@@ -78,9 +79,21 @@ export function createIconButton(
     accent.fillRect(-hw + cut + 2, -hh + 2.4, W - (cut + 2) * 2, 1.4);
     container.add(accent);
 
-    const icon = scene.add.image(0, 1, iconTexture(scene, cfg.icon))
-      .setDisplaySize(Math.round(W * 0.68), Math.round(W * 0.68));
+    // 有 label 时在 46×46 内做「上图标 + 下短签」：标签写在牌内而不挂底边外，避免贴屏幕下沿或压邻排
+    const icon = scene.add.image(0, cfg.label ? -6 : 1, iconTexture(scene, cfg.icon))
+      .setDisplaySize(
+        Math.round(W * (cfg.label ? 0.56 : 0.68)),
+        Math.round(W * (cfg.label ? 0.56 : 0.68)),
+      );
     container.add(icon);
+    if (cfg.label) {
+      container.add(scene.add.text(0, 15, cfg.label, {
+        fontFamily: FONT_SANS,
+        fontSize: '11px',
+        color: '#f0e6d2',
+        fontStyle: 'bold',
+      }).setOrigin(0.5));
+    }
 
     const hit = scene.add.rectangle(0, 0, W, H, COLORS.BLACK, 0)
       .setInteractive({ useHandCursor: true });
@@ -89,6 +102,7 @@ export function createIconButton(
     hit.on('pointerover', () => plateImg.setTexture(keyHover));
     hit.on('pointerout', () => plateImg.setTexture(keyNormal));
     hit.on('pointerdown', () => {
+      playUiClickSound(false);
       container.setScale(0.94);
       scene.tweens.add({ targets: container, scale: 1, duration: 120, ease: 'Back.easeOut' });
       cfg.onClick();
@@ -130,6 +144,7 @@ export function createIconButton(
     label?.setColor('#e8e0cf');
   });
   hit.on('pointerdown', () => {
+    playUiClickSound(false);
     container.setScale(0.94);
     scene.tweens.add({
       targets: container,

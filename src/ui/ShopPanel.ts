@@ -21,7 +21,7 @@ import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { bakeArt } from '../utils/artCache';
 import {
-  CINE_GOLD, CINE_GOLD_HEX, CINE_IVORY, CINE_MUTED, paintChamfer,
+  CINE_GOLD, CINE_GOLD_HEX, CINE_IVORY, paintChamfer,
 } from './CinematicStyle';
 import { createStelePanelBackdrop } from './StelePanel';
 import { FONT_SANS } from './LacquerStyle';
@@ -222,7 +222,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   const subtitle = scene.add.text(left + 18, subY, cfg.subtitle ?? '', {
     fontFamily: FONT_SANS,
     fontSize: '12px',
-    color: CINE_MUTED,
+    color: '#cfc6b4',
   }).setOrigin(0, 0.5);
   root.add(subtitle);
 

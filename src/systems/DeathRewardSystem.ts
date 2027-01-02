@@ -9,6 +9,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
 import { trackWorldAnnounce } from '../ui/WorldAnnounce';
+import { shakeCamera } from './GameSettings';
 import { Enemy } from '../entities/Enemy';
 import { Disciple } from '../entities/Disciple';
 import { Envoy } from '../entities/Envoy';
@@ -192,7 +193,7 @@ export class DeathRewardSystem {
     if (e.kind === 'boss') {
       this.h.currentBoss = null;
       this.h.bossSpawned = false;
-      this.h.cameras.main.shake(300, 0.015);
+      shakeCamera(this.h.cameras.main, 300, 0.015);
       this.h.events.emit('boss-dead');
     }
     e.destroy();
@@ -256,7 +257,7 @@ export class DeathRewardSystem {
     // 而凡品会碎、不能合成，给一件既补手感又不会堆出滚雪球。
     const discipleDrop = rollTreasureGrade(isInner ? TREASURE_DROP.innerDisciple : TREASURE_DROP.disciple);
     this.h.dropTreasure(d.x, d.y, discipleDrop ?? MORTAL_FALLBACK_GRADE);
-    this.h.cameras.main.shake(isInner ? 200 : 120, isInner ? 0.009 : 0.006);
+    shakeCamera(this.h.cameras.main, isInner ? 200 : 120, isInner ? 0.009 : 0.006);
     d.destroy();
 
     // 每击杀 ANCESTOR_KILLS_PER_SPAWN（6）个弟子刷新宗门老祖
@@ -297,7 +298,7 @@ export class DeathRewardSystem {
     // 掉落法宝：25% 人品 / 70% 地品 / 5% 天品（合计 100%，必掉）
     const ancestorDrop = rollTreasureGrade(TREASURE_DROP.ancestor);
     if (ancestorDrop) this.h.dropTreasure(a.x, a.y, ancestorDrop);
-    this.h.cameras.main.shake(300, 0.015);
+    shakeCamera(this.h.cameras.main, 300, 0.015);
     a.destroy();
   }
 
@@ -336,7 +337,7 @@ export class DeathRewardSystem {
       const gem = new XPGem(this.h.scene, envoy.x + ox, envoy.y + oy, xpPerGem('envoy'));
       this.h.gems.add(gem);
     }
-    this.h.cameras.main.shake(600, 0.025);
+    shakeCamera(this.h.cameras.main, 600, 0.025);
 
     // 掉落对应五行的地品法宝（rollTreasure 内部按 element 过滤，无匹配时回退按品级随机）
     this.h.dropTreasure(envoy.x, envoy.y, 'earth', envoy.element);
