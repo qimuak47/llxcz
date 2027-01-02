@@ -25,6 +25,8 @@ export interface AcquireBannerOptions {
   title: string;
   /** 说明文字（无衬线小字），可省略 */
   desc?: string;
+  /** 额外朱砂警示行（如首次拾取凡品法宝的「易碎」提醒），字号 11.5px */
+  warnLine?: string;
   /** 眉题 / 顶部发丝 / 角饰的主题色 */
   accent?: number;
   /** 停留时长（毫秒），默认 2400 */
@@ -67,7 +69,8 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
     : 0;
 
   // 高度：上下留白 + 眉题 14 + 间距 7 + 名号 28 + 说明
-  const h = Math.round(24 + 14 + 7 + 30 + descH + 22);
+  const warnH = opts.warnLine ? 20 : 0;
+  const h = Math.round(24 + 14 + 7 + 30 + descH + warnH + 22);
 
   // 位置：默认屏幕中央；topLeft 时贴着左上角 HUD 名牌下沿、与名牌左缘对齐。
   // 尺寸与 UIScene.relayoutForViewport 的 HUD 常量保持一致（横屏 360×69 / 竖屏 222×56）。
@@ -162,6 +165,20 @@ export function showAcquireBanner(scene: Phaser.Scene, opts: AcquireBannerOption
       lineSpacing: descLineGap,
     }).setOrigin(0.5, 0);
     root.add(desc);
+  }
+  if (opts.warnLine) {
+    const warnTop = descLines.length > 0
+      ? (-h / 2 + 24 + 14 + 7 + 30 + 10) + descLines.length * descFs + (descLines.length - 1) * descLineGap + 6
+      : (-h / 2 + 24 + 14 + 7 + 30 + 6);
+    const warn = scene.add.text(0, warnTop, opts.warnLine, {
+      fontFamily: FONT_SANS,
+      fontSize: '11.5px',
+      color: '#e86a54',
+      fontStyle: 'bold',
+      stroke: '#10151b',
+      strokeThickness: plateAlpha < 1 ? 2.5 : 1.5,
+    }).setOrigin(0.5, 0);
+    root.add(warn);
   }
 
   // 容器 scrollFactor 不会自动传给子对象，必须逐个压平（与 EventBanner 同一处理）

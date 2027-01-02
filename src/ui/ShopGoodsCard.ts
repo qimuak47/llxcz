@@ -12,7 +12,8 @@
  * 那些弹层打的是「境界突破」的语义，不是「买货」。
  */
 import Phaser from 'phaser';
-import { Upgrade } from '../systems/UpgradeSystem';
+import type { Upgrade, PlayerStats } from '../systems/UpgradeSystem';
+import { buildGainPreview } from '../systems/BuildPreview';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { upgradeIcon } from './UpgradeIcon';
 import { rarityLabel, rarityTextColor, stackRatioText, cardRuleLabel, shopMetaLabel } from './UpgradeTier';
@@ -39,6 +40,8 @@ export interface ShopGoodsCardConfig {
   h: number;
   upg: Upgrade;
   taken?: number;
+  /** 玩家当前属性（传入后桌面货牌显示「当前 → 选后」增益对比行） */
+  stats?: PlayerStats;
   index?: number;
   portrait: boolean;
   /** 当前售价（灵钱） */
@@ -226,11 +229,20 @@ function createBuyButton(
       main.setX(-totalW / 2 + icon.displayWidth + 4 + main.width / 2);
       content.add(icon);
     } else {
-      const sub = scene.add.text(0, 10, `差 ${shortfall} ${COIN_NAME}`, {
+      const sub = scene.add.text(0, 0, `差 ${shortfall} ${COIN_NAME}`, {
         fontFamily: SANS,
         fontSize: '11px',
         color: '#f0a080',
-      }).setOrigin(0.5);
+        fontStyle: 'bold',
+      }).setOrigin(0, 0.5);
+      const iconSz = 12;
+      const coinIcon = scene.add.image(0, 0.5, coinTexture(scene)).setDisplaySize(iconSz, iconSz);
+      // 图标 + 4px + 差额文字整体居中于按钮（批次 G：补齐缺额行小灵钱图标）
+      const totalW = iconSz + 4 + sub.width;
+      const leftX = -totalW / 2;
+      coinIcon.setPosition(leftX + iconSz / 2, 10.5);
+      sub.setPosition(leftX + iconSz + 4, 10);
+      content.add(coinIcon);
       content.add(sub);
     }
   };
@@ -280,6 +292,11 @@ export function createShopGoodsCard(
   );
 
   const children: Phaser.GameObjects.GameObject[] = [...backdrop.parts];
+  // 顶边 2px 品阶细线（批次 F）：与三选一卡同一品阶语言，不随叠加上限变色
+  const shopTopEdge = scene.add.graphics();
+  shopTopEdge.fillStyle(tierColor, 0.9);
+  shopTopEdge.fillRect(-w / 2 + 14, -h / 2 + 2, w - 28, 2);
+  children.push(shopTopEdge);
   const iconRef = upgradeIcon(scene, upg);
   const tierLabel = rarityLabel(upg);
   // 左上直接显示容量比例（如 `0/4 层` / `2/8 层`），替换看不出上限的「未修习」
@@ -419,23 +436,23 @@ export function createShopGoodsCard(
     children.push(rule);
 
     // 图标井
-    const wellR = 42;
-    const iconSize = 62;
-    const wellY = -h * 0.13;
+    const wellR = 38;
+    const iconSize = 56;
+    const wellY = -h * 0.145;
     const wellSize = (wellR + 10) * 2;
     children.push(
       scene.add.image(0, wellY, elementWellTexture(scene, element, wellR, cardTint))
         .setDisplaySize(wellSize, wellSize),
     );
     const wellRing = scene.add.graphics();
-    drawCapacityRing(wellRing, 0, wellY, wellR + 4, upg.maxStacks, taken, { lineWidth: 3.2 });
+      drawCapacityRing(wellRing, 0, wellY, wellR + 4, upg.maxStacks, taken, { lineWidth: 3.2 });
     children.push(wellRing);
     const iconImg = scene.add.image(0, wellY, iconRef.tex).setDisplaySize(iconSize, iconSize);
     if (iconRef.tint !== undefined) iconImg.setTint(iconRef.tint);
     children.push(iconImg);
 
-    // 名称
-    const nameY = h * 0.10;
+    // 名称（随图标井上移，给下方增益对比行腾位）
+    const nameY = (wellY + wellR + 4) + 21;
     nameText = scene.add.text(0, nameY, upg.name, {
       fontFamily: FONT_SERIF,
       fontSize: '21px',
@@ -453,11 +470,23 @@ export function createShopGoodsCard(
     buy.container.setPosition(0, buyY);
     children.push(buy.container);
 
-    // 描述：名称与购买键之间，自动缩字 / 折行
-    const descTop = nameY + 19;
-    const descBottom = buyY - bh / 2 - 8;
+    // 增益对比行（批次 F）：商店买法术最关心的「选后单次伤害 / 首层预览」暖金高亮一行
+    const gainY = nameY + 25;
+    const gainText = scene.add.text(0, gainY, buildGainPreview(upg, cfg.stats ?? null, taken, { compact: false }), {
+      fontFamily: SANS,
+      fontSize: '11px',
+      color: CINE.brightGold,
+      fontStyle: 'bold',
+      shadow: STELE_TEXT_SHADOW,
+    }).setOrigin(0.5);
+    gainText.setData('gainPreview', true);
+    children.push(gainText);
+
+    // 描述：对比行与购买键之间，字号下限 11px，3 行容量保持不破
+    const descTop = gainY + 9;
+    const descBottom = buyY - bh / 2 - 6;
     let descFs = 12;
-    const lineGap = 3;
+    const lineGap = 2;
     let maxLines = 1;
     let allLines: string[] = [];
     for (let i = 0; i < 5; i++) {

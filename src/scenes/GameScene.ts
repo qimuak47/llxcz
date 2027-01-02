@@ -28,13 +28,16 @@ import { FrostPatch, FrostTarget } from '../systems/FrostPatch';
 import { VirtualJoystick } from '../systems/VirtualJoystick';
 import { GodHandFireFx } from '../systems/GodHandFireFx';
 import { ENVOY_PILLAR_SPEED, ENVOY_PILLAR_RANGE } from '../systems/EnvoyTuning';
-import { createInitialStats, applyUpgrade, PlayerStats, Upgrade, getSpellDamage } from '../systems/UpgradeSystem';
+import { createInitialStats, PlayerStats, Upgrade, getSpellDamage } from '../systems/UpgradeSystem';
+import { applyUpgradeWithCelebration } from '../systems/UpgradeCelebration';
+import { GroundScorchPool } from '../systems/GroundScorchPool';
+import { tryConsumeGuideHint } from '../systems/TutorialHints';
 import { SaveSystem } from '../systems/SaveSystem';
 import { createVictoryRecord } from '../systems/VictoryRecord';
 import { Element, elementMultiplier, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import { WorldSpellEffect } from '../systems/SpellRuntime';
 import { MarkState, ReactionDef, addThunderMark, applyElementMark } from '../systems/MarkSystem';
-import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
+import { Treasure, TreasureGrade, rollTreasure, rollInitialTreasureChoices, GRADE_NAMES, GRADE_COLORS, canSynthesize, getUpgradedTreasure, TREASURE_POOL, isMortalTreasure, sumTreasurePassiveBonus, VOID_SHIELD_REFRESH, TAIXU_BOLT_EXEC_BOSS_RATIO, TAIXU_BOLT_EXEC_NONBOSS_CHANCE } from '../systems/TreasureSystem';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { paintSceneryGround } from '../systems/SceneryArt';
 import { paintInkHorizon } from '../systems/InkHorizonArt';
@@ -64,7 +67,7 @@ import { playElementCast, playLevelUpBurst, levelUpBeamTexture } from '../system
 import {
   playLevelUpSound, playHeavenTreasureSound,
   playHitSound, playKillSound, playPlayerHurtSound,
-  playWarningBellSound, playBurstSound,
+  playWarningBellSound, playBurstSound, playTribulationHeartbeatSound,
 } from '../utils/SoundFx';
 import { checkSynthesizable, executeSynthesis } from '../systems/SynthesisSystem';
 import { DebuffSystem, DebuffType } from '../systems/DebuffSystem';
@@ -90,7 +93,7 @@ import { showAcquireBanner, showSynthesisBanner } from '../ui/AcquireBanner';
 import { CINE, cineRule } from '../ui/CinematicCard';
 import { ShopArrowHandle } from '../ui/ShopArrow';
 import { showHeavenlyGift } from '../ui/HeavenlyGiftPanel';
-import { trackWorldAnnounce, clearWorldAnnounces } from '../ui/WorldAnnounce';
+import { trackWorldAnnounce, clearWorldAnnounces, showWorldNotice } from '../ui/WorldAnnounce';
 import { playTreasureBagOpen } from '../ui/TreasureBagFx';
 import { emblemTexture } from '../entities/ElementEmblem';
 
@@ -375,6 +378,7 @@ export class GameScene extends Phaser.Scene {
   private battleSky: BattleAtmosphere | null = null;
   /** 局部地面光照池：只挂雷击落点、烈焰爆裂、巨门暗爆三类白名单 */
   private groundLights: GroundLightPool | null = null;
+  private groundScorch: GroundScorchPool | null = null;
   /** 神之手火行拟真火环池（4 槽固定预分配，update(dt) 驱动，shutdown 销毁） */
   private godHandFireFx: GodHandFireFx | null = null;
   /** 玩家「烈焰爆裂」拟真火环池（与神之手火环同款美术、独立 6 槽并发，贴图缓存共享） */
@@ -518,6 +522,8 @@ export class GameScene extends Phaser.Scene {
   // ===== 天劫系统 =====
   /** 天劫倒计时（秒），到 0 触发神使降临 */
   private tribulationTimer = 60;
+  /** 天劫 30s 警戒线已敲过的心跳秒刻度（批次 G：同一秒只敲一次，节流器再兜一层） */
+  private lastTribHeartbeatSec = -1;
 
   /** 根据已击败神使数计算下次天劫倒计时
    * 0个→60秒(金), 1个→50秒(木), 2个→40秒(水), 3个→30秒(火), 4个→20秒(土), 5个→10秒(神之手)
@@ -679,6 +685,7 @@ export class GameScene extends Phaser.Scene {
       shakeSpell: (d, i) => this.shakeSpell(d, i),
       hitstop: (ms) => this.requestHitstop(ms),
       groundLight: (x, y, kind, r) => this.groundLights?.spawn(x, y, kind, r),
+      groundScorch: (x, y, r) => this.groundScorch?.spawn(x, y, 'thunder', r),
       fireRingBurst: (x, y, r) => this.playerFireRingFx?.spawn(x, y, r),
       drawLightningArc: (x1, y1, x2, y2, color, alpha, duration) => this.drawLightningArc(x1, y1, x2, y2, color, alpha, duration),
     });
@@ -834,6 +841,7 @@ export class GameScene extends Phaser.Scene {
     // 玩家（生成在地图中心）
     this.deathAftermath = new DeathAftermathPool(this);
     this.groundLights = new GroundLightPool(this);
+    this.groundScorch = new GroundScorchPool(this);
     this.godHandFireFx = new GodHandFireFx(this, {
       groundLight: (gx, gy, r) => this.groundLights?.spawn(gx, gy, 'fire', r),
     });
@@ -913,6 +921,8 @@ export class GameScene extends Phaser.Scene {
       this.battleSky = null;
       this.groundLights?.destroy();
       this.groundLights = null;
+      this.groundScorch?.destroy();
+      this.groundScorch = null;
       this.godHandFireFx?.destroy();
       this.godHandFireFx = null;
       this.playerFireRingFx?.destroy();
@@ -3469,25 +3479,9 @@ export class GameScene extends Phaser.Scene {
     ancestor.defense.defense += defenseBonusAt(this.elapsed);
     this.ancestors.add(ancestor);
 
-    // 老祖入场提示
-    const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy - 80,
-      '⚠ 宗门老祖出关 · 前来复仇 ⚠', {
-        fontFamily: FONT_SANS,
-        fontSize: '28px',
-        color: '#b388ff',
-        fontStyle: 'bold',
-        stroke: '#000',
-        strokeThickness: 5,
-      }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(this, text, 'notice');
-    this.tweens.add({
-      targets: text,
-      alpha: 1,
-      duration: 400,
-      yoyo: true,
-      hold: 1800,
-      onComplete: () => text.destroy(),
+    // 老祖入场提示（A 级世界播报：统一进两槽队列，不再刷在固定世界坐标）
+    showWorldNotice(this, {
+      title: '宗门老祖出关 · 前来复仇', color: '#d0b0ff', fontSize: 22, hold: 1700,
     });
     shakeCamera(this.cameras.main, 300, 0.012);
   }
@@ -3816,6 +3810,9 @@ export class GameScene extends Phaser.Scene {
       holdMs: 2500,
       element: treasure.element,
       placement: 'topLeft',
+      warnLine: isMortalTreasure(treasure) && tryConsumeGuideHint('mortal-fragile')
+        ? '易碎品 · 装备后击杀/受击有概率碎裂'
+        : undefined,
     });
   }
 
@@ -3917,7 +3914,7 @@ export class GameScene extends Phaser.Scene {
   private selectTribulationUpgrade(upg: Upgrade): void {
     // 天劫奖励不是境界升级，不给固定成长；只同步生命上限变化
     const maxHpBefore = this.stats.maxHp;
-    applyUpgrade(this.stats, upg);
+    applyUpgradeWithCelebration(this, this.stats, upg);
     this.takenUpgrades[upg.id] = (this.takenUpgrades[upg.id] ?? 0) + 1;
     this.player.onUpgrade(maxHpBefore);
 
@@ -4658,20 +4655,9 @@ export class GameScene extends Phaser.Scene {
     this.player.magneticBoostTimer = MAGNETIC_BURST_DURATION;
     // 氪命爆种（磁场转动）玩家主动大招：触发 400ms 轻推近（若伴随 heavy 震屏会自动互斥）
     this.triggerUltimateZoomPush();
-    // 台词显示在屏幕上方
-    const { cx, cy } = this.getCameraCenter();
-    const line = this.add.text(cx, cy - 100, '他妈的25万匹力量！给我强化普通攻击！', {
-      fontFamily: FONT_SANS,
-      fontSize: '20px',
-      color: '#ff5252',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(this, line, 'notice');
-    this.tweens.add({
-      targets: line, alpha: 1, duration: 300, yoyo: true, hold: 1700,
-      onComplete: () => line.destroy(),
+    // 台词走统一世界播报队列（屏幕固定槽位，不随镜头漂移、不与他人叠字）
+    showWorldNotice(this, {
+      title: '他妈的25万匹力量！给我强化普通攻击！', color: '#ff5252', fontSize: 20, hold: 1600,
     });
   }
 
@@ -4812,24 +4798,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 入场提示 */
   private showIntro(): void {
-    const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy - 80, '群山之中，妖兽来袭……', {
-      fontFamily: FONT_SERIF,
-      fontSize: '26px',
-      color: '#f0dfb0',
-      fontStyle: 'bold',
-      stroke: '#14110d',
-      strokeThickness: 3,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(this, text, 'notice');
-
-    this.tweens.add({
-      targets: text,
-      alpha: 1,
-      duration: 500,
-      yoyo: true,
-      hold: 1000,
-      onComplete: () => text.destroy(),
+    showWorldNotice(this, {
+      title: '群山之中，妖兽来袭……', color: '#f0dfb0', fontSize: 22, hold: 1200,
     });
   }
 
@@ -5007,18 +4977,10 @@ export class GameScene extends Phaser.Scene {
     inner.moveSpeed += speedBonusAt(this.elapsed) + (this.magicDesolation ? DESOLATION_SPEED_BONUS : 0);
     inner.defense.defense += defenseBonusAt(this.elapsed);
     this.disciples.add(inner);
-    // 入场提示：执事是"值得优先处理"的目标，必须有名字飘出来
-    const { cx, cy } = this.getCameraCenter();
-    const text = this.add.text(cx, cy - 70, '⚠ 内门执事现身 ⚠', {
-      fontFamily: FONT_SANS,
-      fontSize: '22px',
-      color: '#8fd6ff',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 5,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(this, text, 'notice');
-    this.tweens.add({ targets: text, alpha: 1, duration: 400, yoyo: true, hold: 1200, onComplete: () => text.destroy() });
+    // 入场提示：执事是"值得优先处理"的目标，走统一世界播报队列（A 级单出口）
+    showWorldNotice(this, {
+      title: '内门执事现身', color: '#8fd6ff', fontSize: 20, hold: 1100,
+    });
   }
 
   /** 生成 boss（妖兽统领，保留原逻辑） */
@@ -5033,24 +4995,9 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('boss-spawn');
     playWarningBellSound();
 
-    // boss 入场提示（跟随相机）
-    const cam = this.cameras.main;
-    const text = this.add.text(cam.scrollX + viewW(this) / 2, cam.scrollY + viewH(this) / 2 - 100, '⚠ 妖兽统领降临 ⚠', {
-      fontFamily: FONT_SANS,
-      fontSize: '32px',
-      color: '#ff5252',
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 5,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(this, text, 'notice');
-    this.tweens.add({
-      targets: text,
-      alpha: 1,
-      duration: 400,
-      yoyo: true,
-      hold: 1500,
-      onComplete: () => text.destroy(),
+    // A 级首领登场二选一收口：只走顶部横幅 + 统领次血条，不再追加屏幕中央 32px 世界大字
+    showEventBanner(this, {
+      title: '妖兽统领降临', subtitle: '首领级强敌 · 量力而行', color: COLORS.DANGER, hold: 1300,
     });
   }
 
@@ -5339,6 +5286,7 @@ export class GameScene extends Phaser.Scene {
     this.updateAtmosphere(dt);
     this.deathAftermath?.update(dt);
     this.groundLights?.update(dt);
+    this.groundScorch?.update(dt);
     this.godHandFireFx?.update(dt);
     this.playerFireRingFx?.update(dt);
     this.sceneryStacks?.update(this.cameras.main);
@@ -5966,15 +5914,26 @@ export class GameScene extends Phaser.Scene {
    */
   private updateGroundFields(dt: number, enemies: Enemy[], disciples: Disciple[], envoys: Envoy[]): void {
     // 更新火焰漩涡
-    const vortices = this.fireVortices.getChildren() as FireVortex[];
+    // 快照拷贝 + 倒序遍历：Group.getChildren() 返回内部活数组，v.update(dt) 寿终 destroy 会触发组内 splice，
+    // 正序遍历同帧多个漩涡同时消散会跳过一个（且对已销毁对象继续调 applyEffect）。
+    const vortices = [...this.fireVortices.getChildren()] as FireVortex[];
     // 复用缓冲区，避免每帧新建数组
     const allEnemiesForVortex = this.vortexTargetBuf;
     allEnemiesForVortex.length = 0;
     for (let i = 0; i < enemies.length; i++) allEnemiesForVortex.push(enemies[i]);
     for (let i = 0; i < disciples.length; i++) allEnemiesForVortex.push(disciples[i]);
     for (let i = 0; i < envoys.length; i++) allEnemiesForVortex.push(envoys[i]);
-    for (const v of vortices) {
+    for (let vi = vortices.length - 1; vi >= 0; vi--) {
+      const v = vortices[vi];
+      if (!v.active) continue;
+      const lifeBefore = v.life;
       v.update(dt);
+      // 火漩涡自然寿终消散 → 地面留一圈淡褐焦墨残痕（池 40 自动回收，alpha 0.12 / 8s 淡出）
+      if (lifeBefore > 0 && !v.active && v.kind !== 'water') {
+        this.groundScorch?.spawn(v.x, v.y, 'vortex', v.radius);
+      }
+      // 本帧已自然寿终销毁的漩涡不再参与伤害结算（组内引用已由 spliced 清理）
+      if (!v.active) continue;
       if (v.kind === 'water') {
         // 水行漩涡是神之手留下的场地危险：打玩家、拖玩家（玩家没有统计 sink）
         v.applyEffectToPlayer(this.player, dt, {
@@ -6183,6 +6142,16 @@ export class GameScene extends Phaser.Scene {
     if (this.finalPhase === 'none') {
       if (!this.tribulationActive) {
         this.tribulationTimer -= dt;
+        // 进入 30s 警戒线后每秒一记低频心跳鼓点（跟随 dt 逻辑时间，暂停/弹层期间不偷跑）
+        if (this.tribulationTimer > 0 && this.tribulationTimer <= 30) {
+          const sec = Math.ceil(this.tribulationTimer);
+          if (sec !== this.lastTribHeartbeatSec) {
+            this.lastTribHeartbeatSec = sec;
+            playTribulationHeartbeatSound();
+          }
+        } else {
+          this.lastTribHeartbeatSec = -1;
+        }
         if (this.tribulationTimer <= 0) {
           if (this.envoyRoundKills >= ENVOYS_PER_ROUND) {
             this.spawnGodHand();
@@ -6275,4 +6244,4 @@ import { COLOR_STR } from '../utils/colors';
 import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
 import { getSpiritTreasurePassive } from '../systems/SpiritTreasureSystem';
 
-import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
+import { FONT_SANS } from '../ui/LacquerStyle';

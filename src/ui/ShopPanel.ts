@@ -30,6 +30,13 @@ import { HUD_SERIF } from './HudBeautify';
 /** 切角尺寸：与 PanelFrame / 主菜单一致 */
 const CUT = 14;
 
+/** 坊市页脚按钮默认高度（触屏建议 ≥44px，批次 G） */
+export const SHOP_BUTTON_DEFAULT_H = 44;
+/** 坊市页脚带高度：竖屏由 62 提到 66 以容纳 44px 按钮并保留上下留白 */
+export function shopFooterHeight(portrait: boolean): number {
+  return portrait ? 66 : 70;
+}
+
 export interface ShopPanelConfig {
   cx: number;
   cy: number;
@@ -266,7 +273,7 @@ export function createShopPanel(scene: Phaser.Scene, cfg: ShopPanelConfig): Shop
   root.add(currencyText);
 
   // ===== 页脚 =====
-  const footerH = portrait ? 62 : 70;
+  const footerH = shopFooterHeight(portrait);
   const footerY = top + height - footerH / 2 - 6;
   const footLine = scene.add.graphics();
   footLine.lineStyle(1, CINE_GOLD_HEX, 0.16);
@@ -378,7 +385,7 @@ export function createShopButton(
   },
 ): ShopButtonHandle {
   const BW = cfg.width;
-  const BH = cfg.height ?? 42;
+  const BH = cfg.height ?? SHOP_BUTTON_DEFAULT_H;
   const hw = BW / 2;
   const hh = BH / 2;
   const color = cfg.color;

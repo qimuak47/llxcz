@@ -9,6 +9,8 @@ import { ELEMENT_COLORS } from '../systems/ElementSystem';
 import type { Upgrade } from '../systems/UpgradeSystem';
 
 import { WORLD_DEPTH } from '../utils/depth';
+import { tryConsumeGuideHint } from '../systems/TutorialHints';
+import { FONT_SANS } from '../ui/LacquerStyle';
 
 /**
  * 离开坊市后的**再进入冷却**（秒）。
@@ -67,6 +69,10 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
   /** 本次开店剩余的免费刷新次数 —— 必须跨「离开 → 再进」保留 */
   public freeRefreshRemaining = SHOP_FREE_REFRESH_MAX;
 
+  /** 首见普通坊市头顶一次性引导小签（批次 G：3.5s 自动消隐、不暂停） */
+  private guideTag: Phaser.GameObjects.Container | null = null;
+  private guideTagTimer = 0;
+
   constructor(scene: Phaser.Scene, x: number, y: number, isSpecial = false, isBlue = false) {
     super(scene, x, y, 'proj_body');
     scene.add.existing(this);
@@ -77,6 +83,32 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
     // 红坊 30 秒（一波爆发窗口）；蓝坊 40 秒（每 3 分钟才来一次）；普通坊市 60 秒
     this.life = isSpecial ? 30 : isBlue ? 40 : 60;
     this.maxLife = this.life;
+
+    // 普通坊市首次出现时挂 3.5s 头顶引导小签（localStorage 记录生涯只弹一次）
+    if (!isSpecial && !isBlue && tryConsumeGuideHint('shop-first')) {
+      const label = scene.add.text(0, 0, '踏入开启坊市 · 灵钱购买', {
+        fontFamily: FONT_SANS,
+        fontSize: '11px',
+        color: '#f3e5bd',
+        fontStyle: 'bold',
+      }).setOrigin(0.5);
+      const pw = Math.ceil(label.width) + 16;
+      const ph = 21;
+      const g = scene.add.graphics();
+      g.fillStyle(0x16120c, 0.88);
+      g.fillRoundedRect(-pw / 2, -ph / 2, pw, ph, 5);
+      g.fillPath();
+      g.lineStyle(1, 0xd8b574, 0.85);
+      g.strokeRoundedRect(-pw / 2, -ph / 2, pw, ph, 5);
+      g.fillStyle(0x16120c, 0.92);
+      g.fillTriangle(-4, ph / 2, 4, ph / 2, 0, ph / 2 + 4);
+      this.guideTag = scene.add.container(x, y - SHOP_HIT_RADIUS - 30, [g, label]).setDepth(WORLD_DEPTH.WORLD_TOP);
+      this.guideTagTimer = 0;
+      this.once('destroy', () => {
+        if (this.guideTag && this.guideTag.scene) this.guideTag.destroy();
+        this.guideTag = null;
+      });
+    }
 
     const body = this.body as Phaser.Physics.Arcade.Body;
     // 碰撞判定半径 24 → 31（+30%）。视觉圈同步放大，避免「看着没碰到却开门」。
@@ -103,6 +135,20 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
       return;
     }
     this.draw();
+
+    if (this.guideTag && this.guideTag.scene) {
+      this.guideTagTimer += dt;
+      const dur = 3.5;
+      if (this.guideTagTimer >= dur) {
+        this.guideTag.destroy();
+        this.guideTag = null;
+      } else {
+        const fadeIn = Math.min(1, this.guideTagTimer / 0.2);
+        const fadeOut = Math.min(1, (dur - this.guideTagTimer) / 0.6);
+        this.guideTag.setPosition(this.x, this.y - SHOP_HIT_RADIUS - 30);
+        this.guideTag.setAlpha(Math.min(fadeIn, fadeOut));
+      }
+    }
   }
 
   private draw(): void {

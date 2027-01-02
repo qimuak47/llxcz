@@ -428,6 +428,38 @@ export function playWarningBellSound(): void {
   });
 }
 
+/** 天劫 30s 警戒线每秒心跳鼓点（≥1000ms 节流，服从静音/音量）：双跳低频鼓「咚-咚」 */
+export function playTribulationHeartbeatSound(): void {
+  const chk = sfxThrottle.check('heartbeat', nowPerfMs());
+  if (!chk.pass) return;
+  runIfAudioReady((ctx) => {
+    const { dry } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.006;
+    scheduleKick(ctx, dry, t0, 84, 36, 0.16, 0.62);
+    scheduleKick(ctx, dry, t0 + 0.19, 72, 32, 0.17, 0.44);
+    scheduleNoiseBurst(ctx, dry, t0, 0.06, 0.08, 420, 140, 'lowpass');
+  });
+}
+
+/** 法术进化 / 首次满层专属上扬音（≥600ms 节流）：五声音阶上行磬音叠山谷泛音 */
+export function playSpellMilestoneSound(isEvolve = true): void {
+  const chk = sfxThrottle.check('evolve', nowPerfMs());
+  if (!chk.pass) return;
+  runIfAudioReady((ctx) => {
+    const { dry, wet } = ensureOutput(ctx);
+    const t0 = ctx.currentTime + 0.008;
+    // 宫调五声上行：C5 D5 E5 G5（进化四音推至顶，满层三音收束）
+    const notes = isEvolve ? [523.25, 587.33, 659.25, 783.99] : [523.25, 659.25, 783.99];
+    notes.forEach((freq, i) => {
+      const at = t0 + i * 0.068;
+      const peak = 0.19 + i * 0.025;
+      scheduleChime(ctx, dry, freq, at, peak, 0.55);
+      scheduleChime(ctx, wet, freq * 2, at, 0.06, 0.45);
+    });
+    if (isEvolve) scheduleChime(ctx, wet, 1046.5, t0 + 0.27, 0.12, 0.9);
+  });
+}
+
 /** 氪命爆种（≥400ms 节流）：低频蓄力上扬 + 低频爆发鼓点 */
 export function playBurstSound(): void {
   const chk = sfxThrottle.check('burst', nowPerfMs());

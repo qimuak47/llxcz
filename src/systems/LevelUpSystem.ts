@@ -16,7 +16,8 @@ import {
   CINE, createCineCard, createCineButton, confirmCineCard, cineRule,
 } from '../ui/CinematicCard';
 import { createKeycap, shouldShowKeyboardHints, bindNumberKeysForOverlay } from '../ui/Keycap';
-import { PlayerStats, Upgrade, rollUpgrades, applyUpgrade } from './UpgradeSystem';
+import { PlayerStats, Upgrade, rollUpgrades } from './UpgradeSystem';
+import { applyUpgradeWithCelebration } from './UpgradeCelebration';
 import { Player } from '../entities/Player';
 import { FONT_SERIF, FONT_SANS } from '../ui/LacquerStyle';
 
@@ -80,6 +81,7 @@ export class LevelUpSystem {
     return createCineCard(this.h.scene, {
       x, y, w, h, upg, index,
       taken: this.h.takenUpgrades[upg.id] ?? 0,
+      stats: this.h.getStats(),
       depth: UI_DEPTH.OVERLAY_2,
     });
   }
@@ -140,8 +142,8 @@ export class LevelUpSystem {
 
     const subtitle = h.add.text(cx, blockTop + (compact ? 85 : 76), '三选其一，凝练磁场之道', {
       fontFamily: FONT_SANS,
-      fontSize: '14px',
-      color: CINE.muted,
+      fontSize: '15px',
+      color: '#e4dac4',
     }).setOrigin(0.5).setDepth(UI_DEPTH.OVERLAY_2);
 
     const totalW = cardW * 3 + gap * 2;
@@ -209,7 +211,7 @@ export class LevelUpSystem {
   selectUpgrade(upg: Upgrade): void {
     const h = this.h;
     const maxHpBefore = h.getStats().maxHp;
-    applyUpgrade(h.getStats(), upg);
+    applyUpgradeWithCelebration(h.scene, h.getStats(), upg);
     h.takenUpgrades[upg.id] = (h.takenUpgrades[upg.id] ?? 0) + 1;
     h.getPlayer().onUpgrade(maxHpBefore);
 

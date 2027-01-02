@@ -2,7 +2,7 @@
  * 音效类别节流与音高微调（纯逻辑、不依赖 Web Audio / Phaser，可在 Node 中直接单测）。
  *
  * 设计口径（评审报告 P0-1）：
- * - 同一类别设最小发声间隔：命中 ≥40ms、击杀 ≥70ms、受击 ≥110ms、UI ≥45ms、警钟 ≥2500ms、爆种 ≥400ms；
+ * - 同一类别设最小发声间隔：命中 ≥40ms、击杀 ≥70ms、受击 ≥110ms、UI ≥45ms、警钟 ≥2500ms、爆种 ≥400ms、心跳 ≥1000ms、进化 ≥600ms；
  * - 同帧多怪命中只发一声，按窗口内累计命中数微调音高（±比例收窄在 1.00~1.24），绝不叠加振幅。
  */
 
@@ -13,6 +13,10 @@ export const SOUND_MIN_INTERVAL_MS = {
   ui: 45,
   bell: 2500,
   burst: 400,
+  /** 天劫 30s 警戒线每秒心跳鼓点（≥1s 节流） */
+  heartbeat: 1000,
+  /** 法术进化 / 满层上扬音（≥0.6s 节流） */
+  evolve: 600,
 } as const;
 
 export type SoundChannel = keyof typeof SOUND_MIN_INTERVAL_MS;

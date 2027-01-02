@@ -9,11 +9,12 @@
  * 画法收口在这里，之后任何弹层要换风格只改这一处，不会再出现第三种观感。
  */
 import Phaser from 'phaser';
-import { Upgrade } from '../systems/UpgradeSystem';
+import type { Upgrade, PlayerStats } from '../systems/UpgradeSystem';
+import { cardCapsuleTags, buildGainPreview } from '../systems/BuildPreview';
 import { Element } from '../systems/ElementSystem';
 import { emblemTexture } from '../entities/ElementEmblem';
 import { upgradeIcon } from './UpgradeIcon';
-import { rarityColor, rarityLabel, rarityTextColor, stackText, cardRuleLabel, spellEvolutionTag } from './UpgradeTier';
+import { rarityColor, rarityLabel, rarityTextColor, cardRuleLabel } from './UpgradeTier';
 import { drawCapacityRing } from './CapacityRing';
 import { wrapByChars } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
@@ -101,6 +102,8 @@ export interface CineCardConfig {
   h: number;
   upg: Upgrade;
   taken?: number;
+  /** 玩家当前属性（传入后开启精确的「当前 → 选后」增益对比行） */
+  stats?: PlayerStats;
   index?: number;
   depth?: number;
   /** 默认 true：石碑材质；传 false 退回旧的电影风暗板（留作退路） */
@@ -331,6 +334,12 @@ export function createCineCard(
   const repaintPlate = (): void => { hovered = true; paintPlate?.(); };
   const restPlate = (): void => { hovered = false; paintPlate?.(); };
 
+  // 顶边 2px 品阶细线：只给顶边中段上色（避开左上/右下切角，且与下方徽章、印章相距 20px 以上）
+  const topEdge = scene.add.graphics();
+  topEdge.fillStyle(tint, 0.9);
+  topEdge.fillRect(-w / 2 + 14, -h / 2 + 3, w - 28, 2);
+  children.push(topEdge);
+
   // 品阶标签 + 分隔线（细线放在顶部徽章下方，避免穿过徽章与印章）
   const rarityY = -h * 0.385;
   const ruleY = rarityY + (isSmall ? 20 : 23);
@@ -386,9 +395,9 @@ export function createCineCard(
   const badgeBox = scene.add.container(w / 2 - 11 - badgeW / 2, rarityY, [badgeBg, rarityText]);
   children.push(badgeBox);
 
-  // 图标略上移 3px 并把名称微下移 2px，在图标正下方腾出固定的「进化签」槽位（不减少描述行数）
-  const iconSize = isSmall ? Math.min(w * 0.64, h * 0.26, 78) : Math.min(w * 0.44, 86);
-  const iconY = -h * 0.10;
+  // 图标与名称重排（批次 F）：原「5层进化」独立行并入下方机制胶囊行首枚，省出一整行空间给构筑信息
+  const iconSize = isSmall ? Math.min(w * 0.56, h * 0.23, 62) : Math.min(w * 0.40, h * 0.24, 68);
+  const iconY = -h * (isSmall ? 0.135 : 0.13);
   const halo = scene.add.graphics();
   halo.fillStyle(0xc9a86a, 0.04);
   halo.fillCircle(0, iconY, iconSize * 0.47);
@@ -402,7 +411,7 @@ export function createCineCard(
   children.push(iconImg);
 
   // 名称
-  const nameY = h * 0.16;
+  const nameY = h * (isSmall ? 0.108 : 0.11);
   const nameText = scene.add.text(0, nameY, upg.name, {
     fontFamily: FONT_SERIF,
     fontSize: isSmall ? '16px' : '21px',
@@ -412,38 +421,79 @@ export function createCineCard(
   }).setOrigin(0.5);
   children.push(nameText);
 
-  // 进化潜力签放在名称上方槽位（图标与名称之间）：仅可进化法术显示，4 层法术不写负面词
-  const evoTag = spellEvolutionTag(upg);
-  if (evoTag) {
-    const evoText = scene.add.text(0, nameY - (isSmall ? 20 : 22), evoTag, {
+  // 机制胶囊行（批次 F）：名称下方 1～3 枚 11px 墨底切角小胶囊；可进化法术首枚固定「5层进化」暖金胶囊。
+  // 宽度自适应排布，窄卡超宽时按顺序少放一枚（不缩字、不截断胶囊文字，保证字色与字号下限不破）。
+  const capsuleTags = cardCapsuleTags(upg, { compact: isSmall });
+  const pillH = isSmall ? 16 : 18;
+  const pillFont = 11;
+  const pillGap = isSmall ? 5 : 6;
+  const tagY = nameY + (isSmall ? 22 : 28);
+  const tagMaxW = w - (isSmall ? 14 : 24);
+  const builtPills: Array<{ w: number; box: Phaser.GameObjects.Container }> = [];
+  let pillsTotalW = 0;
+  for (const tag of capsuleTags) {
+    const t = scene.add.text(0, 0, tag.label, {
       fontFamily: FONT_SANS,
-      fontSize: '11px',
-      color: '#ffe09a',
+      fontSize: `${pillFont}px`,
+      color: tag.kind === 'evolution' ? '#ffe09a' : tag.kind === 'element' ? '#e8f0ea' : '#e8dfc8',
       fontStyle: 'bold',
-      ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
     }).setOrigin(0.5);
-    children.push(evoText);
+    const pw = Math.ceil(t.width) + (isSmall ? 10 : 13);
+    const extraGap = builtPills.length > 0 ? pillGap : 0;
+    if (builtPills.length > 0 && pillsTotalW + extraGap + pw > tagMaxW) {
+      t.destroy();
+      continue;
+    }
+    const ph = pillH;
+    const borderCol = tag.kind === 'evolution' ? 0xf0d49a : tag.kind === 'element' ? tint : 0x8f8060;
+    const g = scene.add.graphics();
+    g.fillStyle(0x14110d, 0.88);
+    notchRect(g, pw, ph, 3);
+    g.fillPath();
+    g.lineStyle(1, borderCol, tag.kind === 'evolution' ? 0.85 : 0.55);
+    notchRect(g, pw, ph, 3);
+    g.strokePath();
+    const box = scene.add.container(0, 0, [g, t]);
+    box.setData('capsuleKind', tag.kind);
+    box.setData('capsuleLabel', tag.label);
+    builtPills.push({ w: pw, box });
+    pillsTotalW += extraGap + pw;
   }
+  let pillCursor = -pillsTotalW / 2;
+  builtPills.forEach((p) => {
+    const cx = pillCursor + p.w / 2;
+    p.box.setPosition(cx, tagY);
+    pillCursor += p.w + pillGap;
+    children.push(p.box);
+  });
 
-  // 描述：暖灰，不再用冷青（冷色在这块暗板上会显脏）。
-  // 小卡（竖屏 120px 宽）必须按「卡内剩余高度」截断：长描述原本会溢出卡底，
-  // 被卡框硬切掉半个字，比少一行更难读。
-  // v1.2.34：长描述先**缩字号**再折行，实在放不下才截断 —— 「背水一战」这类 30 字描述
-  // 以前在小卡上被硬切成三行还带半句省略号，读起来像没分行。
-  // 小卡（竖屏 109px 宽）高度只有 220：把描述区的上下留白再收一点、字号下限放到 8，
-  // 「背水一战」这类 30 字描述才放得下四行，不至于被截成半句。
-  const descTop = nameY + (isSmall ? 21 : 26);
-  const descBottom = h / 2 - (taken > 0 ? (isSmall ? 30 : 34) : (isSmall ? 10 : 14));
-  // 描述字号下限统一 11px：9~10px 在石纹上笔画粘连（原小卡下限 9px），放不下优先截断加省略号
+  // 增益对比行（批次 F）：卡底固定槽位，暖金高亮显示「当前 → 选后」或首层预览（11～12px，不写 11px 以下灰字）
+  const gainY = h / 2 - (isSmall ? 15 : 17);
+  const gainStr = buildGainPreview(upg, cfg.stats ?? null, taken, { compact: isSmall });
+  const gainText = scene.add.text(0, gainY, gainStr, {
+    fontFamily: FONT_SANS,
+    fontSize: isSmall ? '11px' : '12px',
+    color: CINE.brightGold,
+    fontStyle: 'bold',
+    ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
+  }).setOrigin(0.5);
+  // 窄卡超宽兜底：去箭头两侧空格再压紧一次；仍超宽才允许微调字号（硬下限 11px）
+  const gainMaxW = w - (isSmall ? 12 : 20);
+  if (gainText.width > gainMaxW) gainText.setText(gainStr.replace(/ → /g, '→').replace(' → ', '→'));
+  gainText.setData('gainPreview', gainStr);
+  children.push(gainText);
+
+  // 描述：胶囊行下方到增益行上方；字号下限锁死 11px，行距 2px 保证 3 行描述（与新增信息行共存不缩水）
+  const descTop = Math.round(tagY) + (isSmall ? 12 : 13);
+  const descBottom = gainY - (isSmall ? 11 : 12);
   const minFont = 11;
-  const lineGap = isSmall ? 3 : 4;
+  const lineGap = 2;
   let descFont = isSmall ? 11 : 13;
   let maxLines = 1;
   let allLines: string[] = [];
   for (let i = 0; i < 6; i++) {
     const lineH = descFont + lineGap;
     maxLines = Math.max(1, Math.floor((descBottom - descTop) / lineH));
-    // 每行字数跟着字号走：全角字宽 ≈ 字号，右侧再留一点呼吸
     const cpl = Math.max(6, Math.floor((w - (isSmall ? 14 : 40)) / (descFont * 1.04)));
     allLines = wrapByChars(upg.desc, cpl).split('\n');
     if (allLines.length <= maxLines || descFont <= minFont) break;
@@ -461,20 +511,12 @@ export function createCineCard(
     lineSpacing: lineGap,
     ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
   }).setOrigin(0.5, 0);
+  descText.setData('cardDesc', true);
   children.push(descText);
 
-  // 卡底：已修习次数（有才显示）
-  if (taken > 0) {
-    const stackTxt = scene.add.text(0, h * 0.43, stackText(upg, taken), {
-      fontFamily: FONT_SANS,
-      fontSize: '11px',
-      color: CINE.dim,
-      ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
-    }).setOrigin(0.5);
-    children.push(stackTxt);
-  }
-
   const c = scene.add.container(x, y, children);
+  c.setData('cineCard', true);
+  c.setData('upgId', upg.id);
   c.setDepth(cfg.depth ?? 20);
   c.setSize(w, h);
   c.setInteractive({ useHandCursor: true });

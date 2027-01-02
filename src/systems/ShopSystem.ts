@@ -8,7 +8,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
-import { PlayerStats, Upgrade, applyUpgrade, findSpellUpgrade, spellStackCap, SHOP_SPELL_POOL, UPGRADE_POOL, SpellDef } from './UpgradeSystem';
+import { PlayerStats, Upgrade, findSpellUpgrade, spellStackCap, SHOP_SPELL_POOL, UPGRADE_POOL, SpellDef } from './UpgradeSystem';
+import { applyUpgradeWithCelebration } from './UpgradeCelebration';
 import { clearWorldAnnounces } from '../ui/WorldAnnounce';
 import { SPIRIT_TREASURE_POOL, meltValueOf, SpiritTreasureId } from './SpiritTreasureSystem';
 import { GRADE_COLORS } from './TreasureSystem';
@@ -20,7 +21,7 @@ import { spiritTreasureIconTexture } from '../entities/SpiritTreasureArt';
 import { Player } from '../entities/Player';
 import { Shop } from '../entities/Shop';
 import {
-  createShopPanel, createSectionTitle, createShopButton, createPager, ShopPanelHandle,
+  createShopPanel, createSectionTitle, createShopButton, createPager, shopFooterHeight, ShopPanelHandle,
 } from '../ui/ShopPanel';
 import { createShopGoodsCard } from '../ui/ShopGoodsCard';
 import { playUiClickSound } from '../utils/SoundFx';
@@ -185,7 +186,7 @@ export class ShopSystem {
     const meltCount = this.host.getStats().equippedTreasures.filter(Boolean).length + this.host.getStats().treasures.length;
     const meltRows = meltCount > mCols ? 2 : 1;
     const meltH = Math.max(56, meltRows * 46 + (meltRows - 1) * 8 + 8);
-    const footerH = portrait ? 62 : 70;
+    const footerH = shopFooterHeight(portrait);
     // 88 标题带+副标题 / 34 段标到卡 / 22 卡到熔铸段标 / 16 段标到格子 / 6 底距 / 8 页脚上距
     const wantedH = 88 + 34 + cardsH + 22 + 16 + meltH + 6 + footerH + 8;
 
@@ -345,7 +346,7 @@ export class ShopSystem {
     const meltCount = this.host.getStats().equippedTreasures.filter(Boolean).length + this.host.getStats().treasures.length;
     const meltRows = meltCount > mCols ? 2 : 1;
     const meltH = Math.max(56, meltRows * 46 + (meltRows - 1) * 8 + 8);
-    const footerH = portrait ? 62 : 70;
+    const footerH = shopFooterHeight(portrait);
     /**
      * 168 = 88（标题带 + 副标题）+ 10（段标上距）+ 22（段标到列表）
      *     + 18（段距）+ 16（段标到格子）+ 6（底距）+ 8（页脚上距）。
@@ -492,7 +493,7 @@ export class ShopSystem {
           }
           this.host.getStats().karma -= price;
           playUiClickSound(true);
-          applyUpgrade(this.host.getStats(), it.upg);
+          applyUpgradeWithCelebration(this.host.scene, this.host.getStats(), it.upg);
           // 与普通坊市 / 升级三选一共用同一套计数：商店池按 takenUpgrades 过滤，
           // 不同步的话蓝坊升满的法术还会在普通坊市里按「未满」再出现一次
           this.host.takenUpgrades[it.upg.id] = (this.host.takenUpgrades[it.upg.id] ?? 0) + 1;
@@ -1030,7 +1031,7 @@ export class ShopSystem {
     const rowsH = portrait ? cardH * 3 + gap * 2 : cardH;
     const panel = createShopPanel(this.host.scene, {
       cx, cy, w, h,
-      height: 88 + rowsH + 26 + (portrait ? 62 : 70),
+      height: 88 + rowsH + 26 + shopFooterHeight(portrait),
       accent: COLORS.TEXT_GOLD,
       title: '坊　市',
       subtitle: `每件 ${this.host.shopCost} ${COIN_NAME} · 购得后本坊市即散`,
@@ -1084,6 +1085,7 @@ export class ShopSystem {
         h: cardH,
         upg,
         taken: this.host.takenUpgrades[upg.id] ?? 0,
+        stats: this.host.getStats(),
         index: i,
         portrait,
         price: this.host.shopCost,
@@ -1226,7 +1228,7 @@ export class ShopSystem {
   private selectShopUpgrade(upg: Upgrade): void {
     // 坊市买法术是「换构筑」，不给境界成长；只把生命上限的变化同步到当前血量
     const maxHpBefore = this.host.getStats().maxHp;
-    applyUpgrade(this.host.getStats(), upg);
+    applyUpgradeWithCelebration(this.host.scene, this.host.getStats(), upg);
     this.host.takenUpgrades[upg.id] = (this.host.takenUpgrades[upg.id] ?? 0) + 1;
     this.host.getPlayer().onUpgrade(maxHpBefore);
 

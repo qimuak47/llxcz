@@ -7,8 +7,8 @@
  */
 import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
-import { WORLD_DEPTH, UI_DEPTH } from '../utils/depth';
-import { trackWorldAnnounce } from '../ui/WorldAnnounce';
+import { WORLD_DEPTH } from '../utils/depth';
+import { showWorldNotice } from '../ui/WorldAnnounce';
 import { shakeCamera } from './GameSettings';
 import { Enemy } from '../entities/Enemy';
 import { Disciple } from '../entities/Disciple';
@@ -16,7 +16,8 @@ import { Envoy } from '../entities/Envoy';
 import { Ancestor } from '../entities/Ancestor';
 import { Player } from '../entities/Player';
 import { XPGem } from '../entities/XPGem';
-import { PlayerStats, rollUpgrades, applyUpgrade } from './UpgradeSystem';
+import { PlayerStats, rollUpgrades } from './UpgradeSystem';
+import { applyUpgradeWithCelebration } from './UpgradeCelebration';
 import { TreasureGrade, rollTreasureGrade, TREASURE_DROP, MORTAL_FALLBACK_GRADE } from './TreasureSystem';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from './ElementSystem';
 import { ATTACK, enemyKindName } from './DeathRecord';
@@ -30,7 +31,6 @@ import { xpPerGem } from './XpDropTable';
 import { FxSystem } from './FxSystem';
 import { ThunderMarkSystem } from './ThunderMarkSystem';
 
-import { FONT_SANS } from '../ui/LacquerStyle';
 /** 妖兽统领死亡爆发的五行伤害基础值 */
 const BOSS_DEATH_BURST_BASE = 50;
 /** 妖兽统领死亡爆发的五行伤害：每存活 1 秒 +0.3 */
@@ -358,24 +358,8 @@ export class DeathRewardSystem {
       this.h.tribulationTimer = this.h.getTribulationInterval();
     } else {
       // 未集齐5个，等下次天劫生成下一个神使
-      const { cx, cy } = this.h.getCameraCenter();
-      const text = this.h.add.text(cx, cy - 80,
-        `神使陨落 · 余 ${5 - this.h.envoyRoundKills} 位`, {
-          fontFamily: FONT_SANS,
-          fontSize: '24px',
-          color: '#ffd54f',
-          fontStyle: 'bold',
-          stroke: '#000',
-          strokeThickness: 4,
-        }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-      trackWorldAnnounce(text.scene, text, 'notice');
-      this.h.tweens.add({
-        targets: text,
-        alpha: 1,
-        duration: 400,
-        yoyo: true,
-        hold: 1200,
-        onComplete: () => text.destroy(),
+      showWorldNotice(this.h.scene, {
+        title: `神使陨落 · 余 ${5 - this.h.envoyRoundKills} 位`, color: '#ffd54f', fontSize: 20, hold: 1100,
       });
       // 重置天劫倒计时，等下次天劫
       this.h.tribulationTimer = this.h.getTribulationInterval();
@@ -464,33 +448,13 @@ export class DeathRewardSystem {
     if (!reward) return;
     // 神使馈赠不是境界升级，不给固定成长；只同步生命上限变化
     const maxHpBefore = this.h.getStats().maxHp;
-    applyUpgrade(this.h.getStats(), reward);
+    applyUpgradeWithCelebration(this.h.scene, this.h.getStats(), reward);
     this.h.takenUpgrades[reward.id] = (this.h.takenUpgrades[reward.id] ?? 0) + 1;
     this.h.getPlayer().onUpgrade(maxHpBefore);
 
-    const { cx, cy } = this.h.getCameraCenter();
-    const title = this.h.add.text(cx, cy - 150, `神使馈赠 · ${reward.name}`, {
-      fontFamily: FONT_SANS,
-      fontSize: '22px', color: '#ffd54f', fontStyle: 'bold',
-      stroke: '#000', strokeThickness: 5,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    const sub = this.h.add.text(cx, cy - 118, reward.desc, {
-      fontFamily: FONT_SANS,
-      fontSize: '14px', color: '#efe8d8',
-      stroke: '#000', strokeThickness: 4,
-    }).setOrigin(0.5).setAlpha(0).setDepth(UI_DEPTH.ANNOUNCE);
-    trackWorldAnnounce(title.scene, title);
-    trackWorldAnnounce(sub.scene, sub);
-    this.h.tweens.add({
-      targets: [title, sub],
-      alpha: 1,
-      duration: 380,
-      yoyo: true,
-      hold: 1900,
-      onComplete: () => {
-        if (title.active) title.destroy();
-        if (sub.active) sub.destroy();
-      },
+    // 标题+副标题收成一组两行（26px 行距）进统一队列，彻底消除「无 channel 两行字叠同坐标」
+    showWorldNotice(this.h.scene, {
+      title: `神使馈赠 · ${reward.name}`, subtitle: reward.desc, color: '#ffd54f', fontSize: 20, hold: 1700,
     });
     // 陨落点再飘一次名字：镜头跟着玩家走时，中央公告可能已经滑出视野
     this.h.fx.emitFloatText(x, y - 40, reward.name, 0xffd54f, { size: 16, life: 1.4 });

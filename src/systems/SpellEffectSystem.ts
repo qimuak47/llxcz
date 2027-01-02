@@ -131,6 +131,8 @@ export interface SpellEffectHost {
   hitstop?(durationMs: number): void;
   /** 局部地面光照（可选，由 GameScene 注入池化光斑；只挂白名单重爆发源） */
   groundLight?(x: number, y: number, kind: GroundLightKind, radiusPx: number): void;
+  /** 雷击落点地面焦裂纹（批次 G P2-1，可选钩子） */
+  groundScorch?(x: number, y: number, radiusPx: number): void;
   /** 玩家「烈焰爆裂」拟真火环（与神之手火行火环同款美术，独立池实例） */
   fireRingBurst?(x: number, y: number, radius: number): void;
   drawLightningArc(
@@ -555,6 +557,7 @@ export class SpellEffectSystem {
         }
         h.shakeSpell(90, 0.004);
         h.groundLight?.(effect.tx, effect.ty, 'thunder', effect.splash);
+        h.groundScorch?.(effect.tx, effect.ty, effect.splash);
         break;
       }
       case 'root': {

@@ -35,7 +35,7 @@ function paintCinePlate(
 
 import Phaser from 'phaser';
 import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf } from '../systems/PlayerGrowth';
-import { COLORS, COLOR_STR } from '../utils/colors';
+import { COLORS } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import type { Treasure } from '../systems/TreasureSystem';
 import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus, treasureGradeFullName, isFragileTreasure, FRAGILE_TAG_LABEL } from '../systems/TreasureSystem';
@@ -62,6 +62,69 @@ import { formatTime, wrapByChars, fmtNum } from '../utils/format';
 import { getSafeViewport, invalidateSafeAreaCache } from '../utils/safeArea';
 import { createIconButton, IconButtonHandle } from '../ui/IconButton';
 import { createKeycap, shouldShowKeyboardHints } from '../ui/Keycap';
+import { bakeCanvasTexture } from '../utils/artCache';
+import { tryConsumeGuideHint } from '../systems/TutorialHints';
+import { sampleMilestoneFx, MILESTONE_FX_TUNING } from '../systems/SpellMilestone';
+import type { SpellMilestoneEventPayload } from '../systems/UpgradeCelebration';
+
+/**
+ * 纯绘制：屏幕一角五行墨云纹（160×160 设计坐标，左上锚点 (0,0) 向对角 (160,160) 舒展，关于对角线对称）。
+ * 全部使用纯白 alpha 笔触绘制，运行时通过 `setTint(元素色)` 精确着色——WebGL 乘色后即为纯正五行色。
+ */
+function drawMilestoneCloud(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2;
+  // 1) 中心柔墨晕（径向渐变）
+  const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, w * 0.48);
+  g.addColorStop(0, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0.18)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2) 四向完全对称的如意云卷（每 90° 一朵，四向旋转对称 ⇒ 四个角图像无需旋转即完全一致）
+  for (let k = 0; k < 4; k++) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(k * Math.PI / 2);
+    // 单朵朝右上舒展的螺旋卷：围绕局部 (30, -30) 起笔
+    ctx.beginPath();
+    const steps = 30;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const ang = -Math.PI * 0.2 + t * Math.PI * 2.3;
+      const r = 21 * (1 - t * 0.8);
+      const x = 30 + Math.cos(ang) * r;
+      const y = -30 + Math.sin(ang) * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    // 与相邻云卷相连的细云尾弧
+    ctx.beginPath();
+    ctx.arc(0, 0, 46, -Math.PI * 0.12, Math.PI * 0.14);
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3) 中心如意小结（四瓣小菱花）
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  for (let k = 0; k < 4; k++) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(k * Math.PI / 2);
+    ctx.beginPath();
+    ctx.moveTo(8, 0); ctx.lineTo(14, -5); ctx.lineTo(20, 0); ctx.lineTo(14, 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
 import {
   createHudNameplate, createTribWidget, HudNameplateHandle, TribWidgetHandle,
 } from '../ui/HudBeautify';
@@ -71,6 +134,10 @@ import { treasureIconTexture } from '../entities/TreasureArt';
 
 import { UI_DEPTH } from '../utils/depth';
 import { FONT_SERIF, FONT_SANS, PLATE_INK, PLATE_RED_ACTIVE, PLATE_PAD, lacquerPlateKey, traceChamfer, PlateStyle } from '../ui/LacquerStyle';
+import {
+  computeTargetBarsLayout, TARGET_BAR_MAIN, TARGET_BAR_SUB, TARGET_BAR_LABEL_GAP,
+  TARGET_BAR_CAP_RADIUS, TOP_HUD_BANNER_KEY,
+} from '../ui/TopHudLayout';
 import { bakeArt } from '../utils/artCache';
 
 /**
@@ -293,7 +360,8 @@ export class UIScene extends Phaser.Scene {
   private bossFrameGfx?: Phaser.GameObjects.Graphics;
   private bossBufferGfx?: Phaser.GameObjects.Graphics;
   private bossFillGfx?: Phaser.GameObjects.Graphics;
-  private bossBarText?: Phaser.GameObjects.Text;
+  private bossNameText?: Phaser.GameObjects.Text;
+  private bossHpText?: Phaser.GameObjects.Text;
   private bossRatio = 1;
   private bossBuffer = 1;
   private lastBossDrawW = -1;
@@ -303,7 +371,18 @@ export class UIScene extends Phaser.Scene {
   private envoyFrameGfx?: Phaser.GameObjects.Graphics;
   private envoyBufferGfx?: Phaser.GameObjects.Graphics;
   private envoyFillGfx?: Phaser.GameObjects.Graphics;
-  private envoyBarText?: Phaser.GameObjects.Text;
+  private envoyNameText?: Phaser.GameObjects.Text;
+  private envoyHpText?: Phaser.GameObjects.Text;
+  /** debuff 区内容宽高（供血条栅格避让计算，随 syncDebuffs 更新） */
+  private debuffContentW = 0;
+  private debuffRows = 0;
+  /** 法术进化/满层天地异象复用组件（批次 G：只切 alpha/scale/位置，零补间、零重绘） */
+  private milestoneClouds: Phaser.GameObjects.Image[] = [];
+  private milestonePlaque?: Phaser.GameObjects.Container;
+  private milestoneVerdictText?: Phaser.GameObjects.Text;
+  private milestoneSubText?: Phaser.GameObjects.Text;
+  private milestoneElapsed = 0;
+  private milestoneActive = false;
   private envoyRatio = 1;
   private envoyBuffer = 1;
   private envoyElement: Element | null = null;
@@ -395,6 +474,8 @@ export class UIScene extends Phaser.Scene {
     game.events.on('ui-update', onUiUpdate);
     game.events.on('boss-spawn', onBossSpawn);
     game.events.on('boss-dead', onBossDead);
+    const onSpellMilestone = (payload: SpellMilestoneEventPayload): void => this.showSpellMilestone(payload);
+    game.events.on('spell-milestone', onSpellMilestone);
 
     // debuff 条目（血条下方，图标点 + 名称 + 时间条）
     this.debuffGroup = this.add.container(0, 0).setDepth(UI_DEPTH.GUIDE_2);
@@ -426,6 +507,7 @@ export class UIScene extends Phaser.Scene {
       game.events.off('ui-update', onUiUpdate);
       game.events.off('boss-spawn', onBossSpawn);
       game.events.off('boss-dead', onBossDead);
+      game.events.off('spell-milestone', onSpellMilestone);
       // 明细页的滚轮/拖拽监听挂在场景 input 上：场景常驻，不显式解绑会累积
       this.damageView?.dispose();
       this.damageView = null;
@@ -513,6 +595,7 @@ export class UIScene extends Phaser.Scene {
     const maxW = viewW(this) - 36;
     let x = 0;
     let row = 0;
+    let maxRowEndX = 0;
     for (const d of list) {
       if (seen.has(d.name)) continue;
       seen.add(d.name);
@@ -547,6 +630,7 @@ export class UIScene extends Phaser.Scene {
       }
       chip.container.setPosition(x, row * 23);
       x += chip.width + 6;
+      maxRowEndX = Math.max(maxRowEndX, x - 6);
     }
 
     for (const [name, chip] of this.debuffChips) {
@@ -556,6 +640,13 @@ export class UIScene extends Phaser.Scene {
       }
     }
     this.debuffGroup.setVisible(list.length > 0);
+    const newContentW = list.length > 0 ? maxRowEndX : 0;
+    const newRows = list.length > 0 ? row + 1 : 0;
+    if (newContentW !== this.debuffContentW || newRows !== this.debuffRows) {
+      this.debuffContentW = newContentW;
+      this.debuffRows = newRows;
+      this.layoutTargetBars();
+    }
   }
 
   /**
@@ -1042,18 +1133,20 @@ export class UIScene extends Phaser.Scene {
     paintCell(gcx, gcy, CHIP_H, CINE_GOLD_HEX);
     content.add(chipsG);
 
+    // 批次 G（P1-4 收尾）：数值与标签不再铺彩虹字色，统一象牙白数值 + 暖灰标签，
+    // 属性分类色只由左侧色条承担（五行减伤格保留五段五色竖条）。
     chips.forEach((c, i) => {
       const cx = startX + (i % chipCols) * (cellW + GAP);
       const cy = chipTop + Math.floor(i / chipCols) * (CHIP_H + GAP);
       content.add(this.add.text(cx + 10, cy + chipLabelDy, c.label, {
         fontFamily: FONT_SANS,
         fontSize: '11px',
-        color: c.labelColor,
+        color: '#c4baa6',
       }));
       content.add(this.add.text(cx + 10, cy + chipValueDy, c.value, {
         fontFamily: FONT_SANS,
         fontSize: chipValueFont,
-        color: c.text,
+        color: '#f2ead6',
         fontStyle: 'bold',
       }));
     });
@@ -3081,7 +3174,6 @@ export class UIScene extends Phaser.Scene {
     const top = view.y;
     const right = view.x + view.width;
     const bottom = view.y + view.height;
-    const cx = (left + right) / 2;
 
     // ===== 顶部：玄墨金漆名牌（横屏宽版 / 竖屏窄版）+ 天劫碑牌 =====
     const portrait = view.width < HUD_PORTRAIT_W;
@@ -3093,18 +3185,9 @@ export class UIScene extends Phaser.Scene {
     const hudY = top + (portrait ? 10 : 12);
     hudPlate.setPosition(hudX, hudY);
     const hudBottom = hudY + hudPlate.height;
-    const hudRight = hudX + hudPlate.width;
 
-    if (portrait) {
-      // 右上紧凑天劫牌（与名牌齐顶，中间留出呼吸区）
-      tribWidget.setPosition(right - 10 - tribWidget.width / 2, top + 10 + tribWidget.height / 2);
-    } else {
-      // 顶部居中，夹在名牌与右缘之间（窄横屏时贴右，绝不压名牌）
-      const minX = hudRight + 16 + tribWidget.width / 2;
-      const maxX = right - 16 - tribWidget.width / 2;
-      const tribX = maxX >= minX ? Phaser.Math.Clamp(cx, minX, maxX) : maxX;
-      tribWidget.setPosition(tribX, top + 12 + tribWidget.height / 2);
-    }
+    const tribRect = this.computeTribRect(portrait);
+    tribWidget.setPosition((tribRect.left + tribRect.right) / 2, tribRect.bottom - tribWidget.height / 2);
 
     // debuff 排在名牌下方
     this.debuffGroup.setPosition(hudX, hudBottom + 6);
@@ -3120,46 +3203,95 @@ export class UIScene extends Phaser.Scene {
 
     // 顶部中央：boss 血条 / 神使（神之手）血条统一走纵向堆叠组件，条间距 8px 净距
     this.layoutTargetBars();
+    if (this.milestoneActive) this.layoutMilestoneWidgets();
+  }
+
+  /** 天劫牌屏幕占位矩形（与 relayoutForViewport 的落位完全一致，供血条避让复用） */
+  private computeTribRect(portrait: boolean): { left: number; right: number; bottom: number } {
+    const view = getSafeViewport(this.scale);
+    const left = view.x;
+    const top = view.y;
+    const right = view.x + view.width;
+    const tribW = this.tribWidget?.width ?? (portrait ? 106 : 198);
+    const tribH = this.tribWidget?.height ?? (portrait ? 34 : 42);
+    if (portrait) {
+      return { left: right - 10 - tribW, right: right - 10, bottom: top + 10 + tribH };
+    }
+    const hudX = left + 14;
+    const hudRight = hudX + (this.hudPlate?.width ?? 360);
+    const minX = hudRight + 16 + tribW / 2;
+    const maxX = right - 16 - tribW / 2;
+    const cx = (left + right) / 2;
+    const tribX = maxX >= minX ? Phaser.Math.Clamp(cx, minX, maxX) : maxX;
+    return { left: tribX - tribW / 2, right: tribX + tribW / 2, bottom: top + 12 + tribH };
   }
 
   /**
-   * 顶部目标血条纵向堆叠：统领在上（古铜副条），神使/神之手在下（亮金主条）。
-   * 局部坐标框体 y 为 0..H（Boss H=14 / 神使 H=18）外加 2px 投影；
-   * 只有一条可见时单条自动回到首位槽，不留半空；避开左上 debuff 区与天劫倒计时牌。
+   * 顶部目标血条固定栅格（批次 E）：
+   * - 主条（神使/神之手）占槽 1，统领占槽 2；单条可见时自动回到槽 1；
+   * - 文字在框体正上方独立一行，槽位只避让「水平方向重叠」的名牌/天劫牌/debuff；
+   * - 同步把横幅顶 Y 写进 game.registry（TOP_HUD_BANNER_KEY），供 GameScene 的 EventBanner 落位。
    */
   private layoutTargetBars(): void {
     const view = getSafeViewport(this.scale);
-    const portrait = view.width < 520;
-    const cx = view.x + view.width / 2;
-    const slotY = view.y + (portrait ? 110 : 96);
-    const bossScale = Math.min(1, (view.width - 32) / 430);
-    const envoyScale = Math.min(1, (view.width - 28) / 530);
-    const bossVisH = 16 * bossScale;
-    const gap = 8;
-    const bossY = slotY;
-    const envoyY = this.bossBar?.visible ? bossY + bossVisH + gap : slotY;
-    this.bossBar?.setScale(bossScale).setPosition(cx, bossY);
-    this.envoyBar?.setScale(envoyScale).setPosition(cx, envoyY);
+    const portrait = view.width < HUD_PORTRAIT_W;
+    const hudX = view.x + (portrait ? 10 : 14);
+    const hudY = view.y + (portrait ? 10 : 12);
+    const hudRect = this.hudPlate
+      ? { left: hudX, right: hudX + this.hudPlate.width, bottom: hudY + this.hudPlate.height }
+      : null;
+    const debuffRect = this.debuffGroup?.visible && this.debuffRows > 0
+      ? {
+          left: this.debuffGroup.x,
+          right: this.debuffGroup.x + this.debuffContentW,
+          bottom: this.debuffGroup.y + this.debuffRows * 23 - 4,
+        }
+      : null;
+
+    const layout = computeTargetBarsLayout({
+      viewX: view.x,
+      viewY: view.y,
+      viewW: view.width,
+      bossVisible: !!this.bossBar?.visible,
+      envoyVisible: !!this.envoyBar?.visible,
+      hudRect,
+      tribRect: this.computeTribRect(portrait),
+      debuffRect,
+    });
+    this.bossBar?.setScale(layout.boss.scale).setPosition(layout.boss.x, layout.boss.y);
+    this.envoyBar?.setScale(layout.envoy.scale).setPosition(layout.envoy.x, layout.envoy.y);
+    this.game?.registry.set(TOP_HUD_BANNER_KEY, layout.bannerTopY);
   }
 
-  /** 创建神使血条（顶部中央，天劫时显示；描边/填充随神使五行变色） */
+  /**
+   * 标签行公共样式（批次 E）：深墨字 + 3px 宣纸浅光晕描边，去掉原 3px 粗黑描边；
+   * 文字放在血条框正上方独立一行，任何地面底色下都不骑红/黑交界线。
+   */
+  private makeTargetBarLabel(originX: 0 | 1, x: number, y: number, isHp: boolean): Phaser.GameObjects.Text {
+    return this.add.text(x, y, '', {
+      fontFamily: isHp ? FONT_SANS : FONT_SERIF,
+      fontSize: isHp ? '12px' : '13px',
+      color: isHp ? '#7d1e12' : '#241b10',
+      fontStyle: 'bold',
+      stroke: '#f2ead6',
+      strokeThickness: 2,
+    }).setOrigin(originX, 1);
+  }
+
+  /** 创建神使/神之手主血条（外框 480×22、内芯 12px，容器原点为框中心） */
   private createEnvoyBar(): void {
     const view = getSafeViewport(this.scale);
+    const W = TARGET_BAR_MAIN.W;
+    const labelY = -TARGET_BAR_MAIN.H / 2 - TARGET_BAR_LABEL_GAP;
     this.envoyFrameGfx = this.add.graphics();
     this.envoyBufferGfx = this.add.graphics();
     this.envoyFillGfx = this.add.graphics();
-    this.envoyBarText = this.add.text(0, 9, '', {
-      fontFamily: FONT_SERIF,
-      fontSize: '14px',
-      color: COLOR_STR.WHITE,
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 3,
-    }).setOrigin(0.5);
+    this.envoyNameText = this.makeTargetBarLabel(0, -W / 2, labelY, false);
+    this.envoyHpText = this.makeTargetBarLabel(1, W / 2, labelY, true);
 
     this.envoyBar = this.add.container(
-      view.x + view.width / 2, view.y + 90,
-      [this.envoyFrameGfx, this.envoyBufferGfx, this.envoyFillGfx, this.envoyBarText],
+      view.x + view.width / 2, view.y + 118,
+      [this.envoyFrameGfx, this.envoyBufferGfx, this.envoyFillGfx, this.envoyNameText, this.envoyHpText],
     );
     this.envoyBar.setDepth(UI_DEPTH.GUIDE_3);
     this.envoyBar.setVisible(false);
@@ -3167,23 +3299,20 @@ export class UIScene extends Phaser.Scene {
     this.paintEnvoyFill();
   }
 
+  /** 创建统领次血条（外框 400×18、内芯 10px，容器原点为框中心） */
   private createBossBar(): void {
     const view = getSafeViewport(this.scale);
+    const W = TARGET_BAR_SUB.W;
+    const labelY = -TARGET_BAR_SUB.H / 2 - TARGET_BAR_LABEL_GAP;
     this.bossFrameGfx = this.add.graphics();
     this.bossBufferGfx = this.add.graphics();
     this.bossFillGfx = this.add.graphics();
-    this.bossBarText = this.add.text(0, 7, '妖兽统领', {
-      fontFamily: FONT_SERIF,
-      fontSize: '12px',
-      color: COLOR_STR.WHITE,
-      fontStyle: 'bold',
-      stroke: '#000',
-      strokeThickness: 3,
-    }).setOrigin(0.5);
+    this.bossNameText = this.makeTargetBarLabel(0, -W / 2, labelY, false).setText('妖兽统领');
+    this.bossHpText = this.makeTargetBarLabel(1, W / 2, labelY, true);
 
     this.bossBar = this.add.container(
-      view.x + view.width / 2, view.y + 70,
-      [this.bossFrameGfx, this.bossBufferGfx, this.bossFillGfx, this.bossBarText],
+      view.x + view.width / 2, view.y + 118,
+      [this.bossFrameGfx, this.bossBufferGfx, this.bossFillGfx, this.bossNameText, this.bossHpText],
     );
     this.bossBar.setDepth(UI_DEPTH.GUIDE);
     this.bossBar.setVisible(false);
@@ -3191,133 +3320,133 @@ export class UIScene extends Phaser.Scene {
     this.paintBossFill();
   }
 
-  /** Boss 血条静态框体（切角墨金框 + 朱砂细边，局部坐标：x 以中心为 0，y 从 0 到 H） */
+  /** Boss 次血条静态框体（切角古铜框，局部坐标：原点 (0,0) 为框中心，端帽外半径 6px） */
   private paintBossFrame(): void {
     const g = this.bossFrameGfx;
     if (!g) return;
-    const W = 400;
-    const H = 14;
+    const W = TARGET_BAR_SUB.W;
+    const H = TARGET_BAR_SUB.H;
     const hw = W / 2;
-    const cut = 4;
+    const cut = 5;
     g.clear();
     g.fillStyle(COLORS.BLACK, 0.45);
-    traceChamfer(g, W, H, cut, 0, H / 2 + 2);
+    traceChamfer(g, W, H, cut, 0, 2);
     g.fillPath();
     g.fillStyle(0x14090a, 0.95);
-    traceChamfer(g, W, H, cut, 0, H / 2);
+    traceChamfer(g, W, H, cut, 0, 0);
     g.fillPath();
-    g.lineStyle(1.2, 0x8f7a52, 0.72);
-    traceChamfer(g, W - 0.6, H - 0.6, cut, 0, H / 2);
+    g.lineStyle(1.2, 0x8f7a52, 0.75);
+    traceChamfer(g, W - 0.6, H - 0.6, cut, 0, 0);
     g.strokePath();
     g.lineStyle(1, 0x05080a, 0.9);
-    traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, H / 2);
+    traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, 0);
     g.strokePath();
-    // 两端古铜菱形端帽（统领副条用古铜，主目标神之手/神使保留亮金框以拉开层级）
-    g.fillStyle(0x9e7c4e, 0.88);
+    g.fillStyle(0x9e7c4e, 0.9);
     for (const sx of [-1, 1]) {
-      const dx = sx * (hw + 8);
+      const dx = sx * (hw + 4);
       g.fillPoints([
-        new Phaser.Geom.Point(dx - 5, H / 2),
-        new Phaser.Geom.Point(dx, H / 2 - 5),
-        new Phaser.Geom.Point(dx + 5, H / 2),
-        new Phaser.Geom.Point(dx, H / 2 + 5),
+        new Phaser.Geom.Point(dx - 5, 0),
+        new Phaser.Geom.Point(dx, -TARGET_BAR_CAP_RADIUS),
+        new Phaser.Geom.Point(dx + 5, 0),
+        new Phaser.Geom.Point(dx, TARGET_BAR_CAP_RADIUS),
       ], true);
     }
   }
 
-  /** Boss 血条填充 + 掉血白缓冲段（缓冲段画在填充段之下） */
+  /** Boss 次血条填充 + 掉血白缓冲段（内芯高 10px） */
   private paintBossFill(): void {
     const bg = this.bossBufferGfx;
     const fg = this.bossFillGfx;
     if (!bg || !fg) return;
-    const W = 400;
-    const H = 14;
-    const inner = W - 6;
+    const W = TARGET_BAR_SUB.W;
+    const inner = W - 8;
+    const CORE_H = TARGET_BAR_SUB.CORE_H;
+    const CORE_Y = -CORE_H / 2;
     const b = Math.max(0, Math.round(inner * this.bossBuffer));
     const w = Math.max(0, Math.round(inner * this.bossRatio));
     bg.clear();
     fg.clear();
     if (b > 2) {
-      bg.fillStyle(0xf0d49a, 0.4);
-      bg.fillRect(-inner / 2, 3, b, H - 6);
+      bg.fillStyle(0xf0d49a, 0.42);
+      bg.fillRect(-inner / 2, CORE_Y, b, CORE_H);
     }
     if (w > 2) {
       fg.fillStyle(0xb82d20, 1);
-      fg.fillRect(-inner / 2, 3, w, H - 6);
-      fg.fillStyle(0xff9a7a, 0.35);
-      fg.fillRect(-inner / 2, 3, w, 2.5);
+      fg.fillRect(-inner / 2, CORE_Y, w, CORE_H);
+      fg.fillStyle(0xff9a7a, 0.32);
+      fg.fillRect(-inner / 2, CORE_Y, w, 2.5);
     }
   }
 
-  /** 神使血条静态框体（切角墨金框 + 五行色内沿，颜色随五行） */
+  /** 神使/神之手主血条静态框体（外框 480×22，切角墨金框 + 五行色内沿） */
   private paintEnvoyFrame(color: number): void {
     const g = this.envoyFrameGfx;
     if (!g) return;
-    const W = 500;
-    const H = 18;
+    const W = TARGET_BAR_MAIN.W;
+    const H = TARGET_BAR_MAIN.H;
     const hw = W / 2;
-    const cut = 5;
+    const cut = 6;
     g.clear();
-    g.fillStyle(COLORS.BLACK, 0.24);
-    traceChamfer(g, W, H, cut, 0, H / 2 + 2);
+    g.fillStyle(COLORS.BLACK, 0.28);
+    traceChamfer(g, W, H, cut, 0, 2);
     g.fillPath();
-    g.fillStyle(0x101416, 0.82);
-    traceChamfer(g, W, H, cut, 0, H / 2);
+    g.fillStyle(0x101416, 0.88);
+    traceChamfer(g, W, H, cut, 0, 0);
     g.fillPath();
-    g.lineStyle(1.5, 0xc9a86a, 0.72);
-    traceChamfer(g, W - 0.6, H - 0.6, cut, 0, H / 2);
+    g.lineStyle(1.5, 0xc9a86a, 0.78);
+    traceChamfer(g, W - 0.6, H - 0.6, cut, 0, 0);
     g.strokePath();
-    g.lineStyle(1, color, 0.7);
-    traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, H / 2);
+    g.lineStyle(1, color, 0.72);
+    traceChamfer(g, W - 3.5, H - 3.5, Math.max(2, cut - 1), 0, 0);
     g.strokePath();
-    // 两端菱形端帽（外金内五行色）
+    // 两端菱形端帽（外半径 6px，比旧版 9~12px 外扩收敛一半）
     for (const sx of [-1, 1]) {
-      const dx = sx * (hw + 9);
-      g.fillStyle(0xc9a86a, 0.85);
+      const dx = sx * (hw + 4);
+      g.fillStyle(0xc9a86a, 0.9);
       g.fillPoints([
-        new Phaser.Geom.Point(dx - 6, H / 2),
-        new Phaser.Geom.Point(dx, H / 2 - 6),
-        new Phaser.Geom.Point(dx + 6, H / 2),
-        new Phaser.Geom.Point(dx, H / 2 + 6),
+        new Phaser.Geom.Point(dx - 5.5, 0),
+        new Phaser.Geom.Point(dx, -TARGET_BAR_CAP_RADIUS),
+        new Phaser.Geom.Point(dx + 5.5, 0),
+        new Phaser.Geom.Point(dx, TARGET_BAR_CAP_RADIUS),
       ], true);
       g.fillStyle(color, 1);
       g.fillPoints([
-        new Phaser.Geom.Point(dx - 3.2, H / 2),
-        new Phaser.Geom.Point(dx, H / 2 - 3.2),
-        new Phaser.Geom.Point(dx + 3.2, H / 2),
-        new Phaser.Geom.Point(dx, H / 2 + 3.2),
+        new Phaser.Geom.Point(dx - 3, 0),
+        new Phaser.Geom.Point(dx, -3.2),
+        new Phaser.Geom.Point(dx + 3, 0),
+        new Phaser.Geom.Point(dx, 3.2),
       ], true);
     }
   }
 
-  /** 神使血条填充 + 白缓冲段 */
+  /** 主血条填充 + 白缓冲段（内芯高 12px；文字在框外，填充不再需压暗让字） */
   private paintEnvoyFill(): void {
     const bg = this.envoyBufferGfx;
     const fg = this.envoyFillGfx;
     if (!bg || !fg) return;
-    const W = 500;
-    const H = 18;
-    const inner = W - 6;
+    const inner = TARGET_BAR_MAIN.W - 8;
+    const CORE_H = TARGET_BAR_MAIN.CORE_H;
+    const CORE_Y = -CORE_H / 2;
     const color = this.envoyElement ? ELEMENT_COLORS[this.envoyElement] : COLORS.DANGER;
     const b = Math.max(0, Math.round(inner * this.envoyBuffer));
     const w = Math.max(0, Math.round(inner * this.envoyRatio));
     bg.clear();
     fg.clear();
     if (b > 2) {
-      bg.fillStyle(0xf0d49a, 0.32);
-      bg.fillRect(-inner / 2, 3.5, b, H - 7);
+      bg.fillStyle(0xf0d49a, 0.34);
+      bg.fillRect(-inner / 2, CORE_Y, b, CORE_H);
     }
     if (w > 2) {
-      fg.fillStyle(color, this.envoyElement ? 0.62 : 0.88);
-      fg.fillRect(-inner / 2, 3.5, w, H - 7);
-      fg.fillStyle(COLORS.WHITE, 0.22);
-      fg.fillRect(-inner / 2, 3.5, w, 3);
+      fg.fillStyle(color, this.envoyElement ? 0.86 : 0.95);
+      fg.fillRect(-inner / 2, CORE_Y, w, CORE_H);
+      fg.fillStyle(COLORS.WHITE, 0.24);
+      fg.fillRect(-inner / 2, CORE_Y, w, 2.5);
     }
   }
 
   /** 只在像素宽度变化时重绘 Boss 条 */
   private drawBossBar(): void {
-    const inner = 400 - 4;
+    const inner = TARGET_BAR_SUB.W - 8;
     const w = Math.round(inner * this.bossRatio);
     const b = Math.round(inner * this.bossBuffer);
     if (w === this.lastBossDrawW && b === this.lastBossBufW) return;
@@ -3328,7 +3457,7 @@ export class UIScene extends Phaser.Scene {
 
   /** 只在像素宽度变化时重绘神使条 */
   private drawEnvoyBar(): void {
-    const inner = 500 - 4;
+    const inner = TARGET_BAR_MAIN.W - 8;
     const w = Math.round(inner * this.envoyRatio);
     const b = Math.round(inner * this.envoyBuffer);
     if (w === this.lastEnvoyDrawW && b === this.lastEnvoyBufW) return;
@@ -3371,6 +3500,7 @@ export class UIScene extends Phaser.Scene {
       this.bossRatio = Phaser.Math.Clamp(data.boss.hp / Math.max(1, data.boss.maxHp), 0, 1);
       if (this.bossRatio > this.bossBuffer) this.bossBuffer = this.bossRatio;
       this.drawBossBar();
+      this.bossHpText?.setText(`${Math.round(data.boss.hp)}/${Math.round(data.boss.maxHp)}`);
     }
 
     // 五行法术不在 HUD 常驻显示，改用属性面板查看
@@ -3425,10 +3555,13 @@ export class UIScene extends Phaser.Scene {
     }
     this.drawEnvoyBar();
     const wolf = bar.loneWolf ? ` · 独狼×${bar.loneWolf}` : '';
-    const barText = `${bar.name}  ${Math.round(bar.hp)}/${Math.round(bar.maxHp)}${wolf}`;
+    const nameLabel = `${bar.name}${wolf}`;
+    const hpLabel = `${Math.round(bar.hp)}/${Math.round(bar.maxHp)}`;
+    const barText = `${nameLabel}|${hpLabel}`;
     if (barText !== this.lastEnvoyBarText) {
       this.lastEnvoyBarText = barText;
-      this.envoyBarText?.setText(barText);
+      this.envoyNameText?.setText(nameLabel);
+      this.envoyHpText?.setText(hpLabel);
     }
     this.layoutTargetBars();
   }
@@ -3457,6 +3590,9 @@ export class UIScene extends Phaser.Scene {
       if (this.magneticCooldown <= 0) {
         this.magneticCooldown = 0;
         this.resetMagneticButtonAppearance();
+        if (burstDt > 0 && tryConsumeGuideHint('burst-ready')) {
+          this.showBurstReadyGuideHint();
+        }
       } else {
         this.magneticCdTimer -= burstDt;
         if (this.magneticCdTimer <= 0) {
@@ -3469,6 +3605,21 @@ export class UIScene extends Phaser.Scene {
             if (!this.magneticActive) this.magneticBtnText.setText(`${secs}秒`);
           }
         }
+      }
+    }
+
+    // 法术进化/满层天地异象推进（与爆种共用同一份冻结判定：弹层/暂停时不偷跑）
+    if (this.milestoneActive) {
+      this.milestoneElapsed += burstDt;
+      const env = sampleMilestoneFx(this.milestoneElapsed);
+      if (this.milestoneElapsed >= MILESTONE_FX_TUNING.plaqueDuration) {
+        this.milestoneActive = false;
+        this.milestoneClouds.forEach(c => c.setVisible(false));
+        this.milestonePlaque?.setVisible(false);
+      } else {
+        for (const c of this.milestoneClouds) c.setAlpha(env.cloudAlpha).setScale(env.cloudScale * (c.getData('baseScale') as number));
+        this.milestonePlaque?.setAlpha(env.plaqueAlpha);
+        this.layoutMilestoneWidgets(env.plaqueOffsetY);
       }
     }
 
@@ -3503,4 +3654,133 @@ export class UIScene extends Phaser.Scene {
       this.drawEnvoyBar();
     }
   }
+
+  /** 首次爆种冷却就绪提示小签（3s 淡出，不暂停、不截获输入；文案随键鼠/触屏切换） */
+  private showBurstReadyGuideHint(): void {
+    if (!this.magneticBtn) return;
+    const kb = shouldShowKeyboardHints();
+    const text = this.add.text(0, 0, kb ? '耗血爆发 · Space' : '耗血爆发 · 点击释放', {
+      fontFamily: FONT_SANS,
+      fontSize: '11px',
+      color: '#ffe09a',
+      fontStyle: 'bold',
+    }).setOrigin(0.5);
+    const pw = Math.ceil(text.width) + 14;
+    const ph = 20;
+    const bg = this.add.graphics();
+    bg.fillStyle(0x17120c, 0.9);
+    traceChamfer(bg, pw, ph, 4, 0, 0);
+    bg.fillPath();
+    bg.lineStyle(1, 0xe6c27a, 0.85);
+    traceChamfer(bg, pw, ph, 4, 0, 0);
+    bg.strokePath();
+    const tag = this.add.container(-8, MAG_H / 2 + (kb ? 31 : 18), [bg, text]).setAlpha(0);
+    this.magneticBtn.add(tag);
+    this.tweens.add({ targets: tag, alpha: 1, duration: 160 });
+    this.tweens.add({
+      targets: tag, alpha: 0, delay: 2500, duration: 440,
+      onComplete: () => { if (tag.scene) tag.destroy(); },
+    });
+  }
+
+  /** 法术进化 / 首次满层非阻塞天地异象（批次 G P2-2：四角五行墨云纹 0.65s + 金色判词小匾 1.2s） */
+  private showSpellMilestone(payload: SpellMilestoneEventPayload): void {
+    this.ensureMilestoneWidgets();
+    // 宣纸底偏浅：把元素色与深墨调和（45% 元素色 + 55% 深墨底），保证亮黄/浅蓝等亮色也呈深墨汁明度
+    const rawEl = ELEMENT_COLORS[payload.element] ?? 0xd8b574;
+    const r = Math.round(((rawEl >> 16) & 0xff) * 0.45 + 16);
+    const gC = Math.round(((rawEl >> 8) & 0xff) * 0.45 + 14);
+    const bC = Math.round((rawEl & 0xff) * 0.45 + 10);
+    const inkColor = (r << 16) | (gC << 8) | bC;
+    for (const img of this.milestoneClouds) {
+      img.setTint(inkColor).setVisible(true);
+    }
+    this.milestoneVerdictText?.setText(`「${payload.verdict}」`);
+    this.milestoneSubText?.setText(`${payload.spellName} · ${payload.kind === 'evolve' ? '法术进化' : '修至满层'}`);
+    this.milestoneElapsed = 0;
+    this.milestoneActive = true;
+    this.milestonePlaque?.setVisible(true);
+    this.milestoneClouds.forEach(c => c.setScale(c.getData('baseScale') as number));
+    this.layoutMilestoneWidgets(-6);
+  }
+
+  private ensureMilestoneWidgets(): void {
+    if (this.milestonePlaque) return;
+    const key = bakeCanvasTexture(this, 'fx/milestone-cloud-v1', 320, 320, (ctx) => {
+      ctx.scale(2, 2);
+      drawMilestoneCloud(ctx, 160, 160);
+    });
+    // 纹理为 320×320（2× 超采样），用 setDisplaySize 归一到 156×156 显示尺寸后取真实 scale 作为包络基准；
+    // depth 取 GUIDE(50) 之下：云纹只在四角地面层晕染，不压在名牌、天劫牌、血条或按钮之上。
+    const size = 156;
+    this.milestoneClouds = [0, 1, 2, 3].map(() => {
+      const img = this.add.image(0, 0, key)
+        .setScrollFactor(0)
+        .setDepth(UI_DEPTH.GUIDE - 1)
+        .setDisplaySize(size, size);
+      const baseScale = img.scaleX;
+      return img.setData('baseScale', baseScale).setScale(baseScale).setVisible(false);
+    });
+
+    // 金色判词小匾：墨底金漆切角匾 + 四角小菱饰（固定尺寸一次绘制）
+    const W = 238;
+    const H = 52;
+    const g = this.add.graphics().setScrollFactor(0);
+    g.fillStyle(0x000000, 0.36);
+    traceChamfer(g, W, H, 10, 0, 2);
+    g.fillPath();
+    g.fillStyle(0x17120b, 0.92);
+    traceChamfer(g, W, H, 10, 0, 0);
+    g.fillPath();
+    g.lineStyle(1.6, 0xe6c27a, 0.95);
+    traceChamfer(g, W - 1, H - 1, 10, 0, 0);
+    g.strokePath();
+    g.lineStyle(1, 0xc9a86a, 0.38);
+    traceChamfer(g, W - 8, H - 8, 7, 0, 0);
+    g.strokePath();
+    for (const sx of [-1, 1]) {
+      const dx = sx * (W / 2 - 14);
+      g.fillStyle(0xf0d49a, 0.95);
+      g.fillTriangle(dx, -5, dx + 5, 0, dx, 5);
+      g.fillTriangle(dx, -5, dx - 5, 0, dx, 5);
+    }
+    this.milestoneVerdictText = this.add.text(0, -8, '', {
+      fontFamily: FONT_SERIF,
+      fontSize: '17px',
+      color: '#ffe09a',
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setScrollFactor(0);
+    this.milestoneSubText = this.add.text(0, 14, '', {
+      fontFamily: FONT_SANS,
+      fontSize: '11px',
+      color: '#d8ccb4',
+    }).setOrigin(0.5).setScrollFactor(0);
+
+    this.milestonePlaque = this.add.container(0, 0, [g, this.milestoneVerdictText, this.milestoneSubText])
+      .setScrollFactor(0)
+      .setDepth(UI_DEPTH.TOAST)
+      .setVisible(false);
+  }
+
+  private layoutMilestoneWidgets(offsetY = 0): void {
+    const view = getSafeViewport(this.scale);
+    const l = view.x, t = view.y, r = view.x + view.width, b = view.y + view.height;
+    // 按 45° 对角扇形落四角：原点位于图像中心，旋转由纹理内螺旋方向自然展开
+    // 四角图心内移 62px：使纹理内主螺旋（局部约 35% 处）落在离屏边约 40px 的干净角落，不贴屏幕外
+    // 四向对称云纹章无需旋转：图心统一放在离屏边 92px 处（外圈半径约 68px，四角完整可见不裁边）
+    const inset = 92;
+    const positions = [
+      { x: l + inset, y: t + inset },
+      { x: r - inset, y: t + inset },
+      { x: r - inset, y: b - inset },
+      { x: l + inset, y: b - inset },
+    ];
+    this.milestoneClouds.forEach((img, i) => {
+      const p = positions[i];
+      img.setPosition(p.x, p.y).setRotation(0);
+    });
+    // 判词小匾落在屏幕下方 72% 高度处：避开顶部横幅/血条、30% 处的世界播报队列、屏幕中心玩家与右下四宫格
+    this.milestonePlaque?.setPosition(view.x + view.width / 2, view.y + view.height * 0.72 + offsetY);
+  }
+
 }

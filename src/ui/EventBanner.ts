@@ -2,7 +2,8 @@
  * EventBanner —— 重大事件横幅（顶部窄绶带版）。
  *
  * 由原先居中偏上的 620×92 大匾额改为顶部非中心窄绶带：
- * - 放在天劫牌 + Boss/神使血条堆叠之下（默认屏幕安全区顶往下 184px），远离玩家所在的屏幕中心；
+ * - 放在天劫牌 + Boss/神使血条堆叠之下：读取 UIScene 写入 registry 的动态横幅顶 Y
+ *   （`TOP_HUD_BANNER_KEY`，无血条时为 `view.y + 118`，双血条时自动下移到血条框底 +10），远离屏幕中心玩家；
  * - 高 ≤ 52px（逻辑宽 560），主标题用内嵌宋体暖金字，副标题收成同行右侧小字，超宽自动只留主标题；
  * - 同时只保留一条，登记进 WorldAnnounce（频道 `'banner'`），弹窗 `pauseForOverlay` 时统一回收。
  *
@@ -21,6 +22,7 @@ import { viewW } from '../utils/render';
 import { getSafeViewport } from '../utils/safeArea';
 import { FONT_SANS, FONT_SERIF } from './LacquerStyle';
 import { trackWorldAnnounce } from './WorldAnnounce';
+import { TOP_HUD_BANNER_KEY, TOP_HUD_BANNER_MIN_TOP } from './TopHudLayout';
 
 export interface EventBannerOptions {
   /** 主标题（去掉调用方原先自带的 ⚡ 字符） */
@@ -134,8 +136,11 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   const scale = w / BANNER_W;
   const boardH = BANNER_H * scale;
 
-  // 默认锚点：安全区顶往下 184（竖屏略收 8px），避开顶部血条堆叠，也远离屏幕中心玩家
-  const baseY = view.y + (W < 520 ? 176 : 184) + (opts.yOffset ?? 0);
+  // 动态栅格锚点：registry 里存的是横幅顶边 Y（UIScene.layoutTargetBars 每次重排都会刷新）；
+  // 容器原点在横幅中心，需补 boardH/2（烘焙板体四周另有约 4px 透明边，落位后视觉间距只会更宽）
+  const bannerTopY = (scene.game?.registry.get(TOP_HUD_BANNER_KEY) as number | undefined)
+    ?? (view.y + TOP_HUD_BANNER_MIN_TOP);
+  const baseY = bannerTopY + boardH / 2 + (opts.yOffset ?? 0);
 
   // 顶掉上一条（兼容无标签旧实例）
   scene.children.list
@@ -221,6 +226,22 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
     onComplete: () => { if (sweep.scene) sweep.destroy(); },
   });
 
+  // 存活期间逐帧跟随血条栅格的横幅顶 Y：新血条亮出（在 spawn 之后几十 ms）时横幅自动下移让位。
+  // root.y 只由本同步器写，补间只写 alpha / scale（去掉原退出补间的 y 漂移，避免与栅格写同一属性）。
+  const syncBannerY = (): void => {
+    if (!root.scene) return;
+    const topY = (scene.game?.registry.get(TOP_HUD_BANNER_KEY) as number | undefined)
+      ?? (view.y + TOP_HUD_BANNER_MIN_TOP);
+    const targetCenterY = topY + boardH / 2 + (opts.yOffset ?? 0);
+    if (Math.abs(root.y - targetCenterY) > 0.5) root.setY(targetCenterY);
+  };
+  const cleanup = (): void => {
+    scene.events.off('update', syncBannerY);
+  };
+  scene.events.on('update', syncBannerY);
+  root.once('destroy', cleanup);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+
   const hold = opts.hold ?? 1400;
   scene.tweens.add({
     targets: root,
@@ -233,7 +254,6 @@ export function showEventBanner(scene: Phaser.Scene, opts: EventBannerOptions): 
   scene.tweens.add({
     targets: root,
     alpha: 0,
-    y: root.y - 8,
     delay: 220 + hold,
     duration: 260,
     ease: 'Sine.easeIn',
