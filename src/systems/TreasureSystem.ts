@@ -419,6 +419,20 @@ export const GRADE_NAMES: Record<TreasureGrade, string> = {
   heaven: '天品',
 };
 
+/** 凡品法宝专属角标：会碎裂、不可合成 */
+export const FRAGILE_TAG_LABEL = '易碎';
+
+/** 带「法宝」类别的完整品级名（如「凡品法宝」），与法术的「凡品」区分 */
+export function treasureGradeFullName(grade: TreasureGrade): string {
+  return `${GRADE_NAMES[grade] ?? GRADE_NAMES.mortal}法宝`;
+}
+
+/** 是否为会碎裂的凡品法宝（显示层可直接调用，纯函数） */
+export function isFragileTreasure(gradeOrObj: TreasureGrade | { grade: TreasureGrade }): boolean {
+  const g = typeof gradeOrObj === 'string' ? gradeOrObj : gradeOrObj.grade;
+  return g === 'mortal';
+}
+
 /**
  * 法宝品级颜色 —— 四阶一套色（凡 → 人 → 地 → 天）。
  *

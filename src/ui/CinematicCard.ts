@@ -13,7 +13,8 @@ import { Upgrade } from '../systems/UpgradeSystem';
 import { Element } from '../systems/ElementSystem';
 import { emblemTexture } from '../entities/ElementEmblem';
 import { upgradeIcon } from './UpgradeIcon';
-import { rarityLabel, stackText } from './UpgradeTier';
+import { rarityColor, rarityLabel, rarityTextColor, stackText, cardRuleLabel, spellEvolutionTag } from './UpgradeTier';
+import { drawCapacityRing } from './CapacityRing';
 import { wrapByChars } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { FONT_SERIF, FONT_SANS } from './LacquerStyle';
@@ -41,13 +42,9 @@ const LINE = 0x8f8979;
 const LINE_GOLD = 0xd3b170;
 const ACCENT = 0xa9a391;
 
-/** 品阶的**电影风**配色：比原卡的低饱和一档，避免在暗金底上跳成塑料色 */
+/** 品阶的电影风主题色：统一读 `UpgradeTier.rarityColor`，不再按 maxStacks 把四阶仙品染成紫 */
 export function cineRarityColor(upg: Upgrade): number {
-  // 凡品：温润米金石褐；灵品：低饱和青玉（原 0x8fb3bd 灰青会把裂纹和雾染成冷白青色）。
-  if (upg.rarity === 'epic') {
-    return upg.maxStacks > 0 && upg.maxStacks <= 4 ? 0xb79bd6 : LINE_GOLD;
-  }
-  return upg.rarity === 'rare' ? 0x7ba69b : 0xa89878;
+  return rarityColor(upg);
 }
 
 /** 切角矩形路径：左上、右下各切一刀（主菜单按钮的做法，不做圆角） */
@@ -353,21 +350,28 @@ export function createCineCard(
     }
   }
 
+  // 类别前缀（法术 / 心法）嵌在金细线中段：不占徽章位，任何卡宽都不与徽章或五行印章相挤
+  const catText = scene.add.text(0, ruleY, cardRuleLabel(upg, { compact: isSmall || w < 150 }), {
+    fontFamily: FONT_SANS,
+    fontSize: '11px',
+    color: '#e2d4b4',
+    fontStyle: 'bold',
+    ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
+  }).setOrigin(0.5);
+  const catHalfGap = Math.ceil(catText.width / 2) + 9;
   const dexRule = scene.add.graphics();
   dexRule.lineStyle(1, 0xc9a86a, 0.3);
   const ruleLeft = -w / 2 + 12;
-  dexRule.lineBetween(ruleLeft, ruleY, w / 2 - 14, ruleY);
+  dexRule.lineBetween(ruleLeft, ruleY, -catHalfGap, ruleY);
+  dexRule.lineBetween(catHalfGap, ruleY, w / 2 - 14, ruleY);
   diamond(dexRule, ruleLeft - 6, ruleY, 2.4, tint, 0.85);
-  children.push(dexRule);
+  children.push(dexRule, catText);
 
   // 品质小切角墨底牌：浅灰「凡品」直接压在浅灰石纹上几乎看不见，垫墨牌后四档字色清晰分明。
-  const rarityTextColor = upg.rarity === 'epic'
-    ? (upg.maxStacks > 0 && upg.maxStacks <= 4 ? '#dcc8ff' : '#f0d49a')
-    : (upg.rarity === 'rare' ? '#a8dec9' : '#e2d8c0');
   const rarityText = scene.add.text(0, 0, rarityLabel(upg), {
     fontFamily: FONT_SANS,
     fontSize: '11px',
-    color: rarityTextColor,
+    color: rarityTextColor(upg),
     fontStyle: 'bold',
   }).setOrigin(0.5);
   const badgeW = Math.ceil(rarityText.width) + 14;
@@ -382,14 +386,14 @@ export function createCineCard(
   const badgeBox = scene.add.container(w / 2 - 11 - badgeW / 2, rarityY, [badgeBg, rarityText]);
   children.push(badgeBox);
 
-  // 图标：放大到约 80px 显示尺寸（有效器物约 55px），背后一圈紧致暖金细环收束视觉重心
-  const iconSize = isSmall ? Math.min(w * 0.66, h * 0.285, 80) : Math.min(w * 0.44, 86);
-  const iconY = -h * 0.085;
+  // 图标略上移 3px 并把名称微下移 2px，在图标正下方腾出固定的「进化签」槽位（不减少描述行数）
+  const iconSize = isSmall ? Math.min(w * 0.64, h * 0.26, 78) : Math.min(w * 0.44, 86);
+  const iconY = -h * 0.10;
   const halo = scene.add.graphics();
   halo.fillStyle(0xc9a86a, 0.04);
   halo.fillCircle(0, iconY, iconSize * 0.47);
-  halo.lineStyle(1, 0xc9a86a, 0.2);
-  halo.strokeCircle(0, iconY, iconSize * 0.47);
+  // 图标外圈画「叠加上限分段容量环」：4 段 vs 4+4 两组刻度弧，已修习层点亮，0 上限画整环
+  drawCapacityRing(halo, 0, iconY, iconSize * 0.47 + 3, upg.maxStacks, taken, { lineWidth: isSmall ? 2.8 : 3.4 });
   children.push(halo);
 
   const iconRef = upgradeIcon(scene, upg);
@@ -398,7 +402,7 @@ export function createCineCard(
   children.push(iconImg);
 
   // 名称
-  const nameY = h * 0.15;
+  const nameY = h * 0.16;
   const nameText = scene.add.text(0, nameY, upg.name, {
     fontFamily: FONT_SERIF,
     fontSize: isSmall ? '16px' : '21px',
@@ -407,6 +411,19 @@ export function createCineCard(
     ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
   }).setOrigin(0.5);
   children.push(nameText);
+
+  // 进化潜力签放在名称上方槽位（图标与名称之间）：仅可进化法术显示，4 层法术不写负面词
+  const evoTag = spellEvolutionTag(upg);
+  if (evoTag) {
+    const evoText = scene.add.text(0, nameY - (isSmall ? 20 : 22), evoTag, {
+      fontFamily: FONT_SANS,
+      fontSize: '11px',
+      color: '#ffe09a',
+      fontStyle: 'bold',
+      ...(stele ? { shadow: STELE_TEXT_SHADOW } : {}),
+    }).setOrigin(0.5);
+    children.push(evoText);
+  }
 
   // 描述：暖灰，不再用冷青（冷色在这块暗板上会显脏）。
   // 小卡（竖屏 120px 宽）必须按「卡内剩余高度」截断：长描述原本会溢出卡底，

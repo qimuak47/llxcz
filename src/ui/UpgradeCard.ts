@@ -16,7 +16,7 @@ import { COLORS, COLOR_STR } from '../utils/colors';
 import { UI_DEPTH } from '../utils/depth';
 import { Upgrade } from '../systems/UpgradeSystem';
 import { upgradeIcon } from './UpgradeIcon';
-import { rarityColor, rarityLabel, stackText } from './UpgradeTier';
+import { rarityColor, rarityLabel, stackText, upgradeCategoryLabel } from './UpgradeTier';
 import { wrapByChars } from '../utils/format';
 import { CINE_IVORY, CINE_MUTED } from './CinematicStyle';
 import { createSteleBackdrop, cineRarityColor, STELE_TEXT_SHADOW } from './CinematicCard';
@@ -115,7 +115,7 @@ export function createUpgradeCard(
   }
   const stackY = h / 2 - (isSmall ? 16 : 24);
 
-  const rarityText = scene.add.text(0, rarityY, `[ ${rarityLabel(upg)} ]`, {
+  const rarityText = scene.add.text(0, rarityY, `[ ${upgradeCategoryLabel(upg)} · ${rarityLabel(upg)} ]`, {
     fontFamily: FONT_SANS,
     fontSize,
     color: '#' + color.toString(16).padStart(6, '0'),
@@ -269,7 +269,7 @@ export function createUpgradeRow(
     shadow: STELE_TEXT_SHADOW,
   }).setOrigin(0, 0.5);
 
-  const rareText = scene.add.text(nameText.x + nameText.width + 8, blockTop + 10, rarityLabel(upg), {
+  const rareText = scene.add.text(nameText.x + nameText.width + 8, blockTop + 10, `${upgradeCategoryLabel(upg)} · ${rarityLabel(upg)}`, {
     fontFamily: FONT_SANS,
     fontSize: '10px',
     color: '#' + color.toString(16).padStart(6, '0'),

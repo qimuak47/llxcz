@@ -1127,7 +1127,7 @@ export class ShopSystem {
     }
 
     // ===== 页脚按钮 =====
-    // 每次进入普通坊市先给一次免费刷新；用完后同一按钮切换为收费刷新。
+    // 每座普通坊市给 SHOP_FREE_REFRESH_MAX 次免费刷新；用完后同一按钮切换为收费刷新。
     // 收费刷新只换货不涨价：收「当前售价的三分之一」。
     // 与购买同价（旧值）会让"刷三次"等于"买两次"，刷新几乎没有性价比；
     // 三分之一让玩家愿意为「等一张想要的卡」付出小代价。
@@ -1135,13 +1135,13 @@ export class ShopSystem {
     const bw = portrait ? (contentW - 12) / 2 : 200;
     const gapB = 12;
     const refreshBtn = createShopButton(this.host.scene, cx - (bw + gapB) / 2, panel.footerY, {
-      // 免费刷新只给一次，且跨「离开 → 再进」保留（挂在 shop 上），否则重进就能白嫖
-      label: shop.freeRefreshUsed ? `刷新 (${refreshCost})` : '免费刷新 (1)',
+      // 免费刷新剩余次数跨「离开 → 再进」保留（挂在 shop 上），否则重进就能白嫖
+      label: shop.freeRefreshRemaining > 0 ? `免费刷新 (${shop.freeRefreshRemaining})` : `刷新 (${refreshCost})`,
       width: bw,
       color: CINE_GOLD_HEX,
       primary: true,
       onClick: () => {
-        const freeRefresh = !shop.freeRefreshUsed;
+        const freeRefresh = shop.freeRefreshRemaining > 0;
         if (!freeRefresh && this.host.coin < refreshCost) {
           panel.tip(this.host.scene, `刷新需要 ${refreshCost} ${COIN_NAME}，当前 ${this.host.coin}`);
           return;
@@ -1150,8 +1150,10 @@ export class ShopSystem {
         if (next.length === 0) return;
         shop.stock = next;
         if (freeRefresh) {
-          shop.freeRefreshUsed = true;
-          refreshBtn.setLabel(`刷新 (${refreshCost})`);
+          shop.freeRefreshRemaining -= 1;
+          refreshBtn.setLabel(shop.freeRefreshRemaining > 0
+            ? `免费刷新 (${shop.freeRefreshRemaining})`
+            : `刷新 (${refreshCost})`);
         } else {
           this.host.coin -= refreshCost;
           this.addShopIntervalPenalty();

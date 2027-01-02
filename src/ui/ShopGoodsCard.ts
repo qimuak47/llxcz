@@ -15,7 +15,8 @@ import Phaser from 'phaser';
 import { Upgrade } from '../systems/UpgradeSystem';
 import { Element, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { upgradeIcon } from './UpgradeIcon';
-import { rarityLabel } from './UpgradeTier';
+import { rarityLabel, rarityTextColor, stackRatioText, cardRuleLabel, shopMetaLabel } from './UpgradeTier';
+import { drawCapacityRing } from './CapacityRing';
 import { wrapByChars, COIN_NAME } from '../utils/format';
 import { bakeCanvasTexture } from '../utils/artCache';
 import { RENDER_SCALE } from '../utils/render';
@@ -51,7 +52,7 @@ export interface ShopGoodsCardConfig {
 function createShopTierPill(
   scene: Phaser.Scene, label: string, borderColor: number, rarity: Upgrade['rarity'], fontSize = 12,
 ): { box: Phaser.GameObjects.Container; w: number } {
-  const color = rarity === 'epic' ? '#f0d49a' : (rarity === 'rare' ? '#a8dec9' : '#e2d8c0');
+  const color = rarityTextColor({ rarity });
   const txt = scene.add.text(0, 0, label, {
     fontFamily: SANS, fontSize: `${fontSize}px`, color, fontStyle: 'bold',
   }).setOrigin(0.5);
@@ -281,9 +282,8 @@ export function createShopGoodsCard(
   const children: Phaser.GameObjects.GameObject[] = [...backdrop.parts];
   const iconRef = upgradeIcon(scene, upg);
   const tierLabel = rarityLabel(upg);
-  const stackLabel = taken > 0
-    ? `已修习 ${taken}${upg.maxStacks > 0 ? `/${upg.maxStacks}` : ' 次'}`
-    : '未修习';
+  // 左上直接显示容量比例（如 `0/4 层` / `2/8 层`），替换看不出上限的「未修习」
+  const stackLabel = `${stackRatioText(upg, taken)} 层`;
 
   let nameText: Phaser.GameObjects.Text;
   let buy: BuyButtonHandle;
@@ -299,6 +299,9 @@ export function createShopGoodsCard(
       scene.add.image(wellCx, wellCy, elementWellTexture(scene, element, wellR, cardTint))
         .setDisplaySize(wellSize, wellSize),
     );
+    const mobRing = scene.add.graphics();
+    drawCapacityRing(mobRing, wellCx, wellCy, wellR + 4, upg.maxStacks, taken, { lineWidth: 2.4 });
+    children.push(mobRing);
     const iconImg = scene.add.image(wellCx, wellCy, iconRef.tex)
       .setDisplaySize(iconSize, iconSize);
     if (iconRef.tint !== undefined) iconImg.setTint(iconRef.tint);
@@ -357,17 +360,15 @@ export function createShopGoodsCard(
     const metaPill = createShopTierPill(scene, metaLabel, tierColor, upg.rarity, 11);
     metaPill.box.setPosition(textX + metaPill.w / 2 - 4, metaY);
     children.push(metaPill.box);
-    if (taken > 0) {
-      const stackInline = scene.add.text(textX + metaPill.w - 2 + 6, metaY, stackLabel, {
-        fontFamily: SANS,
-        fontSize: '11px',
-        color: '#cfc6b4',
-        shadow: STELE_TEXT_SHADOW,
-      }).setOrigin(0, 0.5);
-      // 剩余宽度不足时不硬塞层数，保住品阶小牌不被挤压
-      if (stackInline.x + stackInline.width < textMaxX - 4) children.push(stackInline);
-      else stackInline.destroy();
-    }
+    const inlineMeta = scene.add.text(textX + metaPill.w - 2 + 6, metaY, shopMetaLabel(upg, taken), {
+      fontFamily: SANS,
+      fontSize: '11px',
+      color: '#cfc6b4',
+      shadow: STELE_TEXT_SHADOW,
+    }).setOrigin(0, 0.5);
+    // 剩余宽度不足时不硬塞类别与层数，保住品阶小牌不被挤压
+    if (inlineMeta.x + inlineMeta.width < textMaxX - 4) children.push(inlineMeta);
+    else inlineMeta.destroy();
 
     const descText = scene.add.text(textX, topY + 30, descBody, {
       fontFamily: SANS,
@@ -402,7 +403,13 @@ export function createShopGoodsCard(
     const ruleY = -h / 2 + 42;
     const rule = scene.add.graphics();
     rule.lineStyle(1, GOLD, 0.16);
-    rule.lineBetween(-w / 2 + 30, ruleY, w / 2 - 14, ruleY);
+    const shopCat = scene.add.text(0, ruleY, cardRuleLabel(upg, { compact: w < 176 }), {
+      fontFamily: SANS, fontSize: '11px', color: '#e2d4b4', fontStyle: 'bold', shadow: STELE_TEXT_SHADOW,
+    }).setOrigin(0.5);
+    const shopCatHalf = Math.ceil(shopCat.width / 2) + 9;
+    rule.lineBetween(-w / 2 + 30, ruleY, -shopCatHalf, ruleY);
+    rule.lineBetween(shopCatHalf, ruleY, w / 2 - 14, ruleY);
+    children.push(shopCat);
     rule.fillStyle(elementColor, 0.85);
     const dx = -w / 2 + 19;
     rule.fillPoints([
@@ -420,6 +427,9 @@ export function createShopGoodsCard(
       scene.add.image(0, wellY, elementWellTexture(scene, element, wellR, cardTint))
         .setDisplaySize(wellSize, wellSize),
     );
+    const wellRing = scene.add.graphics();
+    drawCapacityRing(wellRing, 0, wellY, wellR + 4, upg.maxStacks, taken, { lineWidth: 3.2 });
+    children.push(wellRing);
     const iconImg = scene.add.image(0, wellY, iconRef.tex).setDisplaySize(iconSize, iconSize);
     if (iconRef.tint !== undefined) iconImg.setTint(iconRef.tint);
     children.push(iconImg);

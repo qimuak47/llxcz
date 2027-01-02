@@ -13,7 +13,8 @@
  */
 import Phaser from 'phaser';
 import { UI_DEPTH } from '../utils/depth';
-import { Treasure, GRADE_COLORS, GRADE_NAMES } from '../systems/TreasureSystem';
+import { Treasure, GRADE_COLORS, treasureGradeFullName, isFragileTreasure } from '../systems/TreasureSystem';
+import { createFragileSeal } from './FragileSeal';
 import { ELEMENT_NAMES, ELEMENT_COLORS } from '../systems/ElementSystem';
 import { emblemTexture } from '../entities/ElementEmblem';
 import { wrapByChars } from '../utils/format';
@@ -70,13 +71,20 @@ function buildCard(
   // 品阶 + 分隔线（与升级卡同一读法：右上角小字，一条金细线压住）
   const rarityY = -cardH * 0.39;
   const ruleY = -cardH * 0.345;
-  const gradeText = scene.add.text(cardW / 2 - 14, rarityY, GRADE_NAMES[t.grade], {
+  const gradeText = scene.add.text(cardW / 2 - 14, rarityY, treasureGradeFullName(t.grade), {
     fontFamily: FONT_SANS,
-    fontSize: isSmall ? '10px' : '11px',
+    fontSize: '11px',
     color: '#' + tint.toString(16).padStart(6, '0'),
+    fontStyle: 'bold',
     shadow: STELE_TEXT_SHADOW,
   }).setOrigin(1, 0.5);
   children.push(gradeText);
+  if (isFragileTreasure(t.grade)) {
+    // 凡品法宝带朱砂「易碎」章（左上），与右上「凡品法宝」品级牌配对，不用点详情就知道会碎
+    const seal = createFragileSeal(scene, { fontSize: 11, height: 20 });
+    seal.setPosition(-cardW / 2 + 14 + seal.width / 2, rarityY);
+    children.push(seal);
+  }
 
   const rule = scene.add.graphics();
   rule.lineStyle(1, CINE_GOLD_HEX, 0.16);
@@ -267,6 +275,12 @@ function buildRow(
   }).setOrigin(0.5);
 
   children.push(nameText, elemText, descText, chevron);
+  if (isFragileTreasure(t.grade)) {
+    const rowSeal = createFragileSeal(scene, { fontSize: 10, height: 17 });
+    rowSeal.setPosition(elemX + (elemSealTex ? 16 : 0) + elemText.width + 8 + rowSeal.width / 2, elemYRow);
+    if (rowSeal.x + rowSeal.width / 2 < rowW / 2 - 30) children.push(rowSeal);
+    else rowSeal.destroy();
+  }
 
   const row = scene.add.container(x, y, children);
   row.setSize(rowW, rowH);
@@ -328,7 +342,7 @@ export function showHeavenlyGift(
     new Phaser.Geom.Point(cx - 128.6, titleY + 50),
   ], true);
 
-  const subtitle = scene.add.text(cx, titleY + 66, '初入江湖，天意择一器相赠', {
+  const subtitle = scene.add.text(cx, titleY + 66, '凡品法宝三选一 · 易碎不可合成，仅作开局过渡', {
     fontFamily: FONT_SANS,
     fontSize: '14px',
     color: CINE_MUTED,

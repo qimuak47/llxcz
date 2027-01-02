@@ -720,14 +720,15 @@ export class GuideScene extends Phaser.Scene {
       },
       {
         kind: 'entry', icon: 'evolve', title: '法术叠加与进化',
-        body: `同一法术可以多次选择强化，层层叠加数值。${EVOLVE_TEXT}`,
+        body: `同一法术可以多次选择强化，层层叠加数值。${EVOLVE_TEXT}法术品阶（凡品 / 灵品 / 仙品）只代表稀有度，与可叠加上限无关。`,
       },
       {
         kind: 'entry', icon: 'treasure', title: '法宝与业值',
         body: `法宝分凡、人、地、天四品，用不上的法宝可以在法宝栏熔铸成业值：`
           + `凡品 ${MELT_VALUES.mortal}、人品 ${MELT_VALUES.human}、地品 ${MELT_VALUES.earth}、天品 ${MELT_VALUES.heaven}，`
           + '（极少数特殊法宝另有定价）；'
-          + '业值能在蓝色和红色坊市换奖励。法宝栏里有「一键熔铸凡品」可以一次清掉背包里的凡品。',
+          + '业值能在蓝色和红色坊市换奖励。法宝栏里有「一键熔铸凡品」可以一次清掉背包里的凡品。'
+          + '注意：凡品法宝带「易碎」章，会碎裂且不可合成，只作开局过渡，与法术的「凡品」稀有度不是一回事。',
       },
       {
         kind: 'entry', icon: 'shop', title: '坊市',

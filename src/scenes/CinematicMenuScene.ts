@@ -1508,7 +1508,7 @@ export class CinematicMenuScene extends Phaser.Scene {
       const equipped = rec.treasures.filter(t => t.equipped);
       const bag = rec.treasures.filter(t => !t.equipped);
       const treasureRows: Row[] = rec.treasures.map(t => ({
-        badge: `${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES] ?? '凡品'}·${ELEMENT_NAMES[t.element as Element] ?? '无'}${t.equipped ? '' : '·背包'}`,
+        badge: `${GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES] ?? '凡品'}·${ELEMENT_NAMES[t.element as Element] ?? '无'}${t.grade === 'mortal' ? '·易碎' : ''}${t.equipped ? '' : '·背包'}`,
         badgeColor: gradeColor[t.grade] ?? '#a9a391',
         name: t.name,
         desc: t.desc,

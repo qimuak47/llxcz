@@ -13,7 +13,7 @@ import Phaser from 'phaser';
 import { COLORS } from '../utils/colors';
 import { returnToPreferredMenu } from '../systems/MenuPreference';
 import { ELEMENT_NAMES, ELEMENT_COLORS, OVERCOMES, Element } from '../systems/ElementSystem';
-import { GRADE_NAMES, GRADE_COLORS, TREASURE_POOL, TreasureGrade, TREASURE_DROP, treasureDropText, MORTAL_FALLBACK_GRADE } from '../systems/TreasureSystem';
+import { GRADE_COLORS, TREASURE_POOL, TreasureGrade, TREASURE_DROP, treasureDropText, MORTAL_FALLBACK_GRADE, treasureGradeFullName, isFragileTreasure, FRAGILE_TAG_LABEL } from '../systems/TreasureSystem';
 import { ENEMY_DEFS, ENEMY_DEFENSE, EnemyKind, enemyPreviewTexture } from '../entities/Enemy';
 import { disciplePreviewTexture, DISCIPLE_STATS, INNER_DISCIPLE_STATS } from '../entities/Disciple';
 import { ancestorPreviewTexture, ANCESTOR_STATS } from '../entities/Ancestor';
@@ -417,7 +417,7 @@ export class CodexScene extends Phaser.Scene {
     for (const t of TREASURE_POOL) {
       const details = [
         `名称：${t.name}`,
-        `品级：${GRADE_NAMES[t.grade]}`,
+        `品级：${treasureGradeFullName(t.grade)}`,
         `五行：${t.element === 'none' ? '无相' : (ELEMENT_NAMES[t.element as Element] ?? '无')}`,
         `描述：${t.desc}`,
       ];
@@ -1016,7 +1016,8 @@ export class CodexScene extends Phaser.Scene {
 
     const tags: { text: string; color: number; element?: Element }[] = [];
     if (entry.element) tags.push({ text: entry.element === 'none' ? '无相' : (ELEMENT_NAMES[entry.element] ?? ''), color: entry.element === 'none' ? 0x9a9488 : ELEMENT_COLORS[entry.element], element: entry.element });
-    if (entry.grade) tags.push({ text: GRADE_NAMES[entry.grade], color: GRADE_COLORS[entry.grade] });
+    if (entry.grade) tags.push({ text: treasureGradeFullName(entry.grade), color: GRADE_COLORS[entry.grade] });
+    if (entry.grade && isFragileTreasure(entry.grade)) tags.push({ text: FRAGILE_TAG_LABEL, color: 0xe86a54 });
     if (entry.category === 'spirit') tags.push({ text: '先天灵宝', color: 0xd8b574 });
     if (entry.id.startsWith('envoy_')) tags.push({ text: '天劫神使', color: COLORS.DANGER });
     if (tags.length === 0) {
@@ -1210,8 +1211,8 @@ export class CodexScene extends Phaser.Scene {
         const visW = (x + w - padX) - visX;
         const visY = tagY + 28;
         const cardH = Math.min(78, divY - 8 - visY);
-        const l1 = entry.grade === 'mortal' ? '凡品法宝 · 不参与三才合成' : '天品法宝 · 合成谱系的终点';
-        const l2 = entry.grade === 'mortal' ? '可开局过渡装备，亦可在特殊坊市熔铸换业值。' : '属性凝练已臻圆满，可留作主力佩戴。';
+        const l1 = entry.grade === 'mortal' ? '凡品法宝 · 易碎 · 不可合成' : '天品法宝 · 合成谱系的终点';
+        const l2 = entry.grade === 'mortal' ? '过渡装备，触发条件会碎裂，可熔铸换业。' : '属性凝练已臻圆满，可留作主力佩戴。';
 
         if (cardH >= 54) {
           const bg = this.add.graphics().setDepth(UI_DEPTH.CONTENT);
@@ -1441,7 +1442,7 @@ export class CodexScene extends Phaser.Scene {
 
       // C. 无配方、无下游（凡品与终极天品等）：品阶札记切角小牌填补下半空位
       if (!craftRecipe && usedInRecipes.length === 0) {
-        const l1 = entry.grade === 'mortal' ? '凡品法宝 · 不参与三才合成' : '天品法宝 · 合成谱系的终点';
+        const l1 = entry.grade === 'mortal' ? '凡品法宝 · 易碎 · 不可合成' : '天品法宝 · 合成谱系的终点';
         const l2 = entry.grade === 'mortal'
           ? '可作开局过渡装备，亦可在特殊坊市熔铸换业值。'
           : '属性凝练已臻圆满，可留作主力佩戴。';

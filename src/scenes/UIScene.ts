@@ -38,7 +38,8 @@ import { MAGNETIC_BURST_COOLDOWN, MAGNETIC_BURST_DURATION, basicAttackDamageOf }
 import { COLORS, COLOR_STR } from '../utils/colors';
 import { Element, ELEMENT_COLORS, ELEMENT_NAMES } from '../systems/ElementSystem';
 import type { Treasure } from '../systems/TreasureSystem';
-import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus } from '../systems/TreasureSystem';
+import { TREASURE_POOL, GRADE_NAMES, GRADE_COLORS, getTreasureSpellBonus, treasureGradeFullName, isFragileTreasure, FRAGILE_TAG_LABEL } from '../systems/TreasureSystem';
+import { createFragileSeal } from '../ui/FragileSeal';
 import {
   RECIPES, executeSynthesis, checkSynthesizable,
   pendantSubstituteRecipes, canSubstituteWithPendant, PENDANT_SUBSTITUTE_BASE_IDS,
@@ -1973,7 +1974,6 @@ export class UIScene extends Phaser.Scene {
     }
 
     const left = -blockW / 2 + 14;
-    const gradeName = GRADE_NAMES[t.grade as keyof typeof GRADE_NAMES];
     const elemName = ELEMENT_NAMES[(t.element ?? 'none') as Element] ?? '无';
     const elemLabel = !t.element || t.element === 'none' ? '无相' : `${elemName}行`;
     const isEquipped = equipped.includes(t);
@@ -2002,10 +2002,10 @@ export class UIScene extends Phaser.Scene {
     if (statusX - left > estNameW + 56) {
       this.treasureSlots.push(this.add.text(
         statusX, cy - blockH / 2 + 12,
-        this.treasureMeltMsg ?? `${gradeName} · ${elemLabel}${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
+        this.treasureMeltMsg ?? `${treasureGradeFullName(t.grade)}${isFragileTreasure(t.grade) ? ' · 易碎' : ''} · ${elemLabel}${showMelt ? '' : (isEquipped ? ' · 已装备' : ' · 背包中')}`, {
           fontFamily: FONT_SANS,
           fontSize: '11px',
-          color: this.treasureMeltMsg ? '#f0d49a' : '#a39c8d',
+          color: this.treasureMeltMsg ? '#f0d49a' : (isFragileTreasure(t.grade) ? '#f0a48c' : '#b8b0a2'),
         }).setOrigin(1, 0));
     }
 
@@ -2104,10 +2104,15 @@ export class UIScene extends Phaser.Scene {
         fontStyle: 'bold',
       }).setOrigin(0.5));
 
-      if (size >= 52) {
+      if (isFragileTreasure(treasure.grade) && size >= 44) {
+        // 凡品格：朱砂「易碎」章骑跨下边框（格间有 8px 间距，章身不侵入法宝名与图标内部空间）
+        const seal = createFragileSeal(this, { fontSize: 10, height: 13 });
+        seal.setPosition(0, size / 2 - 1);
+        c.add(seal);
+      } else if (size >= 52) {
         c.add(this.add.text(0, size * 0.36, GRADE_NAMES[treasure.grade as keyof typeof GRADE_NAMES], {
           fontFamily: FONT_SANS,
-          fontSize: '9px',
+          fontSize: '10px',
           color: colorToStr(gradeColor),
         }).setOrigin(0.5));
       }
@@ -2196,8 +2201,14 @@ export class UIScene extends Phaser.Scene {
     const frame = this.treasureFrame;
     if (!frame || frame.isClosed) return;
     const gc = GRADE_COLORS[treasure.grade as keyof typeof GRADE_COLORS];
-    const gradeName = GRADE_NAMES[treasure.grade as keyof typeof GRADE_NAMES];
-    this.showPanelPopup(frame, `${treasure.name} · ${gradeName}`, treasure.desc, gc);
+    const fragile = isFragileTreasure(treasure.grade);
+    this.showPanelPopup(
+      frame,
+      `${treasure.name} · ${treasureGradeFullName(treasure.grade)}${fragile ? ` · ${FRAGILE_TAG_LABEL}` : ''}`,
+      fragile ? `${treasure.desc}
+（${treasureGradeFullName(treasure.grade)}不可合成、会碎裂，亦可在法宝栏熔铸换业值）` : treasure.desc,
+      gc,
+    );
   }
 
   /**

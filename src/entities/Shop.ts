@@ -27,6 +27,9 @@ export const SHOP_REENTER_CD = 2;
  */
 export const SHOP_HIT_RADIUS = 31;
 
+/** 普通坊市每次开店的免费刷新次数（跨「离开 → 再进」保留，用完转收费刷新） */
+export const SHOP_FREE_REFRESH_MAX = 2;
+
 export class Shop extends Phaser.Physics.Arcade.Sprite {
   public life: number;
   public maxLife: number;
@@ -61,8 +64,8 @@ export class Shop extends Phaser.Physics.Arcade.Sprite {
    * 货架挂在坊市对象上：只有买走（`used`）或寿终（`life`）才随之消失。
    */
   public stock: Upgrade[] | null = null;
-  /** 本次开店的免费刷新是否已用掉 —— 同样必须跨「离开 → 再进」保留 */
-  public freeRefreshUsed = false;
+  /** 本次开店剩余的免费刷新次数 —— 必须跨「离开 → 再进」保留 */
+  public freeRefreshRemaining = SHOP_FREE_REFRESH_MAX;
 
   constructor(scene: Phaser.Scene, x: number, y: number, isSpecial = false, isBlue = false) {
     super(scene, x, y, 'proj_body');
