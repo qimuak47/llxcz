@@ -4,6 +4,7 @@
 小改 = `tsc --noEmit` + 一条靶向脚本。**A 道**（1 s，不开浏览器）esbuild 打包 `.verify-x.ts` → node，`SpellConstants/EnvoyTuning/SpellRuntime/MarkSystem/UpgradeSystem` 可直连；**B 道**（必须引擎）`scripts/probe-harness.mjs`，`openGame` ≈ 23 s → 一批只开一次、dev server 只启一次。截图只在视觉是交付物时拍，先写判据，拍前 `clearAnnouncements()`。
 
 ## 交付
+- **开工与打包前先 `git fetch origin --prune` 核对 `origin/main`**：不要在落后远端的分支上打包（曾因此漏掉 `086b898` 人形五行特性）；`git checkout <commit> -- f` 会顺带 stage 文件。
 `npm run pack`（**PowerShell**；Bash 下小写 `d:\` 触发 Vite 大小写错误）→ `dist/老雷幸存者-<版本>-<时间戳>.html`；版本号唯一 `src/version.ts`。
 
 ## 架构
